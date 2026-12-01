@@ -60,7 +60,9 @@ async function seedShop(label, permissions) {
     passwordHash: 'fixture uses employee code login', userRoles: { create: { roleId: role.id } },
   } });
   const shift = await db.shift.create({ data: { tenantId: tenant.id, staffId: actor.id } });
-  return { tenantId: tenant.id, shiftId: shift.id, employeeCode, label, memberName: '合成會員 ' + label, price: label === 'A' ? 20 : 25 };
+  const category = await db.productCategory.create({ data: { tenantId: tenant.id, name: '合成類別 ' + label } });
+  return { tenantId: tenant.id, staff: { id: actor.id, fullName: actor.fullName, email: actor.email, employeeCode },
+    category: { id: category.id, name: category.name }, shiftId: shift.id, employeeCode, label, memberName: '合成會員 ' + label, price: label === 'A' ? 20 : 25 };
 }
 
 async function runShop(browser, origin, shop) {
@@ -92,7 +94,7 @@ async function runShop(browser, origin, shop) {
   }
   assert.equal((await http('GET', '/pos/checkout-context', 200)).tenantId, shop.tenantId);
   const product = await http('POST', '/inventory/products', 201, {
-    name: '合成商品 ' + shop.label, sku: 'AR01-LOCAL', costPrice: 8, retailPrice: shop.price, safetyStock: 10,
+    name: '合成商品 ' + shop.label, sku: 'AR01-LOCAL', categoryId: shop.category.id, costPrice: 8, retailPrice: shop.price, safetyStock: 10,
   });
   const batch = await http('POST', '/product-batches', 201, {
     productId: product.id, batchNumber: 'AR01-IN', expiryDate: '2099-12-31T00:00:00.000Z',
@@ -146,13 +148,33 @@ async function runShop(browser, origin, shop) {
   assert.equal((await db.product.findUniqueOrThrow({ where: { id: product.id } })).stockQuantity, 5);
   assert.equal((await db.productBatch.findUniqueOrThrow({ where: { id: batch.id } })).quantity, 5);
   await context.close();
-  return { http, member, product, sale, command, evidence: { tenantId: shop.tenantId, memberId: member.id,
+  return { ...shop, http, member, product, sale, command, evidence: { tenantId: shop.tenantId, memberId: member.id,
     orderId: sale.id, paymentId: order.payments[0].id, paid: order.totalAmount.toString(), commandId: command.commandId,
     batchId: batch.id, saleMovementId: item.batchAllocations[0].movementId, stockAfter: 5 } };
 }
 
-async function checkReadback(shop, otherMember) {
+async function checkReadback(shop, other) {
   const { http, member, product, sale, command } = shop;
+  const staff = await http('GET', '/pos/staff', 200);
+  assert.deepEqual(staff, [shop.staff]);
+  const shift = await http('GET', '/pos/shift/active', 200);
+  assert.deepEqual([shift.id, shift.tenantId, shift.status, shift.staff],
+    [shop.shiftId, shop.tenantId, 'OPEN', { id: shop.staff.id, fullName: shop.staff.fullName }]);
+  assert.deepEqual(await http('GET', '/pos/categories', 200), [shop.category]);
+  const products = await http('GET', '/pos/products?categoryId=' + shop.category.id, 200);
+  const exact = await http('GET', '/pos/products/lookup?code=AR01-LOCAL', 200);
+  assert.deepEqual(exact, products);
+  assert.deepEqual(products.map(row => [row.id, row.category.id, row.stockQuantity, row.eligibleReleasedQuantity]),
+    [[product.id, shop.category.id, 5, 5]]);
+  assert.deepEqual(await http('GET', '/pos/products?categoryId=' + other.category.id, 200), []);
+  const orders = await http('GET', '/pos/orders/today?shiftId=' + shop.shiftId, 200);
+  assert.deepEqual(orders.map(row => [row.id, row.items.map(item => item.product.id)]), [[sale.id, [product.id]]]);
+  assert.deepEqual(await http('GET', '/pos/orders/today?shiftId=' + other.shiftId, 200), []);
+  const detail = await http('GET', '/pos/orders/' + sale.id, 200);
+  assert.deepEqual([detail.id, detail.tenantId, detail.customerId, detail.items.length], [sale.id, shop.tenantId, member.id, 1]);
+  assert.deepEqual(detail.items[0].batchAllocations.map(row => [row.batch.id, row.movementId, row.quantity]),
+    [[shop.evidence.batchId, shop.evidence.saleMovementId, 1]]);
+  await http('GET', '/pos/orders/' + other.sale.id, 404);
   const lookup = await http('GET', '/pos/customer-lookup?q=' + encodeURIComponent(sharedPhone), 200);
   assert.deepEqual([lookup.id, lookup.name], [member.id, member.name]);
   assert.equal(lookup.recentPurchases.length, 2);
@@ -160,7 +182,7 @@ async function checkReadback(shop, otherMember) {
   assert.deepEqual([lookup.recentPurchases[0].purchasedAt, lookup.recentPurchases[0].quantity], [sale.createdAt, 1]);
   const personal = await http('GET', '/pos/recommendations/' + member.id, 200);
   assert.deepEqual(personal.map(row => [row.productId, row.reason]), [[product.id, 'REPLENISHMENT_DUE']]);
-  await http('GET', '/pos/recommendations/' + otherMember.id, 404);
+  await http('GET', '/pos/recommendations/' + other.member.id, 404);
   const hot = await http('GET', '/pos/recommendations', 200);
   assert.deepEqual(hot.map(row => [row.productId, row.reason]), [[product.id, 'HOT_SELLER']]);
   const forecast = await http('GET', '/pos/reorder-forecast?limit=2', 200);
@@ -191,7 +213,7 @@ try {
   const second = await runShop(browser, origin, await seedShop('B', permissions));
   assert.notEqual(first.member.id, second.member.id);
   const before = await businessTableDigests();
-  const shops = [await checkReadback(first, second.member), await checkReadback(second, first.member)];
+  const shops = [await checkReadback(first, second), await checkReadback(second, first)];
   assert.deepEqual(await businessTableDigests(), before);
   writeFileSync(path.join(owned.output, 'member-pos.json'), JSON.stringify({ status: 'PASS', sourceHead: owned.sourceHead,
     browser: browser.version(), shops, unchangedBusinessTables: Object.keys(before).length, exchanges }, null, 2));
