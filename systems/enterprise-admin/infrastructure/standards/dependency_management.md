@@ -56,7 +56,7 @@ Prisma stays on 6.19.3: both the client and migration CLI are runtime dependenci
 The backend container invokes its installed CLI and never downloads a new CLI
 when starting. Backend overrides are limited to Prisma config's deepmerge-ts 8.0.2
 (prototype-pollution fix) and Effect 3.22.1 (patched release), ExcelJS's uuid
-11.1.1 (CommonJS v4 API retained) and unzipper 0.12.3, glob 14.0.3 under
+11.1.1 (CommonJS v4 API retained) and unzipper 0.12.3, glob 14.0.7 under
 archiver-utils, and minimatch 11.0.1 under the ESLint,
 typescript-eslint and readdir-glob dependency paths that resolved vulnerable versions.
 Prisma generation/migrations and DB-backed CSV/Excel regressions must pass.

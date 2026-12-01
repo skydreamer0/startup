@@ -22,7 +22,7 @@ test('actual archive-utils consumers preserve inclusion, exclusion and file filt
     for (const req of [archive, zip]) {
       const utils = req('archiver-utils');
       const owner = createRequire(req.resolve('archiver-utils/package.json'));
-      assert.equal(owner('glob/package.json').version, '14.0.3');
+      assert.equal(owner('glob/package.json').version, '14.0.7');
       assert.deepEqual(utils.file.expand({ cwd: dir, filter: 'isFile' }, ['**/*.{csv,xlsx}', '!nested/**']), ['a.csv']);
       assert.deepEqual(utils.file.expand({ cwd: dir, dot: true, filter: 'isFile' }, '**/*.csv').sort(), ['.hidden.csv', 'a.csv']);
       assert.deepEqual(utils.file.expand({ cwd: dir, filter: 'isFile' }, 'missing/**'), []);
