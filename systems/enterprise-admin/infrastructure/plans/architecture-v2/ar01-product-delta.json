@@ -75,8 +75,10 @@
   {
     "issue": 181,
     "owner": "CRM / POS",
-    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. POS controller and compatibility facade dispatch to CRM and analytics; their stock reads retain #240. The synthetic store-day driver registers a member, reads their completed purchase and recovers the original checkout. Both Admin and POS customer creation return 409 on the same tenant/phone unique conflict, including overlapping inserts.",
+    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. POS controller and compatibility facade dispatch to CRM and analytics; their stock reads retain #240. The synthetic store-day driver registers a member, reads their completed purchase and recovers the original checkout. Both Admin and POS customer creation return 409 on the same tenant/phone unique conflict, including overlapping inserts. The disposable PostgreSQL owner and built POS browser driver exercise the two-tenant workflow; the recorded browser execution is in infrastructure/verification/general-order-trace/member-pos-execution.json.",
     "files": {
+      "systems/enterprise-admin/backend/scripts/general-order-trace-owned.py": "100644:043122bd6f4a34d63712f884e1d06aa0ba22a821",
+      "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs": "100644:d67488efebf53ca898aff7898bbb8c1a1074d7dc",
       "systems/enterprise-admin/backend/scripts/partial-store-day.ts": "100644:d6418465affb61f645215cbf1126fbde7e008d72",
       "systems/enterprise-admin/backend/src/modules/crm/crm.service.ts": "100644:6957d14a81d2562a434e02b5537187fccaa111d1",
       "systems/enterprise-admin/backend/src/modules/crm/pos-customers.ts": "100644:5e63730e8d772db6508303c12f8ba20ab58fe932",
