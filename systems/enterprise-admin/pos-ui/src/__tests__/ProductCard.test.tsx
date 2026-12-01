@@ -54,6 +54,9 @@ describe('ProductCard', () => {
     rerender(<ProductCard product={{ ...baseProduct, eligibleReleasedQuantity: 1 }} />);
     await user.dblClick(screen.getByRole('button'));
     expect(useCartStore.getState().items[0].quantity).toBe(1);
+    expect(useCartStore.getState().addItem(baseProduct)).toBe(false);
+    expect(useCartStore.getState().addPackage(baseProduct, 2)).toBe(false);
+    expect(useCartStore.getState().items[0].quantity).toBe(1);
   });
 
   it('shows the low-stock quantity when stock is at or below safety stock', () => {

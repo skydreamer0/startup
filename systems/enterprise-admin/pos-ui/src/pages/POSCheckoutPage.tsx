@@ -189,14 +189,17 @@ export default function POSCheckoutPage() {
   function handleAddRecommendation(productId: string) {
     const recommendation = recommendations.find((item) => item.productId === productId);
     if (!recommendation) return;
-    addItem({
+    const added = addItem({
       id: recommendation.productId,
       name: recommendation.name,
       sku: recommendation.sku,
       retailPrice: recommendation.retailPrice,
       stockQuantity: recommendation.stockQuantity,
+      eligibleReleasedQuantity: products.find(product => product.id === productId)?.eligibleReleasedQuantity,
     });
-    showToast({ type: 'success', message: `已加入推薦商品：${recommendation.name}` });
+    showToast(added
+      ? { type: 'success', message: `已加入推薦商品：${recommendation.name}` }
+      : { type: 'warning', message: `未增加數量，請核對購物車與庫存：${recommendation.name}` });
   }
 
   function requirePin(action: CheckoutAction, splitPayments?: PaymentEntry[]) {

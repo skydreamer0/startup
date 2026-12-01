@@ -33,7 +33,7 @@ interface CartState extends EditableDraft {
   setCustomer: (customer: PosCustomerLookup | null) => void;
   heldCarts: HeldCart[];
 
-  addItem: (product: PosProduct) => void;
+  addItem: (product: PosProduct) => boolean;
   addPackage: (product: PosProduct, quantity: number) => boolean;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
@@ -80,23 +80,23 @@ export const useCartStore = create<CartState>((set, get) => {
     : { draftScope: scope }),
   setCustomer: (customer) => mutate({ selectedCustomer: customer, customerId: customer?.id ?? null }),
 
-  addItem: (product) => mutate((state) => {
-    const existing = state.items.find((item) => item.product.id === product.id);
-    if ((existing?.quantity ?? 0) + 1 > draftStockLimit(product, existing?.product)) return state;
+  addItem: (product) => {
+    if (useCheckoutRecoveryStore.getState().pending) return false;
+    const { items } = get();
+    const existing = items.find(item => item.product.id === product.id);
+    if ((existing?.quantity ?? 0) + 1 > draftStockLimit(product, existing?.product)) return false;
     if (existing) {
-      return {
-        items: state.items.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1, product: {
-                ...item.product, stockQuantity: product.stockQuantity,
-                eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? item.product.eligibleReleasedQuantity,
-              } }
-            : item,
-        ),
+      const updatedProduct = {
+        ...existing.product, stockQuantity: product.stockQuantity,
+        eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? existing.product.eligibleReleasedQuantity,
       };
+      set({ items: items.map(item => item === existing
+        ? { ...item, product: updatedProduct, quantity: item.quantity + 1 } : item) });
+    } else {
+      set({ items: [...items, { product, quantity: 1, discountRate: 0 }] });
     }
-    return { items: [...state.items, { product, quantity: 1, discountRate: 0 }] };
-  }),
+    return true;
+  },
 
   addPackage: (product, quantity) => {
     if (useCheckoutRecoveryStore.getState().pending || !Number.isSafeInteger(quantity) || quantity < 1) return false;
