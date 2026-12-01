@@ -10,16 +10,23 @@ export default function StockReconciliationPage() {
     const raw = params.get('page') ?? '1';
     const parsed = /^[1-9]\d*$/.test(raw) ? Number(raw) : 1;
     const page = Number.isSafeInteger(parsed) && parsed <= 1_000_000 ? parsed : 1;
+    const differenceOnly = params.get('differenceOnly') === 'true';
     const { user, hasPermission } = useAuth();
     const permitted = hasPermission('read:products');
     const query = useQuery({
-        queryKey: ['inventory', 'stock-reconciliation', user?.id, page],
-        queryFn: ({ signal }) => getStockReconciliation(page, signal),
+        queryKey: ['inventory', 'stock-reconciliation', user?.id, page, differenceOnly],
+        queryFn: ({ signal }) => getStockReconciliation(page, signal, differenceOnly),
         enabled: permitted,
         retry: false,
     });
     const data = permitted && !isReportAccessDenied(query.error) ? query.data : undefined;
-    const setPage = (next: number) => setParams({ page: String(next) });
+    const setPage = (next: number, filtered = differenceOnly) => {
+        const updated = new URLSearchParams(params);
+        updated.set('page', String(next));
+        if (filtered) updated.set('differenceOnly', 'true');
+        else updated.delete('differenceOnly');
+        setParams(updated);
+    };
     return <div className="admin-page stock-reconciliation-page">
         <header className="page-header"><div><h1 className="page-title">庫存差異對帳（唯讀）</h1>
             <p>商品總量與全部批次實體量比較，不會修正庫存。</p></div></header>
@@ -29,6 +36,10 @@ export default function StockReconciliationPage() {
             <p>保留量與可承諾量尚無資料，不以零代替。數量相符不代表歷史完整或實地盤點通過；歷史未能追溯須人工核對，禁止用假批次補平。</p>
         </section>
         {!permitted ? <p role="alert">存取被拒絕，請確認登入與商品讀取權限。</p> : <>
+            <label className="stock-reconciliation-filter">
+                <input type="checkbox" checked={differenceOnly} onChange={event => setPage(1, event.target.checked)} />
+                只顯示數量有差異的商品
+            </label>
             <ReportReadNotice label="庫存對帳" isError={query.isError} error={query.error}
                 hasData={data !== undefined} isFetching={query.isFetching} onRetry={() => { void query.refetch({ cancelRefetch: false }); }} />
             {query.isPending && <p role="status">庫存對帳載入中…</p>}
@@ -51,7 +62,8 @@ export default function StockReconciliationPage() {
                             </td>
                         </tr>)}</tbody></table>
                 </div>
-                {data.data.length === 0 && <p>{data.total === 0 ? '尚無商品資料。' : '本頁沒有商品，請返回前頁。'}</p>}
+                {data.data.length === 0 && <p>{data.total > 0 ? '本頁沒有商品，請返回前頁。'
+                    : differenceOnly ? '沒有數量差異的商品。' : '尚無商品資料。'}</p>}
             </>}
             <nav aria-label="庫存對帳分頁">
                 <button type="button" className="btn btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一頁</button>
