@@ -58,6 +58,11 @@ no API, permission, schema or financial policy. See
 `../pos-ui/e2e/recovery-native/README.md` for the finite write allowlist, source
 controls, native NOT_RUN boundary and subsequent database-removal requirement.
 
+For the partial single-store scenario, run the owned general-order trace with
+`--with-partial-day`. It checks the private receiving draft, two initial batch
+receipts, the sale, command recovery, receipt costs and the refund request
+boundary. See `../infrastructure/verification/general-order-trace/README.md`.
+
 ### Add or change a backend endpoint
 
 1. Read `../infrastructure/api/api_spec.md`.

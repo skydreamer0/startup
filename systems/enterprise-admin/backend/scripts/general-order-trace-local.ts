@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Server } from 'node:http';
 import { PrismaClient } from '@prisma/client';
 import { ownedConnection } from './general-order-trace-guards';
+import { runPartialStoreDay } from './partial-store-day';
 // These assertions inspect real HTTP JSON, not the UI or its parser.
 function tracePayload(response: { data: Record<string, unknown> }) {
   const data = response.data as unknown as {
@@ -61,16 +62,16 @@ async function main() {
     const address = server.address();
     assert.ok(address && typeof address !== 'string' && address.address === '127.0.0.1');
     base = `http://127.0.0.1:${address.port}`;
-    async function http(route: string, status: number, token?: string, body?: object, headers: Record<string, string> = {}) {
-      const response = await fetch(`${base}${route}`, { method: body ? 'POST' : 'GET',
+    async function http(route: string, status: number, token?: string, body?: object, headers: Record<string, string> = {}, method = body ? 'POST' : 'GET') {
+      const response = await fetch(`${base}${route}`, { method,
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
       const text = await response.text();
       const payload: unknown = JSON.parse(text);
-      exchanges.push({ route, method: body ? 'POST' : 'GET', status: response.status,
+      exchanges.push({ route, method, status: response.status,
         sha256: createHash('sha256').update(text).digest('hex'), payload });
       assert.equal(response.status, status, `${route}: ${text}`);
-      return payload as { success: boolean; status?: string; data: Record<string, unknown> };
+      return payload as { success: boolean; status?: string; data: Record<string, unknown>; error?: { code: string } };
     }
     async function check(name: string, work: () => Promise<void>) {
       try { await work(); cases.push({ name, status: 'passed' }); }
@@ -174,6 +175,13 @@ async function main() {
       } finally { await fresh.$disconnect(); }
       save('final-snapshot.json', await snapshot());
     });
+    if (process.env.GENERAL_TRACE_PARTIAL_DAY === '1') {
+      await check('single-store draft, batch receipts, sale and partial refund boundary', async () => {
+        const report = await runPartialStoreDay(db, shift.id, snapshot,
+          (method, route, status, body) => http(prefix + route, status, token(0), body, {}, method));
+        save('partial-store-day.json', { sourceHead: owned.sourceHead, ...report });
+      });
+    }
     save('acceptance.json', { status: 'passed', sourceHead: owned.sourceHead, cases, httpExchanges: exchanges.length,
       fixtures: { tenantIds: tenants.map(t => t.id), productId: product.id, batchId, generalId, posId },
       limits: ['No browser/UI/device acceptance', 'No full business gates', 'No production data or deployment', 'Cleanup is a separate owner-runner receipt'] });
