@@ -1,5 +1,6 @@
 import { test as base, expect, type BrowserContext, type Page, type Route, type TestInfo } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { brandRequest } from '../dialog-acceptance/brand-assets.mjs';
 import { basename, dirname } from 'node:path';
 
 export type ApiHandler = (route: Route, url: URL) => Promise<boolean>;
@@ -81,7 +82,7 @@ export async function intercept(context: BrowserContext, guard: Guard, origin: s
     }
     // No API fall-through and no arbitrary alternate app/service endpoints.
     const asset = url.pathname === '/' || url.pathname === '/login' || url.pathname === '/customer-display'
-      || url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico';
+      || url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico' || brandRequest(url, request.method(), origin);
     if (!asset) { guard.unexpected.push(description); await route.abort('blockedbyclient'); return; }
     await route.continue();
   });

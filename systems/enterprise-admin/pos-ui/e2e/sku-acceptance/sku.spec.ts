@@ -468,3 +468,55 @@ test(names[13], async ({ browser }, info) => {
     await info.attach('context-denial-probes', { body: Buffer.from(JSON.stringify(denied)), contentType: 'application/json' });
   } finally { await context.close(); }
 });
+
+test(names[14], async ({ page: cashierA, context, guard }) => {
+  const first = product('DISPLAY-A');
+  const second = { ...product('DISPLAY-B'), retailPrice: 25 };
+  await setup(cashierA, guard, { initial: [first, second] });
+  const cashierB = await context.newPage();
+  await cashierB.goto(origin);
+  const card = (page: Page, id: string) => page.getByTestId('product-card-' + id);
+  const open = async (page: Page) => {
+    const popup = page.waitForEvent('popup');
+    await page.getByTitle('開啟顧客顯示器').click();
+    const display = await popup;
+    await display.waitForURL(origin + '/customer-display');
+    return display;
+  };
+  const expectCart = async (display: Page, name: string, quantity: number, amount: number) => {
+    await expect(display.getByText(name, { exact: true })).toBeVisible();
+    await expect(display.getByText('×' + quantity, { exact: true })).toBeVisible();
+    await expect(display.getByText('合計', { exact: true }).locator('..').getByText('$' + amount, { exact: true })).toBeVisible();
+  };
+
+  await card(cashierA, first.sku).click();
+  await card(cashierB, second.sku).click();
+  let displayA = await open(cashierA);
+  const displayB = await open(cashierB);
+  await expectCart(displayA, first.name, 1, 100);
+  await expectCart(displayB, second.name, 1, 25);
+  await displayA.close();
+  await card(cashierA, first.sku).click();
+  displayA = await open(cashierA);
+  await expectCart(displayA, first.name, 2, 200);
+  await displayA.reload();
+  await expectCart(displayA, first.name, 2, 200);
+  await displayB.evaluate(() => {
+    window.addEventListener('message', event => {
+      if (event.data?.type === 'customer-display-cart') document.documentElement.dataset.customerCart = JSON.stringify(event.data.cart);
+    });
+  });
+  await card(cashierB, second.sku).click();
+  await expectCart(displayB, second.name, 2, 50);
+  const sent = await displayB.locator('html').getAttribute('data-customer-cart');
+  expect(JSON.parse(sent!)).toEqual({ items: [{ name: second.name, quantity: 2, unitPrice: 25, lineTotal: 50 }],
+    subtotal: 50, discount: 0, total: 50 });
+  await expectCart(displayA, first.name, 2, 200);
+  await cashierA.getByRole('button', { name: '清空購物車 (F5)' }).click();
+  await expectCart(displayA, first.name, 2, 200);
+  await cashierA.getByRole('button', { name: '再按一次確認清空' }).click();
+  await expect(displayA.getByText('等待加入商品', { exact: true })).toBeVisible();
+  await expectCart(displayB, second.name, 2, 50);
+  await cashierB.close();
+  await expect(displayB.getByText('等待加入商品', { exact: true })).toBeVisible();
+});
