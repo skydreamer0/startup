@@ -8,7 +8,7 @@ export const createProductBatchSchema = {
     expiryDate: z.string().datetime({ message: 'expiryDate must be a valid ISO 8601 datetime string' }),
     quantity: z.number().int().positive('quantity must be a positive integer').max(2_147_483_647),
     costPrice: z.number().positive('costPrice must be a positive number'),
-    status: z.nativeEnum(BatchStockStatus).optional(),
+    status: z.enum(BatchStockStatus).optional(),
     reason: z.unknown().optional(),
   }).superRefine((data, ctx) => {
     if (data.status === 'RELEASED' && (typeof data.reason !== 'string' || !data.reason.trim() || data.reason.trim().length > 1000)) {
@@ -38,7 +38,7 @@ export const getProductBatchesSchema = {
 
 const reason = z.string().trim().min(1, '請填寫更正原因').max(1000);
 export const changeBatchStatusSchema = { body: z.object({
-  status: z.nativeEnum(BatchStockStatus), reason,
+  status: z.enum(BatchStockStatus), reason,
 }).strict() };
 export const correctBatchExpirySchema = { body: z.object({
   expiryDate: z.string().datetime(), reason,
