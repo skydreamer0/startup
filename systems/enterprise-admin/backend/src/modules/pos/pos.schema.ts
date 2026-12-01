@@ -55,7 +55,7 @@ export const checkoutCommandQuerySchema = {
 
 export const refundOrderSchema = {
   params: z.object({ orderId: z.string().uuid().transform((id) => id.toLowerCase()) }),
-  body: z.object({ reason: z.string().trim().max(1000).optional() }),
+  body: z.strictObject({ reason: z.string().trim().max(1000).optional() }),
 };
 
 export const createPosCustomerSchema = {

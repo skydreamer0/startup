@@ -18,6 +18,7 @@ import urllib.request
 p = argparse.ArgumentParser()
 p.add_argument('--pg-bin', required=True, type=Path)
 p.add_argument('--output', required=True, type=Path)
+p.add_argument('--with-partial-day', action='store_true', help='also run the partial single-store operations journey')
 args = p.parse_args()
 backend = Path(__file__).resolve().parents[1]
 repo = backend.parents[2]
@@ -73,7 +74,7 @@ try:
         hashes[str((backend / name).relative_to(repo))] = hashlib.sha256((backend / name).read_bytes()).hexdigest()
     save('source-hashes.json', {'head': head, 'tree': tree, 'hashes': hashes})
     save('runtime.json', {'postgres': version, 'node': run(['node', '--version']).stdout.strip(),
-                          'officialSource': 'https://ftp.postgresql.org/pub/source/v15.19/',
+                          'postgresExecutable': str(pg / 'postgres'),
                           'syntheticOnly': True, 'ambientDatabaseUrlUsed': False})
     run([pg / 'initdb', '-D', data, '-U', 'test', '-A', 'trust', '--no-locale', '--encoding=UTF8'], 'initdb.log')
     run([pg / 'pg_ctl', '-D', data, '-l', output / 'postgres.log', '-o',
@@ -123,6 +124,8 @@ try:
     testenv = {**environment, 'NODE_ENV': 'test', 'DATABASE_URL': url,
                'GENERAL_TRACE_DATABASE_URL': url, 'GENERAL_TRACE_OWNERSHIP': str(output / 'ownership.json'),
                'JWT_ACCESS_SECRET': secrets.token_hex(32), 'JWT_REFRESH_SECRET': secrets.token_hex(32)}
+    if args.with_partial_day:
+        testenv['GENERAL_TRACE_PARTIAL_DAY'] = '1'
     run(['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy'], 'migrations.log', env=testenv)
     suite = run(['node', '--import', 'tsx', 'scripts/general-order-trace-local.ts'],
                 'acceptance.log', check=False, timeout=240, env=testenv)
