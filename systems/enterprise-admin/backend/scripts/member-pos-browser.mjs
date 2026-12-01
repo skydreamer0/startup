@@ -39,8 +39,9 @@ async function startApi(exchanges) {
     res.on('finish', () => exchanges.push({ method: req.method, route, status: res.statusCode }));
     return api(req, res, next);
   });
+  const indexHtml = readFileSync(path.join(assets, 'index.html'), 'utf8');
   app.use(express.static(assets));
-  app.get('/{*route}', (_req, res) => res.sendFile(path.join(assets, 'index.html')));
+  app.get('/{*route}', (_req, res) => res.type('html').send(indexHtml));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return server;
