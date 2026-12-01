@@ -197,3 +197,47 @@ or claim separate-connection/native PostgreSQL behavior.
 Local raw logs, JSON results, source hashes, exact commit/tree and independent review
 belong with the checkpoint/publication receipt. Review the exact new head before any
 Draft publication; broader backend CI and business gates remain separate evidence.
+
+## Compare two observations
+
+From `backend/`, capture the same tenant and product on the same running,
+isolated migration copy before and after exercising the existing writers.
+Set `INVENTORY_SHADOW_DATABASE_URL` explicitly to that copy. The reader
+executes the provenance query above inside a PostgreSQL read-only repeatable-read
+transaction. The database name, OID and server start time bind the comparison
+to one database lifetime. Take a fresh opening observation after a database
+restart, restore or copy. Existing output files are protected against overwrite.
+
+```sh
+node scripts/inventory-shadow.mjs capture "$tenant_id" "$product_id" opening.json
+# Exercise the receipt, sale or refund operations on the isolated copy.
+node scripts/inventory-shadow.mjs capture "$tenant_id" "$product_id" later.json
+node scripts/inventory-shadow.mjs compare opening.json later.json
+```
+
+Keep the two local files with the validation run. They contain scoped raw
+identifiers and quantities. File contents are trusted operator evidence.
+The comparator uses the captured IDs to find later facts, including work that
+started before capture and committed later. It applies new positive IN movements
+to their lots, subtracts OUT from the product and linked allocations from each
+lot, and compares the results to the second observation. Arithmetic uses integers.
+Sales and refunds can share an order ID. A refund status alone contributes no
+inventory entry.
+
+- Exit 0, `INTERVAL_MATCH`: the observed product and lot quantities agree with
+  interval evidence. The opening is explicitly unverified. Prior movement gaps
+  remain inspectable in the opening file. A physical count still needs an owner.
+- Exit 2, `DIFFERENCE`: inspect the signed observed-minus-expected differences,
+  negative quantities and the product-minus-batch gap at each observation.
+- Exit 2, `INCOMPLETE`: affected facts changed or disappeared, or the available
+  evidence cannot support the new entries. Check the record IDs and reasons.
+  Expected quantities are withheld for this product.
+- Exit 1: input, scope, database access, timeout or file failure. No result
+  should be taken from a failed capture.
+
+Scope covers net physical units for one product and its lots. A pair of
+snapshots cannot reveal transient writes reversed between observations.
+Reservation, bin, disposition transitions, receipt-cost valuation, and physical
+opening verification require their own facts. The comparator does not post or
+change database state. The existing native provenance suite exercises real
+receipts, a two-lot checkout, and the subsequent monetary refund against it.
