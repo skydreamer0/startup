@@ -1,11 +1,11 @@
 {
   "issue": 181,
   "result": "PASS",
-  "productCommit": "5dc161c221024caaa16eff1602442318cc7d971b",
-  "productTree": "bc285360f935bc92a74811e78da53c28836b6bd5",
+  "productCommit": "3aaaec779e21783230b1448d626298d718da49e3",
+  "productTree": "c0d4fea2137760bbdceaf7a7365f26b7275d34b2",
   "testFileSha256": {
     "systems/enterprise-admin/backend/scripts/general-order-trace-owned.py": "f0e4562d0fb254a0ae52775c871ccf30013a6695aa2871f8a4f7deff81e61258",
-    "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs": "68a88d92745cbc28801aeef6f82d03b0cc3ecc0ffc65a878080be34f95e54689"
+    "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs": "cbad05921d54c3bd967db5490038a0d20a7e8d98a4d033b23dae60f4f4554bb7"
   },
   "runtime": {
     "postgres": "postgres (PostgreSQL) 15.20",
@@ -16,14 +16,14 @@
   },
   "storeResults": [
     {
-      "tenantId": "9bd24f68-63e6-45df-a778-2e9f62d4cbd3",
-      "memberId": "c4680d20-f45e-44f1-884a-3a5b2fd8941c",
-      "orderId": "d71b71f7-65b1-4193-91a0-c1b550b04819",
-      "paymentId": "ead0cbf6-774b-4265-b618-402499bb1e99",
+      "tenantId": "8e171dc6-c5d3-4a34-94ad-860093bc9f38",
+      "memberId": "1a24a0b9-ada9-4edc-9f2a-60cbbb48f1b3",
+      "orderId": "3c23046e-b3d1-4f29-8250-1d29bd9e53e7",
+      "paymentId": "f25b7069-00d3-4bc7-8e19-98c3a2434ab9",
       "paid": "20",
-      "commandId": "cfd144e1-5668-4ab7-9372-54a06ba82ef7",
-      "batchId": "540f2d70-ecec-45b5-9965-eb950cc3ec44",
-      "saleMovementId": "3b1875a0-263b-4c97-a3c8-98eaa3c392f6",
+      "commandId": "585aa1da-2fb0-42eb-a7fe-f0918dbea0c1",
+      "batchId": "1225097d-4598-479a-ad52-c158a72d6811",
+      "saleMovementId": "83846878-948d-4abb-9004-4347c9a5d2b2",
       "stockAfter": 5,
       "recentPurchases": 2,
       "observedCustomerTotals": {
@@ -32,14 +32,14 @@
       }
     },
     {
-      "tenantId": "3cd9eaf1-018c-44b9-a91f-843114687874",
-      "memberId": "848f8c7c-4f6c-4a65-a862-3b4bc2b5cb2c",
-      "orderId": "c71c019a-422b-4dcb-b5d8-9c4cbc48d220",
-      "paymentId": "b3855bd4-a459-4d65-b25a-530832413865",
+      "tenantId": "3eb4654b-3766-4577-8194-0c848eb234ca",
+      "memberId": "7914e364-cf0b-4277-8a75-91626a579eff",
+      "orderId": "89aeb7c8-79d5-4125-8535-3256ba11d873",
+      "paymentId": "10adf043-1e32-4f18-a871-4413e779f48a",
       "paid": "25",
-      "commandId": "59b9f6ce-c4ae-47c4-9135-a672f8d27484",
-      "batchId": "94ae0b76-4beb-48a3-b55a-e63d9ad8ce86",
-      "saleMovementId": "d639cfbb-5957-4c96-8d54-def2ed85e54d",
+      "commandId": "d055164b-4970-492d-904c-e0dbb004125e",
+      "batchId": "db58a844-f01c-4d68-a8e2-a3db3496b752",
+      "saleMovementId": "1ff03412-aed4-4398-8da0-a842a804d7b9",
       "stockAfter": 5,
       "recentPurchases": 2,
       "observedCustomerTotals": {
@@ -49,12 +49,12 @@
     }
   ],
   "httpStatusCounts": {
-    "200": 56,
+    "200": 74,
     "201": 10,
-    "404": 2
+    "404": 4
   },
   "businessTablesUnchangedAcrossReadbackAndReplay": 33,
-  "fullMemberPosReceiptSha256": "84aea40ec1266a465739ff32bc2b7d999aedb2106731dc749eee37efadd9e8b6",
+  "fullMemberPosReceiptSha256": "80d858568480976a008a3db8b1598e7e6029f0e36c49d90ad3d75b2b382bc53f",
   "suite": {
     "exitCode": 0
   },
@@ -63,5 +63,72 @@
     "postgresStopped": true,
     "ownedDirectoryAbsent": true
   },
-  "physicalEquipment": "NOT_RUN"
+  "physicalEquipment": "NOT_RUN",
+  "imageSmoke": {
+    "tag": "3aaaec7",
+    "imageIds": {
+      "backend": "sha256:79eb678e3a3325a3dd2c3755010a785170fadd8437bdeabc80c0e68dc7b360a2",
+      "pos": "sha256:9061698099c7a0fcde213f033ad8ed93dd5c74af18864f8071bb17f73cdc5555",
+      "admin": "sha256:08c65b4f4db434066c437cfee99233e7021fb64c44b9205584800fcf26c54537"
+    },
+    "backend": {
+      "ready": {
+        "status": "ready"
+      },
+      "migrations": 16
+    },
+    "pos": {
+      "entry": 200,
+      "assets": [
+        "/assets/index-FKzPlbMH.js",
+        "/assets/index-lu7ZlMi1.css"
+      ],
+      "historyFallback": true
+    },
+    "admin": {
+      "entry": 200,
+      "assets": [
+        "/assets/index-8wsnoYMl.js",
+        "/assets/query-BWgk2R18.js",
+        "/assets/react-hHtQ3wpX.js",
+        "/assets/charts-dNo8shm9.js",
+        "/assets/index-Ci2gofN8.css"
+      ],
+      "historyFallback": true
+    },
+    "syntheticCleanup": true
+  },
+  "partialStoreDay": {
+    "casesPassed": 9,
+    "httpRequests": 163,
+    "receiptSha256": "cb506cd903472450a73dc7468c9965ec195d663e114aec5a00f42bc9c2e55492",
+    "cleanup": {
+      "ownedDatabaseAbsent": true,
+      "postgresStopped": true,
+      "ownedDirectoryAbsent": true
+    }
+  },
+  "regression": {
+    "apiPostgresDefault": {
+      "passed": 638,
+      "skipped": 130
+    },
+    "admin": {
+      "passed": 521
+    },
+    "pos": {
+      "passed": 675
+    },
+    "boundaryMutations": {
+      "passed": 9
+    },
+    "crmConflictBefore": 500,
+    "crmConflictAfter": 409,
+    "checkoutRestartAndConcurrency": "Included in backend default tests. Opt-in suites run separately in CI."
+  },
+  "limits": [
+    "Both shops use the current tenant boundary. Store identity, terminal master data and physical devices remain separate acceptance.",
+    "POS member purchaseCount and totalSpent remain zero in this fixture. Recent purchases, payments and batch allocations show the committed sale.",
+    "Formal partial receipt, partial refund, physical return and day-end remain with their business owners."
+  ]
 }
