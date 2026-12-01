@@ -75,9 +75,10 @@
   {
     "issue": 181,
     "owner": "CRM / POS",
-    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. POS controller and compatibility facade dispatch to CRM and analytics; their stock reads retain #240. The synthetic store-day driver registers a member, reads their completed purchase and recovers the original checkout.",
+    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. POS controller and compatibility facade dispatch to CRM and analytics; their stock reads retain #240. The synthetic store-day driver registers a member, reads their completed purchase and recovers the original checkout. Both Admin and POS customer creation return 409 on the same tenant/phone unique conflict, including overlapping inserts.",
     "files": {
       "systems/enterprise-admin/backend/scripts/partial-store-day.ts": "100644:d6418465affb61f645215cbf1126fbde7e008d72",
+      "systems/enterprise-admin/backend/src/modules/crm/crm.service.ts": "100644:6957d14a81d2562a434e02b5537187fccaa111d1",
       "systems/enterprise-admin/backend/src/modules/crm/pos-customers.ts": "100644:5e63730e8d772db6508303c12f8ba20ab58fe932",
       "systems/enterprise-admin/backend/src/modules/crm/public.ts": "100644:a2fe45fef97108be718c89c9efc83058dab7c99d",
       "systems/enterprise-admin/backend/src/modules/pos/checkout.service.ts": "100644:4e965f8658988b7386d570cfa1c876775e4bef06",
@@ -91,6 +92,10 @@
       [
         "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
         "should create a new customer and return PosCustomerLookup shape"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "returns a phone conflict when another registration commits while the insert is waiting"
       ]
     ]
   },
