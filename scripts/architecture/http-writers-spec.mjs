@@ -1,7 +1,7 @@
 // Reviewed finite source contract. Changing these pins or semantic facts requires independent review.
 export const SPEC = {
-  "sourceHead": "0063c805da96dfe7492eaacd6e04ce27473ea3da",
-  "sourceTree": "01bff46be3572d2c101693dfa9e99a90f70b20c2",
+  "sourceHead": "d48c98ddb10e063a7be4a318a11ff2860ee8259f",
+  "sourceTree": "4f7c7174be346be7ced9329ae68883e5c712e46c",
   "pins": [
     {
       "path": "systems/enterprise-admin/backend/prisma/schema.prisma",
@@ -109,7 +109,7 @@ export const SPEC = {
     },
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/source-inventory.json",
-      "sha256": "76a741b969062df224dfc939cb7e07405d79da6163e3d78129a8b3fbd74c84be"
+      "sha256": "147750c1744ccc5356899f3f3e26a40b7dec0fddfb11194163293c6c31798bf4"
     }
   ],
   "shared": [
