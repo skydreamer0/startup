@@ -1,4 +1,6 @@
 {
+  "currentFilesSubject": {"head": "80817a48a16f77d73172fb1b30f519f7e7ee2841", "tree": "c9f80860827c44441d19a8fb1e4752600ab74e97"},
+  "frozenInventoryRevision": "6c3da51532b42b12309dcbf54f1e85c8510f74a0",
   "schemaVersion": 1,
   "sourceHead": "67e4c43b52eab02f29c3050c2225ae1b91f558e6",
   "sourceTree": "cc5230b00434655a286e2e5b87e0db3187383580",
@@ -2481,6 +2483,16 @@
         ],
         "runtime": "NOT_RUN"
       }
+    },
+    {
+      "path": "systems/enterprise-admin/backend/scripts/inventory-shadow.mjs",
+      "entry": "capture and compare",
+      "kind": "curated",
+      "owner": "inventory",
+      "destination": [
+        "AR-07"
+      ],
+      "effect": "Read-only transaction on an identified migration copy; capture writes an exclusive local observation file, compare reads two files. Added after the frozen routing map by PR #238."
     }
   ],
   "backgroundRuntime": {
@@ -2828,11 +2840,13 @@
     },
     {
       "path": "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.controller.ts",
-      "sha256": "fb24a2aac6ba1ec07810cf5924941be361d365f2bab2647376744fa7fee83619"
+      "sha256": "9d1b119db328685de0f2faf55ecaebd98d37c894f484f5f4ca89aca6ee60200c",
+      "frozenSha256": "fb24a2aac6ba1ec07810cf5924941be361d365f2bab2647376744fa7fee83619"
     },
     {
       "path": "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.service.ts",
-      "sha256": "00c448f30da10640a8ea50c8ee62d4ac08845271ac04c84df770ba5096b7c968"
+      "sha256": "9bf0636996f5898b6cb6aa16a4ed393e0726a100698eb4dc3eb97cdc0fef4cf3",
+      "frozenSha256": "00c448f30da10640a8ea50c8ee62d4ac08845271ac04c84df770ba5096b7c968"
     },
     {
       "path": "systems/enterprise-admin/backend/src/modules/line/line.controller.ts",
@@ -3037,6 +3051,10 @@
     {
       "path": "systems/enterprise-admin/local-print-agent/src/deli720w/cli.py",
       "sha256": "7385d6399aa3ef9cd04b8732c43e91c62b50a496ba42056fc4b889f2466ce7f1"
+    },
+    {
+      "path": "systems/enterprise-admin/backend/scripts/inventory-shadow.mjs",
+      "sha256": "6b3b21129eb629e0294ba3feddcd1c238310f62462026b88afd8da8fd9ecd688"
     }
   ]
 }

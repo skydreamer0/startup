@@ -1,0 +1,144 @@
+{
+  "frozen": {
+    "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "tree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94"
+  },
+  "subject": {
+    "head": "80817a48a16f77d73172fb1b30f519f7e7ee2841",
+    "tree": "c9f80860827c44441d19a8fb1e4752600ab74e97"
+  },
+  "changes": [
+    {
+      "pullRequest": 237,
+      "commit": "41d0c7ef38c5f3a399f4cc148ca54018e852504c",
+      "owner": "receiving",
+      "destination": "AR-09",
+      "scope": "Unknown first PUT can reload the same draft URL and recover the committed private revision. The existing API owns draft/revision writes.",
+      "tests": [
+        "systems/enterprise-admin/pos-ui/e2e/receiving-browser-native/receiving.spec.ts"
+      ],
+      "paths": [
+        "systems/enterprise-admin/admin-ui/MODULE.md",
+        "systems/enterprise-admin/admin-ui/src/api/receivingDrafts.ts",
+        "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceivingDraftPage.test.tsx",
+        "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceivingDraftPage.tsx",
+        "systems/enterprise-admin/pos-ui/e2e/receiving-browser-native/receiving.spec.ts"
+      ]
+    },
+    {
+      "pullRequest": 238,
+      "commit": "36c1c417cfa3ac9121b36011a570e0c445366f89",
+      "owner": "inventory",
+      "destination": "AR-07",
+      "scope": "The optional shadow capture uses a read-only database transaction and exclusive local observation file; compare reads the two saved files. Neither command changes a balance.",
+      "tests": [
+        "systems/enterprise-admin/backend/scripts/inventory-shadow.test.mjs",
+        "systems/enterprise-admin/backend/src/__tests__/inventory-provenance.integration.test.ts"
+      ],
+      "paths": [
+        ".github/workflows/ci.yml",
+        "systems/enterprise-admin/ROADMAP.md",
+        "systems/enterprise-admin/backend/MODULE.md",
+        "systems/enterprise-admin/backend/scripts/inventory-shadow.mjs",
+        "systems/enterprise-admin/backend/scripts/inventory-shadow.test.mjs",
+        "systems/enterprise-admin/backend/scripts/pos-product-lookup-ci.mjs",
+        "systems/enterprise-admin/backend/src/__tests__/inventory-provenance.integration.test.ts",
+        "systems/enterprise-admin/infrastructure/verification/inventory-provenance/README.md"
+      ]
+    },
+    {
+      "pullRequest": 239,
+      "commit": "b2bb0f514d3a7f115a8fe70845ae0b912c4eb82b",
+      "owner": "inventory",
+      "destination": "AR-07",
+      "scope": "Reconciliation adds a parameterized read-only SQL aggregation for the mismatching-product filter. No balance or movement writer was added.",
+      "tests": [
+        "systems/enterprise-admin/backend/src/__tests__/stock-reconciliation-http.integration.test.ts"
+      ],
+      "paths": [
+        "systems/enterprise-admin/admin-ui/src/api/stock-reconciliation.ts",
+        "systems/enterprise-admin/admin-ui/src/pages/Inventory/StockReconciliationPage.css",
+        "systems/enterprise-admin/admin-ui/src/pages/Inventory/StockReconciliationPage.test.tsx",
+        "systems/enterprise-admin/admin-ui/src/pages/Inventory/StockReconciliationPage.tsx",
+        "systems/enterprise-admin/backend/scripts/products-pagination-ci.mjs",
+        "systems/enterprise-admin/backend/scripts/products-pagination-ci.test.mjs",
+        "systems/enterprise-admin/backend/scripts/stock-reconciliation-browser.mjs",
+        "systems/enterprise-admin/backend/src/__tests__/stock-reconciliation-http.integration.test.ts",
+        "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.controller.ts",
+        "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.service.ts",
+        "systems/enterprise-admin/infrastructure/api/api_spec.md"
+      ]
+    },
+    {
+      "pullRequest": 236,
+      "commit": "c3f1d59d69e0db06ceb9ede9d113772464e697e7",
+      "owner": "receiving",
+      "destination": "AR-09",
+      "scope": "The Admin receipt error focus and glyph measurement changed. It uses the existing receipt flow.",
+      "tests": [
+        "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/fonts.test.mjs"
+      ],
+      "paths": [
+        "systems/enterprise-admin/admin-ui/src/pages/Inventory/BatchListPage.tsx",
+        "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/README.md",
+        "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/font-sources.mjs",
+        "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/fonts.mjs",
+        "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/fonts.test.mjs"
+      ]
+    },
+    {
+      "pullRequest": 241,
+      "commit": "80817a48a16f77d73172fb1b30f519f7e7ee2841",
+      "owner": "sales",
+      "destination": "AR-06",
+      "scope": "Legacy POS pending records remain on the old device. The cashier can display the count and reconciliation instructions. The old normal manual replay workflow and its HTTP dispatch helper were removed.",
+      "tests": [
+        "systems/enterprise-admin/pos-ui/src/__tests__/LegacyCheckoutNotice.test.tsx",
+        "systems/enterprise-admin/pos-ui/src/__tests__/offlineQueue.test.ts"
+      ],
+      "paths": [
+        "systems/enterprise-admin/pos-ui/MODULE.md",
+        "systems/enterprise-admin/pos-ui/src/__tests__/LegacyCheckoutNotice.test.tsx",
+        "systems/enterprise-admin/pos-ui/src/__tests__/offlineQueue.test.ts",
+        "systems/enterprise-admin/pos-ui/src/components/LegacyCheckoutNotice.tsx",
+        "systems/enterprise-admin/pos-ui/src/components/OfflineStatus.tsx",
+        "systems/enterprise-admin/pos-ui/src/index.css",
+        "systems/enterprise-admin/pos-ui/src/pages/POSCheckoutPage.tsx",
+        "systems/enterprise-admin/pos-ui/src/services/offlineQueue.ts",
+        "systems/enterprise-admin/pos-ui/src/services/posOfflineLedger.ts"
+      ]
+    }
+  ],
+  "sourceInputs": {
+    "systems/enterprise-admin/admin-ui/src/api/receivingDrafts.ts": "c25699395b60c4813095b4887958bd013adc552144fbdffd43cbb768d2064a4e",
+    "systems/enterprise-admin/admin-ui/src/api/stock-reconciliation.ts": "f8f6c1e242e948eafa80fead5104966c69f9e9a398e6e3587fc07d075408b9be",
+    "systems/enterprise-admin/admin-ui/src/pages/Inventory/BatchListPage.tsx": "3185ff280b6dc34376857a6bf6107f5d45fb831ff518692f0e068c825c4f89f6",
+    "systems/enterprise-admin/admin-ui/src/pages/Inventory/StockReconciliationPage.css": "fe6e14d53a97c5d7a512520d6b65bdbb97efb85cf60f951c46c491773d1bb718",
+    "systems/enterprise-admin/admin-ui/src/pages/Inventory/StockReconciliationPage.test.tsx": "d827f0a274855e4e1d0619277608faf7519bfbeb955dd35fff29ba8789476178",
+    "systems/enterprise-admin/admin-ui/src/pages/Inventory/StockReconciliationPage.tsx": "ca29b17c72ae57e0637f283029f652a2b59a51280f53aee13d7edee2d0ad4914",
+    "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceivingDraftPage.test.tsx": "f533375bfb28c1775e150b2a8edd5aeb5034a10f1d142a69f4631a1040ec42d6",
+    "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceivingDraftPage.tsx": "b9f367647bfed58a558e718ba2c4dd26bb689b494b5f272da298e6522a232fbe",
+    "systems/enterprise-admin/backend/scripts/inventory-shadow.mjs": "6b3b21129eb629e0294ba3feddcd1c238310f62462026b88afd8da8fd9ecd688",
+    "systems/enterprise-admin/backend/scripts/inventory-shadow.test.mjs": "90d32e5ccac429aad3075161f6c2b49fc4632255e39b9847fc5ecb7cda26b252",
+    "systems/enterprise-admin/backend/scripts/pos-product-lookup-ci.mjs": "48100f7341b98aa55834bc06535cab4d6ad3e76a311fb12c074e89142f978447",
+    "systems/enterprise-admin/backend/scripts/products-pagination-ci.mjs": "64834ff7c87f82fc8f4c85678ac30ec54949a23d57d1231df00b55a4515d7833",
+    "systems/enterprise-admin/backend/scripts/products-pagination-ci.test.mjs": "9313fb358a25f468cc04dc10d1042238face547379681bb56b194ca5ef8848eb",
+    "systems/enterprise-admin/backend/scripts/stock-reconciliation-browser.mjs": "2fcb6d749f9e1ba49e1203418bc3484013aa2ef3e07ba2e1b1bda51f549b78f8",
+    "systems/enterprise-admin/backend/src/__tests__/inventory-provenance.integration.test.ts": "a0dd2b03ba9d1d0d6006446f9abf7cb23d3c7413c2196f2e296ae2838df03641",
+    "systems/enterprise-admin/backend/src/__tests__/stock-reconciliation-http.integration.test.ts": "9ffbfc50cac12bba8fe0ae8562c39543f8fba1df639d87e920025ede5bfbe43e",
+    "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.controller.ts": "9d1b119db328685de0f2faf55ecaebd98d37c894f484f5f4ca89aca6ee60200c",
+    "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.service.ts": "9bf0636996f5898b6cb6aa16a4ed393e0726a100698eb4dc3eb97cdc0fef4cf3",
+    "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/font-sources.mjs": "9f88740981da1d2561b03df639a5cf758b4b530d29c5165fa91a762db2ef9d74",
+    "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/fonts.mjs": "b86dac42540e573dbfa48bc62da57e9eb20d43af618fcd901becee4a07cda115",
+    "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/fonts.test.mjs": "4ca3090b79a90fd6c6cc8b91ce3bcf2e6bcfcedd6136ea20feb26f36d2431572",
+    "systems/enterprise-admin/pos-ui/e2e/receiving-browser-native/receiving.spec.ts": "44a4e78cc1fefaf7401f6963654a1b04da9d4b32fa6c5c15352c643de50a4adb",
+    "systems/enterprise-admin/pos-ui/src/__tests__/LegacyCheckoutNotice.test.tsx": "ec5ad218a676d590a0c805ed6a8bed1a7bea9ccebe9018b1d67913808d92f13a",
+    "systems/enterprise-admin/pos-ui/src/__tests__/offlineQueue.test.ts": "d462e801e9eb615da326c861b41232491033c6919293c1c7cace8a62a89b6468",
+    "systems/enterprise-admin/pos-ui/src/components/LegacyCheckoutNotice.tsx": "bcc66a03ac9acec5d0394161e7610abcf2544ccf41abada4a50ace7904d9178a",
+    "systems/enterprise-admin/pos-ui/src/components/OfflineStatus.tsx": "1d59faccf7c3bdde9cf1dac84e88286685715efbfffdbe4317c95944773bd5af",
+    "systems/enterprise-admin/pos-ui/src/index.css": "0d4347048d140999e8e13a6b389b4cc31cd4ef469f0efbd2edcecfde3f4cc2d7",
+    "systems/enterprise-admin/pos-ui/src/pages/POSCheckoutPage.tsx": "a8f520905508f3d29f4947f46a2aec01eb062bc0179ad8817cbeec5a78e7e8f1",
+    "systems/enterprise-admin/pos-ui/src/services/offlineQueue.ts": "797a2fe0dc5042cc924255f5d8dd4fe4939b0fd94760c93350cfb803499b62f6",
+    "systems/enterprise-admin/pos-ui/src/services/posOfflineLedger.ts": null
+  }
+}

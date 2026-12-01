@@ -1,14 +1,6 @@
 # Source, writer and test inventory
 
-Master `671fedf7f2b2f39ecaf4f63210f439861b6bf8ff` /
-tree `6393c2a88d23fae7e39d02f25c2b065688ae7e94`. This inspection is read-only.
-[source-inventory.json](source-inventory.json) records the route statement and
-line number for 120 router endpoints. The two application endpoints, `/health`
-and `/ready`, identify `src/app.ts` as their source file. The same inventory
-lists model owners, test paths, CLI entries and source hashes. `verify-plan --check-source` checks the 122 endpoint set,
-33-model set, runtime-file coverage and 137 fingerprints against the checkout.
-It also compares backend package scripts, the separate Prisma seed hook and
-explicit final-stage Docker startup argv against their source declarations.
+The historical command and route subject is master `671fedf7f2b2f39ecaf4f63210f439861b6bf8ff`, tree `6393c2a88d23fae7e39d02f25c2b065688ae7e94`. The [Phase 1 product delta](phase1-source-delta.json) records the integrated master, each intervening product change, owner and tests. The [source inventory](source-inventory.json) retains the historical 120 router entries and 2 app entries, 33 models, and 96 candidate source sites. Its `currentFilesSubject`, 138 file signatures and 20 CLI entries describe the integrated checkout. Entries changed since the historical subject retain their earlier SHA-256. The new shadow CLI writes exclusive local observations from a read-only transaction. The reconciliation filter adds a read-only SQL query. `verify-plan --check-source` verifies currently mounted routes, models, runtime inputs and CLI declarations.
 
 The #208 Python runner is an opt-in synthetic HTTP/PostgreSQL test entry. Its
 source, test suite and TypeScript configuration are fingerprinted. Its two cases
@@ -130,3 +122,7 @@ Formal receipt, physical returns, bin balances, reservation, immutable refunds,
 source assets, outbox, device jobs and restore are outstanding, not disabled
 features proven by this inspection. A nonexistent route is not a substitute for
 testing later server-side activation guards.
+
+## Migrated database guards and foreign-key effects
+
+Two [PostgreSQL catalog cases](../../verification/architecture-v2/ar00-v1-http-20261201/database-effects-evidence.json) enumerate all nine non-internal triggers installed by the frozen migrations. They guard batch audit, package identity/revisions/identifiers, product base unit and private receiving revision history. The reviewed trigger functions either return the candidate row, check related records, or reject an operation. They add no independent business posting. The five inbound foreign keys on tables physically deleted by mounted normal commands restrict referenced batch removal and shifts with settlements. Deleting a shift referenced by orders clears those orders’ shift link on the frozen database. A future shift history guard belongs to the operations task. User soft deletion has no physical DELETE cascade. These cases verify the catalog; individual trigger behavior belongs to its module acceptance.

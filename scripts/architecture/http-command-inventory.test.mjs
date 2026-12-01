@@ -113,3 +113,25 @@ test('every frozen write/raw source hit has one effect classification and known 
   }
   assert.deepEqual(classified.sort(), inventory.writeAndRawCandidates.map(site => site.path + ':' + site.line).sort());
 });
+
+test('Phase 1 integration inputs match the reviewed product delta and the frozen source remains identifiable', async () => {
+  const [delta, inventory] = await Promise.all([load('phase1-source-delta.json'), load('source-inventory.json')]);
+  assert.deepEqual(delta.frozen, inventory.productSubject);
+  assert.deepEqual(delta.subject, inventory.currentFilesSubject);
+  assert.match(inventory.frozenInventoryRevision, /^[a-f0-9]{40}$/);
+  const affected = new Set();
+  for (const change of delta.changes) {
+    assert.ok(change.owner && change.destination && change.scope && change.tests.length, change.commit);
+    assert.match(change.commit, /^[a-f0-9]{40}$/);
+    for (const path of change.paths) affected.add(path);
+    for (const path of change.tests) assert.ok((await readFile(new URL(path, root))).length, path);
+  }
+  const productInput = path => /^systems\/enterprise-admin\/(backend|pos-ui|admin-ui|packages)\//.test(path) && !path.endsWith('.md');
+  assert.deepEqual([...affected].filter(productInput).sort(), Object.keys(delta.sourceInputs).sort());
+  for (const [path, expected] of Object.entries(delta.sourceInputs)) {
+    assert.ok(!path.split('/').includes('..'));
+    const file = new URL(path, root);
+    if (expected === null) await assert.rejects(readFile(file), { code: 'ENOENT' });
+    else assert.equal(sha256(await readFile(file)), expected, path);
+  }
+});
