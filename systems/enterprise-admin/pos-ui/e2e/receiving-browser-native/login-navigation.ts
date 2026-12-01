@@ -14,7 +14,7 @@ export async function loginToReceiving(page: Page, origin: string, credentials: 
     await page.locator('#login-submit').click();
     // PublicRoute intentionally lands at Dashboard; exercise the normal Admin navigation.
     await page.waitForURL(`${origin}/dashboard`, { timeout: 10_000 });
-    await page.getByRole('link', { name: '人工收貨草稿', exact: true }).click();
+    await page.getByRole('link', { name: '查看我的收貨草稿', exact: true }).click();
   }
   await page.waitForURL(`${origin}/receiving`, { timeout: 10_000 });
 }

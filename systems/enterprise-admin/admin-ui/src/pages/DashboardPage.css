@@ -1,0 +1,15 @@
+.dashboard-task-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+.dashboard-task-links .btn {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+}
+.dashboard-task-links a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
