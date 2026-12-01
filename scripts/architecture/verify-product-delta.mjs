@@ -66,7 +66,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (rest.length || (flag !== undefined && (flag !== '--subject' || !/^[0-9a-f]{40}$/.test(subject)))) {
       throw Error('Usage: node scripts/architecture/verify-product-delta.mjs [--subject FULL_COMMIT_SHA]');
     }
-    const head = git('rev-parse', '--verify', (subject ?? 'HEAD') + '^{commit}').trim();
+    const ledgerHead = git('rev-parse', 'HEAD').trim();
+    const head = git('rev-parse', '--verify', (subject ?? ledgerHead) + '^{commit}').trim();
     git('merge-base', '--is-ancestor', productBase, head);
     const changed = entries(git('diff', '--name-only', '--no-renames', '-z', productBase, head)).filter(isProductSource);
     const files = new Map(entries(git('ls-tree', '-r', '-z', head)).map(row => {
@@ -75,9 +76,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       return [row.slice(separator + 1), mode + ':' + object];
     }));
     const actual = new Map(changed.map(file => [file, files.get(file) ?? null]));
-    const groups = JSON.parse(git('show', `${head}:${plan}`));
+    const groups = JSON.parse(git('show', `${ledgerHead}:${plan}`));
     const counts = verifyDelta(groups, actual, file => git('show', `${head}:${file}`));
-    console.log(JSON.stringify({ result: 'PASS', productBase, head, ...counts, runtimeTests: 'NOT_RUN' }));
+    console.log(JSON.stringify({ result: 'PASS', productBase, head, ledgerHead, ...counts, runtimeTests: 'NOT_RUN' }));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

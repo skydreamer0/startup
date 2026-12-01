@@ -9,7 +9,7 @@ AR-00 software acceptance is recorded in the [reviewed evidence ledger](evidence
 
 ## Reproducing the AR-00 and AR-01 source reviews
 
-Use a Git checkout with full master history, Node 22, and CPython 3.12.x. Supply the full commit SHA for the AR-01 delivery under review.
+Check out the AR-01 delivery containing the reviewed delta and use full master history, Node 22, and CPython 3.12.x. Supply the full commit SHA for its product and verification drivers. The product snapshot preceding publication of the final delta is `3aaaec779e21783230b1448d626298d718da49e3`.
 
 ```sh
 bash scripts/architecture/verify-ar00-frozen.sh "$ar01_commit"
@@ -19,7 +19,7 @@ node --test scripts/architecture/product-delta.test.mjs
 
 The first command reconstructs the exact reviewed #205 publication (PR head `1cd5282`, tree `be5f844`) from the product snapshot `21be453` and the master squash patch. It verifies the tree before running the original planner, HTTP, seed, print and mutation checks. Supplying an AR-01 commit also exercises the original source verifier against that commit’s backend. The output records the expected mismatches.
 
-The second command compares the committed deployment sources with `21be453`. Its [AR-01 delta](ar01-product-delta.json) identifies each changed file by mode and Git blob, names its owner, records its effect, and references named tests. It covers both SPAs, backend code and drivers, database migrations, shared packages, installation and deployment inputs, printing and OCR Python. Test directories, UI E2E, Markdown and CI are outside this comparison. The report gives the actual subject SHA and leaves runtime outcomes to that subject’s HTTP, PostgreSQL and browser receipts. These commands serve the frozen AR-01 delivery. Later work runs its own acceptance and the live architecture boundary checks.
+The second command compares the committed deployment sources with `21be453`. Its [AR-01 delta](ar01-product-delta.json) identifies each changed file by mode and Git blob, names its owner, records its effect, and references named tests. It covers both SPAs, backend code and drivers, database migrations, shared packages, installation and deployment inputs, printing and OCR Python. Test directories, UI E2E, Markdown and CI are outside this comparison. The report gives the actual product subject and ledger commit SHAs and leaves runtime outcomes to that subject’s HTTP, PostgreSQL and browser receipts. These commands serve the frozen AR-01 delivery. Later work runs its own acceptance and the live architecture boundary checks.
 
 ## Frozen inputs and ownership (November 7)
 
