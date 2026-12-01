@@ -30,7 +30,7 @@ export const receivingDraftsApi = {
   },
 };
 export function draftPayload(title: string, draft: ReceiptDraft): SavedDraftPayload {
-  return { title, lines: draft.lines.map(line => ({ id: line.id, fields: { ...line.fields }, reviewed: !!line.review })) };
+  return { title: title.trim(), lines: draft.lines.map(line => ({ id: line.id, fields: { ...line.fields }, reviewed: !!line.review })) };
 }
 /** Rebuild only through existing reducers; server revision remains a separate CAS token. */
 export function restoreDraft(saved: SavedReceivingDraft): ReceiptDraft {

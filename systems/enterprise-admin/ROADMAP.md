@@ -5,6 +5,25 @@
 
 ## Current Status
 
+### V1 Phase 1 integration
+
+Work started from master `671fedf7`. [#180](https://github.com/skydreamer0/startup/issues/180)
+owns the inventory of entry points and dependency graph in [#205](https://github.com/skydreamer0/startup/pull/205).
+The schema and posting sequence is #180 → #181 → #182, then #183 → #184 alongside #185.
+#186 needs #182/#184/#185. #187 needs #183/#185/#186. Sales (#188) and formal receiving
+(#189) can then proceed in parallel. Physical returns (#190) need #187/#188, and day-end
+reconciliation (#192) needs the sales facts from #188. Existing-operation pilots and #29
+read-only work can proceed while these entry conditions are open.
+
+For [#29](https://github.com/skydreamer0/startup/issues/29), the
+[opening shadow comparison](infrastructure/verification/inventory-provenance/README.md#compare-two-observations)
+checks one product and each lot over a captured interval on an isolated copy. Physical
+count confirmation, location/disposition entries, cost layers, writer cutover and the
+full 10/8/1/3/refund/return/day-end scenario remain open. The guard for [#175](https://github.com/skydreamer0/startup/pull/175)
+tracks archive compatibility independently of the inventory dependency chain.
+
+The [single-store milestone record](https://github.com/skydreamer0/startup/issues/37#issuecomment-7316885806) tracks the merged PRs, the synthetic day and the remaining finance and physical-return steps.
+
 ### Architecture v2 execution entry (2026-11-07)
 
 The [approved redesign direction in #37](https://github.com/skydreamer0/startup/issues/37#issuecomment-6700557196)
@@ -15,6 +34,7 @@ PR readback before dispatch, rather than adding another completion checklist her
 This is planning/tooling, not completed architecture, new business acceptance or
 store activation. The older dated checkpoint below remains historical evidence.
 
+### Earlier readback
 
 **Readback: 2026-10-25 UTC, master
 [`f8c49a47`](https://github.com/skydreamer0/startup/commit/f8c49a47a5b593bc1eb4caddb63e90bc8eff2b0f).**

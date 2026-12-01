@@ -47,7 +47,10 @@ describe.skipIf(!databaseUrl)('Stock reconciliation through real HTTP and Postgr
             ['quarantine', 'QUARANTINE', 1, '2099-01-01'], ['blocked', 'BLOCKED', 1, '2099-01-01'],
         ] as const) await db.productBatch.create({ data: { tenantId: tenants[0], productId, batchNumber, status, quantity, expiryDate: new Date(expiry), costPrice: 1 } });
         await db.inventoryTransaction.create({ data: { tenantId: tenants[0], productId, type: 'IN', quantity: 9, notes: 'Synthetic legacy receipt without batch' } });
-        for (let i = 0; i < 51; i++) await db.product.create({ data: { tenantId: tenants[0], sku: `RECON-${i}`, name: 'B same name', costPrice: 1, retailPrice: 2 } });
+        for (let i = 0; i < 50; i++) await db.product.create({ data: { tenantId: tenants[0], sku: `RECON-${i}`, name: 'B same name', costPrice: 1, retailPrice: 2 } });
+        const last = await db.product.create({ data: { tenantId: tenants[0], sku: 'RECON-50', name: 'Z surplus batch', costPrice: 1, retailPrice: 2 } });
+        await db.productBatch.create({ data: { tenantId: tenants[0], productId: last.id, batchNumber: 'late', status: 'QUARANTINE',
+            quantity: 3, expiryDate: new Date('2099-01-01'), costPrice: 1 } });
         await db.product.create({ data: { tenantId: tenants[1], sku: 'OTHER', name: 'Other tenant private product', costPrice: 1, retailPrice: 2, stockQuantity: 999 } });
     });
     afterAll(async () => {
@@ -89,6 +92,31 @@ describe.skipIf(!databaseUrl)('Stock reconciliation through real HTTP and Postgr
         expect(b.body.data.data[0]).toMatchObject({ sku: 'OTHER', stockQuantity: 999, physicalBatchQuantity: 0, batchCount: 0 });
         expect(JSON.stringify(a.body)).not.toContain('Other tenant private product');
         expect(JSON.stringify(b.body)).not.toContain('RECON-LEGACY');
+    });
+    it('filters signed quantity differences across the tenant before pagination and preserves the filtered total beyond the last page', async () => {
+        const before = await snapshot();
+        const path = '/inventory/stock-reconciliation';
+        const read = (query: string, index = 0) => request(server).get(path + query).set(headers(index));
+        const first = await read('?page=1&differenceOnly=false');
+        expect(first.status).toBe(200);
+        expect(first.body.data.total).toBe(52);
+        expect(first.body.data.data.map((row: { sku: string }) => row.sku)).not.toContain('RECON-50');
+        const filtered = await read('?differenceOnly=true');
+        expect(filtered.status).toBe(200);
+        expect(filtered.body.data).toMatchObject({ total: 2, page: 1, data: [
+            { sku: 'RECON-LEGACY', difference: 5 },
+            { sku: 'RECON-50', difference: -3 },
+        ] });
+        const beyond = await read('?differenceOnly=true&page=2');
+        expect(beyond.status).toBe(200);
+        expect(beyond.body.data).toMatchObject({ total: 2, page: 2, data: [] });
+        const other = await read('?differenceOnly=true', 1);
+        expect(other.status).toBe(200);
+        expect(other.body.data).toMatchObject({ total: 1, data: [{ sku: 'OTHER', difference: 999 }] });
+        for (const invalid of ['?differenceOnly=1', '?differenceOnly=', '?differenceOnly=true&differenceOnly=false']) {
+            expect((await read(invalid)).status).toBe(400);
+        }
+        expect(await snapshot()).toEqual(before);
     });
     it('rejects unauthenticated and unauthorized readers without writes', async () => {
         const before = await snapshot(); const path = '/inventory/stock-reconciliation';
