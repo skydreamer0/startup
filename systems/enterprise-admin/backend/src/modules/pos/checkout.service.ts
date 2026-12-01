@@ -1,11 +1,13 @@
+import { getTodayPosOrders, getPosOrderById } from '../orders/public';
+import { getActivePosShift } from '../shifts/public';
+import { listPosStaff } from '../users/public';
+import { getPosCategories, listPosProducts } from '../catalog/public';
 import { prisma } from '../../lib/prisma';
-import type { Prisma } from '@prisma/client';
 import { AppError } from '../../lib/errors';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 import { InventoryPostingService } from '../../lib/inventory-posting';
 import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
 import { createPosCustomer, lookupPosCustomer } from '../crm/public';
-import { findPosProducts } from './catalog-stock';
 import { CheckoutDto } from './pos.schema';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
@@ -128,97 +130,18 @@ export class CheckoutService {
     });
   }
 
-  static async getCategories() {
-    const tenant = tenantPersistence();
-    return prisma.productCategory.findMany({
-      where: tenant.where(),
-      select: { id: true, name: true },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-  }
-
-  static async getProducts(filters: { q?: string; categoryId?: string; inStockOnly?: string }) {
-    const where: Prisma.ProductWhereInput = {
-      ...(filters.q
-        ? {
-            OR: [
-              { name: { contains: filters.q, mode: 'insensitive' } },
-              { sku: { contains: filters.q, mode: 'insensitive' } },
-            ],
-          }
-        : {}),
-      ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
-      ...(filters.inStockOnly === 'true' ? { stockQuantity: { gt: 0 } } : {}),
-    };
-
-    return findPosProducts({
-      where, orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      take: 100,
-    });
-  }
-
-  static async getStaff() {
-    const tenant = tenantPersistence();
-    return prisma.user.findMany({
-      where: tenant.where({ status: 'active', deletedAt: null }),
-      select: { id: true, fullName: true, email: true, employeeCode: true },
-      orderBy: { fullName: 'asc' },
-    });
-  }
-
-  // Existing service callers retain the POS contract while HTTP uses the owning modules directly.
+  // Compatibility for consumers of the original POS service API.
+  static getCategories = getPosCategories;
+  static getProducts = listPosProducts;
+  static getStaff = listPosStaff;
   static lookupCustomer = lookupPosCustomer;
   static createCustomer = createPosCustomer;
   static getRecommendations = getCustomerRecommendations;
   static getHotRecommendations = getHotRecommendations;
   static getReorderForecast = getPosReorderForecast;
-
-  static async getActiveShift() {
-    const tenant = tenantPersistence();
-    return prisma.shift.findFirst({
-      where: tenant.where({ status: 'OPEN' }),
-      include: { staff: { select: { id: true, fullName: true } } },
-      orderBy: { openedAt: 'desc' },
-    });
-  }
-
-  static async getTodayOrders(shiftId?: string, clock: Clock = systemClock) {
-    const tenant = tenantPersistence();
-    const { start, end } = taipeiBusinessDay(clock());
-    return prisma.order.findMany({
-      where: tenant.where({
-        createdAt: { gte: start, lt: end },
-        ...(shiftId ? { shiftId } : {}),
-      }),
-      include: {
-        items: {
-          include: { product: { select: { id: true, name: true, sku: true } } },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
-  }
-
-  static async getOrderById(orderId: string) {
-    const tenant = tenantPersistence();
-    const order = await prisma.order.findFirst({
-      where: tenant.where({ id: orderId }),
-      include: {
-        items: {
-          include: {
-            product: { select: { id: true, name: true, sku: true } },
-            batchAllocations: {
-              where: tenant.where(),
-              include: { batch: { select: { id: true, batchNumber: true, expiryDate: true } } },
-            },
-          },
-        },
-      },
-    });
-    if (!order) throw new AppError(404, 'Order not found');
-    return order;
-  }
+  static getActiveShift = getActivePosShift;
+  static getTodayOrders = getTodayPosOrders;
+  static getOrderById = getPosOrderById;
 
   static async refundOrder(orderId: string, reason?: string) {
     const tenant = tenantPersistence();
