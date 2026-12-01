@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DashboardKPIs } from '../api/dashboard';
 import { ToastContext } from '../components/toastContext';
+import { MemoryRouter } from 'react-router-dom';
 import DashboardPage from '../pages/DashboardPage';
+
+vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: 'supplier-reader' }, hasPermission: () => true }) }));
 
 const api = vi.hoisted(() => ({
     getKPIs: vi.fn(),
@@ -69,7 +72,7 @@ afterEach(() => {
 function mount() {
     act(() => root.render(
         <ToastContext.Provider value={toast}>
-            <QueryClientProvider client={client}><DashboardPage /></QueryClientProvider>
+            <QueryClientProvider client={client}><MemoryRouter><DashboardPage /></MemoryRouter></QueryClientProvider>
         </ToastContext.Provider>,
     ));
 }
@@ -115,7 +118,7 @@ describe('Dashboard supply-chain missing rates with the real QueryClient', () =>
         missing(metric('Avg. Delivery Rate'));
         expect(metric('Avg. Defect Rate').textContent?.trim()).toBe('0%');
         api.getKPIs.mockResolvedValue(kpis(95, undefined));
-        await act(async () => { await client.refetchQueries({ queryKey: ['dashboard', 'kpis'] }); });
+        await act(async () => { await client.refetchQueries({ queryKey: ['dashboard', 'supplier-reader', 0, 'kpis'] }); });
         await settled();
         expect(metric('Avg. Delivery Rate').textContent?.trim()).toBe('95%');
         missing(metric('Avg. Defect Rate'));
@@ -148,12 +151,12 @@ describe('Dashboard supply-chain missing rates with the real QueryClient', () =>
         await settled();
         expect(metric('Avg. Defect Rate').style.color).toBe('rgb(239, 68, 68)');
         api.getKPIs.mockResolvedValue(kpis(null, undefined));
-        await act(async () => { await client.refetchQueries({ queryKey: ['dashboard', 'kpis'] }); });
+        await act(async () => { await client.refetchQueries({ queryKey: ['dashboard', 'supplier-reader', 0, 'kpis'] }); });
         await settled();
         missing(metric('Avg. Delivery Rate'));
         missing(metric('Avg. Defect Rate'));
         api.getKPIs.mockResolvedValue(kpis(0, 0));
-        await act(async () => { await client.refetchQueries({ queryKey: ['dashboard', 'kpis'] }); });
+        await act(async () => { await client.refetchQueries({ queryKey: ['dashboard', 'supplier-reader', 0, 'kpis'] }); });
         await settled();
         expect(metric('Avg. Delivery Rate').textContent?.trim()).toBe('0%');
         expect(metric('Avg. Defect Rate').textContent?.trim()).toBe('0%');

@@ -42,6 +42,14 @@ queries the same ID under the signed-in actor. A failed read offers retry;
 a committed draft reopens with its saved revision. The manual save and GET
 readback compare titles using the server's whitespace normalization.
 
+### Open daily work from the Admin dashboard
+
+`src/pages/DashboardPage.tsx` links product readers to their private receiving list
+and to reconciliation with the server-side quantity difference filter enabled.
+The existing list API counts all owned drafts. It does not classify incomplete
+review for the dashboard. Reporting queries are separate from these links and
+are scoped to the signed-in profile, auth generation and backend capabilities.
+
 ### Maintain reviewed product/package mappings
 
 ProductListPage opens `pages/Inventory/ProductPackagesDialog.tsx` through
