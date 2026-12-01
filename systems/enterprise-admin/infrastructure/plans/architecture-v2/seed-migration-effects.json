@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "verificationSubject": {
     "repository": "skydreamer0/startup",
-    "pullRequest": 204,
-    "head": "68726340a936d14c73605cfd533885c4d8fe34ff",
-    "tree": "b4349522f51283d01d3316d67d35cd44d2cf8f4f"
+    "branch": "master",
+    "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "tree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94"
   },
   "purpose": "Curated source-effects map for seed and packaged migrations. Mechanical source detection is separate and cannot establish domain meaning or runtime acceptance.",
   "scope": {
@@ -58,8 +58,8 @@
   "referenceSources": [
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/source-inventory.json",
-      "gitBlobSha": "82dc48e9e0e701a4f2c4fcf1e55cea7d32de9d79",
-      "sha256": "76a741b969062df224dfc939cb7e07405d79da6163e3d78129a8b3fbd74c84be"
+      "gitBlobSha": "353cc730836a285a696ba8e64479229af2d65fae",
+      "sha256": "147750c1744ccc5356899f3f3e26a40b7dec0fddfb11194163293c6c31798bf4"
     },
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/manifest.json",

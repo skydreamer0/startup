@@ -1,13 +1,20 @@
 # Source, writer and test inventory
 
-Source: #204 `68726340a936d14c73605cfd533885c4d8fe34ff` /
-tree `b4349522f51283d01d3316d67d35cd44d2cf8f4f`. This inspection is read-only.
-[source-inventory.json](source-inventory.json) contains every mounted endpoint
-with its exact route statement/line, all model owners, test paths, CLI entries
-and source hashes. `verify-plan --check-source` checks the 122 endpoint set,
-33-model set, runtime-file coverage and 136 fingerprints against the checkout.
+Master `671fedf7f2b2f39ecaf4f63210f439861b6bf8ff` /
+tree `6393c2a88d23fae7e39d02f25c2b065688ae7e94`. This inspection is read-only.
+[source-inventory.json](source-inventory.json) records the route statement and
+line number for 120 router endpoints. The two application endpoints, `/health`
+and `/ready`, identify `src/app.ts` as their source file. The same inventory
+lists model owners, test paths, CLI entries and source hashes. `verify-plan --check-source` checks the 122 endpoint set,
+33-model set, runtime-file coverage and 137 fingerprints against the checkout.
 It also compares backend package scripts, the separate Prisma seed hook and
 explicit final-stage Docker startup argv against their source declarations.
+
+The #208 Python runner is an opt-in synthetic HTTP/PostgreSQL test entry. Its
+source, test suite and TypeScript configuration are fingerprinted. Its two cases
+cover private draft isolation and concurrent shift close / settlement confirmation.
+The module references identify the owning code and the producer’s named cases.
+Execution evidence stays with each run’s exact source and cleanup receipt.
 
 ## Bounded seed/startup supplement
 

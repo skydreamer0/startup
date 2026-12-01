@@ -55,6 +55,35 @@ test('reviewed test and harness citations exist on the current product', () => {
     assert.ok(fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile(), file);
   }
 });
+test('opt-in pharmacy acceptance is bound to the producer, suite, configuration and module owners', () => {
+  const inventory = readJson(path.join(root, planDir, 'source-inventory.json'));
+  const backend = 'systems/enterprise-admin/backend/';
+  const runner = inventory.cli.find(entry => entry.path === backend + 'scripts/pharmacy-extra-native.py');
+  assert.equal(runner.kind, 'curated');
+  assert.equal(runner.owner, 'evidence');
+  assert.deepEqual(runner.destination, ['AR-08', 'AR-09']);
+  const source = runner.acceptanceSource;
+  assert.equal(source.runtime, 'NOT_RUN');
+  assert.equal(source.suite.path, backend + 'src/__tests__/pharmacy-extra.native.test.ts');
+  assert.equal(source.tsconfig.path, backend + 'tsconfig.pharmacy-extra-native.json');
+  for (const file of [source.suite, source.tsconfig]) {
+    assert.equal(digest(fs.readFileSync(path.join(root, file.path))), file.sha256, file.path);
+    assert.ok(inventory.testAndHarnessFiles.includes(file.path));
+  }
+  assert.ok(inventory.testAndHarnessFiles.includes(runner.path));
+  const tsconfig = readJson(path.join(root, source.tsconfig.path));
+  assert.ok(tsconfig.include.includes(source.suite.path.slice(backend.length)));
+  const suite = fs.readFileSync(path.join(root, source.suite.path), 'utf8');
+  const producer = fs.readFileSync(path.join(root, runner.path), 'utf8');
+  assert.deepEqual(source.cases.map(row => row.title), [...suite.matchAll(/^  it\('([^']+)'/gm)].map(match => match[1]));
+  assert.deepEqual(source.cases.map(row => row.modules), [['receiving-drafts'], ['shifts', 'daily-settlements']]);
+  for (const row of source.cases) {
+    assert.ok(producer.includes(`'${row.title}'`), row.title);
+    for (const name of row.modules) {
+      assert.ok(inventory.modules.find(module => module.module === name).existingTests.includes(source.suite.path), name);
+    }
+  }
+});
 test('source fingerprint drift is rejected',()=>{const m=fresh(),i=readJson(path.join(root,planDir,'source-inventory.json'));i.sourceFiles[0].sha256='0'.repeat(64);assert.match(verifyInventory(i,readJson(path.join(root,planDir,'requirements.json')),m,true).join('\n'),/source drift/);});
 test('CLI refuses unknown and missing options',()=>{for(const args of [['--execute'],['--manifest']]){const r=spawnSync(process.execPath,['scripts/architecture/plan.mjs',...args],{cwd:root,encoding:'utf8'});assert.equal(r.status,1);}});
 test('CLI plan and verification are deterministic read-only',()=>{const file=path.join(root,planDir,'manifest.json'),before=digest(fs.readFileSync(file));for(const script of ['plan.mjs','verify-plan.mjs']){const r=spawnSync(process.execPath,[`scripts/architecture/${script}`],{cwd:root,encoding:'utf8'});assert.equal(r.status,0,r.stderr);JSON.parse(r.stdout);}assert.equal(digest(fs.readFileSync(file)),before);});

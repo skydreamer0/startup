@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "verificationSubject": {
     "repository": "skydreamer0/startup",
-    "pullRequest": 204,
-    "head": "68726340a936d14c73605cfd533885c4d8fe34ff",
-    "tree": "b4349522f51283d01d3316d67d35cd44d2cf8f4f"
+    "branch": "master",
+    "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "tree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94"
   },
   "scope": "Read-only literal seed-call and packaged startup-migration coverage. No application execution or database acceptance.",
   "acceptance": "NOT_RUN",
@@ -383,5 +383,5 @@
       "reviewedSqlSha256": "62b8f47494273707eac8ce05f67d7b62ecb6cfc11f140ad18c1df94639dc9b35"
     }
   ],
-  "reviewedEffectsSha256": "8bd4ddc7a31abf21a052153a502377b9e93bc34d6d47d85a4087b5a26283990a"
+  "reviewedEffectsSha256": "c39f22ca06259b68f083d864b82f1157e04e60355e1407b9a824904e75f51fd3"
 }
