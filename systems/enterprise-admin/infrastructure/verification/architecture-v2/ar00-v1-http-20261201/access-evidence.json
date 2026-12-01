@@ -1,0 +1,46 @@
+{
+  "subject": {
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "backendTree": "a8f5ad6bd22f05d91ea3f97faeab88fdb611ef4b",
+    "suite": "access-commands.integration.test.ts",
+    "suiteSha256": "01280a66d8bae61f4100654158f48dca16d971fcac5a5253775244c2674ad262",
+    "runnerSha256": "60a0c08ba7318cdb8705212c52642a4458255fccba139fc249415008f8860474",
+    "packageLockSha256": "7e2ef716731bfa001112eae2fee7a61b182f1ba0d16503836138238c61b85f88",
+    "prismaSchemaSha256": "4ee60fd190bdba17170d3516cf816548cdf64023696ac1ba5f0e011f7a5c09ae",
+    "postgres": "postgres (PostgreSQL) 15.20",
+    "node": "v22.23.4"
+  },
+  "result": {
+    "status": "PASS",
+    "cases": [
+      "AR-00 native administrative access commands PUT /users/:id updates a tenant employee, replaces their role links and records the actor",
+      "AR-00 native administrative access commands DELETE /users/:id soft-deletes the tenant employee and records an audit event",
+      "AR-00 native administrative access commands POST /roles creates a tenant role with the requested permission links",
+      "AR-00 native administrative access commands PUT /roles/:id/permissions replaces the tenant role’s permission set"
+    ],
+    "suiteSha256": "01280a66d8bae61f4100654158f48dca16d971fcac5a5253775244c2674ad262",
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff"
+  },
+  "runs": [
+    {
+      "databaseSystemId": "7714365052061852215",
+      "initialPublicTables": 0,
+      "cleanup": {
+        "ownedDatabaseAbsent": true,
+        "postgresStopped": true,
+        "ownedDirectoryAbsent": true
+      },
+      "vitestReportSha256": "a3c1a2dd06de6b4f515023a468493671872ad67306cca86697d36ecdce6f5f97"
+    },
+    {
+      "databaseSystemId": "7714365437004180853",
+      "initialPublicTables": 0,
+      "cleanup": {
+        "ownedDatabaseAbsent": true,
+        "postgresStopped": true,
+        "ownedDirectoryAbsent": true
+      },
+      "vitestReportSha256": "e4a0ff8557307d24d2a0c4322ccab402977a591a5857b88307984d8062c209d9"
+    }
+  ]
+}

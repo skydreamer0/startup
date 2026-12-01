@@ -22,6 +22,18 @@ count confirmation, location/disposition entries, cost layers, writer cutover an
 full 10/8/1/3/refund/return/day-end scenario remain open. The guard for [#175](https://github.com/skydreamer0/startup/pull/175)
 tracks archive compatibility independently of the inventory dependency chain.
 
+The [single-store milestone record](https://github.com/skydreamer0/startup/issues/37#issuecomment-7316885806) tracks the merged PRs, the synthetic day and the remaining finance and physical-return steps.
+
+### Architecture v2 execution entry (2026-11-07)
+
+The [approved redesign direction in #37](https://github.com/skydreamer0/startup/issues/37#issuecomment-6700557196)
+now has a versioned [AR-00 execution baseline](infrastructure/plans/architecture-v2/README.md):
+source/writer inventory, original requirement mapping, decisions, task dependencies,
+exclusive ownership and machine-readable evidence. Use that baseline and its live
+PR readback before dispatch, rather than adding another completion checklist here.
+This is planning/tooling, not completed architecture, new business acceptance or
+store activation. The older dated checkpoint below remains historical evidence.
+
 ### Earlier readback
 
 **Readback: 2026-10-25 UTC, master

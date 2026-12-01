@@ -1,0 +1,35 @@
+{
+  "subject": {
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "backendTree": "a8f5ad6bd22f05d91ea3f97faeab88fdb611ef4b",
+    "suite": "database-effects.integration.test.ts",
+    "suiteSha256": "1caf178503b977a1e5171f69efceb9198ef673e0d0904cd1dbf0da73e5dc7fb3",
+    "runnerSha256": "60a0c08ba7318cdb8705212c52642a4458255fccba139fc249415008f8860474",
+    "packageLockSha256": "7e2ef716731bfa001112eae2fee7a61b182f1ba0d16503836138238c61b85f88",
+    "prismaSchemaSha256": "4ee60fd190bdba17170d3516cf816548cdf64023696ac1ba5f0e011f7a5c09ae",
+    "postgres": "postgres (PostgreSQL) 15.20",
+    "node": "v22.23.4"
+  },
+  "result": {
+    "status": "PASS",
+    "cases": [
+      "AR-00 migrated database effects for normal HTTP writers installs exactly the package, batch audit and receiving history trigger guards",
+      "AR-00 migrated database effects for normal HTTP writers accounts for inbound foreign keys of every table physically deleted by a normal HTTP command"
+    ],
+    "suiteSha256": "1caf178503b977a1e5171f69efceb9198ef673e0d0904cd1dbf0da73e5dc7fb3",
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff"
+  },
+  "runs": [
+    {
+      "initialPublicTables": 0,
+      "databaseSystemId": "7714367727149497817",
+      "cleanup": {
+        "ownedDatabaseAbsent": true,
+        "postgresStopped": true,
+        "ownedDirectoryAbsent": true
+      },
+      "vitestReportSha256": "0c49f6742e3a4099e9446b4b1c4769b8ea226fefe2d1c6543fcbe572e3f057e6"
+    }
+  ],
+  "scope": "Installed catalog and migration definitions for nine enabled non-internal triggers and five inbound FK edges of the physically deleted command-target tables. Orders reference a deleted shift with SET NULL; settlements restrict shift deletion. No fault-injection, real-store database or execution of every guard condition."
+}

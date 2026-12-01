@@ -1,0 +1,764 @@
+{
+  "source": {
+    "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "tree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94"
+  },
+  "scope": "All 96 candidate line hits in source-inventory.json, with selected nested effects identified in reviewed Prisma calls. Route keys omit the common /api/v1/admin prefix.",
+  "groups": [
+    {
+      "file": "systems/enterprise-admin/backend/src/lib/inventory-posting.ts",
+      "lines": [
+        40,
+        47,
+        52
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /product-batches/"
+      ],
+      "effect": "Claims physical quantity, creates the lot and its inbound InventoryTransaction in the caller transaction."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/lib/inventory-posting.ts",
+      "lines": [
+        79,
+        104,
+        107
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /pos/checkout",
+        "POST /orders/"
+      ],
+      "effect": "Decrements eligible lots and writes outbound InventoryTransaction and SaleBatchAllocation; both order writers call this path."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/lib/sale-stock.ts",
+      "lines": [
+        37
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /pos/checkout",
+        "POST /orders/"
+      ],
+      "effect": "Conditional physical Product quantity decrement under the same order transaction."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/lib/product-import-preview.ts",
+      "lines": [
+        16
+      ],
+      "kind": "digest",
+      "routes": [
+        "POST /excel/import/products/preview",
+        "POST /excel/import/products/confirm"
+      ],
+      "effect": "HMAC for the preview identity; no database mutation."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/lib/readiness.ts",
+      "lines": [
+        8,
+        20,
+        26,
+        49
+      ],
+      "kind": "read-or-type",
+      "routes": [
+        "GET /ready"
+      ],
+      "effect": "Type declaration, connection/migration SELECTs and SET TRANSACTION READ ONLY."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/accounting/accounting.service.ts",
+      "lines": [
+        159,
+        173
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /accounting/sync/orders/:orderId",
+        "POST /accounting/sync/expenses/:expenseId"
+      ],
+      "effect": "Successful and failed provider attempts create AccountingSyncLog."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/analytics/product-analytics.service.ts",
+      "lines": [
+        16,
+        243,
+        256
+      ],
+      "kind": "read-or-type",
+      "routes": [
+        "GET /analytics/supplier-ranking"
+      ],
+      "effect": "Documentation and supplier-ranking SELECT with GROUP BY; no stock or supplier mutation."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/auth/auth.controller.ts",
+      "lines": [
+        19
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /auth/login"
+      ],
+      "effect": "Creates login AuditLog."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/auth/auth.controller.ts",
+      "lines": [
+        77
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /auth/logout"
+      ],
+      "effect": "Creates logout AuditLog."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/auth/auth.service.ts",
+      "lines": [
+        22,
+        30
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /auth/login"
+      ],
+      "effect": "Tracks failed login attempts and success/reset on User."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/crm/crm.service.ts",
+      "lines": [
+        78
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /crm/customers",
+        "POST /pos/customers"
+      ],
+      "effect": "Creates Customer from CRM or the POS customer entry."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/crm/crm.service.ts",
+      "lines": [
+        89
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PUT /crm/customers/:id"
+      ],
+      "effect": "Updates customer metadata."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/crm/crm.service.ts",
+      "lines": [
+        98,
+        105
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /crm/customers/:id/interactions"
+      ],
+      "effect": "Creates Interaction and updates Customer.lastInteractionDate in the same transaction."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/daily-settlements/daily-settlements.controller.ts",
+      "lines": [
+        40
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "POST /daily-settlements/"
+      ],
+      "effect": "Dispatch to settlement creation."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/daily-settlements/daily-settlements.service.ts",
+      "lines": [
+        119
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /daily-settlements/"
+      ],
+      "effect": "Creates a DailySettlement draft."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/daily-settlements/daily-settlements.service.ts",
+      "lines": [
+        153
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /daily-settlements/:id/confirm"
+      ],
+      "effect": "Confirms the selected draft conditionally."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/excel/excel.service.ts",
+      "lines": [
+        51
+      ],
+      "kind": "digest",
+      "routes": [
+        "POST /excel/import/products/preview",
+        "POST /excel/import/products/confirm"
+      ],
+      "effect": "Hashes normalized workbook rows."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/excel/excel.service.ts",
+      "lines": [
+        434
+      ],
+      "kind": "digest",
+      "routes": [
+        "POST /excel/import/products/preview"
+      ],
+      "effect": "Hashes the input for a signed preview."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/excel/excel.service.ts",
+      "lines": [
+        441
+      ],
+      "kind": "digest",
+      "routes": [
+        "POST /excel/import/products/confirm"
+      ],
+      "effect": "Compares the supplied workbook hash."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/excel/excel.service.ts",
+      "lines": [
+        465,
+        487
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /excel/import/products/confirm"
+      ],
+      "effect": "Updates matched Product metadata or creates a new zero-quantity Product."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/expenses/expenses.service.ts",
+      "lines": [
+        45
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /expenses/"
+      ],
+      "effect": "Direct Expense create."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/expenses/expenses.service.ts",
+      "lines": [
+        66
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PUT /expenses/:id"
+      ],
+      "effect": "Direct Expense update."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/expenses/expenses.service.ts",
+      "lines": [
+        79
+      ],
+      "kind": "persistence",
+      "routes": [
+        "DELETE /expenses/:id"
+      ],
+      "effect": "Direct Expense delete."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/expenses/expenses.routes.ts",
+      "lines": [
+        15
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "DELETE /expenses/:id"
+      ],
+      "effect": "Registers the Express DELETE handler."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/csv.controller.ts",
+      "lines": [
+        49
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /inventory/products/import/csv"
+      ],
+      "effect": "Creates previously unseen Product SKUs at zero opening quantity."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts",
+      "lines": [
+        32
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /inventory/suppliers"
+      ],
+      "effect": "Supplier create; supplier forms fail validation before reaching these sites on the baseline."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts",
+      "lines": [
+        44
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PUT /inventory/suppliers/:id"
+      ],
+      "effect": "Supplier update; supplier forms fail validation before reaching these sites on the baseline."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts",
+      "lines": [
+        108
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /inventory/products"
+      ],
+      "effect": "Product create at zero quantity."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts",
+      "lines": [
+        129
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PUT /inventory/products/:id"
+      ],
+      "effect": "Product metadata update."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/product-packages.service.ts",
+      "lines": [
+        45,
+        80
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /inventory/products/:productId/packages",
+        "POST /inventory/products/:productId/packages/:packageId/revisions"
+      ],
+      "effect": "Declares/locks Product stock unit, creates package revision and nested ProductPackageIdentifiers. Quantities stay unchanged."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/product-packages.service.ts",
+      "lines": [
+        54,
+        71
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /inventory/products/:productId/packages/:packageId/revisions"
+      ],
+      "effect": "Claims current package revision and retires prior live revisions."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/product-packages.service.ts",
+      "lines": [
+        76
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /inventory/products/:productId/packages"
+      ],
+      "effect": "Creates ProductPackage identity."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/inventory/product-packages.service.ts",
+      "lines": [
+        100,
+        105
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /inventory/products/:productId/packages/:packageId/retire"
+      ],
+      "effect": "Locks the package and retires the current revision."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/line/line.service.ts",
+      "lines": [
+        135
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /line/broadcast"
+      ],
+      "effect": "Creates MessageBroadcast status following provider delivery path."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/orders/order.service.ts",
+      "lines": [
+        50,
+        68,
+        79
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /orders/"
+      ],
+      "effect": "Creates pending Order with nested OrderItems, updates Customer purchase facts and creates Interaction."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/orders/order.service.ts",
+      "lines": [
+        128
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PATCH /orders/:id/status"
+      ],
+      "effect": "Updates order status without reversing physical stock."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/pos/checkout-command.service.ts",
+      "lines": [
+        27
+      ],
+      "kind": "digest",
+      "routes": [
+        "POST /pos/checkout"
+      ],
+      "effect": "Deterministic checkout business payload hash."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/pos/checkout-command.service.ts",
+      "lines": [
+        64,
+        78
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /pos/checkout"
+      ],
+      "effect": "Claims command record and conditionally completes it."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/pos/checkout.service.ts",
+      "lines": [
+        103
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /pos/checkout"
+      ],
+      "effect": "Creates Order and nested OrderItems and OrderPayments."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/pos/checkout.service.ts",
+      "lines": [
+        461
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /pos/orders/:orderId/refund"
+      ],
+      "effect": "Conditional Order refund-status change. No physical inventory write."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/pos/order-number.ts",
+      "lines": [
+        17,
+        18
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /pos/checkout"
+      ],
+      "effect": "Creates or increments the business-date OrderNumberCounter."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/product-batches/batch-audit.service.ts",
+      "lines": [
+        39,
+        70,
+        73
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /product-batches/:id/status",
+        "POST /product-batches/:id/expiry-corrections",
+        "POST /product-batches/:id/cost-corrections"
+      ],
+      "effect": "Locks the scoped lot FOR UPDATE, updates its fields and creates ProductBatchChange."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/product-batches/product-batches.controller.ts",
+      "lines": [
+        33
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "POST /product-batches/"
+      ],
+      "effect": "ProductBatchService call; ordinary PATCH rejects controlled fields."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/product-batches/product-batches.controller.ts",
+      "lines": [
+        42
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "PATCH /product-batches/:id"
+      ],
+      "effect": "ProductBatchService call; ordinary PATCH rejects controlled fields."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/product-batches/product-batches.controller.ts",
+      "lines": [
+        71
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "DELETE /product-batches/:id"
+      ],
+      "effect": "ProductBatchService call; ordinary PATCH rejects controlled fields."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/product-batches/product-batches.routes.ts",
+      "lines": [
+        40
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "DELETE /product-batches/:id"
+      ],
+      "effect": "Registers Express DELETE for unreferenced lots."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/product-batches/product-batches.service.ts",
+      "lines": [
+        88
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /product-batches/"
+      ],
+      "effect": "Creates ProductBatchChange for released receipt."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/product-batches/product-batches.service.ts",
+      "lines": [
+        121
+      ],
+      "kind": "persistence",
+      "routes": [
+        "DELETE /product-batches/:id"
+      ],
+      "effect": "Deletes only a zero, unreferenced lot."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/receiving-drafts/receiving-drafts.service.ts",
+      "lines": [
+        54,
+        56,
+        62
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PUT /receiving-drafts/:id"
+      ],
+      "effect": "Creates or conditionally updates the owning draft; appends ReceivingDraftRevision."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/roles/roles.controller.ts",
+      "lines": [
+        25
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "POST /roles/"
+      ],
+      "effect": "Dispatch to role creation."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/roles/roles.service.ts",
+      "lines": [
+        47
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /roles/"
+      ],
+      "effect": "Creates Role and nested RolePermission links."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/roles/roles.service.ts",
+      "lines": [
+        83,
+        84
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PUT /roles/:id/permissions"
+      ],
+      "effect": "Deletes prior RolePermission rows then creates replacements."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/shifts/shifts.controller.ts",
+      "lines": [
+        22
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "POST /shifts/"
+      ],
+      "effect": "Calls shift creation."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/shifts/shifts.controller.ts",
+      "lines": [
+        36
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "DELETE /shifts/:id"
+      ],
+      "effect": "Calls shift deletion."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/shifts/shifts.routes.ts",
+      "lines": [
+        16
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "DELETE /shifts/:id"
+      ],
+      "effect": "Registers Express DELETE."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/shifts/shifts.service.ts",
+      "lines": [
+        60
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /shifts/"
+      ],
+      "effect": "Creates Shift."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/shifts/shifts.service.ts",
+      "lines": [
+        82
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PATCH /shifts/:id/close"
+      ],
+      "effect": "Conditionally closes Shift."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/shifts/shifts.service.ts",
+      "lines": [
+        104
+      ],
+      "kind": "persistence",
+      "routes": [
+        "DELETE /shifts/:id"
+      ],
+      "effect": "Deletes a closed Shift."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/users/users.controller.ts",
+      "lines": [
+        51
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "POST /users/"
+      ],
+      "effect": "Dispatch to the scoped users service."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/users/users.controller.ts",
+      "lines": [
+        70
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "PUT /users/:id"
+      ],
+      "effect": "Dispatch to the scoped users service."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/users/users.controller.ts",
+      "lines": [
+        89
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "DELETE /users/:id"
+      ],
+      "effect": "Dispatch to the scoped users service."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/users/users.routes.ts",
+      "lines": [
+        47
+      ],
+      "kind": "dispatch",
+      "routes": [
+        "DELETE /users/:id"
+      ],
+      "effect": "Registers Express soft-delete endpoint."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/users/users.service.ts",
+      "lines": [
+        124,
+        130,
+        139
+      ],
+      "kind": "persistence",
+      "routes": [
+        "POST /users/"
+      ],
+      "effect": "Creates User and UserRole memberships plus AuditLog."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/users/users.service.ts",
+      "lines": [
+        162,
+        174,
+        175,
+        181
+      ],
+      "kind": "persistence",
+      "routes": [
+        "PUT /users/:id"
+      ],
+      "effect": "Updates User, deletes/replaces UserRole links and creates AuditLog."
+    },
+    {
+      "file": "systems/enterprise-admin/backend/src/modules/users/users.service.ts",
+      "lines": [
+        203,
+        209
+      ],
+      "kind": "persistence",
+      "routes": [
+        "DELETE /users/:id"
+      ],
+      "effect": "Soft-deletes User and creates AuditLog."
+    }
+  ]
+}

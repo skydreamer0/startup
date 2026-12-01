@@ -1,0 +1,179 @@
+{
+  "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+  "sourceTree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94",
+  "database": "ar00_68cac5529409858e",
+  "container": "pharmacy-ar00-68cac5529409858e",
+  "checks": [
+    [
+      "install",
+      0
+    ],
+    [
+      "generate",
+      0
+    ],
+    [
+      "migrate",
+      0
+    ],
+    [
+      "seed",
+      0
+    ],
+    [
+      "http",
+      0
+    ]
+  ],
+  "id": "53f05bd33e0e80baf4ecb4db6c8b53bf555ed0a5daa3baaaaeb82dd106a324ce",
+  "emptyBeforeMigrate": true,
+  "tests": [
+    [
+      "Auth API (Integration) POST /api/v1/admin/auth/login should login with valid credentials",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) POST /api/v1/admin/auth/login should reject invalid password",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) POST /api/v1/admin/auth/login should reject non-existent email",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) POST /api/v1/admin/auth/login should reject invalid email format (Zod validation)",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) POST /api/v1/admin/auth/refresh should issue a new access token",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) POST /api/v1/admin/auth/refresh should reject invalid refresh token",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) GET /api/v1/admin/auth/me should return user profile with permissions",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) GET /api/v1/admin/auth/me should reject request without token",
+      "passed"
+    ],
+    [
+      "Auth API (Integration) POST /api/v1/admin/auth/logout should logout successfully",
+      "passed"
+    ],
+    [
+      "Users API (Integration) GET /api/v1/admin/users should return paginated user list",
+      "passed"
+    ],
+    [
+      "Users API (Integration) GET /api/v1/admin/users should reject without auth",
+      "passed"
+    ],
+    [
+      "Users API (Integration) POST /api/v1/admin/users (Create) should create a new user",
+      "passed"
+    ],
+    [
+      "Users API (Integration) POST /api/v1/admin/users (Create) should reject duplicate email",
+      "passed"
+    ],
+    [
+      "Roles API (Integration) GET /api/v1/admin/roles should return roles with permissions",
+      "passed"
+    ],
+    [
+      "POS Customers API (Integration) POST /api/v1/admin/pos/customers should create a new customer and return PosCustomerLookup shape",
+      "passed"
+    ],
+    [
+      "POS Customers API (Integration) POST /api/v1/admin/pos/customers should reject duplicate phone with 409",
+      "passed"
+    ],
+    [
+      "POS Customers API (Integration) POST /api/v1/admin/pos/customers should reject missing phone with 400 (Zod validation)",
+      "passed"
+    ],
+    [
+      "POS Customers API (Integration) POST /api/v1/admin/pos/customers should reject request without auth token with 401",
+      "passed"
+    ],
+    [
+      "404 Handler should return 404 for unknown routes",
+      "passed"
+    ],
+    [
+      "split-payment readers (mocked persistence) daily settlement reads the stored 60 cash + 40 card rather than the primary method",
+      "passed"
+    ],
+    [
+      "shift report reads the same stored split and expected cash intake",
+      "passed"
+    ],
+    [
+      "daily keeps its original paid cohort and non-completed classification",
+      "passed"
+    ],
+    [
+      "shift preserves its existing refund arithmetic without treating it as accepted policy",
+      "passed"
+    ],
+    [
+      "daily groups TRANSFER and unknown methods into its unchanged other bucket",
+      "passed"
+    ],
+    [
+      "daily combines stored TRANSFER0.1 and OTHER0.2 before the numeric API boundary",
+      "passed"
+    ],
+    [
+      "daily adds separate persisted 0.1 and 0.2 order totals to numeric 0.3",
+      "passed"
+    ],
+    [
+      "shift adds completed order totals precisely while leaving its refund and net formulas intact",
+      "passed"
+    ],
+    [
+      "empty daily and shift cohorts retain numeric zero totals and counts",
+      "passed"
+    ],
+    [
+      "characterizes the same refunded split order disagreement without approving either financial policy",
+      "passed"
+    ]
+  ],
+  "reportSha256": "bd3014395119ecc4a60ec027c14dacc6093c8297c68273e6decb9c08774919b8",
+  "removed": true,
+  "environment": "Node 22.23.4, npm 11.21.0, PostgreSQL 15 Alpine, one unique loopback port and Docker tmpfs. Used a git archive of the product subject and the canonical backend lock. No store database or external integration credentials.",
+  "verification": [
+    {
+      "command": "npm ci --ignore-scripts --no-audit --no-fund → prisma generate → prisma migrate deploy → tsx prisma/seed.ts",
+      "result": "PASS",
+      "scope": "Disposable synthetic database only"
+    },
+    {
+      "command": "vitest run src/__tests__/api.integration.test.ts src/__tests__/split-payment-totals.test.ts",
+      "result": "PASS",
+      "suites": [
+        {
+          "source": "src/__tests__/api.integration.test.ts",
+          "passed": 19,
+          "layer": "Express HTTP and real PostgreSQL"
+        },
+        {
+          "source": "src/__tests__/split-payment-totals.test.ts",
+          "passed": 10,
+          "layer": "Service unit with modeled Prisma results"
+        }
+      ]
+    }
+  ],
+  "notRun": [
+    "Runtime assertions for every other mapped HTTP writer",
+    "External provider delivery",
+    "Device or store activation"
+  ]
+}

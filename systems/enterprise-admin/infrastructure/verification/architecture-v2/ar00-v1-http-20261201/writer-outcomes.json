@@ -1,0 +1,80 @@
+{
+  "source": {
+    "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "tree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94"
+  },
+  "entries": [
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/inventory/suppliers",
+      "testSource": {
+        "head": "5a6f5f65a280d14ec1fa4fc234a4d531e1011244",
+        "file": "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "case": "creates a supplier from the flat Admin form and persists its tenant and both percentages"
+      },
+      "baseline": {
+        "status": "FAIL",
+        "actualHttpStatus": 400,
+        "expectedHttpStatus": 201,
+        "reportSha256": "1be93da838bd810730e6b2e362f8b879854504fd18fbd6a87b7084f88c09a2b2",
+        "ownedDatabaseRemoved": true
+      },
+      "followUp": {
+        "pullRequest": "https://github.com/skydreamer0/startup/pull/242",
+        "head": "5a6f5f65a280d14ec1fa4fc234a4d531e1011244",
+        "status": "PASS",
+        "actualHttpStatus": 201,
+        "reportSha256": "498315fff7d046013ddf02a239887f319d04839511a0b408d18c8f452f3259d7",
+        "ownedDatabaseRemoved": true
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/inventory/suppliers/:id",
+      "testSource": {
+        "head": "5a6f5f65a280d14ec1fa4fc234a4d531e1011244",
+        "file": "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "case": "edits an existing supplier, preserves zero and scopes validation and writes to its tenant"
+      },
+      "baseline": {
+        "status": "FAIL",
+        "actualHttpStatus": 400,
+        "expectedHttpStatus": 200,
+        "reportSha256": "1be93da838bd810730e6b2e362f8b879854504fd18fbd6a87b7084f88c09a2b2",
+        "ownedDatabaseRemoved": true
+      },
+      "followUp": {
+        "pullRequest": "https://github.com/skydreamer0/startup/pull/242",
+        "head": "5a6f5f65a280d14ec1fa4fc234a4d531e1011244",
+        "status": "PASS",
+        "actualHttpStatus": 200,
+        "reportSha256": "498315fff7d046013ddf02a239887f319d04839511a0b408d18c8f452f3259d7",
+        "ownedDatabaseRemoved": true
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/pos/staff-login",
+      "testSource": {
+        "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+        "file": "systems/enterprise-admin/pos-ui/e2e/staff-entry-native/entry.spec.ts",
+        "cases": [
+          "existing employee-code login and read-only POS entry at 1366px",
+          "existing employee-code login and read-only POS entry at 1024px",
+          "existing employee-code login and read-only POS entry at 390px"
+        ]
+      },
+      "baseline": {
+        "status": "PASS",
+        "scope": "Active login, unknown/inactive rejection and read-only POS entry and reload in Chrome with synthetic PG fixtures. Scope changes after token issue and physical badge reader not tested.",
+        "testCount": 3,
+        "unexpected": 0,
+        "skipped": 0,
+        "flaky": 0,
+        "fixtureEmptyBeforeAndAfter": true,
+        "artifact": "https://github.com/skydreamer0/startup/actions/runs/46669489481/artifacts/15502741510",
+        "artifactSha256": "9c2a19ce4853040ff3596986141ac9aacbae61dfe452e4e8c039bb0d6d8c5c3a"
+      }
+    }
+  ]
+}
