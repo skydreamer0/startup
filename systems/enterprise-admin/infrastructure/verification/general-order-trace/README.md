@@ -67,7 +67,8 @@ as the stock unit and performs these operations over the running Express API.
 | --- | --- |
 | Save and reopen the staff member’s receiving draft | Two lines total 10 ordered and 8 arrived. Saving the draft leaves stock at zero. |
 | Create two initial batch receipts | Seven eligible released at 8.25 each and one quarantined at 9.50. Physical stock is 8. Both IN movements carry the original receipt cost and lot. |
-| Sell three at 20 each | One 60 cash payment, one OUT movement and a three-unit allocation from the released lot. The stock report shows 5 physical, 4 eligible released and 1 quarantined. |
+| Register and look up a member | The same telephone returns the newly created member. Duplicate registration returns 409. |
+| Sell three at 20 each for that member | Member lookup shows the same three-unit purchase. One 60 cash payment, one OUT movement and a three-unit allocation from the released lot. The stock report shows 5 physical, 4 eligible released and 1 quarantined. |
 | Retrieve and replay the same command | Checkout lookup and replay return the original result. All business tables match their post-sale snapshot. |
 | Request a partial refund or restock | Three separate requests carrying an amount, line quantity or restock flag receive HTTP 400. All business tables match after each request. |
 

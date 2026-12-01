@@ -300,6 +300,37 @@ describe('POS Customers API (Integration)', () => {
             expect(res.body.success).toBe(false);
         });
 
+        it('returns a phone conflict when another registration commits while the insert is waiting', async () => {
+            const admin = await basePrisma.user.findFirstOrThrow({ where: { email: 'admin@system.local' } });
+            const phone = 'AR01-' + uniquePhone;
+            let response: Promise<request.Response> | undefined;
+            try {
+                await basePrisma.$transaction(async tx => {
+                    const [blocker] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+                    await tx.customer.create({ data: { tenantId: admin.tenantId, phone, name: '先登錄' } });
+                    response = request(app).post('/api/v1/admin/pos/customers')
+                        .set('Authorization', `Bearer ${accessToken}`).send({ phone, name: '同時登錄' }).then(res => res);
+                    // The other connection has reached its INSERT while this registration is still invisible.
+                    let waiting = false;
+                    for (let poll = 0; !waiting && poll < 100; poll++) {
+                        const [locks] = await tx.$queryRaw<{ waiting: boolean }[]>`
+                            SELECT EXISTS (SELECT FROM pg_locks l WHERE NOT l.granted
+                              AND ${blocker.pid}::int = ANY(pg_blocking_pids(l.pid))) AS waiting`;
+                        waiting = locks.waiting;
+                        if (!waiting) await new Promise(resolve => setTimeout(resolve, 20));
+                    }
+                    expect(waiting).toBe(true);
+                });
+                const res = await response!;
+                expect(res.status).toBe(409);
+                expect(res.body.error.code).toBe('CONFLICT');
+                expect(await basePrisma.customer.count({ where: { tenantId: admin.tenantId, phone } })).toBe(1);
+            } finally {
+                await response;
+                await basePrisma.customer.deleteMany({ where: { tenantId: admin.tenantId, phone } });
+            }
+        });
+
         it('should reject missing phone with 400 (Zod validation)', async () => {
             const res = await request(app)
                 .post('/api/v1/admin/pos/customers')
