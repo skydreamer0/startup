@@ -28,11 +28,34 @@ AR-00 software acceptance is recorded in the [reviewed evidence ledger](evidence
     git diff --check
 
 No install, DB URL, `.env`, network, model, cloud task or application start is
-needed. The tools only read files and print JSON. `plan.mjs` supports `--manifest`
-and `--evidence` for reviewed fixture/state files; it cannot launch a task.
-An alternate `--manifest` cannot be combined with `--check-source`: source checks
-are only reported when the repository baseline was actually loaded and checked.
-The default evidence ledger contains the independently reviewed AR-00 software acceptance. The scheduler now releases AR-01 to start when its locks are free. Store activation gates remain separate.
+needed. The tools read files and local Git objects and print JSON. They never
+fetch, dispatch, merge or deploy. The planner pins the **locally fetched**
+`refs/remotes/origin/master` once, then reads both canonical files at that commit.
+It prints `masterHead`; confirm its freshness before coordinating work.
+With no local master ref it withholds readiness rather than falling back to HEAD,
+the worktree, or the frozen historical `manifest.master`.
+
+`--manifest` and `--evidence` supply alternate **verification inputs** only;
+they cannot replace the master ledger, dependencies, active locks or readiness.
+An alternate `--manifest` cannot be combined with `--check-source`; that switch
+compares the checked-in frozen source fingerprints with local runtime files.
+Scope statuses are distinct:
+
+- `MASTER_COMPLETE`: master contains the complete task and its independently
+  reviewed ledger entry set; this state can satisfy mainline dependencies.
+- `CANDIDATE_VERIFIED_PENDING_MASTER`: the candidate satisfies the structural
+  completion checks but that exact receipt is not the accepted record on master.
+  Candidate and master verified subjects are printed separately if they differ.
+- `NOT_COMPLETE`: no complete reviewed acceptance in either input. A focused
+  PASS record can still be useful but does not become task completion.
+
+Named fixtures and snapshots still verify structurally. A historical squash
+may land an acceptance record without keeping its tested source SHA as a Git
+ancestor. The canonical master ledger records acceptance, not a new test of
+the master tree; exact integration, CI and review must precede changing that
+ledger. This tool does not infer landing from a PR title, a clean worktree,
+a passing test output or a matching tree. The existing AR-00 evidence is kept
+unchanged. Store activation and rollout gates remain separate.
 
 ## 非 HTTP 入口清冊的有界檢查
 
@@ -122,6 +145,23 @@ not acquire a lock that an unfinished transitive integration prerequisite needs.
 For example AR-09 cannot hold schema locks while waiting on AR-14→AR-13. A
 non-overlapping contract slice can still start early after its scope is narrowed.
 It does not assign people or authorize edits.
+
+### 門店、金額與庫存交接（#251）
+
+- [AR-03／#183](https://github.com/skydreamer0/startup/issues/183) 先定義
+  tenant／門店／庫位與關聯，提交 schema 方案。共用 schema／migration
+  只由既有 `integration-owner` 持鎖納入，一次一條寫入工作線。
+- [AR-05／#185](https://github.com/skydreamer0/startup/issues/185) 可並行準備
+  精確金額與數量的**純函式和合成測例**；在獨立工作樹的非共享路徑草擬，
+  不寫 Prisma schema、migration、共用 backend／platform kernel、套件鎖檔，
+  不接交易或持久化。準備稿不宣稱正式 AR-05 啟動、鎖已取得、主線依賴通過
+  或驗收完成。待門店 schema 凍結並協調後，才在單一整合線接回。
+- AR-04 仍依賴 AR-03；AR-06 仍須 AR-02／04／05；AR-07 仍須
+  AR-03／05／06。保留原 DAG、共享鎖及同時三人上限，不透過拆票繞過。
+- 專案仍在開發，未有正式舊資料；本階段不做正式歷史回填、雙寫或操作
+  日用／既有資料庫。繼續用隔離合成資料驗重啟與原 ID 重送，不重扣庫、
+  不重複寫入付款紀錄。維持 v1 命令防重鍵與原結果，登入權限和經手人
+  銷售歸屬分離，不以銷售歸屬代替認證身分。
 
 A task can be marked complete only with independent reviewed PASS records for
 all required checks, full SHA/tree, command/exit, environment, artifact hashes
