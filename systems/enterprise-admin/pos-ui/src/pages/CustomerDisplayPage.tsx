@@ -101,8 +101,14 @@ export default function CustomerDisplayPage() {
     }
     window.addEventListener('message', receive);
     const ready: CustomerDisplayMessage = { type: 'customer-display-ready' };
-    cashier.postMessage(ready, window.location.origin);
-    return () => window.removeEventListener('message', receive);
+    const requestCart = () => cashier.postMessage(ready, window.location.origin);
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) requestCart(); };
+    window.addEventListener('pageshow', resume);
+    requestCart();
+    return () => {
+      window.removeEventListener('message', receive);
+      window.removeEventListener('pageshow', resume);
+    };
   }, []);
 
   const hasCart = !!(cart?.items.length);

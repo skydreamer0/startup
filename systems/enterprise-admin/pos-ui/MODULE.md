@@ -3,7 +3,8 @@
 ## Customer display
 
 Each cashier opens its own customer window from the toolbar. Opening or reloading that window
-requests the current cart from its opener. Cart edits and confirmed clear update that window.
+requests the current cart from its opener. Restoring a cached cashier or customer page
+refreshes the snapshot. Cart edits and confirmed clear update that window.
 The snapshot contains item names, quantities, unit and line prices, subtotal, discount and
 total. The sale and tender remain on the cashier screen. The two-cashier regression in
 `e2e/sku-acceptance/sku.spec.ts` uses a shared browser context and checks clear, close and reopen.

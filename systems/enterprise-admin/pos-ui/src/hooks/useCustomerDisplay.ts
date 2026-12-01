@@ -51,8 +51,10 @@ export function useCustomerDisplay() {
       }
     }
     const clear = () => sendCart(null);
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) publishCurrentCart(); };
     window.addEventListener('message', onReady);
     window.addEventListener('pagehide', clear);
+    window.addEventListener('pageshow', resume);
     const unsubscribe = useCartStore.subscribe((state, previous) => {
       if (state.items !== previous.items || state.orderDiscountAmount !== previous.orderDiscountAmount) publishCurrentCart();
     });
@@ -61,6 +63,7 @@ export function useCustomerDisplay() {
       unsubscribe();
       window.removeEventListener('message', onReady);
       window.removeEventListener('pagehide', clear);
+      window.removeEventListener('pageshow', resume);
       clear();
     };
   }, []);

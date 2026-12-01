@@ -501,6 +501,14 @@ test(names[14], async ({ page: cashierA, context, guard }) => {
   await expectCart(displayA, first.name, 2, 200);
   await displayA.reload();
   await expectCart(displayA, first.name, 2, 200);
+  // Native browsers choose whether to cache connected windows. Exercise both
+  // persisted lifecycle handlers deterministically alongside real reload/close.
+  for (const restored of [cashierA, displayA]) {
+    await cashierA.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await expect(displayA.getByText('等待加入商品', { exact: true })).toBeVisible();
+    await restored.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expectCart(displayA, first.name, 2, 200);
+  }
   await displayB.evaluate(() => {
     window.addEventListener('message', event => {
       if (event.data?.type === 'customer-display-cart') document.documentElement.dataset.customerCart = JSON.stringify(event.data.cart);
