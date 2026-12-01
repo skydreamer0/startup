@@ -526,7 +526,7 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Validate SKU safety and evidence negative controls
         run: |
-          node --test backend/scripts/pos-product-lookup-ci.test.mjs
+          node --test backend/scripts/pos-product-lookup-ci.test.mjs backend/scripts/inventory-shadow.test.mjs
           node --test pos-ui/e2e/sku-acceptance/run.test.mjs
       - name: Run original SKU/category/provenance and reviewed package PostgreSQL cases
         env:
