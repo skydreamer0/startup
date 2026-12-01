@@ -18,7 +18,7 @@ function loginPage({ authenticated = false, delayed = false, rejectLogin = false
         assert.equal(state.phase, 'login');
         state.phase = rejectLogin ? 'login' : 'dashboard'; state.path = `/${state.phase}`;
       } else {
-        assert.equal(name, 'link:人工收貨草稿'); assert.equal(state.phase, 'dashboard');
+        assert.equal(name, 'link:查看我的收貨草稿'); assert.equal(state.phase, 'dashboard');
         state.phase = 'receiving'; state.path = '/receiving';
       }
     },
@@ -45,7 +45,7 @@ test('receiving login follows the actual dashboard redirect through the existing
   await loginToReceiving(page, 'http://127.0.0.1:4287', { email: 'synthetic@example.invalid', password: 'synthetic-test-password' });
   assert.equal(state.path, '/receiving');
   assert.deepEqual(state.fields, { '#login-email': 'synthetic@example.invalid', '#login-password': 'synthetic-test-password' });
-  assert.deepEqual(state.calls, ['goto', '#login-submit', 'wait:/dashboard', 'link:人工收貨草稿', 'wait:/receiving']);
+  assert.deepEqual(state.calls, ['goto', '#login-submit', 'wait:/dashboard', 'link:查看我的收貨草稿', 'wait:/receiving']);
 });
 
 test('receiving login waits for a delayed cold login form instead of skipping credentials', async () => {

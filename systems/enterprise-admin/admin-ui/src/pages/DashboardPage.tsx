@@ -1,75 +1,92 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../hooks/authContext';
+import { currentAuthGeneration } from '../api/authSession';
+import './DashboardPage.css';
+import { isReportAccessDenied } from '../components/ReportReadNotice';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { dashboardApi, DashboardKPIs, CrmMetrics, AnalyticsKPIs, AnalyticsTrend, BonusGateStatus, HeatmapCell, ReorderForecastItem } from '../api/dashboard';
+import { dashboardApi } from '../api/dashboard';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import DashboardSkeleton from '../components/Skeleton';
 import { useToast } from '../components/toastContext';
 import PlanGate from '../components/PlanGate';
 
 export default function DashboardPage() {
+    const { user, hasPermission } = useAuth();
+    if (!user) return null;
+    const products = hasPermission('read:products');
+    const dashboard = hasPermission('read:dashboard');
+    const crm = hasPermission('read:crm');
+    const analytics = hasPermission('read:analytics');
+    return <div className="admin-page dashboard-content">
+        <header className="page-header"><h1 className="page-title">營運工作台</h1></header>
+        {products && <nav aria-label="藥局工作" className="dashboard-task-links">
+            <Link className="btn btn-primary" to="/receiving">查看我的收貨草稿</Link>
+            <Link className="btn btn-ghost" to="/inventory/reconciliation?page=1&differenceOnly=true">核對庫存數量差異</Link>
+        </nav>}
+        {dashboard || crm || analytics
+            ? <DashboardReports actorId={user.id} canReadDashboard={dashboard} canReadCrm={crm} canReadAnalytics={analytics} />
+            : !products && <p role="status">目前帳號沒有可在工作台開啟的作業。</p>}
+    </div>;
+}
+
+function useDashboardRead<T>(scope: readonly unknown[], report: string, permitted: boolean, load: () => Promise<T>) {
+    const query = useQuery({ queryKey: [...scope, report], enabled: permitted, queryFn: load });
+    return {
+        data: permitted && !isReportAccessDenied(query.error) ? query.data : undefined,
+        pending: permitted && query.isLoading,
+        failed: permitted && query.isError,
+    };
+}
+
+function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalytics }: {
+    actorId: string; canReadDashboard: boolean; canReadCrm: boolean; canReadAnalytics: boolean;
+}) {
+    const scope = ['dashboard', actorId, currentAuthGeneration()] as const;
     const queryClient = useQueryClient();
     const toast = useToast();
 
-    const { data: kpis, isLoading: kpisLoading } = useQuery<DashboardKPIs>({
-        queryKey: ['dashboard', 'kpis'],
-        queryFn: dashboardApi.getKPIs,
-    });
-
-    const { data: crm } = useQuery<CrmMetrics>({
-        queryKey: ['dashboard', 'crm'],
-        queryFn: dashboardApi.getCrmMetrics,
-    });
-
-    const { data: analytics } = useQuery<AnalyticsKPIs>({
-        queryKey: ['dashboard', 'analytics'],
-        queryFn: () => dashboardApi.getAnalyticsKpis(),
-    });
-
-    const { data: trends } = useQuery<AnalyticsTrend[]>({
-        queryKey: ['dashboard', 'trends'],
-        queryFn: () => dashboardApi.getAnalyticsTrends(),
-    });
-
-    const { data: bonusGate } = useQuery<BonusGateStatus>({
-        queryKey: ['dashboard', 'bonus-gate'],
-        queryFn: () => dashboardApi.getBonusGate(),
-    });
-
-    const { data: heatmap } = useQuery<HeatmapCell[]>({
-        queryKey: ['dashboard', 'heatmap'],
-        queryFn: () => dashboardApi.getHeatmap(),
-    });
-
-    const { data: reorderForecast = [] } = useQuery<ReorderForecastItem[]>({
-        queryKey: ['dashboard', 'reorder-forecast'],
-        queryFn: () => dashboardApi.getReorderForecast(8),
-    });
+    const kpiRead = useDashboardRead(scope, 'kpis', canReadDashboard, dashboardApi.getKPIs);
+    const crmRead = useDashboardRead(scope, 'crm', canReadCrm, dashboardApi.getCrmMetrics);
+    const analyticsRead = useDashboardRead(scope, 'analytics', canReadAnalytics, () => dashboardApi.getAnalyticsKpis());
+    const trendRead = useDashboardRead(scope, 'trends', canReadAnalytics, () => dashboardApi.getAnalyticsTrends());
+    const bonusRead = useDashboardRead(scope, 'bonus-gate', canReadAnalytics, () => dashboardApi.getBonusGate());
+    const heatmapRead = useDashboardRead(scope, 'heatmap', canReadAnalytics, () => dashboardApi.getHeatmap());
+    const forecastRead = useDashboardRead(scope, 'reorder-forecast', canReadAnalytics, () => dashboardApi.getReorderForecast(8));
+    const kpis = kpiRead.data;
+    const crm = crmRead.data;
+    const analytics = analyticsRead.data;
+    const trends = trendRead.data;
+    const bonusGate = bonusRead.data;
+    const heatmap = heatmapRead.data;
+    const reorderForecast = forecastRead.data;
+    const readFailed = [kpiRead, crmRead, analyticsRead, trendRead, bonusRead, heatmapRead, forecastRead].some(read => read.failed);
 
     function handleRefresh() {
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        queryClient.invalidateQueries({ queryKey: scope });
         toast.info('Refreshing dashboard data…');
     }
 
-    if (kpisLoading) {
+    if (kpiRead.pending) {
         return <DashboardSkeleton />;
     }
 
     return (
-        <div className="admin-page dashboard-content">
+        <section aria-labelledby="dashboard-reports-heading">
             <header className="page-header">
                 <div>
-                    <h1 className="page-title">Operations Overview</h1>
+                    <h2 className="page-title" id="dashboard-reports-heading">Operations Overview</h2>
                     <p className="page-subtitle">Real-time business intelligence &amp; operational health</p>
                 </div>
                 <div className="flex gap-12">
-                    <button className="btn btn-ghost">Export Report</button>
                     <button className="btn btn-primary" onClick={handleRefresh}>Refresh Data</button>
                 </div>
             </header>
 
+            {readFailed && <p role="alert">部分營運資料讀取失敗。可使用更新按鈕重試，已顯示的資料可能尚未更新。</p>}
             {/* ── KPI Cards Grid ── */}
             <div className="stat-grid stagger-fade">
-                <div className="stat-card card">
+                {kpis && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">Lifetime Revenue</span>
                         <div className="stat-icon" style={{ color: 'var(--accent)', background: 'var(--accent-subtle)' }}>💰</div>
@@ -77,9 +94,9 @@ export default function DashboardPage() {
                     <div className="stat-value price-lg">
                         ${kpis?.revenue.totalLifetime.toLocaleString() ?? 0}
                     </div>
-                </div>
+                </div>}
 
-                <div className="stat-card card">
+                {kpis && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">Total Customers</span>
                         <div className="stat-icon" style={{ color: 'var(--success)', background: 'var(--success-bg)' }}>👤</div>
@@ -90,10 +107,10 @@ export default function DashboardPage() {
                     <div className="text-sm text-muted">
                         <span className="text-accent">{kpis?.customers.newThisMonth ?? 0}</span> new this month
                     </div>
-                </div>
+                </div>}
 
                 {/* Bonus Gate KPI Replacement */}
-                <div className="stat-card card" style={{ borderTop: bonusGate?.gatePass ? '4px solid var(--success)' : '4px solid var(--danger)' }}>
+                {bonusGate && <div className="stat-card card" style={{ borderTop: bonusGate?.gatePass ? '4px solid var(--success)' : '4px solid var(--danger)' }}>
                     <div className="stat-header">
                         <span className="stat-label">Bonus Gate (This Mth)</span>
                         <div className="stat-icon" style={{ color: bonusGate?.gatePass ? 'var(--success)' : 'var(--danger)', background: bonusGate?.gatePass ? 'var(--success-bg)' : 'var(--danger-bg)' }}>🎯</div>
@@ -112,9 +129,9 @@ export default function DashboardPage() {
                         <span>Status: <span className={bonusGate?.gatePass ? 'text-success' : 'text-danger'}>{bonusGate?.gatePass ? 'PASS' : 'FAIL'}</span></span>
                         {bonusGate?.gatePass && <span className="text-accent price">Pool: ~${bonusGate?.estimatedBonusPool.toLocaleString()}</span>}
                     </div>
-                </div>
+                </div>}
 
-                <div className="stat-card card">
+                {analytics && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">LTV (per Customer)</span>
                         <div className="stat-icon" style={{ color: 'var(--chart-5)', background: 'rgba(139, 92, 246, 0.08)' }}>💎</div>
@@ -125,9 +142,9 @@ export default function DashboardPage() {
                     <div className="text-sm text-muted price">
                         CAC: ${analytics?.cac_twd?.toLocaleString() ?? 0}
                     </div>
-                </div>
+                </div>}
 
-                <div className="stat-card card">
+                {kpis && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">Inventory Alerts</span>
                         <div className="stat-icon" style={{ color: 'var(--danger)', background: 'var(--danger-bg)' }}>⚠️</div>
@@ -136,7 +153,7 @@ export default function DashboardPage() {
                         {kpis?.inventory.lowStockCount ?? 0}
                     </div>
                     <div className="text-sm text-muted">SKUs below safety stock</div>
-                </div>
+                </div>}
             </div>
 
             {/* ── KPI Trend Chart (starter+) ── */}
@@ -181,7 +198,7 @@ export default function DashboardPage() {
             <div className="dashboard-grid-main">
 
                 {/* CRM & Customer Health */}
-                <section className="card section-card">
+                {crm && <section className="card section-card">
                     <h3 className="section-title">
                         <span className="section-icon">📊</span> Customer Health Metrics
                     </h3>
@@ -211,10 +228,10 @@ export default function DashboardPage() {
                             </div>
                         </div>
                     </div>
-                </section>
+                </section>}
 
                 {/* Supply Chain Stats */}
-                <section className="card section-card">
+                {kpis && <section className="card section-card">
                     <h3 className="section-title">🏢 Supply Chain</h3>
                     <div className="flex flex-col gap-16">
                         <div className="supply-row">
@@ -242,10 +259,10 @@ export default function DashboardPage() {
                             )}
                         </div>
                     </div>
-                </section>
+                </section>}
 
                 {/* Sales Activity Heatmap */}
-                <section className="card section-card" style={{ gridColumn: '1 / -1' }}>
+                {heatmap && <section className="card section-card" style={{ gridColumn: '1 / -1' }}>
                     <h3 className="section-title">
                         <span className="section-icon">🔥</span> Sales Activity Heatmap
                     </h3>
@@ -298,14 +315,14 @@ export default function DashboardPage() {
                             <span>More</span>
                         </div>
                     </div>
-                </section>
+                </section>}
             </div>
 
             {/* ── Bottom Row: Low-stock & Interactions ── */}
             <div className="dashboard-grid-half">
 
                 {/* AI Reorder Forecast */}
-                <PlanGate plan="pro" fallback={null}>
+                {reorderForecast && <PlanGate plan="pro" fallback={null}>
                     <section className="card section-card">
                         <h3 className="section-title" style={{ color: 'var(--danger)' }}>AI Reorder Forecast</h3>
                         {reorderForecast.length === 0 ? (
@@ -348,10 +365,10 @@ export default function DashboardPage() {
                             </div>
                         )}
                     </section>
-                </PlanGate>
+                </PlanGate>}
 
                 {/* Interactions */}
-                <section className="card section-card">
+                {kpis && <section className="card section-card">
                     <h3 className="section-title">🕐 Recent Interactions</h3>
                     <div className="flex flex-col gap-12">
                         {kpis?.recentInteractions.length === 0 ? (
@@ -374,8 +391,8 @@ export default function DashboardPage() {
                             ))
                         )}
                     </div>
-                </section>
+                </section>}
             </div>
-        </div>
+        </section>
     );
 }

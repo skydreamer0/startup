@@ -106,7 +106,8 @@ test('receiving 1440: identity and invalid URL', async ({ page, harness }, info)
   await expect(page.getByText('草稿連結格式無效，請回到清單重新選取。', { exact: true })).toBeVisible(); await page.getByRole('button', { name: '回到草稿清單', exact: true }).click(); await page.getByRole('button', { name: '新增私人草稿', exact: true }).click();
   await page.getByLabel('草稿名稱').fill('合成舊身份私人草稿'); await capture(page, info, 'receiving-before', page.getByRole('button', { name: '保存草稿', exact: true }));
   await tabTo(page,page.getByRole('button',{name:'Logout',exact:true})); await page.keyboard.press('Enter'); await expect(page.locator('#login-email')).toBeVisible(); await expect(page.getByLabel('草稿名稱')).toHaveCount(0);
-  harness.readerId='synthetic-other-reader'; await page.locator('#login-email').fill('synthetic@example.invalid'); await page.locator('#login-password').fill('synthetic-password-not-a-credential'); await page.locator('#login-submit').click(); await page.locator(`a[href="${path}"]`).click();
+  harness.readerId='synthetic-other-reader'; await page.locator('#login-email').fill('synthetic@example.invalid'); await page.locator('#login-password').fill('synthetic-password-not-a-credential'); await page.locator('#login-submit').click();
+  await page.getByRole('link', { name: '查看我的收貨草稿', exact: true }).click();
   await expect(page.getByText('尚無已保存草稿。',{exact:true})).toBeVisible(); expect(await page.locator('input').evaluateAll(inputs=>inputs.map(x=>(x as HTMLInputElement).value))).not.toContain('合成舊身份私人草稿');
   await capture(page,info,'receiving-after',page.getByRole('button',{name:'新增私人草稿',exact:true})); expect(harness.receivingRequests.filter(x=>x.method==='PUT')).toEqual([]);
 });

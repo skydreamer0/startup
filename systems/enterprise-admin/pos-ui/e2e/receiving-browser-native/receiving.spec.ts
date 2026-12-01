@@ -244,9 +244,8 @@ test('unsaved close cancellation retains content; malformed URL and identity are
   await expect(page.getByLabel('草稿名稱')).toHaveValue('切換身份前未保存內容');
   await capture(page, info, 'unsaved-content-retained');
   await page.getByRole('button', { name: 'Logout', exact: true }).click();
-  await page.locator('#login-email').fill((JSON.parse(await (await import('node:fs/promises')).readFile(process.env.RECEIVING_BROWSER_CREDENTIAL_FILE!, 'utf8'))).secondEmail);
-  await page.locator('#login-password').fill((JSON.parse(await (await import('node:fs/promises')).readFile(process.env.RECEIVING_BROWSER_CREDENTIAL_FILE!, 'utf8'))).secondPassword);
-  await page.locator('#login-submit').click(); await page.locator('a[href="/receiving"]').click();
+  await expect(page.locator('#login-email')).toBeVisible();
+  await login(page, 'secondary');
   await expect(page.getByText('尚無已保存草稿。', { exact: true })).toBeVisible();
   await expect(page.getByText('切換身份前未保存內容', { exact: true })).toHaveCount(0);
 });
