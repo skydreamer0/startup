@@ -1,20 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import brandMarkDark from '../assets/brand/flow-capsule-v1/mark-dark.svg?no-inline';
 
-interface CartItem {
-  name: string;
-  quantity: number;
-  unitPrice: number;
-  lineTotal: number;
-}
-
-interface CartSnapshot {
-  items: CartItem[];
-  subtotal: number;
-  discount: number;
-  total: number;
-  paymentMethod: string;
-}
+import type { CustomerCartSnapshot as CartSnapshot, CustomerDisplayMessage } from '../hooks/useCustomerDisplay';
 
 // ─── Wake Lock ───────────────────────────────────────────────────────────────
 function useWakeLock() {
@@ -105,12 +92,23 @@ export default function CustomerDisplayPage() {
   useWakeLock();
 
   useEffect(() => {
-    const ch = new BroadcastChannel('pos-customer-display');
-    ch.onmessage = (e: MessageEvent<CartSnapshot | { type: 'clear' }>) => {
-      if ('type' in e.data && e.data.type === 'clear') setCart(null);
-      else setCart(e.data as CartSnapshot);
+    const cashier = window.opener;
+    if (!cashier) return;
+    function receive(event: MessageEvent<CustomerDisplayMessage>) {
+      if (event.origin === window.location.origin && event.source === cashier && event.data?.type === 'customer-display-cart') {
+        setCart(event.data.cart);
+      }
+    }
+    window.addEventListener('message', receive);
+    const ready: CustomerDisplayMessage = { type: 'customer-display-ready' };
+    const requestCart = () => cashier.postMessage(ready, window.location.origin);
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) requestCart(); };
+    window.addEventListener('pageshow', resume);
+    requestCart();
+    return () => {
+      window.removeEventListener('message', receive);
+      window.removeEventListener('pageshow', resume);
     };
-    return () => ch.close();
   }, []);
 
   const hasCart = !!(cart?.items.length);

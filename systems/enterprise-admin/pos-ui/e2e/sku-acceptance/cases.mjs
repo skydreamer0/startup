@@ -13,4 +13,5 @@ export const expectedCases = [
   'small mobile viewport exposes candidate and payment controls without forced clicks',
   'mobile touch selects and cancels candidates without an implicit checkout',
   'context guard blocks new-page popup writes external requests and WebSockets',
+  'two cashier tabs reopen and clear only their own customer displays',
 ];
