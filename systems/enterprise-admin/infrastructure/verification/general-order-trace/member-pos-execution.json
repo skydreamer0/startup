@@ -1,0 +1,67 @@
+{
+  "issue": 181,
+  "result": "PASS",
+  "productCommit": "5dc161c221024caaa16eff1602442318cc7d971b",
+  "productTree": "bc285360f935bc92a74811e78da53c28836b6bd5",
+  "testFileSha256": {
+    "systems/enterprise-admin/backend/scripts/general-order-trace-owned.py": "f0e4562d0fb254a0ae52775c871ccf30013a6695aa2871f8a4f7deff81e61258",
+    "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs": "68a88d92745cbc28801aeef6f82d03b0cc3ecc0ffc65a878080be34f95e54689"
+  },
+  "runtime": {
+    "postgres": "postgres (PostgreSQL) 15.20",
+    "node": "v22.23.4",
+    "syntheticOnly": true,
+    "ambientDatabaseUrlUsed": false,
+    "chromium": "158.0.8127.37"
+  },
+  "storeResults": [
+    {
+      "tenantId": "9bd24f68-63e6-45df-a778-2e9f62d4cbd3",
+      "memberId": "c4680d20-f45e-44f1-884a-3a5b2fd8941c",
+      "orderId": "d71b71f7-65b1-4193-91a0-c1b550b04819",
+      "paymentId": "ead0cbf6-774b-4265-b618-402499bb1e99",
+      "paid": "20",
+      "commandId": "cfd144e1-5668-4ab7-9372-54a06ba82ef7",
+      "batchId": "540f2d70-ecec-45b5-9965-eb950cc3ec44",
+      "saleMovementId": "3b1875a0-263b-4c97-a3c8-98eaa3c392f6",
+      "stockAfter": 5,
+      "recentPurchases": 2,
+      "observedCustomerTotals": {
+        "purchaseCount": 0,
+        "totalSpent": 0
+      }
+    },
+    {
+      "tenantId": "3cd9eaf1-018c-44b9-a91f-843114687874",
+      "memberId": "848f8c7c-4f6c-4a65-a862-3b4bc2b5cb2c",
+      "orderId": "c71c019a-422b-4dcb-b5d8-9c4cbc48d220",
+      "paymentId": "b3855bd4-a459-4d65-b25a-530832413865",
+      "paid": "25",
+      "commandId": "59b9f6ce-c4ae-47c4-9135-a672f8d27484",
+      "batchId": "94ae0b76-4beb-48a3-b55a-e63d9ad8ce86",
+      "saleMovementId": "d639cfbb-5957-4c96-8d54-def2ed85e54d",
+      "stockAfter": 5,
+      "recentPurchases": 2,
+      "observedCustomerTotals": {
+        "purchaseCount": 0,
+        "totalSpent": 0
+      }
+    }
+  ],
+  "httpStatusCounts": {
+    "200": 56,
+    "201": 10,
+    "404": 2
+  },
+  "businessTablesUnchangedAcrossReadbackAndReplay": 33,
+  "fullMemberPosReceiptSha256": "84aea40ec1266a465739ff32bc2b7d999aedb2106731dc749eee37efadd9e8b6",
+  "suite": {
+    "exitCode": 0
+  },
+  "cleanup": {
+    "ownedDatabaseAbsent": true,
+    "postgresStopped": true,
+    "ownedDirectoryAbsent": true
+  },
+  "physicalEquipment": "NOT_RUN"
+}

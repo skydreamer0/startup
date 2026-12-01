@@ -1,6 +1,6 @@
 # General-order trace: owned local HTTP / PostgreSQL acceptance
 
-This test-only supplement targets the existing batch trace gap in Issue 31 and
+The default mode of this test-only supplement targets the existing batch trace gap in Issue 31 and
 PR 108. Its product baseline is `7500af3ac984f3886db54bdb175f9eeab2ec67ae`, tree
 `230593349461b23e89b3e4f1762c1fbb9b223392`, including the nullable-order fix on
 PR 107. It changes no product handler, frontend, schema, dependency, workflow or
@@ -10,8 +10,7 @@ security policy. It does not complete either Issue 31 or the overall CI gate.
 
 The owner runner initializes a new disposable PostgreSQL cluster in the explicit
 output directory, binds only 127.0.0.1, and creates a unique empty database. It
-never falls back to an ambient DATABASE_URL. No user computer, existing database,
-production/preview service or browser is used. Synthetic temporary JWT secrets
+never falls back to an ambient DATABASE_URL. The default trace runs headlessly against local synthetic data. Synthetic temporary JWT secrets
 exist only in the subprocess environment and are not saved in the evidence.
 
 1. A real HTTP client/server/native-PG smoke proves same-executor connectivity.
@@ -104,3 +103,39 @@ focus, 1024px, native zoom, hardware, iPad/Safari, a real login UI, production
 migration or the overall pharmacy gates. PR 108's existing Chrome synthetic-HTTP
 acceptance remains separate. PR 109 and its exhausted retry budget are untouched.
 No new workflow, manual Actions rerun, deployment or merge is part of this run.
+
+
+## Two-store membership and checkout (#181)
+
+From `systems/enterprise-admin`, install the locked POS workspace dependencies
+with `pnpm --filter pos-ui... install --frozen-lockfile`. From `backend`, install
+the locked backend dependencies with `npm ci`, generate the Prisma client with
+`npm run db:generate`, and supply a local Chromium executable and PostgreSQL binaries.
+
+    python3 scripts/general-order-trace-owned.py --pg-bin /absolute/pg/bin --member-pos-browser /absolute/path/to/chromium --output /absolute/new/member-evidence
+
+This mode uses the same disposable cluster and cleanup as the default trace. It
+builds the current POS, serves it with the current Express API on loopback, and
+opens a separate browser context for each shop. Both contexts use employee login.
+The fixture supplies the second shop’s tenant header on its initial login. All
+subsequent HTTP requests use the credentials returned by the product. Each shop
+has its own cashier, shift and product lot. The shops share a synthetic phone
+number and SKU so that a mix-up is visible.
+
+1. Receive six units per shop through the API. In the POS, create a named member,
+   clear the selection, search again by phone, and use the selected member at checkout.
+2. Sell one unit for cash at 20 or 25. Check the visible receipt and the stored
+   member, shift, payment, lot allocation, outbound movement and remaining five units.
+3. Confirm the just-completed sale is first in the member’s purchase history.
+   One explicitly seeded 26-day-old order per shop also exercises personalized
+   replenishment recommendations. Verify store-specific hot sellers, reorder
+   forecasts and the other shop’s member lookup through the recommendations API.
+4. Look up each checkout command and replay it once. Compare every public business
+   table before and after all post-checkout reads and replays.
+
+`member-pos.json` records the browser version, HTTP exchange statuses, resulting
+business IDs, stock quantities and observed CRM totals. `cleanup.json` records
+database deletion and cluster shutdown. The first recorded run is summarized in
+[member-pos-execution.json](member-pos-execution.json). In that run, the sale
+appeared in recent purchases, while the precomputed CRM purchase count and spent
+amount remained zero in both shops. Physical equipment was outside this run.
