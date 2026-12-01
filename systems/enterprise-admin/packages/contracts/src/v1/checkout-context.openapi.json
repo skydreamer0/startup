@@ -58,7 +58,7 @@
       "OpaqueCheckoutIdV1": {
         "type": "string",
         "minLength": 1,
-        "pattern": "^(?=\\S)(?![\\s\\S]*[:\\u0000-\\u001f\\u007f])[\\s\\S]*\\S(?![\\s\\S])"
+        "pattern": "^(?=\\S)(?![\\s\\S]*[:\\p{Cc}])[\\s\\S]*\\S(?![\\s\\S])"
       },
       "CheckoutContextV1": {
         "type": "object",

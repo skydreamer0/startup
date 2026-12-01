@@ -46,7 +46,8 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
   });
 
   it.each([{}, { tenantId: 'store', userId: '' }, { tenantId: 'a:b', userId: 'c' },
-    { tenantId: 'a', userId: 'b:c' }, { tenantId: 'store', userId: false }])(
+    { tenantId: 'a', userId: 'b:c' }, { tenantId: 'store', userId: false },
+    { tenantId: 'store', userId: 'a' + String.fromCharCode(0) + 'b' }, { tenantId: 'store', userId: 'a' + String.fromCharCode(129) + 'b' }])(
     'rejects malformed cashier context instead of manufacturing a recovery key: %j', async context => {
       vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { data: context } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
       const h = hook(); await waitFor(() => expect(h.result.current.recoveryError).toContain('身分'));
