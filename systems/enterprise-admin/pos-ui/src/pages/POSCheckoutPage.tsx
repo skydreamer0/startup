@@ -183,7 +183,7 @@ export default function POSCheckoutPage() {
     || showSplitModal || showOrderLookup || showShiftReport || !!checkoutResult
     || !!shift.showCloseShift || !!adminPinPending || !!refundTarget || showManualScan || showImageScan || showCameraScan || !!packageLookup;
   const scannerBlocked = !contextReady || !shift.activeShift || cartDialogOpen;
-  const recommendationStock = useRecommendationStock(checkoutScope, cartDialogOpen, showToast);
+  const recommendationStock = useRecommendationStock(checkoutScope, shift.activeShift?.id, scannerBlocked, showToast);
   const handleScannerSearchInput = useBarcodeScanner(products, searchRef, setSearchQuery, addItem, showToast, setBarcodeCandidates, {
     blocked: scannerBlocked,
     onStatus: setBarcodeLookupStatus,

@@ -6,7 +6,7 @@ import { parseLookupProducts } from '../lib/product-stock';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 
-export function useRecommendationStock(scope: string | null, dialogOpen: boolean, notify: (toast: PosToastMessage) => void) {
+export function useRecommendationStock(scope: string | null, shiftId: string | undefined, blocked: boolean, notify: (toast: PosToastMessage) => void) {
   const request = useRef<AbortController | null>(null);
   const [checking, setChecking] = useState(false);
   const cancel = useCallback(() => {
@@ -26,12 +26,12 @@ export function useRecommendationStock(scope: string | null, dialogOpen: boolean
     });
     return () => { stopCart(); stopRecovery(); request.current?.abort(); request.current = null; };
   }, [cancel]);
-  useLayoutEffect(() => { if (dialogOpen) cancel(); }, [dialogOpen, cancel]);
+  useLayoutEffect(cancel, [scope, shiftId, blocked, cancel]);
 
   async function add(recommendation: PosRecommendation) {
     const recovery = useCheckoutRecoveryStore.getState();
     const cart = useCartStore.getState();
-    if (request.current || dialogOpen || !scope || scope !== cart.draftScope || scope !== recovery.scope || recovery.pending) return;
+    if (request.current || blocked || !shiftId || !scope || scope !== cart.draftScope || scope !== recovery.scope || recovery.pending) return;
     const token = localStorage.getItem('pos_accessToken');
     if (!token) return;
     const controller = new AbortController();

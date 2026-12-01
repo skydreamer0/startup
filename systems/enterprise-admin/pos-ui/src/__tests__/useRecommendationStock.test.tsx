@@ -14,7 +14,8 @@ const reply = (data: unknown) => ({ data: { success: true, data } });
 
 function setup() {
   const notify = vi.fn();
-  const hook = renderHook(({ dialog }) => useRecommendationStock(scope, dialog, notify), { initialProps: { dialog: false } });
+  const initialProps: { shift?: string; blocked: boolean } = { shift: 'shift-A', blocked: false };
+  const hook = renderHook(({ shift, blocked }) => useRecommendationStock(scope, shift, blocked, notify), { initialProps });
   return { ...hook, notify, add: () => act(() => hook.result.current.add(rec)) };
 }
 
@@ -50,7 +51,7 @@ describe('adding a POS recommendation', () => {
     expect(ui.notify).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'warning' }));
   });
 
-  it.each(['cancel', 'user', 'token', 'new draft', 'member', 'staff', 'dialog', 'unmount'])('ignores the late reply after %s', async reason => {
+  it.each(['cancel', 'user', 'token', 'new draft', 'member', 'staff', 'dialog', 'closed shift', 'replacement shift', 'unmount'])('ignores the late reply after %s', async reason => {
     const ui = setup();
     let resolve!: (value: unknown) => void;
     request.mockImplementation(() => new Promise(done => { resolve = done; }));
@@ -65,7 +66,9 @@ describe('adding a POS recommendation', () => {
       if (reason === 'new draft') useCartStore.getState().clearCart();
       if (reason === 'member') useCartStore.setState({ customerId: 'other-member' });
       if (reason === 'staff') useCartStore.getState().setSalesStaff('other-clerk');
-      if (reason === 'dialog') ui.rerender({ dialog: true });
+      if (reason === 'dialog') ui.rerender({ shift: 'shift-A', blocked: true });
+      if (reason === 'closed shift') ui.rerender({ shift: undefined, blocked: true });
+      if (reason === 'replacement shift') ui.rerender({ shift: 'shift-B', blocked: false });
       if (reason === 'unmount') ui.unmount();
     });
     await act(async () => { resolve(reply([actual])); await waiting; });
