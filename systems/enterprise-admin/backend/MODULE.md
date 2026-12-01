@@ -1,5 +1,10 @@
 # backend Module Context
 
+The POS membership, recommendation and reviewed-package readers use the
+[domain entry points](../infrastructure/adr/adr_026_backend_domain_boundaries.md).
+That decision also records the caller-owned posting transaction and the remaining
+cross-module imports.
+
 ## Purpose
 
 `backend` is the Express + Prisma API service for `enterprise-admin`. It owns authentication, tenant-aware domain APIs, persistence, and backend tests.
