@@ -73,8 +73,9 @@ export function createFontSourceReader(io = system) {
       assert.equal(scanned.length, 1); const face = scanned[0];
       assert.equal(io.realpath(face.file), file); assert.equal(face.index, match.index);
       assert.ok(face.families.includes(font.familyName) && face.postScriptNames.includes(font.postScriptName), 'Scanned file identity must match the actual browser face');
-      const after = io.read(file); assert.equal(digest(before), digest(after), 'Font changed while provenance was read');
-      return { familyName: font.familyName, postScriptName: font.postScriptName, ...face, file, bytes: after.length, sha256: digest(after), charsetSha256: digest(face.charset), requiredCodepoints: requiredCodepoints(text) };
+      const after = io.read(file), sha256 = digest(after);
+      assert.equal(digest(before), sha256, 'Font changed while provenance was read');
+      return { familyName: font.familyName, postScriptName: font.postScriptName, ...face, file, bytes: after.length, sha256, charsetSha256: digest(face.charset), requiredCodepoints: requiredCodepoints(text) };
     });
     assertFontSources(fonts, text, sources); return sources;
   };

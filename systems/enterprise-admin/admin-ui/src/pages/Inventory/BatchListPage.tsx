@@ -1,6 +1,6 @@
 import BatchAuditPanel from './BatchAuditPanel';
 import BatchTraceDialog from './BatchTraceDialog';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { batchesApi, ProductBatch } from '../../api/batches';
 import { loadReceiptProductChoices } from '../../api/receiptProducts';
@@ -89,7 +89,7 @@ export default function BatchListPage() {
         if (saving) dialogRef.current?.querySelector<HTMLElement>('#receipt-title')?.focus();
     }, [saving]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (receiptError) receiptErrorRef.current?.focus();
     }, [receiptError]);
     const [traceSelection, setTraceSelection] = useState<{ batch: ProductBatch; userId: string } | null>(null);
