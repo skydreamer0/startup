@@ -290,16 +290,19 @@ describe('Inventory supplier forms (Integration)', () => {
         await basePrisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
     });
 
-    it('persists Admin create and edit fields for the owning supplier, including zero and cleared metrics', async () => {
-        const form = { name: 'Synthetic wholesale', address: 'Test address', email: '',
-            deliveryReliability: 95.5, defectRate: 0 };
-        const auth = { Authorization: `Bearer ${tokens[0]}` };
-        const created = await request(app).post(path).set(auth).send(form);
-        expect(created.status).toBe(201);
-        const id: string = created.body.data.id;
-        expect(await basePrisma.supplier.findUniqueOrThrow({ where: { id } }))
-            .toMatchObject({ ...form, tenantId: tenantIds[0] });
+    const form = { name: 'Synthetic wholesale', address: 'Test address', email: '',
+        deliveryReliability: 95.5, defectRate: 0 };
 
+    it('creates a supplier from the flat Admin form and persists its tenant and both percentages', async () => {
+        const created = await request(app).post(path).set('Authorization', `Bearer ${tokens[0]}`).send(form);
+        expect(created.status).toBe(201);
+        expect(await basePrisma.supplier.findUniqueOrThrow({ where: { id: created.body.data.id } }))
+            .toMatchObject({ ...form, tenantId: tenantIds[0] });
+    });
+
+    it('edits an existing supplier, preserves zero and scopes validation and writes to its tenant', async () => {
+        const { id } = await basePrisma.supplier.create({ data: { ...form, tenantId: tenantIds[0] } });
+        const auth = { Authorization: `Bearer ${tokens[0]}` };
         const changes = { name: 'Synthetic wholesale revised', address: null, deliveryReliability: null };
         const updated = await request(app).put(`${path}/${id}`).set(auth).send(changes);
         expect(updated.status).toBe(200);
