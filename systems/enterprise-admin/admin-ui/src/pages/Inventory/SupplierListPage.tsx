@@ -83,8 +83,8 @@ export default function SupplierListPage() {
             email: supplier.email || '',
             phone: supplier.phone || '',
             address: supplier.address || '',
-            deliveryReliability: supplier.deliveryReliability === undefined ? '' : String(supplier.deliveryReliability),
-            defectRate: supplier.defectRate === undefined ? '' : String(supplier.defectRate),
+            deliveryReliability: supplier.deliveryReliability == null ? '' : String(supplier.deliveryReliability),
+            defectRate: supplier.defectRate == null ? '' : String(supplier.defectRate),
         });
     }
 
@@ -99,12 +99,12 @@ export default function SupplierListPage() {
         setSaving(true);
         const payload: Partial<Supplier> = {
             name: supplierForm.name.trim(),
-            contactName: supplierForm.contactName.trim() || undefined,
+            contactName: supplierForm.contactName.trim() || null,
             email: supplierForm.email.trim(),
-            phone: supplierForm.phone.trim() || undefined,
-            address: supplierForm.address.trim() || undefined,
-            deliveryReliability: supplierForm.deliveryReliability === '' ? undefined : Number(supplierForm.deliveryReliability),
-            defectRate: supplierForm.defectRate === '' ? undefined : Number(supplierForm.defectRate),
+            phone: supplierForm.phone.trim() || null,
+            address: supplierForm.address.trim() || null,
+            deliveryReliability: supplierForm.deliveryReliability === '' ? null : Number(supplierForm.deliveryReliability),
+            defectRate: supplierForm.defectRate === '' ? null : Number(supplierForm.defectRate),
         };
 
         try {

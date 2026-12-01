@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { signAccessToken } from '../lib/jwt';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import app from '../app';
@@ -266,6 +268,51 @@ describe('POS Customers API (Integration)', () => {
             expect(res.status).toBe(401);
             expect(res.body.success).toBe(false);
         });
+    });
+});
+
+describe('Inventory supplier forms (Integration)', () => {
+    const tenantIds = [randomUUID(), randomUUID()];
+    const tokens: string[] = [];
+    const path = '/api/v1/admin/inventory/suppliers';
+
+    beforeAll(async () => {
+        for (const tenantId of tenantIds) {
+            await basePrisma.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic supplier tenant' } });
+            const actor = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@example.test`,
+                fullName: 'Synthetic supplier clerk', passwordHash: 'unused' } });
+            tokens.push(signAccessToken({ userId: actor.id, email: actor.email, tenantId,
+                permissions: ['read:suppliers', 'create:suppliers', 'update:suppliers'] }));
+        }
+    });
+
+    afterAll(async () => {
+        await basePrisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+    });
+
+    it('persists Admin create and edit fields for the owning supplier, including zero and cleared metrics', async () => {
+        const form = { name: 'Synthetic wholesale', address: 'Test address', email: '',
+            deliveryReliability: 95.5, defectRate: 0 };
+        const auth = { Authorization: `Bearer ${tokens[0]}` };
+        const created = await request(app).post(path).set(auth).send(form);
+        expect(created.status).toBe(201);
+        const id: string = created.body.data.id;
+        expect(await basePrisma.supplier.findUniqueOrThrow({ where: { id } }))
+            .toMatchObject({ ...form, tenantId: tenantIds[0] });
+
+        const changes = { name: 'Synthetic wholesale revised', address: null, deliveryReliability: null };
+        const updated = await request(app).put(`${path}/${id}`).set(auth).send(changes);
+        expect(updated.status).toBe(200);
+        expect((await request(app).get(`${path}/${id}`).set(auth)).body.data)
+            .toMatchObject({ ...form, ...changes, id, tenantId: tenantIds[0] });
+        const stored = await basePrisma.supplier.findUniqueOrThrow({ where: { id } });
+        expect(stored).toMatchObject({ ...form, ...changes, tenantId: tenantIds[0] });
+
+        const otherScope = await request(app).put(`${path}/${id}`).set('Authorization', `Bearer ${tokens[1]}`)
+            .send({ name: 'Other store' });
+        expect(otherScope.status).toBe(404);
+        expect((await request(app).put(`${path}/${id}`).set(auth).send({ defectRate: 101 })).status).toBe(400);
+        expect(await basePrisma.supplier.findUniqueOrThrow({ where: { id } })).toEqual(stored);
     });
 });
 

@@ -1,27 +1,23 @@
 import { z } from 'zod';
 
+const supplierPercent = z.number().min(0).max(100).nullish();
+
 export const createSupplierSchema = z.object({
-    body: z.object({
-        name: z.string().min(1, 'Name is required'),
-        contactName: z.string().optional(),
-        email: z.string().email('Invalid email').optional().or(z.literal('')),
-        phone: z.string().optional(),
-        address: z.string().optional(),
-    }),
+    name: z.string().trim().min(1, 'Name is required'),
+    contactName: z.string().nullish(),
+    email: z.string().email().or(z.literal('')).nullish(),
+    phone: z.string().nullish(),
+    address: z.string().nullish(),
+    deliveryReliability: supplierPercent,
+    defectRate: supplierPercent,
 });
 
-export const updateSupplierSchema = z.object({
-    body: z.object({
-        name: z.string().min(1).optional(),
-        contactName: z.string().optional(),
-        email: z.string().email().optional().or(z.literal('')),
-        phone: z.string().optional(),
-        address: z.string().optional(),
-        rating: z.number().min(0).max(100).optional(),
-        deliveryReliability: z.number().min(0).max(100).optional(),
-        defectRate: z.number().min(0).max(100).optional(),
-    }),
+export const updateSupplierSchema = createSupplierSchema.partial().extend({
+    rating: z.number().int().min(0).max(100).nullish(),
 });
+
+export type CreateSupplierInput = z.infer<typeof createSupplierSchema>;
+export type UpdateSupplierInput = z.infer<typeof updateSupplierSchema>;
 
 const medicineText = (max: number) => z.string().trim().min(1).max(max)
     .refine(value => [...value].every(char => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127), 'Single-line text is required');
