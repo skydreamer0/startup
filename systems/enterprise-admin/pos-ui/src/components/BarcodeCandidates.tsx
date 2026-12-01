@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import type { PosProduct } from '@pharmasaas/types';
 import type { BarcodeCandidateSelection } from '../hooks/useBarcodeScanner';
 
-export function BarcodeCandidateButton({ product, onSelect, disabled, children }: {
-  product: PosProduct; onSelect: () => void; disabled?: boolean; children?: ReactNode;
+export function BarcodeCandidateButton({ product, onSelect, disabled, children, stockUnitLabel }: {
+  product: PosProduct; onSelect: () => void; disabled?: boolean; children?: ReactNode; stockUnitLabel?: string | null;
 }) {
   return <button type="button" onClick={onSelect} disabled={disabled || draftStockLimit(product) <= 0}
     className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border p-3 text-left text-base focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
@@ -18,7 +18,7 @@ export function BarcodeCandidateButton({ product, onSelect, disabled, children }
     <span className="shrink-0 text-right tabular-nums">
       <span className="block">${Number(product.retailPrice).toLocaleString('zh-TW')}</span>
       <span className="block text-sm">{product.stockQuantity > 0 ? `帳面庫存 ${product.stockQuantity}` : '無庫存'}
-        {product.eligibleReleasedQuantity !== undefined && ` · 可出庫候選 ${product.eligibleReleasedQuantity} 件`}</span>
+        {product.eligibleReleasedQuantity !== undefined && ` · 可出庫候選 ${product.eligibleReleasedQuantity} ${stockUnitLabel ?? '件'}`}</span>
     </span>
   </button>;
 }

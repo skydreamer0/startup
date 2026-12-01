@@ -145,7 +145,9 @@ describe('package lookup POS confirmation dialog', () => {
     apiMock.lookup.mockResolvedValue([low]);
     render(<PackageLookupDialog onClose={vi.fn()} scan={scan} />);
     await userEvent.setup().click(screen.getByRole('button', { name: '查找完全相符包裝' }));
-    expect(await screen.findByRole('button', { name: /原廠瓶/ })).toBeDisabled();
+    const insufficient = await screen.findByRole('button', { name: /原廠瓶/ });
+    expect(insufficient).toBeDisabled();
+    expect(insufficient).toHaveTextContent(`可出庫候選 30 ${candidate.stockUnitLabel}`);
     expect(apiMock.resolve).not.toHaveBeenCalled();
     expect(useCartStore.getState().items[0].quantity).toBe(1);
   });

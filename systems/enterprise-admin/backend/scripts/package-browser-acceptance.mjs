@@ -209,7 +209,7 @@ try {
     await expect(pos.locator('.pos-cart-panel').getByText('點擊商品加入購物車', { exact: true })).toBeVisible();
     const unknown = lookup.getByRole('button').filter({ hasText: `${prefix} 未知` }); await expect(unknown).toBeDisabled();
     const chosen = lookup.getByRole('button').filter({ hasText: `${prefix} 盒` });
-    await expect(chosen).toContainText('帳面庫存 300 · 可出庫候選 30 件');
+    await expect(chosen).toContainText('帳面庫存 300 · 可出庫候選 30 合成庫存單位');
     const geometry = await chosen.boundingBox(); assert.ok(geometry && geometry.width >= 44 && geometry.height >= 44);
     await capture(pos, `candidates-${viewport.width}.png`, viewport);
     await chosen.focus(); await pos.keyboard.press('Enter');
