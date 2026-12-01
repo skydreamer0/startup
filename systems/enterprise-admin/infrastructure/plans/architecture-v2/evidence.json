@@ -177,5 +177,55 @@
       "sha": "1745fdefdc84b20b4a6ae022792ae660b1846ac7",
       "result": "PASS"
     }
+  },
+  {
+    "id": "ar01-3aaaec7-software",
+    "taskId": "AR-01",
+    "subject": {
+      "sha": "3aaaec779e21783230b1448d626298d718da49e3",
+      "tree": "c0d4fea2137760bbdceaf7a7365f26b7275d34b2",
+      "dirty": false
+    },
+    "checkIds": [
+      "AR-01-AC01",
+      "AR-01-AC02",
+      "AR-01-AC03",
+      "AR-01-AC04"
+    ],
+    "result": "PASS",
+    "exitCode": 0,
+    "executor": "phase1-core-owner",
+    "recordedAt": "2026-12-01T16:48:40.411976Z",
+    "scope": "Public domain dependency and writer checks, member checkout, compatible POS queries, existing sale/payment/allocation recovery, installation and final image acceptance.",
+    "environment": "Node 22.23.4, npm 11.21.0, pnpm 10.34.6, PostgreSQL 15.20, Chrome 158.0.8127.37, isolated native clusters and final Docker images with a temporary PostgreSQL container.",
+    "command": "node scripts/architecture/check-boundaries.mjs && node --test scripts/architecture/check-boundaries.test.mjs scripts/architecture/product-delta.test.mjs. Run verify-product-delta.mjs --subject with the reviewed SHA. Run the owned HTTP runner in --member-pos-browser and --with-partial-day modes separately. Run frozen installs, backend tests, both SPA suites and all three final images as described in the linked artifacts.",
+    "artifacts": [
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/4e2c6b99b448dd0469d6268adce62da5ca41686a/systems/enterprise-admin/infrastructure/verification/general-order-trace/member-pos-execution.json",
+        "sha256": "6f5ad5172be427e6cbaf939b2f52cf89b89fbb0f1bd51bd796abaeb2965308a7"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/4e2c6b99b448dd0469d6268adce62da5ca41686a/systems/enterprise-admin/infrastructure/plans/architecture-v2/ar01-product-delta.json",
+        "sha256": "47942565de017405769571c7f200d7151a85961ac05752f3afd71da2498b5ba6"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/3aaaec779e21783230b1448d626298d718da49e3/systems/enterprise-admin/infrastructure/adr/adr_026_backend_domain_boundaries.md",
+        "sha256": "8d7b874f91e98cda30d857540b89169eddde1e4dc301fb1ee5f55b9a69630d68"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/3aaaec779e21783230b1448d626298d718da49e3/scripts/architecture/check-boundaries.test.mjs",
+        "sha256": "1e6bb4d65059b8ad62517fc0247df3481f289cd1c66f1e1f727ba41c002b9e2b"
+      }
+    ],
+    "limitations": [
+      "The default backend run reported 638 passed and 130 opt-in tests skipped. Native PostgreSQL/HTTP and browser executions are recorded separately.",
+      "Physical devices, store deployment, historic cost and full partial return/settlement remain open. The current identity boundary is a tenant, before the store-specific model.",
+      "Direct writer checks cover identified delegates and recognizable SQL. They do not prove arbitrary data flow."
+    ],
+    "review": {
+      "reviewer": "phase1-independent-baseline",
+      "sha": "3aaaec779e21783230b1448d626298d718da49e3",
+      "result": "PASS"
+    }
   }
 ]
