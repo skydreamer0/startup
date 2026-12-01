@@ -54,6 +54,7 @@ function ReceivingSession({ ownerId, editable }: { ownerId: string; editable: bo
   const [remote, setRemote] = useState<SavedReceivingDraft | null>(null);
   const generation = useRef(0);
   const allowNavigation = useRef(false);
+  const newDraftId = useRef<string | null>(null);
   const savedUrl = useRef<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const live = useRef(true);
@@ -115,7 +116,14 @@ function ReceivingSession({ ownerId, editable }: { ownerId: string; editable: bo
     const rawId = selectedId.startsWith('new-') ? selectedId.slice(4) : selectedId;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(rawId)) { setMessage('草稿連結格式無效，請回到清單重新選取。'); return; }
     if (selectedId.startsWith('new-')) {
-      setView(workspace.current.open(workspace.current.getSnapshot(), { tenantId: list.tenantId, actorId: ownerId }, createDraft(selectedId.slice(4))));
+      // A restored tab may still have its pre-save URL after the server committed.
+      // Only the current session's explicit New action can initialize a blank draft.
+      if (rawId !== newDraftId.current) {
+        setParams({ draft: rawId }, { replace: true });
+        return;
+      }
+      newDraftId.current = null;
+      setView(workspace.current.open(workspace.current.getSnapshot(), { tenantId: list.tenantId, actorId: ownerId }, createDraft(rawId)));
       setTitle('人工收貨草稿'); setServerRevision(0); setSavedJson(''); setPending(false);
       return;
     }
@@ -144,7 +152,8 @@ function ReceivingSession({ ownerId, editable }: { ownerId: string; editable: bo
   }
   function fresh() {
     if (!scope || blocked || pending || dirty || !editable) return;
-    setParams({ draft: 'new-' + crypto.randomUUID() });
+    newDraftId.current = crypto.randomUUID();
+    setParams({ draft: 'new-' + newDraftId.current });
   }
   function dispatch(command: WorkspaceCommand) {
     if (!view || !editable || pending || uncertain || blocked) return;
