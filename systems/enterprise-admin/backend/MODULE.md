@@ -88,6 +88,17 @@ inconsistency is NOT an approved policy or fixed by this slice. See
 `../infrastructure/verification/split-payment-totals/README.md` for the bounded
 contract, isolated native API/DB runner and remaining financial gates.
 
+### Close shifts and confirm daily settlements
+
+`shifts.service.ts` and `daily-settlements.service.ts` preserve the first completed
+transition with tenant-scoped conditional updates. A request that initially reads
+closed/confirmed still returns 400; one losing the write-time condition returns
+409 without overwriting closing cash, notes or confirmation time. Other database
+errors propagate without automatic retry. See the API contract's shift/settlement
+transition section and `src/__tests__/settlement-transition.test.ts` (mocked
+persistence, not native PostgreSQL concurrency acceptance). This does not change
+refund arithmetic, date attribution, settlement amounts or accounting policy.
+
 ### Change process health or startup
 
 1. `/health` is process-only liveness; `/ready` checks database connectivity and all packaged Prisma migration history. See `../infrastructure/verification/health-readiness/README.md` for the contract and deployment usage.
@@ -179,6 +190,13 @@ source, an empty owned DB and a successful standalone probe/cleanup; default
 `../infrastructure/verification/pharmacy-gap-native/README.md` for reproduction,
 source-pinned evidence and the still-unrun browser/physical gates. This manual
 runner does not change existing CI jobs or acceptance gates.
+
+Additional actor/tenant HTTP isolation and native shift-close/settlement-confirm
+contention are covered by the separate opt-in `scripts/pharmacy-extra-native.py`
+candidate and `pharmacy-extra.native.test.ts`. It retains the original runner
+ownership/cleanup guards and requires exact-head evidence and independent review;
+see `../infrastructure/verification/pharmacy-extra-native/README.md`. No-opt-in
+skips and source checks are not native PASS. Browser/device gates stay separate.
 
 The joined FEFO checkout/batch-detail acceptance has an exact-head Docker runner:
 `scripts/inventory-fefo-trace-native.mjs`, also invoked by the dedicated
