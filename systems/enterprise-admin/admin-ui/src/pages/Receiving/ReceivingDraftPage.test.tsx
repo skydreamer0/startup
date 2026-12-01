@@ -41,7 +41,7 @@ it('keeps exactly one save action beside draft state, before the line editor', a
   expect(api.put).not.toHaveBeenCalled();
 });
 it('recovers a lost save response with GET without a second PUT', async () => {
- api.put.mockRejectedValue(new Error('lost response')); mount(auth(), '/receiving?draft='+id); const input=await screen.findByDisplayValue('測試草稿'); fireEvent.change(input,{target:{value:'修改後'}}); fireEvent.click(screen.getByText('保存草稿'));
+ api.put.mockRejectedValue(new Error('lost response')); mount(auth(), '/receiving?draft='+id); const input=await screen.findByDisplayValue('測試草稿'); fireEvent.change(input,{target:{value:' 修改後 '}}); fireEvent.click(screen.getByText('保存草稿'));
  const panel = screen.getByRole('region', { name: '草稿保存' });
  await within(panel).findByRole('button', { name: '查回保存結果' });
  expect(within(panel).getByText('伺服器版本 1 · 保存結果待確認')).toBeDefined();
@@ -112,4 +112,25 @@ it('normalizes a new draft URL after unknown save recovery so reload opens the c
  api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url==='/inventory/products'?{data:[],total:0}:url==='/receiving-drafts'?{tenantId:'tenant-a',ownerId:'actor-a',data:[],total:0,page:1,limit:50}:stored)));
  api.put.mockImplementation((url:string,body:{payload:typeof payload})=>{stored={...saved,id:url.split('/').pop()!,payload:body.payload};return Promise.reject(new Error('lost'));});
  const current=mount();await waitFor(()=>expect((screen.getByText('新增私人草稿') as HTMLButtonElement).disabled).toBe(false));fireEvent.click(screen.getByText('新增私人草稿'));fireEvent.change(await screen.findByLabelText('草稿名稱'),{target:{value:'保存失回應'}});fireEvent.click(screen.getByText('保存草稿'));fireEvent.click(await screen.findByText('查回保存結果'));await screen.findByText('查回內容與本次草稿完全一致，已確認保存，沒有再次送出。');await waitFor(()=>expect(current.router.state.location.search).toBe('?draft='+stored!.id));const url='/receiving'+current.router.state.location.search;current.unmount();mount(auth(),url);await screen.findByDisplayValue('保存失回應');expect(api.put).toHaveBeenCalledTimes(1);
+});
+it('reopens the original new-draft link by its server ID after a committed response was lost', async () => {
+  const { router } = mount(auth(), '/receiving?draft=new-' + id);
+  await screen.findByDisplayValue(saved.payload.title);
+  expect(router.state.location.search).toBe('?draft=' + id);
+  expect(api.get).toHaveBeenCalledWith('/receiving-drafts/' + id, expect.anything());
+  expect(api.put).not.toHaveBeenCalled();
+  expect((screen.getByRole('button', { name: '保存草稿' }) as HTMLButtonElement).disabled).toBe(true);
+});
+it('offers readback retry when the original link cannot yet be resolved', async () => {
+  const handleGet = api.get.getMockImplementation()!;
+  api.get.mockImplementation((url, ...args) => url === '/receiving-drafts/' + id
+    ? Promise.reject({ response: { status: 404 } }) : handleGet(url, ...args));
+  mount(auth(), '/receiving?draft=new-' + id);
+  const retry = await screen.findByRole('button', { name: '重試開啟草稿' });
+  await screen.findByText('草稿讀取失敗，請重試或回到清單；沒有建立替代草稿。');
+  expect(screen.queryByLabelText('草稿名稱')).toBeNull();
+  api.get.mockImplementation(handleGet);
+  fireEvent.click(retry);
+  await screen.findByDisplayValue(saved.payload.title);
+  expect(api.put).not.toHaveBeenCalled();
 });

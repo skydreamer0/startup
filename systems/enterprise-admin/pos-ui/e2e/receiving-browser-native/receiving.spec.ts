@@ -81,8 +81,8 @@ for (const width of [1440, 390]) test.describe(`receiving real API ${width}`, ()
     await capture(page, info, 'readonly-history');
   });
 
-  test('lost committed response resolves by GET without a second PUT', async ({ page }, info) => {
-    await login(page); await fresh(page); await page.getByLabel('草稿名稱').fill(`失回應真 API 草稿 ${width}`);
+  test('lost committed response resolves by GET without a second PUT', async ({ page, context, harness }, info) => {
+    await login(page); await fresh(page); await page.getByLabel('草稿名稱').fill(` 失回應真 API 草稿 ${width} `);
     const put = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/receiving-drafts/'));
     await page.route('**/api/v1/admin/receiving-drafts/*', async route => {
       if (route.request().method() !== 'PUT') return route.fallback();
@@ -100,6 +100,17 @@ for (const width of [1440, 390]) test.describe(`receiving real API ${width}`, ()
     await page.keyboard.press('Tab');
     await expect(recover).toBeFocused();
     await capture(page, info, 'unknown-outcome');
+    // The tab can close before the readback button is used; its original URL is
+    // the only link available to browser session restore in that case.
+    const restored = await context.newPage();
+    const restoredRead = restored.waitForResponse(response => response.request().method() === 'GET' && response.url() === savedUrl);
+    await restored.goto(page.url());
+    expect((await restoredRead).status()).toBe(200);
+    await expect(restored.getByLabel('草稿名稱')).toHaveValue(`失回應真 API 草稿 ${width}`);
+    await expect(restored.getByRole('button', { name: '保存草稿', exact: true })).toBeDisabled();
+    expect(harness.saveCalls).toBe(1);
+    await restored.close();
+    await page.bringToFront();
     const get = page.waitForResponse(response => response.request().method() === 'GET' && response.url() === savedUrl);
     await page.keyboard.press(width === 1440 ? 'Enter' : 'Space');
     expect((await get).status()).toBe(200);
