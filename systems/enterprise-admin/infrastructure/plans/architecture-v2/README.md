@@ -7,6 +7,20 @@ read-only scheduling tool, not a second roadmap or operational activation.
 
 AR-00 software acceptance is recorded in the [reviewed evidence ledger](evidence.json) for the product changes through master `21be453`. The [source inventory](source-inventory.md) retains the historical route and write-site subject in `productSubject` and the integrated source inputs in `currentFilesSubject`. The [current delta](phase1-source-delta.json) describes every intervening product change and its tests. The original planning snapshot and dated receipts retain their own subjects.
 
+## Reproducing the AR-00 and AR-01 source reviews
+
+Use a Git checkout with full master history, Node 22, and CPython 3.12.x. Supply the full commit SHA for the AR-01 delivery under review.
+
+```sh
+bash scripts/architecture/verify-ar00-frozen.sh "$ar01_commit"
+node scripts/architecture/verify-product-delta.mjs --subject "$ar01_commit"
+node --test scripts/architecture/product-delta.test.mjs
+```
+
+The first command reconstructs the exact reviewed #205 publication (PR head `1cd5282`, tree `be5f844`) from the product snapshot `21be453` and the master squash patch. It verifies the tree before running the original planner, HTTP, seed, print and mutation checks. Supplying an AR-01 commit also exercises the original source verifier against that commit’s backend. The output records the expected mismatches.
+
+The second command compares the committed deployment sources with `21be453`. Its [AR-01 delta](ar01-product-delta.json) identifies each changed file by mode and Git blob, names its owner, records its effect, and references named tests. It covers both SPAs, backend code and drivers, database migrations, shared packages, installation and deployment inputs, printing and OCR Python. Test directories, UI E2E, Markdown and CI are outside this comparison. The report gives the actual subject SHA and leaves runtime outcomes to that subject’s HTTP, PostgreSQL and browser receipts. These commands serve the frozen AR-01 delivery. Later work runs its own acceptance and the live architecture boundary checks.
+
 ## Frozen inputs and ownership (November 7)
 
 - Master: `d703e416952b0e02a8241a86057d248a5c7b4662`, tree `15cf360798d2523ae155dad9c52504b783092c29`.

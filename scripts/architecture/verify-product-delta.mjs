@@ -33,11 +33,22 @@ export function verifyDelta(groups, actual, readCase) {
       }
       expected.set(file, blob);
     }
-    for (const [file, title] of group.tests) {
-      if (!/\.(test|spec)\.[tj]sx?$/.test(file) || !title?.trim()) throw Error(`Invalid named case: ${file}`);
-      const titles = [...readCase(file).matchAll(/\b(?:it|test)\(\s*(['"`])([^\r\n]*?)\1\s*,/g)];
-      if (!titles.some(match => match[2] === title)) {
-        throw Error(`Missing named case: ${file} / ${title}`);
+    for (const [file, title, casesFile] of group.tests) {
+      if (!title?.trim()) throw Error(`Invalid named case: ${file}`);
+      const source = readCase(file);
+      if (casesFile) {
+        if (!file.endsWith('.spec.ts') || casesFile !== path.posix.join(path.posix.dirname(file), 'cases.mjs')) throw Error(`Invalid case catalog: ${casesFile}`);
+        const names = [...readCase(casesFile).matchAll(/^\s*'([^']+)',\s*$/gm)].map(match => match[1]);
+        const index = names.indexOf(title);
+        if (index < 0 || !source.includes("import { expectedCases as names } from './cases.mjs'")
+          || !source.includes(`test(names[${index}],`)) throw Error(`Missing named case: ${file} / ${title}`);
+      } else if (/^systems\/enterprise-admin\/backend\/scripts\/[a-z0-9-]+\.mjs$/.test(file)) {
+        if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(title) || !source.includes('async function ' + title + '(')
+          || !source.includes('await ' + title + '(')) throw Error(`Missing native driver case: ${file} / ${title}`);
+      } else {
+        if (!/\.(test|spec)\.[tj]sx?$/.test(file)) throw Error(`Invalid named case: ${file}`);
+        const titles = [...source.matchAll(/\b(?:it|test)\(\s*(['"`])([^\r\n]*?)\1\s*,/g)];
+        if (!titles.some(match => match[2] === title)) throw Error(`Missing named case: ${file} / ${title}`);
       }
     }
   }

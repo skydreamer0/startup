@@ -10,8 +10,6 @@
       "systems/enterprise-admin/backend/src/lib/eligible-stock.ts": "100644:132ce9c6aa31f368698b3f024bbcf8ad85ed02e8",
       "systems/enterprise-admin/backend/src/lib/inventory-posting.ts": "100644:0b8ecf6bee4a80b7f9999dbb4d743a5936edf9d8",
       "systems/enterprise-admin/backend/src/modules/inventory/product-packages.service.ts": "100644:87999e8c45b334bab7cf73fa20e3dc9424f295a7",
-      "systems/enterprise-admin/backend/src/modules/pos/catalog-stock.ts": "100644:4c13a028a05a09c87cd6df4e098ce193272ff6fe",
-      "systems/enterprise-admin/backend/src/modules/pos/product-lookup.service.ts": "100644:14dfc50177a4a56c6b7e24398b6f570e891f85ad",
       "systems/enterprise-admin/pos-ui/src/api/productPackages.ts": "100644:789aa10119be66fb246be9ccaa6b5e67bdf1662d",
       "systems/enterprise-admin/pos-ui/src/components/BarcodeCandidates.tsx": "100644:3dde61f8e615f2a1e60cb815a5f4915e9acc4a0d",
       "systems/enterprise-admin/pos-ui/src/components/CartItem.tsx": "100644:f7e3dc1299dcf5efa4027d9558408155c2898137",
@@ -75,16 +73,14 @@
   {
     "issue": 181,
     "owner": "CRM / POS",
-    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. POS controller and compatibility facade dispatch to CRM and analytics; their stock reads retain #240. The synthetic store-day driver registers a member, reads their completed purchase and recovers the original checkout. Both Admin and POS customer creation return 409 on the same tenant/phone unique conflict, including overlapping inserts. The disposable PostgreSQL owner and built POS browser driver exercise the two-tenant workflow; the recorded browser execution is in infrastructure/verification/general-order-trace/member-pos-execution.json.",
+    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. The synthetic store-day driver registers a member, reads their completed purchase and recovers the original checkout. Both Admin and POS customer creation return 409 on the same tenant/phone unique conflict, including overlapping inserts. The disposable PostgreSQL owner and built POS browser driver exercise the two-tenant workflow; the recorded browser execution is in infrastructure/verification/general-order-trace/member-pos-execution.json.",
     "files": {
       "systems/enterprise-admin/backend/scripts/general-order-trace-owned.py": "100644:043122bd6f4a34d63712f884e1d06aa0ba22a821",
-      "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs": "100644:d67488efebf53ca898aff7898bbb8c1a1074d7dc",
+      "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs": "100644:b888dc9c5579b660c18e5cc691d259009c21e200",
       "systems/enterprise-admin/backend/scripts/partial-store-day.ts": "100644:d6418465affb61f645215cbf1126fbde7e008d72",
       "systems/enterprise-admin/backend/src/modules/crm/crm.service.ts": "100644:6957d14a81d2562a434e02b5537187fccaa111d1",
       "systems/enterprise-admin/backend/src/modules/crm/pos-customers.ts": "100644:5e63730e8d772db6508303c12f8ba20ab58fe932",
-      "systems/enterprise-admin/backend/src/modules/crm/public.ts": "100644:a2fe45fef97108be718c89c9efc83058dab7c99d",
-      "systems/enterprise-admin/backend/src/modules/pos/checkout.service.ts": "100644:4e965f8658988b7386d570cfa1c876775e4bef06",
-      "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:05c36920e5251d47297a26c024dc1de1a970a425"
+      "systems/enterprise-admin/backend/src/modules/crm/public.ts": "100644:a2fe45fef97108be718c89c9efc83058dab7c99d"
     },
     "tests": [
       [
@@ -124,14 +120,16 @@
   {
     "issue": 181,
     "owner": "catalog / inventory",
-    "effect": "Catalog defines product identifier validation. The POS package routes call the public inventory lookup and resolve handlers; existing package history and writes stay in inventory.",
+    "effect": "Catalog defines product identifier validation. The POS package routes call the public inventory lookup and resolve handlers; existing package history and writes stay in inventory. Category, list and exact SKU reads belong to catalog, including the repeatable-read transaction for physical and eligible stock from #240.",
     "files": {
       "systems/enterprise-admin/backend/src/modules/catalog/domain/product-identifier.ts": "100644:1c96b67ba6ece7c2045f4163ff6eb3572c6a05c0",
-      "systems/enterprise-admin/backend/src/modules/catalog/public.ts": "100644:ebcdbe47d4faab623fcab0ad21197d08d82c86bf",
+      "systems/enterprise-admin/backend/src/modules/catalog/pos-catalog.ts": "100644:98fe236f079eaa741b08bf36cee93a341689182e",
+      "systems/enterprise-admin/backend/src/modules/catalog/public.ts": "100644:c720869f940e2b522ff3394af7b7bb50fe11876f",
       "systems/enterprise-admin/backend/src/modules/inventory/product-packages.schema.ts": "100644:238f338aa548ae3d14e90425efa78d103fc3f6b5",
       "systems/enterprise-admin/backend/src/modules/inventory/public.ts": "100644:272a533630d0cd1523e18ff41f7b8540bfa82dac",
       "systems/enterprise-admin/backend/src/modules/pos/pos.routes.ts": "100644:46c2a6cc0324642896413de0f3c3782c99755b08",
-      "systems/enterprise-admin/backend/src/modules/pos/product-identifier.schema.ts": "100644:ef6d27bbaff0649d4cc6723648ead0428a63f0aa"
+      "systems/enterprise-admin/backend/src/modules/pos/product-identifier.schema.ts": "100644:ef6d27bbaff0649d4cc6723648ead0428a63f0aa",
+      "systems/enterprise-admin/backend/src/modules/pos/product-lookup.service.ts": "100644:d865704a8b293717b447a0e415e8e08e5121347f"
     },
     "tests": [
       [
@@ -141,6 +139,109 @@
       [
         "systems/enterprise-admin/backend/src/__tests__/product-packages.integration.test.ts",
         "keeps manufacturer colon literals case- and whitespace-exact through lookup and resolve"
+      ],
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "POS",
+    "effect": "The existing POS controller dispatches catalog, staff, shift, order, CRM and analytics reads to their owners. CheckoutService retains its read aliases, sale command and monetary refund.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/pos/checkout.service.ts": "100644:0f6c5ed72953eafc22372cc35038ac8894fcc0f3",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:ee54dc3387101daef37f59c98a671a2d3ea53283"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.checkout.test.ts",
+        "creates order with correct totalAmount after discount"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "orders",
+    "effect": "Today’s scoped orders and order detail are queries; the detail includes tenant-bound batch allocations. The browser driver requests its own detail and receives 404 for the other shop.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/orders/pos-order-queries.ts": "100644:923b91a57f4463a5307f06815d473e6bab238c15",
+      "systems/enterprise-admin/backend/src/modules/orders/public.ts": "100644:536d0ce061897f91e2e960b7f9a407158d730b6f"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.todayOrders.test.ts",
+        "fails closed without tenant context before reading the clock or orders"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "shifts",
+    "effect": "The active POS shift read returns the tenant’s open shift and staff projection. Shift commands stay in their existing service.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/shifts/pos-active-shift.ts": "100644:ee7102d1d888c76bc9e89f3366f2efbe89f2f899",
+      "systems/enterprise-admin/backend/src/modules/shifts/public.ts": "100644:ced4b8c3212c3408f8b95e59506d25d793ea8e5e"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "users",
+    "effect": "The POS staff selector reads active nondeleted staff for the current tenant. Native readback checks the exact permitted fields for both shops.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/users/pos-staff.ts": "100644:579fa5d21b1f3ce01c7a322abf82604de0516b05",
+      "systems/enterprise-admin/backend/src/modules/users/public.ts": "100644:4ccf1a51e750e84e3695da64ad63a741a22ca5cc"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ]
+    ]
+  },
+  {
+    "issue": 245,
+    "owner": "Admin dashboard",
+    "effect": "Navigates to private receiving drafts and the filtered inventory discrepancy list under the existing product permission. The links leave business records untouched.",
+    "files": {
+      "systems/enterprise-admin/admin-ui/src/pages/DashboardPage.css": "100644:cfe505b65b1fa7219f8fe9751c8db0cbe94d2e2d",
+      "systems/enterprise-admin/admin-ui/src/pages/DashboardPage.tsx": "100644:3ef9e68f008660c36b5603a559c6d4e1fca11ebf"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/admin-ui/src/__tests__/adminPages.smoke.test.tsx",
+        "hides pharmacy tasks from a signed-in account without product access"
+      ]
+    ]
+  },
+  {
+    "issue": 246,
+    "owner": "POS customer display",
+    "effect": "A cashier window pairs a customer display and replays its own current cart. The browser-window protocol stays outside the API and stock ledger.",
+    "files": {
+      "systems/enterprise-admin/pos-ui/src/hooks/useCustomerDisplay.ts": "100644:a5542182e274b42f4e4dcb1e0a36f6a4db70b630",
+      "systems/enterprise-admin/pos-ui/src/pages/CustomerDisplayPage.tsx": "100644:ff1f6c1b1a2bcf3a67c7d40c17b136707d7737a3"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/pos-ui/e2e/sku-acceptance/sku.spec.ts",
+        "two cashier tabs reopen and clear only their own customer displays",
+        "systems/enterprise-admin/pos-ui/e2e/sku-acceptance/cases.mjs"
       ]
     ]
   }

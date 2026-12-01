@@ -28,3 +28,11 @@ test('new implementation, migrations, SPA entries and package changes enter the 
   assert.equal(isProductSource('systems/enterprise-admin/backend/src/__tests__/x.ts'), false);
   assert.equal(isProductSource('systems/enterprise-admin/admin-ui/src/cart.test.tsx'), false);
 });
+
+test('native driver case names must identify a declared and invoked scenario', () => {
+  const native = { ...group, tests: [['systems/enterprise-admin/backend/scripts/member-pos-browser.mjs', 'checkReadback']] };
+  const actual = new Map([[file, blob]]);
+  const definition = 'async function checkReadback(shop, other) {}';
+  assert.throws(() => verifyDelta([native], actual, () => definition), /Missing native driver case/);
+  assert.equal(verifyDelta([native], actual, () => definition + '\nawait checkReadback(first, second);').groups, 1);
+});
