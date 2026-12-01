@@ -71,14 +71,24 @@ export async function runPartialStoreDay(db: PrismaClient, shiftId: string,
   }
   const afterReceipt = await balances(8, 7, 1);
 
+  const memberPhone = '0900000811';
+  const lookup = '/pos/customer-lookup?q=' + memberPhone;
+  assert.equal((await request('GET', lookup, 200)).data, null);
+  const registered = await request('POST', '/pos/customers', 201, { phone: memberPhone, name: '合成會員' });
+  const customerId = registered.data.id;
+  assert.ok(typeof customerId === 'string');
+  assert.deepEqual((await request('GET', lookup, 200)).data, registered.data);
+  await request('POST', '/pos/customers', 409, { phone: memberPhone, name: '重複建檔' });
+
   const commandId = randomUUID();
-  const cart = { commandId, shiftId, paymentMethod: 'CASH', cartItems: [{ productId, quantity: 3 }] };
+  const cart = { commandId, shiftId, customerId, paymentMethod: 'CASH', cartItems: [{ productId, quantity: 3 }] };
   const sale = await request('POST', '/pos/checkout', 201, cart);
   const orderId = sale.data.id;
   assert.ok(typeof orderId === 'string');
   const order = await db.order.findUniqueOrThrow({ where: { id: orderId },
     include: { items: { include: { batchAllocations: { include: { movement: true } } } }, payments: true } });
-  assert.deepEqual([order.status, order.totalAmount.toString(), order.paymentStatus], ['completed', '60', 'paid']);
+  assert.deepEqual([order.customerId, order.status, order.totalAmount.toString(), order.paymentStatus],
+    [customerId, 'completed', '60', 'paid']);
   assert.deepEqual(order.payments.map(p => [p.method, p.amount.toString()]), [['CASH', '60']]);
   assert.equal(order.items.length, 1);
   const [item] = order.items;
@@ -88,6 +98,11 @@ export async function runPartialStoreDay(db: PrismaClient, shiftId: string,
   const afterSale = await balances(5, 4, 1);
 
   const beforeRecovery = await snapshot();
+  const afterPurchase = await request('GET', lookup, 200);
+  assert.equal(afterPurchase.data.id, customerId);
+  assert.deepEqual(afterPurchase.data.recentPurchases, [{ productId, name: '單店驗收商品（盒）',
+    sku: 'PARTIAL-DAY', quantity: 3, purchasedAt: order.createdAt.toISOString() }]);
+  assert.deepEqual((await request('GET', '/pos/recommendations/' + customerId, 200)).data, []);
   const recovered = await request('GET', '/pos/checkout-commands/' + commandId, 200);
   assert.equal(recovered.data.status, 'SUCCEEDED');
   assert.deepEqual(recovered.data.result, sale.data);
@@ -103,7 +118,7 @@ export async function runPartialStoreDay(db: PrismaClient, shiftId: string,
   }
   const afterRejection = await balances(5, 4, 1);
   return { status: 'PASS', testedVia: 'HTTP / PostgreSQL', draftId, draftRevision: saved.data.revision,
-    draftTotals, productId, receipts,
+    draftTotals, productId, receipts, customerId,
     afterDraft, afterReceipt, afterSale, afterRejection, orderId, commandId, paymentId: order.payments[0].id,
     paidAmount: order.payments[0].amount.toString(), saleMovementId: item.batchAllocations[0].movementId,
     rejectedInputs: unsupported, unchangedBusinessTables: Object.keys(beforeRecovery).length,
