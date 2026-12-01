@@ -119,9 +119,9 @@ test('foundation and module imports cannot hide a back edge through the root', t
   const errors = project(t, {
     'modules/sales/public.ts': "import '../../application/flow';",
     'application/flow.ts': "import '../modules/sales/public';",
-    'lib/bridge.ts': "import '../modules/sales/public';",
+    'lib/bridge.ts': "import '../modules/sales/public'; import '../application/flow';",
   });
-  assert.ok(errors.some(error => error.includes('module depends on composition root')));
+  assert.equal(errors.filter(error => error.includes('lower layer depends on composition root')).length, 2);
   assert.ok(errors.some(error => error.includes('only a composition root')));
 });
 

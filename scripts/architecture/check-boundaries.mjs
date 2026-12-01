@@ -85,7 +85,10 @@ export function checkBoundaries(directory = backend, policy = repoPolicy) {
       const to = path.relative(sourceRoot, result.resolvedFileName).split(path.sep).join('/');
       if (to.startsWith('../')) { report(literal, 'local dependency outside backend/src: ' + spec); return; }
       const target = moduleName(to);
-      if (owner && /^(?:app\.ts$|server\.ts$|(?:composition|application)\/)/.test(to)) report(literal, 'module depends on composition root ' + to);
+      const entersComposition = /^(?:(?:app|server)\.ts$|(?:composition|application)\/)/;
+      if (entersComposition.test(to) && !entersComposition.test(from)) {
+        report(literal, 'lower layer depends on composition root ' + to);
+      }
       if (to.includes('/__tests__/') || /\.(?:test|spec)\.[^/]+$/.test(to)) report(literal, 'runtime depends on a test file ' + to);
       if (pure && !(to.startsWith('kernel/') || (inDomain(to) && owner && owner === target))) {
         report(literal, 'domain depends on implementation ' + to);
