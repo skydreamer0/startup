@@ -17,6 +17,57 @@ afterAll(async () => {
     await basePrisma.$disconnect();
 });
 
+describe('Shift opening and protected history over HTTP', () => {
+    const tenantId = crypto.randomUUID();
+    const path = '/api/v1/admin/shifts';
+    let staffId: string;
+    let auth: { Authorization: string };
+    beforeAll(async () => {
+        const { signAccessToken } = await import('../lib/jwt');
+        await basePrisma.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic shifts' } });
+        const staff = await basePrisma.user.create({ data: { tenantId, email: tenantId + '@example.test',
+            fullName: 'Synthetic shift operator', passwordHash: 'unused' } });
+        staffId = staff.id;
+        auth = { Authorization: 'Bearer ' + signAccessToken({ tenantId, userId: staffId, email: staff.email,
+            permissions: ['manage:shifts'] }) };
+    });
+    afterAll(async () => { await basePrisma.tenant.deleteMany({ where: { id: tenantId } }); });
+
+    it('opens only one shift when two terminals submit for the same employee', async () => {
+        const open = () => request(app).post(path).set(auth).send({ staffId, openingCash: 100 });
+        const pair = await Promise.all([open(), open()]);
+        expect(pair.map(result => result.status).sort()).toEqual([201, 400]);
+        const opened = await basePrisma.shift.findMany({ where: { tenantId, staffId, status: 'OPEN' } });
+        expect(opened).toHaveLength(1);
+        const [shift] = opened;
+        expect(shift.id).toBe(pair.find(result => result.status === 201)!.body.data.id);
+        expect((await request(app).delete(path + '/' + shift.id).set(auth)).status).toBe(400);
+    });
+
+    it('requires an active staff member to open a shift', async () => {
+        const former = await basePrisma.user.create({ data: { tenantId, fullName: 'Former staff',
+            email: crypto.randomUUID() + '@example.test', passwordHash: 'unused', status: 'suspended' } });
+        expect((await request(app).post(path).set(auth).send({ staffId: former.id, openingCash: 0 })).status).toBe(404);
+        expect(await basePrisma.shift.count({ where: { tenantId, staffId: former.id } })).toBe(0);
+    });
+
+    it('retains orders and day-end history on closed shifts and allows deleting an unused closed shift', async () => {
+        const closed = () => basePrisma.shift.create({ data: { tenantId, staffId, status: 'CLOSED', closedAt: new Date() } });
+        const [sales, dayEnd, empty] = await Promise.all([closed(), closed(), closed()]);
+        const customer = await basePrisma.customer.create({ data: { tenantId, name: 'Synthetic customer' } });
+        const order = await basePrisma.order.create({ data: { customerId: customer.id, tenantId,
+            shiftId: sales.id, totalAmount: 10, paymentStatus: 'paid', status: 'completed' } });
+        const report = await basePrisma.dailySettlement.create({ data: { shiftId: dayEnd.id, tenantId, date: new Date() } });
+        for (const shift of [sales, dayEnd]) {
+            expect((await request(app).delete(path + '/' + shift.id).set(auth)).status).toBe(409);
+        }
+        expect((await basePrisma.order.findUniqueOrThrow({ where: { id: order.id } })).shiftId).toBe(sales.id);
+        expect((await basePrisma.dailySettlement.findUniqueOrThrow({ where: { id: report.id } })).shiftId).toBe(dayEnd.id);
+        expect((await request(app).delete(path + '/' + empty.id).set(auth)).status).toBe(200);
+        expect(await basePrisma.shift.findUnique({ where: { id: empty.id } })).toBeNull();
+    });
+});
+
 describe('Auth API (Integration)', () => {
     let accessToken: string;
     let refreshToken: string;
