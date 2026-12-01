@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
-import { assertConnection, assertReport, assertService, databaseName, databaseUrl, expectedCases, probeOriginalGuard } from './products-pagination-ci.mjs';
+import { assertConnection, assertReport, assertSavedCases, assertService, databaseName, databaseUrl, expectedCases, probeOriginalGuard } from './products-pagination-ci.mjs';
 
 test('harness accepts only equal, exact synthetic URLs', () => {
   const env = { DATABASE_URL: databaseUrl, PRODUCT_PAGINATION_DATABASE_URL: databaseUrl };
@@ -80,4 +80,21 @@ for (const file of ['product-update-http.integration.test.ts', 'stock-reconcilia
     assert.throws(() => check({ PRODUCT_PAGINATION_DATABASE_URL: other, DATABASE_URL: other }));
   }
   assert.throws(() => check({ PRODUCT_PAGINATION_DATABASE_URL: databaseUrl, DATABASE_URL: databaseUrl + '_other' }));
+});
+
+test('cleanup accepts the complete current case manifest and rejects missing, substituted or failed results', () => {
+  const receipt = { status: 'passed' };
+  for (const [kind, titles] of Object.entries(expectedCases)) {
+    receipt[kind] = titles.map(title => ({ title, status: 'passed' }));
+  }
+  assertSavedCases(receipt);
+  for (const mutate of [
+    rows => rows.pop(),
+    rows => { rows[0].title = 'unreviewed substitute'; },
+    rows => { rows[0].status = 'failed'; },
+  ]) {
+    const changed = structuredClone(receipt);
+    mutate(changed.reconciliation);
+    assert.throws(() => assertSavedCases(changed));
+  }
 });

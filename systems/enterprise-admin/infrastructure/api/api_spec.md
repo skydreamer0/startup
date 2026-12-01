@@ -192,13 +192,16 @@ HTTP Status Code 需精確映射錯誤類別：
 
 `GET /inventory/stock-reconciliation?page=1` 沿用 inventory router 的 JWT 認證與
 `read:products` 權限；service 必須取得目前 tenant，所有商品、批次及進貨查詢均限制
-該 tenant，批次／進貨聚合另限本頁商品。不接受查詢參數指定其他 tenant。
+該 tenant。每列詳細的狀態、批次與進貨聚合範圍限於本頁商品。不接受查詢參數指定其他 tenant。
 
 - `page` 未提供時為 1；提供時必須是無前導零的正十進位整數字串，範圍
   1–1000000。空字串、正負號、小數、空白、重複參數陣列及超限值均拒絕。
   `limit` 固定 50，不能由呼叫者變更。商品依 `name asc, id asc` 排序。
+- 選填 `differenceOnly=true` 會先在整個 tenant 比較商品總量與全部批次數量合計，再分頁。
+  沒有批次時其合計為 0。正差、負差均列入，所有批次狀態皆計算。
+  省略或 `false` 會列出全部商品；其他值、空值或重複參數回 400。
 - 成功回 `200`、`{ success: true, data: { total, page, limit, observedAt, expiryCutoff, data: [...] } }`。
-  `total` 為目前 tenant 商品總數，非本頁列數；超出末頁仍回完整總數及空陣列。
+  `total` 為目前 tenant 在所選條件下的商品總數；超出末頁仍回該總數及空陣列。
   分頁欄位在內層 `data`，不是頂層 `meta`。
 - `observedAt` 是請求計算用時間的 ISO 字串，不是資料庫提交時間；
   `expiryCutoff` 是該時間所在 Asia/Taipei 日期的次日零時，以 ISO UTC 字串表示。
@@ -228,7 +231,7 @@ HTTP Status Code 需精確映射錯誤類別：
 精確表示時，整個請求失敗，不回傳四捨五入結果或局部成功。
 
 錯誤沿用全域 error envelope：
-- `400 BAD_REQUEST`：page 格式／範圍錯誤。
+- `400 BAD_REQUEST`：page 格式／範圍或 differenceOnly 值錯誤。
 - `401`／`403`：未通過既有認證／讀取權限；不回傳對帳資料。
 - `422 VALIDATION_FAILED`：對帳數量或計數超出安全整數範圍。
 - 既有 rate limit 與非預期資料庫／伺服器錯誤照常處理，不偽裝為成功空清單。
