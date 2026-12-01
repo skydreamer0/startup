@@ -4,8 +4,8 @@
     "tree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94"
   },
   "subject": {
-    "head": "80817a48a16f77d73172fb1b30f519f7e7ee2841",
-    "tree": "c9f80860827c44441d19a8fb1e4752600ab74e97"
+    "head": "21be453606b8c0a4583bd8f6f2709ad970877f60",
+    "tree": "e4cdeb2ef47e3fa9acaf881a0b85af0b4091f016"
   },
   "changes": [
     {
@@ -107,6 +107,27 @@
         "systems/enterprise-admin/pos-ui/src/services/offlineQueue.ts",
         "systems/enterprise-admin/pos-ui/src/services/posOfflineLedger.ts"
       ]
+    },
+    {
+      "pullRequest": 243,
+      "commit": "21be453606b8c0a4583bd8f6f2709ad970877f60",
+      "owner": "sales",
+      "destination": "AR-08",
+      "scope": "The existing refund route now rejects unsupported line, quantity, amount or physical-restock instructions before its existing Order mutation. The new local partial-store-day fixture exercises writes through normal application routes in its owned synthetic database. No production writer was added.",
+      "tests": [
+        "systems/enterprise-admin/backend/src/__tests__/pharmacy-gap.native.test.ts",
+        "systems/enterprise-admin/backend/scripts/partial-store-day.ts"
+      ],
+      "paths": [
+        "systems/enterprise-admin/backend/MODULE.md",
+        "systems/enterprise-admin/backend/scripts/general-order-trace-local.ts",
+        "systems/enterprise-admin/backend/scripts/general-order-trace-owned.py",
+        "systems/enterprise-admin/backend/scripts/partial-store-day.ts",
+        "systems/enterprise-admin/backend/src/__tests__/pharmacy-gap.native.test.ts",
+        "systems/enterprise-admin/backend/src/modules/pos/pos.schema.ts",
+        "systems/enterprise-admin/infrastructure/api/api_spec.md",
+        "systems/enterprise-admin/infrastructure/verification/general-order-trace/README.md"
+      ]
     }
   ],
   "sourceInputs": {
@@ -118,16 +139,21 @@
     "systems/enterprise-admin/admin-ui/src/pages/Inventory/StockReconciliationPage.tsx": "ca29b17c72ae57e0637f283029f652a2b59a51280f53aee13d7edee2d0ad4914",
     "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceivingDraftPage.test.tsx": "f533375bfb28c1775e150b2a8edd5aeb5034a10f1d142a69f4631a1040ec42d6",
     "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceivingDraftPage.tsx": "b9f367647bfed58a558e718ba2c4dd26bb689b494b5f272da298e6522a232fbe",
+    "systems/enterprise-admin/backend/scripts/general-order-trace-local.ts": "01780bfc22dd0807ab52a2889458657a5f87372ad432a5573953cd09213c5c00",
+    "systems/enterprise-admin/backend/scripts/general-order-trace-owned.py": "24fd54131cc3e6f9b59baf9b81106a3905f9cfe5b56226b930e171a92acad506",
     "systems/enterprise-admin/backend/scripts/inventory-shadow.mjs": "6b3b21129eb629e0294ba3feddcd1c238310f62462026b88afd8da8fd9ecd688",
     "systems/enterprise-admin/backend/scripts/inventory-shadow.test.mjs": "90d32e5ccac429aad3075161f6c2b49fc4632255e39b9847fc5ecb7cda26b252",
+    "systems/enterprise-admin/backend/scripts/partial-store-day.ts": "7ce761ef82fcb1fd1996d1e4cd833ddcb8abf9be444e0dbb3b660a63048b0b77",
     "systems/enterprise-admin/backend/scripts/pos-product-lookup-ci.mjs": "48100f7341b98aa55834bc06535cab4d6ad3e76a311fb12c074e89142f978447",
     "systems/enterprise-admin/backend/scripts/products-pagination-ci.mjs": "64834ff7c87f82fc8f4c85678ac30ec54949a23d57d1231df00b55a4515d7833",
     "systems/enterprise-admin/backend/scripts/products-pagination-ci.test.mjs": "9313fb358a25f468cc04dc10d1042238face547379681bb56b194ca5ef8848eb",
     "systems/enterprise-admin/backend/scripts/stock-reconciliation-browser.mjs": "2fcb6d749f9e1ba49e1203418bc3484013aa2ef3e07ba2e1b1bda51f549b78f8",
     "systems/enterprise-admin/backend/src/__tests__/inventory-provenance.integration.test.ts": "a0dd2b03ba9d1d0d6006446f9abf7cb23d3c7413c2196f2e296ae2838df03641",
+    "systems/enterprise-admin/backend/src/__tests__/pharmacy-gap.native.test.ts": "f9a5a415c51d90b0859405f0530e48e1c91f02f676f9b721631267e37c984eb9",
     "systems/enterprise-admin/backend/src/__tests__/stock-reconciliation-http.integration.test.ts": "9ffbfc50cac12bba8fe0ae8562c39543f8fba1df639d87e920025ede5bfbe43e",
     "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.controller.ts": "9d1b119db328685de0f2faf55ecaebd98d37c894f484f5f4ca89aca6ee60200c",
     "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.service.ts": "9bf0636996f5898b6cb6aa16a4ed393e0726a100698eb4dc3eb97cdc0fef4cf3",
+    "systems/enterprise-admin/backend/src/modules/pos/pos.schema.ts": "d712ef471deb803272ddcc148f853865d9a7df1aa66330760d819b427d8a840e",
     "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/font-sources.mjs": "9f88740981da1d2561b03df639a5cf758b4b530d29c5165fa91a762db2ef9d74",
     "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/fonts.mjs": "b86dac42540e573dbfa48bc62da57e9eb20d43af618fcd901becee4a07cda115",
     "systems/enterprise-admin/pos-ui/e2e/batch-entry-native/fonts.test.mjs": "4ca3090b79a90fd6c6cc8b91ce3bcf2e6bcfcedd6136ea20feb26f36d2431572",

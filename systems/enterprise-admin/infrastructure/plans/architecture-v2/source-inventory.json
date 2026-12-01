@@ -1,5 +1,5 @@
 {
-  "currentFilesSubject": {"head": "80817a48a16f77d73172fb1b30f519f7e7ee2841", "tree": "c9f80860827c44441d19a8fb1e4752600ab74e97"},
+  "currentFilesSubject": {"head": "21be453606b8c0a4583bd8f6f2709ad970877f60", "tree": "e4cdeb2ef47e3fa9acaf881a0b85af0b4091f016"},
   "frozenInventoryRevision": "6c3da51532b42b12309dcbf54f1e85c8510f74a0",
   "schemaVersion": 1,
   "sourceHead": "67e4c43b52eab02f29c3050c2225ae1b91f558e6",
@@ -2894,7 +2894,8 @@
     },
     {
       "path": "systems/enterprise-admin/backend/src/modules/pos/pos.schema.ts",
-      "sha256": "e2a070504e90070524a5d6e249b6145ed33c444c8eed5b99cdb60bcdff296729"
+      "sha256": "d712ef471deb803272ddcc148f853865d9a7df1aa66330760d819b427d8a840e",
+      "frozenSha256": "e2a070504e90070524a5d6e249b6145ed33c444c8eed5b99cdb60bcdff296729"
     },
     {
       "path": "systems/enterprise-admin/backend/src/modules/pos/product-identifier.schema.ts",
