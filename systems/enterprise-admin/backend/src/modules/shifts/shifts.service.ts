@@ -51,24 +51,20 @@ export class ShiftService {
 
   static async create(data: CreateShiftDto) {
     const tenantId = requireTenantId();
-    // 檢查是否有未關閉的班別（同 staff）
-    const openShift = await prisma.shift.findFirst({
-      where: { tenantId, staffId: data.staffId, status: 'OPEN' },
-    });
-    if (openShift) throw new AppError(400, 'Staff already has an open shift');
+    return prisma.$transaction(async tx => {
+      // Serialize open requests for this employee even before the first shift exists.
+      const staff = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users WHERE tenant_id = ${tenantId} AND id = ${data.staffId}
+          AND deleted_at IS NULL AND status = 'active' FOR UPDATE`;
+      if (staff.length === 0) throw new AppError(404, 'Active staff member not found');
 
-    return prisma.shift.create({
-      data: {
-        tenantId,
-        staffId: data.staffId,
-        openingCash: data.openingCash ?? 0,
-        notes: data.notes,
-        status: 'OPEN',
-      },
-      include: {
-        staff: { select: { id: true, fullName: true, email: true } },
-      },
-    });
+      const openShift = await tx.shift.findFirst({ where: { tenantId, staffId: data.staffId, status: 'OPEN' } });
+      if (openShift) throw new AppError(400, 'Staff already has an open shift');
+      return tx.shift.create({
+        data: { tenantId, staffId: data.staffId, openingCash: data.openingCash ?? 0, notes: data.notes, status: 'OPEN' },
+        include: { staff: { select: { id: true, fullName: true, email: true } } },
+      });
+    }, { isolationLevel: 'ReadCommitted' });
   }
 
   static async close(id: string, data: CloseShiftDto) {
@@ -98,10 +94,19 @@ export class ShiftService {
 
   static async delete(id: string) {
     const tenantId = requireTenantId();
-    const shift = await prisma.shift.findFirst({ where: { id, tenantId } });
-    if (!shift) throw new AppError(404, 'Shift not found');
-    if (shift.status === 'OPEN') throw new AppError(400, 'Cannot delete an open shift');
-    await prisma.shift.delete({ where: { id } });
+    return prisma.$transaction(async tx => {
+      // A concurrent order or settlement needs a foreign-key lock on this shift.
+      // Take the row lock before checking history, then read the committed children.
+      const [shift] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM shifts WHERE tenant_id = ${tenantId} AND id = ${id} FOR UPDATE`;
+      if (!shift) throw new AppError(404, 'Shift not found');
+      if (shift.status === 'OPEN') throw new AppError(400, 'Cannot delete an open shift');
+      const [history] = await tx.$queryRaw<{ referenced: boolean }[]>`
+        SELECT EXISTS (SELECT 1 FROM orders WHERE shift_id = ${id})
+            OR EXISTS (SELECT 1 FROM daily_settlements WHERE shift_id = ${id}) AS referenced`;
+      if (history.referenced) throw new AppError(409, '此班別已有交易或日結紀錄，必須保留');
+      await tx.shift.delete({ where: { id, tenantId } });
+    }, { isolationLevel: 'ReadCommitted' });
   }
 
   static async getReport(id: string) {
