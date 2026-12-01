@@ -9,24 +9,40 @@
       "method": "POST",
       "path": "/api/v1/admin/auth/login",
       "effect": "User lockout or last-login update; successful login also creates AuditLog and issues tokens.",
-      "remaining": "Prove failed attempts and audit persistence with an owned HTTP actor and PG."
+      "remaining": "Prove failed attempts and audit persistence with an owned HTTP actor and PG.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "case": "should login with valid credentials"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/auth/refresh",
       "effect": "Reads User and issues a renewed access token.",
-      "remaining": "Exercise refresh after membership or role changes with the runtime DB role."
+      "remaining": "Exercise refresh after membership or role changes with the runtime DB role.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "case": "should issue a new access token"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/auth/logout",
       "effect": "Creates a logout AuditLog for an authenticated user.",
-      "remaining": "Verify exact audit row and token lifecycle at the API."
+      "remaining": "Verify exact audit row and token lifecycle at the API.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "case": "should logout successfully"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/users/",
-      "detail": "USERS-CREATE"
+      "detail": "USERS-CREATE",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "case": "should create a new user"
+      }
     },
     {
       "method": "PUT",
@@ -246,7 +262,7 @@
     {
       "method": "PUT",
       "path": "/api/v1/admin/receiving-drafts/:id",
-      "effect": "CAS updates a private draft and inserts immutable ReceivingDraftRevision in the same transaction.",
+      "effect": "At expected revision zero, creates the private ReceivingDraft and its first immutable revision. For an existing draft, updates only the same tenant/owner/expected revision and inserts the next revision in the transaction. Stale retries conflict; a lost reply can be checked with GET.",
       "test": {
         "file": "systems/enterprise-admin/backend/src/__tests__/receiving-drafts.integration.test.ts",
         "case": "recovers a committed lost HTTP response using GET without another write"
@@ -256,7 +272,11 @@
       "method": "POST",
       "path": "/api/v1/admin/daily-settlements/calculate",
       "effect": "Reads shift/orders and returns calculated totals for review.",
-      "remaining": "Verify the financial calculation against approved policy under AR-12."
+      "remaining": "Verify the financial calculation against approved policy under AR-12.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/split-payment-totals.test.ts",
+        "case": "daily settlement reads the stored 60 cash + 40 card rather than the primary method"
+      }
     },
     {
       "method": "POST",

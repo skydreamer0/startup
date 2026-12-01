@@ -23,10 +23,10 @@ test('all mounted non-GET entries have one effect and a test citation or specifi
       assert.equal(key(detail), key(entry));
       assert.ok(detail.explicitWriteSites.length && detail.runtimeTests.requiredCases.length);
       details.delete(entry.detail);
-      continue;
+    } else {
+      assert.ok(entry.effect?.trim(), key(entry));
+      assert.ok(entry.test || entry.remaining?.trim(), key(entry));
     }
-    assert.ok(entry.effect?.trim(), key(entry));
-    assert.ok(entry.test || entry.remaining?.trim(), key(entry));
     if (!entry.test) continue;
     const { file, case: title } = entry.test;
     assert.match(file, /^systems\/enterprise-admin\/backend\/src\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/);

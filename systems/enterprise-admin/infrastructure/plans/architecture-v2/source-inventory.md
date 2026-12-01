@@ -75,8 +75,9 @@ JSON says “upsert” for daily settlement creation. The reviewed controller ca
 `DailySettlementService.create`, which issues a Prisma create.
 
 Eight entries link to the existing detailed [access/expense map](http-writers-access-expenses.json),
-including its unresolved authorisation and runtime effects. Another 26 entries
-name a specific existing test and 15 record the verification still needed.
+including its unresolved authorisation and runtime effects. The user-create row
+also cites the existing API test. Of the other 41 entries, 30 cite an existing
+case and 11 record the verification still needed.
 Named tests can exercise a service or a rejection path. The entries identify
 which assertion an implementer can reuse; test execution and producer scope
 belong to the corresponding run. `node --test scripts/architecture/http-command-inventory.test.mjs`
@@ -84,6 +85,10 @@ checks the route join, test declarations and gap coverage. Run the existing
 `verify-plan.mjs --check-source` to compare the mounted route inventory to source.
 GET/background/CLI effects, actual deployment settings and remaining runtime
 assertions still require their respective reviews before full AC01 acceptance.
+The [owned PG run](../../verification/architecture-v2/ar00-v1-http-20261201/receipt.json)
+separates the auth/users API tests from the mocked settlement arithmetic cases.
+[Non-HTTP entries](non-http-entries.md) covers browser storage, download, legacy
+checkout sync, devices and packaged tools.
 
 ## Quantity/payment authority and caller cutover
 
