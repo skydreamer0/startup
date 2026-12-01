@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { root,planDir,readJson,verifyManifest,verifyInventory,validateEvidence,overlaps,digest,configuredCliEntries,verifyCliInventory } from './verify-plan.mjs';
+import { root,planDir,readJson,loadPlan,verifyManifest,verifyInventory,validateEvidence,overlaps,digest,configuredCliEntries,verifyCliInventory } from './verify-plan.mjs';
 import { schedule } from './plan.mjs';
-const fresh=()=>readJson(path.join(root,planDir,'manifest.json'));
+const fresh=()=>readJson(path.join(root,'systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-closeout-20261108/frozen-planner/manifest.json'));
 const evidence=(task,checks)=>({id:`test-${task}`,taskId:task,checkIds:checks,subject:{sha:'a'.repeat(40),tree:'b'.repeat(40),dirty:false},command:'synthetic fixture only',executor:'author',recordedAt:'2026-11-07T00:00:00Z',environment:'TEST_ONLY',scope:'scheduler test, not pharmacy acceptance',result:'PASS',exitCode:0,artifacts:[{uri:'fixture://synthetic',sha256:'c'.repeat(64)}],limitations:['Synthetic validator test only'],review:{reviewer:'reviewer',sha:'a'.repeat(40),result:'PASS'}});
 function finish(t){t.status='complete';t.verification='PASS';t.owner='author';t.reviewer='reviewer';const e=evidence(t.id,t.requiredChecks.map(c=>c.id));t.completionEvidence=[e.id];t.verificationSubject={sha:e.subject.sha,tree:e.subject.tree};return e;}
 const fails=(mutate,pattern)=>{const m=fresh();mutate(m);assert.match(verifyManifest(m).join('\n'),pattern);};
-test('checked baseline is valid and inventory source matches',()=>{const m=fresh();assert.deepEqual(verifyManifest(m),[]);assert.deepEqual(verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),readJson(path.join(root,planDir,'requirements.json')),m,true),[]);});
-test('current baseline stays active; no dependency is dispatched early',()=>{const p=schedule(fresh());assert.deepEqual(p.active,['AR-00']);assert.deepEqual(p.ready,[]);assert.equal(p.blocked.length,23);assert(p.activation.every(a=>a.status==='BLOCKED'));});
+test('checked baseline is valid and inventory source matches',()=>{const {manifest:m,evidence:ledger}=loadPlan();assert.deepEqual(verifyManifest(m,ledger),[]);assert.deepEqual(verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),readJson(path.join(root,planDir,'requirements.json')),m,true),[]);});
+test('original planning fixture stays active; no dependency is dispatched early',()=>{const p=schedule(fresh());assert.deepEqual(p.active,['AR-00']);assert.deepEqual(p.ready,[]);assert.equal(p.blocked.length,23);assert(p.activation.every(a=>a.status==='BLOCKED'));});
 test('readiness does not mutate manifest',()=>{const m=fresh(),before=JSON.stringify(m);schedule(m);assert.equal(JSON.stringify(m),before);});
 test('engineering readiness does not wait for an unrelated policy',()=>{const m=fresh();m.tasks=m.tasks.slice(0,2);const e=finish(m.tasks[0]);m.tasks[1].decisionGates=['D01'];const p=schedule(m,[e]);assert.deepEqual(p.ready,['AR-01']);assert.deepEqual(p.activation[1].decisionBlocked,['D01']);assert.equal(p.activation[1].status,'BLOCKED');});
 test('integration dependency is separate from contract start',()=>{const m=fresh();m.tasks=m.tasks.slice(0,3);const e=finish(m.tasks[0]);m.tasks[1].integrationDependsOn=['AR-02'];m.tasks[1].writePaths=['isolated/contract'];m.tasks[1].exclusiveLocks=[];m.tasks[2].dependsOn=['AR-00'];const p=schedule(m,[e]);assert.deepEqual([...p.ready].sort(),['AR-01','AR-02']);assert.deepEqual(p.activation.find(t=>t.id==='AR-01').integrationBlocked,['AR-02']);});

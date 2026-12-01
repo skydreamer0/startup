@@ -36,7 +36,7 @@ The existing `scan_ble.py` wrapper accepts arbitrary CLI argv, including guarded
 
 ## Reproduce
 
-From a checkout containing the published source ancestry, with Python 3.11+, Node and Git:
+From a checkout containing the published source ancestry, with CPython 3.12.x, Node and Git. The AST representation used for pinned print-source comparisons is version-specific. The historical run used 3.12.14 and Phase 1 verified 3.12.13.
 
 ```sh
 python3 systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-print-20261109/reproduce.py

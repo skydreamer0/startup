@@ -14,15 +14,17 @@ import { schedule } from '../../../../../../scripts/architecture/plan.mjs';
 // SHA256 is recorded in README.md. All assertions still execute.
 // Every completion/approval below is synthetic validator input. No record is
 // written to the real manifest/evidence ledger or used as pharmacy acceptance.
-const baseline = () => loadPlan();
+// Keep the original source blobs available after the canonical planner advances.
+const frozen = file => path.join(root, 'systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-closeout-20261108/frozen-planner', file);
+const baseline = () => loadPlan(frozen('manifest.json'), frozen('evidence.json'));
 const sha = '1'.repeat(40);
 const tree = '2'.repeat(40);
 const scope = 'TEST_ONLY validator fixture; no business acceptance';
 const expected = {
   'scripts/architecture/verify-plan.mjs': 'c0710b7ca8c310dca6326275022d274b1a00566f',
   'scripts/architecture/plan.mjs': '406f08fd2f1994cf4f069e9717f0fea9284825e8',
-  [`${planDir}/manifest.json`]: '953d682851d8f6f6c414c5147ea9117894b2262d',
-  [`${planDir}/evidence.json`]: 'd1bd1ed5947b6349095cd3a0fe60776254047dba',
+  [path.relative(root, frozen('manifest.json'))]: '953d682851d8f6f6c414c5147ea9117894b2262d',
+  [path.relative(root, frozen('evidence.json'))]: 'd1bd1ed5947b6349095cd3a0fe60776254047dba',
 };
 const blobHash = bytes => crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 function proof(task) {
@@ -136,7 +138,7 @@ test('all four executable/baseline inputs match the frozen integration Git blobs
   }
 });
 
-test('live baseline does not confuse focused evidence with AR-00 completion', () => {
+test('frozen baseline does not confuse focused evidence with AR-00 completion', () => {
   const { manifest: m, evidence } = baseline();
   assert.deepEqual(verifyManifest(m, evidence), []);
   const result = schedule(m, evidence);
