@@ -3,6 +3,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/prisma', () => ({ prisma: {
+  $transaction: (read: (client: unknown) => unknown) => read(prisma),
   product: { findMany: vi.fn() }, user: { findUnique: vi.fn() },
 } }));
 vi.mock('../lib/jwt', () => ({ verifyAccessToken: vi.fn(), signAccessToken: vi.fn() }));
