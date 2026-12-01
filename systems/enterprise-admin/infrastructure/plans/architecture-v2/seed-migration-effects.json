@@ -58,8 +58,8 @@
   "referenceSources": [
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/source-inventory.json",
-      "gitBlobSha": "e574f07106484f8ed9f5ee1326b4166931816883",
-      "sha256": "68c7c32160fe13239fb3b5f06a68b8783866c77fe5ccf3dbb209b374a1223e87"
+      "gitBlobSha": "82b98d019ff926defe1b7fd7f5fda91c296b9bdd",
+      "sha256": "34222dbb9e05e87e5c9bedaf49a98d8fdf95ea8bfabfd16b6392d237a97bd2f0"
     },
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/manifest.json",
