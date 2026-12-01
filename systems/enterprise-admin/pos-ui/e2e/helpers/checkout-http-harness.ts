@@ -1,10 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { cp, mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
+import { isAbsolute, resolve, join } from 'node:path';
 import { createRecoveryDatabase, seedRecoveryFixture, syntheticDatabaseUrl, recoverySnapshot } from '../../../backend/src/__tests__/helpers/checkout-http-fixture';
 
 async function freePort() {
@@ -23,6 +23,20 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
   syntheticDatabaseUrl(source);
   const backend = resolve('../backend');
   const pos = resolve('.');
+  // Optional upgrade mode. The first API and SPA come from an explicitly
+  // pinned, clean local checkout; the restarted pair uses this candidate.
+  const previousRoot = process.env.POS_HTTP_RECOVERY_PREVIOUS_ROOT;
+  const previousSha = process.env.POS_HTTP_RECOVERY_PREVIOUS_SHA;
+  let oldBackend = backend, oldPos = pos;
+  if (previousRoot || previousSha) {
+    if (!previousRoot || !isAbsolute(previousRoot) || !previousSha || !/^[a-f0-9]{40}$/.test(previousSha))
+      throw new Error('Specify both an absolute old source root and its full SHA');
+    const git = (...args: string[]) => execFileSync('git', ['-C', previousRoot, ...args], { encoding: 'utf8' }).trim();
+    if (git('rev-parse', '--show-toplevel') !== previousRoot || git('rev-parse', 'HEAD') !== previousSha || git('status', '--porcelain', '--untracked-files=normal'))
+      throw new Error('Old checkout must be clean and match the requested SHA');
+    oldBackend = join(previousRoot, 'systems/enterprise-admin/backend');
+    oldPos = join(previousRoot, 'systems/enterprise-admin/pos-ui');
+  }
   const cwd = await mkdtemp(join(tmpdir(), 'checkout-http-recovery-'));
   const databaseName = `checkout_http_recovery_${scenario}_${randomUUID().replaceAll('-', '')}`;
   const databaseUrl = await createRecoveryDatabase(source, databaseName);
@@ -83,12 +97,17 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
   }
 
   try {
-    await cp(join(backend, 'prisma'), join(cwd, 'prisma'), { recursive: true });
-    await command('migrations', [join(backend, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy', '--schema', join(cwd, 'prisma/schema.prisma')]);
+    const migrate = async (subject: string, label: string) => {
+      const schemaDir = join(cwd, label);
+      await cp(join(subject, 'prisma'), schemaDir, { recursive: true });
+      await command(label, [join(subject, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy', '--schema', join(schemaDir, 'schema.prisma')]);
+    };
+    await migrate(oldBackend, 'migrations');
     const fixture = await seedRecoveryFixture(databaseUrl, scenario);
-    let api = await start('api-first', [join(backend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`);
-    await start('pos', [join(pos, 'node_modules/vite/bin/vite.js'), '--config', join(pos, 'e2e/http-recovery.vite.config.mts'), '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], uiOrigin, uiOrigin,
+    let api = await start('api-first', [join(oldBackend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`);
+    const startPos = (subject: string, label: string) => start(label, [join(subject, 'node_modules/vite/bin/vite.js'), '--config', join(subject, 'e2e/http-recovery.vite.config.mts'), '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], uiOrigin, uiOrigin,
       { ...env, POS_HTTP_RECOVERY_API_ORIGIN: apiOrigin });
+    const ui = await startPos(oldPos, 'pos');
     return {
       fixture, uiOrigin, databaseName,
       snapshot: () => recoverySnapshot(databaseUrl, fixture),
@@ -102,7 +121,15 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
         try { await fetch(apiOrigin + '/health'); } catch { unavailable = true; }
         if (!unavailable) throw new Error('API still reachable after owned process termination');
         events.push({ event: 'api-unavailable', pid: oldPid, at: new Date().toISOString() });
+        if (previousRoot) {
+          await stop(ui, 'SIGTERM');
+          await migrate(backend, 'upgrade-migrations');
+        }
         api = await start('api-restarted', [join(backend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`);
+        if (previousRoot) {
+          await startPos(pos, 'pos-upgraded');
+          events.push({ event: 'upgrade', previousSha, at: new Date().toISOString() });
+        }
         if (api.pid === oldPid) throw new Error('HTTP API PID did not change');
       },
       close,

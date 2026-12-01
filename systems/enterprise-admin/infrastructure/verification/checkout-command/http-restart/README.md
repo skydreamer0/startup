@@ -133,3 +133,33 @@ record the harness typecheck, backend build/lint, context and whitespace exit co
   unique order numbers/business date/exact money or #31 scan/freshness/layout work.
 - Existing mixed-writer/restore/final-host G1/G2/G4/G7 requirements remain pending.
   This test proves the two bounded HTTP post-commit recovery paths only.
+
+## AR-02: real old-to-candidate compatibility mode
+
+The normal restart test still uses a single build. To exercise upgrade instead,
+create a **clean detached old worktree**, install locked backend/POS dependencies
+and compile its backend. Build the candidate backend separately. Use Node 22 and
+a disposable PostgreSQL instance with no pharmacy data. After setting the
+existing explicit loopback `POS_HTTP_RECOVERY_DATABASE_URL` (synthetic database
+name and user checks still apply), run inside the candidate `pos-ui`:
+
+```sh
+POS_HTTP_RECOVERY_PREVIOUS_ROOT=/absolute/path/to/old-worktree \
+POS_HTTP_RECOVERY_PREVIOUS_SHA=671fedf7f2b2f39ecaf4f63210f439861b6bf8ff \
+POS_HTTP_RECOVERY_SYSTEM_CHROME=1 \
+node node_modules/@playwright/test/cli.js test --config playwright.http-recovery.config.ts
+```
+
+`SYSTEM_CHROME=1` uses Chrome's separate Playwright profile; omit the switch
+to use the pinned Playwright Chromium. Both cases start the **old SPA and API**
+at a fresh local origin, submit a real synthetic checkout, drop its committed
+201 response, and kill the owned API. They then run the candidate's migrations
+on that same synthetic database and start its separately built API, then SPA,
+at the same origin. Browser refresh must retain the old frozen intent and
+original payload. GET and explicit same-ID retry (separate fresh databases)
+must independently recover the identical original JSON with no new posting.
+
+This is a cash bookkeeping fixture, not an external payment-provider transfer
+or store deployment. Version 1 command lookup remains tenant + manage:pos;
+browser draft ownership uses authenticated tenant + user, not sales attribution.
+Do not use production credentials, personal browser profiles or store data.
