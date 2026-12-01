@@ -35,13 +35,13 @@ export type InteractionType =
 export interface Supplier {
   id: string;
   name: string;
-  contactName?: string;
-  email?: string;
-  phone?: string;
-  address?: string;
-  rating?: number;
-  deliveryReliability?: number;
-  defectRate?: number;
+  contactName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  rating?: number | null;
+  deliveryReliability?: number | null;
+  defectRate?: number | null;
 }
 
 export interface Product {
@@ -85,6 +85,8 @@ export interface PosProduct {
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
   retailPrice: number | string;
   stockQuantity: number;
+  /** Positive released lot units strictly beyond today in Taipei. Absent on older reads. */
+  eligibleReleasedQuantity?: number;
   safetyStock?: number;
   category?: { id: string; name: string };
 }

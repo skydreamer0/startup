@@ -11,6 +11,7 @@ function parseCandidate(value: unknown): PackageCandidate {
     || typeof row.validFrom !== 'string' || (row.validUntil !== null && typeof row.validUntil !== 'string')
     || !row.product || typeof row.product.id !== 'string' || typeof row.product.name !== 'string'
     || typeof row.product.sku !== 'string' || !Number.isSafeInteger(row.product.stockQuantity)
+    || (row.product.eligibleReleasedQuantity !== undefined && (!Number.isSafeInteger(row.product.eligibleReleasedQuantity) || row.product.eligibleReleasedQuantity < 0))
     || row.product.stockQuantity < 0 || !['number', 'string'].includes(typeof row.product.retailPrice)
     || (typeof row.product.retailPrice === 'string' && !row.product.retailPrice.trim())
     || !Number.isFinite(Number(row.product.retailPrice)) || Number(row.product.retailPrice) < 0) {

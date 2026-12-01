@@ -87,6 +87,15 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
         categoryId: categoryRows[index][2].id, costPrice: 1, retailPrice: 2, stockQuantity: 0,
       }]) });
     }
+    for (const index of [0, 1]) {
+      const { id: productId } = await db.product.findFirstOrThrow({ where: { tenantId: tenantIds[index], sku: 'CATEGORY-0' } });
+      for (const [n, status, expiry] of [
+        [index + 1, 'RELEASED', '2099-01-01'], [1, 'QUARANTINE', '2099-01-01'], [1, 'RELEASED', '2000-01-01'],
+      ] as const) {
+        await db.productBatch.create({ data: { tenantId: tenantIds[index], productId, batchNumber: status + expiry,
+          status, quantity: n, costPrice: 1, expiryDate: new Date(expiry) } });
+      }
+    }
     suspendedId = (await db.user.create({ data: {
       tenantId: tenantIds[0], email: `${randomUUID()}@category.example.test`, fullName: 'Synthetic suspended cashier',
       passwordHash: 'not-a-login-hash', status: 'suspended',
@@ -102,6 +111,7 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
     if (!db) return;
     try {
       const where = { tenantId: { in: tenantIds } };
+      await db.productBatch.deleteMany({ where });
       await db.product.deleteMany({ where });
       await db.productCategory.deleteMany({ where });
       await db.user.deleteMany({ where });
@@ -131,6 +141,14 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
     const capped = await request(app).get('/pos/products').set('Authorization', auth);
     expect(capped.status).toBe(200);
     expect(capped.body.data).toHaveLength(100);
+    for (const index of [0, 1]) {
+      for (const path of ['/pos/products?q=CATEGORY-0', '/pos/products/lookup?code=CATEGORY-0']) {
+        const response = await request(app).get(path).set('Authorization', `Bearer ${token(index)}`);
+        expect(response.status).toBe(200);
+        expect(response.body.data).toHaveLength(1);
+        expect(response.body.data[0]).toMatchObject({ sku: 'CATEGORY-0', stockQuantity: 3, eligibleReleasedQuantity: index + 1 });
+      }
+    }
     const missing = await request(app).get('/pos/products?q=does-not-exist').set('Authorization', auth);
     expect(missing.status).toBe(200);
     expect(missing.body.data).toEqual([]);

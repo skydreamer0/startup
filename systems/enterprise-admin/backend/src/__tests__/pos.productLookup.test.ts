@@ -8,10 +8,13 @@ import { productLookupSchema } from '../modules/pos/product-lookup.schema';
 import { lookupProduct } from '../modules/pos/product-lookup.controller';
 import { validate } from '../middleware/validate.middleware';
 
-vi.mock('../lib/prisma', () => ({ prisma: { product: { findMany: vi.fn() } } }));
+vi.mock('../lib/prisma', () => ({ prisma: { product: { findMany: vi.fn() }, $transaction: vi.fn() } }));
 const inTenant = <T>(id: string, work: () => T) => tenantContext.run({ tenantId: id, plan: 'pro' }, work);
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(prisma.$transaction).mockImplementation(async fn => fn(prisma));
+});
 describe('exact SKU lookup', () => {
   it.each(['00123', 'AbC', ' SKU '])('preserves literal identifier %s and never caps or stock-filters the result', async (code) => {
     vi.mocked(prisma.product.findMany).mockResolvedValue([]);

@@ -45,6 +45,20 @@ describe('ProductCard', () => {
     expect(useCartStore.getState().items).toHaveLength(0);
   });
 
+  it('distinguishes positive physical stock from lots that can be issued', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ProductCard product={{ ...baseProduct, eligibleReleasedQuantity: 0 }} />);
+    expect(screen.getByText('帳面 20 件')).toBeVisible();
+    expect(screen.getByText('可出庫候選 0 件')).toBeVisible();
+    expect(screen.getByRole('button')).toBeDisabled();
+    rerender(<ProductCard product={{ ...baseProduct, eligibleReleasedQuantity: 1 }} />);
+    await user.dblClick(screen.getByRole('button'));
+    expect(useCartStore.getState().items[0].quantity).toBe(1);
+    expect(useCartStore.getState().addItem(baseProduct)).toBe(false);
+    expect(useCartStore.getState().addPackage(baseProduct, 2)).toBe(false);
+    expect(useCartStore.getState().items[0].quantity).toBe(1);
+  });
+
   it('shows the low-stock quantity when stock is at or below safety stock', () => {
     render(<ProductCard product={{ ...baseProduct, stockQuantity: 3, safetyStock: 5 }} />);
 

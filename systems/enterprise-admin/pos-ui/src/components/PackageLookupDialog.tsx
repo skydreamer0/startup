@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { isAxiosError } from 'axios';
 import type { PackageCandidate, PackageIdentifier, ScanResultV1 } from '@pharmasaas/types';
 import { productPackagesApi } from '../api/productPackages';
+import { draftStockLimit } from '../lib/product-stock';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 import { BarcodeCandidateButton } from './BarcodeCandidates';
@@ -157,8 +158,8 @@ export default function PackageLookupDialog({ onClose, scan, returnFocus }: { on
         <button type="button" onClick={onClose}>關閉包裝查找</button></div>
       <p role="status" aria-live="polite">{message}</p>
       {rows && <ul className="package-lookup-results">{rows.map(row => <li key={row.packageId}>
-        <BarcodeCandidateButton product={row.product} disabled={pending || contextChanged || row.unitsPerPackage === null
-          || (row.unitsPerPackage ?? 0) + (useCartStore.getState().items.find(item => item.product.id === row.product.id)?.quantity ?? 0) > row.product.stockQuantity}
+        <BarcodeCandidateButton product={row.product} stockUnitLabel={row.stockUnitLabel} disabled={pending || contextChanged || row.unitsPerPackage === null
+          || (row.unitsPerPackage ?? 0) + (useCartStore.getState().items.find(item => item.product.id === row.product.id)?.quantity ?? 0) > draftStockLimit(row.product)}
           onSelect={() => void confirm(row)}>
           <span className="block"><strong>{row.label}</strong> · {row.contents}</span>
           <span className="block">{row.unitsPerPackage === null ? '換算未知：禁止加車' : `確認加入 1 個包裝 = ${row.unitsPerPackage} ${row.stockUnitLabel}`}</span>

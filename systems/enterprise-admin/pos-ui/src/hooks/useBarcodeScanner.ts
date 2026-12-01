@@ -1,3 +1,4 @@
+import { draftStockLimit } from '../lib/product-stock';
 import { MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { PosProduct } from '../api/pos';
 import { lookupProduct } from '../api/productLookup';
@@ -38,6 +39,8 @@ function lookupProducts(value: unknown): PosProduct[] {
       || typeof product.name !== 'string' || !product.name
       || (product.barcode !== undefined && typeof product.barcode !== 'string')
       || typeof product.stockQuantity !== 'number' || !Number.isInteger(product.stockQuantity)
+      || (product.eligibleReleasedQuantity !== undefined && (typeof product.eligibleReleasedQuantity !== 'number'
+        || !Number.isSafeInteger(product.eligibleReleasedQuantity) || product.eligibleReleasedQuantity < 0))
       || product.stockQuantity < 0
       || (typeof price !== 'number' && typeof price !== 'string')
       || (typeof price === 'string' && !price.trim())
@@ -156,7 +159,7 @@ export function useBarcodeScanner(
         if (!isCurrent()) return;
         const current = latest.current;
         const existing = useCartStore.getState().items.find((item) => item.product.id === matched.id);
-        if (matched.stockQuantity <= 0 || (existing && existing.quantity >= matched.stockQuantity)) {
+        if ((existing?.quantity ?? 0) >= draftStockLimit(matched, existing?.product)) {
           publishStatus({ kind: 'found', message: `已找到 ${matched.name}，但庫存不足，未加入購物車` });
           current.showToast({ type: 'warning', message: `庫存不足：${matched.name}` });
           return;
