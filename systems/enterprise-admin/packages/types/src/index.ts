@@ -35,13 +35,13 @@ export type InteractionType =
 export interface Supplier {
   id: string;
   name: string;
-  contactName?: string;
-  email?: string;
-  phone?: string;
-  address?: string;
-  rating?: number;
-  deliveryReliability?: number;
-  defectRate?: number;
+  contactName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  rating?: number | null;
+  deliveryReliability?: number | null;
+  defectRate?: number | null;
 }
 
 export interface Product {

@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
+import type { CreateSupplierInput, UpdateSupplierInput } from './inventory.schema';
 
 export class InventoryService {
     // --- Suppliers ---
@@ -20,31 +21,19 @@ export class InventoryService {
         return supplier;
     }
 
-    static async createSupplier(data: {
-        name: string;
-        contactName?: string;
-        phone?: string;
-        email?: string;
-        deliveryReliability?: number;
-        defectRate?: number;
-        rating?: number;
-    }) {
-        return await prisma.supplier.create({ data: data as Prisma.SupplierUncheckedCreateInput });
+    static async createSupplier(data: CreateSupplierInput) {
+        return prisma.supplier.create({ data: { ...data, tenantId: requireTenantId() } });
     }
 
-    static async updateSupplier(id: string, data: {
-        name?: string;
-        contactName?: string;
-        phone?: string;
-        email?: string;
-        deliveryReliability?: number;
-        defectRate?: number;
-        rating?: number;
-    }) {
-        return await prisma.supplier.update({
-            where: { id },
-            data,
-        });
+    static async updateSupplier(id: string, data: UpdateSupplierInput) {
+        try {
+            return await prisma.supplier.update({ where: { id }, data });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+                throw new AppError(404, 'Supplier not found');
+            }
+            throw error;
+        }
     }
 
     // --- Products ---

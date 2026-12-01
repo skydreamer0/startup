@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { signAccessToken } from '../lib/jwt';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import app from '../app';
@@ -266,6 +268,58 @@ describe('POS Customers API (Integration)', () => {
             expect(res.status).toBe(401);
             expect(res.body.success).toBe(false);
         });
+    });
+});
+
+describe('Inventory supplier forms (Integration)', () => {
+    const tenantIds = [randomUUID(), randomUUID()];
+    const tokens: string[] = [];
+    const path = '/api/v1/admin/inventory/suppliers';
+
+    beforeAll(async () => {
+        for (const tenantId of tenantIds) {
+            await basePrisma.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic supplier tenant' } });
+            const actor = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@example.test`,
+                fullName: 'Synthetic supplier clerk', passwordHash: 'unused' } });
+            tokens.push(signAccessToken({ userId: actor.id, email: actor.email, tenantId,
+                permissions: ['read:suppliers', 'create:suppliers', 'update:suppliers'] }));
+        }
+    });
+
+    afterAll(async () => {
+        await basePrisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+    });
+
+    const form = { name: 'Synthetic wholesale', address: 'Test address', email: '',
+        deliveryReliability: 95.5, defectRate: 0 };
+
+    it('creates a supplier from the flat Admin form and persists its tenant and both percentages', async () => {
+        const created = await request(app).post(path).set('Authorization', `Bearer ${tokens[0]}`).send(form);
+        expect(created.status).toBe(201);
+        expect(await basePrisma.supplier.findUniqueOrThrow({ where: { id: created.body.data.id } }))
+            .toMatchObject({ ...form, tenantId: tenantIds[0] });
+    });
+
+    it('edits an existing supplier, preserves zero and scopes validation and writes to its tenant', async () => {
+        const { id } = await basePrisma.supplier.create({ data: { ...form, tenantId: tenantIds[0] } });
+        const auth = { Authorization: `Bearer ${tokens[0]}` };
+        const changes = { name: 'Synthetic wholesale revised', address: null, deliveryReliability: null };
+        const updated = await request(app).put(`${path}/${id}`).set(auth).send(changes);
+        expect(updated.status).toBe(200);
+        expect((await request(app).get(`${path}/${id}`).set(auth)).body.data)
+            .toMatchObject({ ...form, ...changes, id, tenantId: tenantIds[0] });
+        const stored = await basePrisma.supplier.findUniqueOrThrow({ where: { id } });
+        expect(stored).toMatchObject({ ...form, ...changes, tenantId: tenantIds[0] });
+
+        const otherScope = await request(app).put(`${path}/${id}`).set('Authorization', `Bearer ${tokens[1]}`)
+            .send({ name: 'Other store' });
+        expect(otherScope.status).toBe(404);
+        for (const invalid of [{}, { body: { name: 'Wrong envelope' } }, { name: 'Partial', adress: 'Typo' }, { defectRate: 101 }]) {
+            const response = await request(app).put(`${path}/${id}`).set(auth).send(invalid);
+            expect(response.status).toBe(400);
+            expect(response.body.error.code).toBe('VALIDATION_FAILED');
+        }
+        expect(await basePrisma.supplier.findUniqueOrThrow({ where: { id } })).toEqual(stored);
     });
 });
 

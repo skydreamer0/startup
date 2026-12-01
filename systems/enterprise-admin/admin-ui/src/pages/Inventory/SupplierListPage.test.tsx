@@ -154,6 +154,19 @@ describe('supplier metric missing-value disclosure', () => {
         expect(reliabilityCell.querySelector('.badge')?.classList.contains(String(reliabilityClass))).toBe(true);
         expect(defectCell.querySelector('.badge')?.classList.contains(String(defectClass))).toBe(true);
     });
+    it('submits an existing missing metric as null and keeps an actual zero', async () => {
+        api.get.mockResolvedValue({ data: { data: [{ ...supplier, deliveryReliability: null, defectRate: 0 }] } });
+        api.put.mockResolvedValue({ data: { data: supplier } });
+        mount();
+        await click('Edit');
+        const fields = host.querySelectorAll<HTMLInputElement>('form input[type=number]');
+        expect([...fields].map(field => field.value)).toEqual(['', '0']);
+        await click('Save Changes');
+        expect(api.put).toHaveBeenCalledWith('/inventory/suppliers/s', expect.objectContaining({
+            deliveryReliability: null,
+            defectRate: 0,
+        }));
+    });
     it('keeps missing metrics distinct from zero through stale refresh and recovery', async () => {
         api.get.mockResolvedValue({ data: { data: [{ ...supplier, deliveryReliability: null, defectRate: null }] } });
         mount(); await until(() => expect(host.textContent).toContain('SYNTHETIC_CONTACT'));
