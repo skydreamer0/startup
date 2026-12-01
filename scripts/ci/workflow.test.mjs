@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,readdirSync} from 'node:fs';
+import {readFileSync,readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join,relative} from 'node:path';
 const workflow=readFileSync(new URL('../../.github/workflows/ci.yml',import.meta.url),'utf8');
@@ -48,4 +51,51 @@ test('shared resolver import graph has only metadata producer and synthetic cont
    if(/(?:from\s*|import\s*\(|require\s*\()\s*['"][^'"]*\/provenance\.mjs['"]/.test(text)){const name=relative(root,path);assert.ok(allowed.has(name),`Unmigrated shared resolver caller: ${name}`);found.push(name);}
   }
  }};visit(join(root,'systems'));assert.deepEqual(found.sort(),[...allowed].sort());
+});
+
+
+test('the four native Chinese browser workers use the verified font action', () => {
+  const workers = Object.entries(jobs)
+    .filter(([, source]) => source.includes('uses: ./.github/actions/install-ubuntu-cjk'))
+    .map(([id]) => id);
+  assert.deepEqual(workers, ['admin-ui', 'pos-sku-acceptance', 'pos-dialog-acceptance', 'receiving-drafts']);
+  assert.doesNotMatch(workflow, /apt-get .*fonts-noto-cjk/);
+});
+
+test('font setup checks cached and downloaded bytes before requesting installation', t => {
+  const install = fileURLToPath(new URL('../../.github/actions/install-ubuntu-cjk/install.sh', import.meta.url));
+  const digest = createHash('sha256').update('official fixture').digest('hex');
+  for (const [name, cached, first, fallback, expectedCalls, installed] of [
+    ['valid cache', 'official fixture', '', '', 0, true],
+    ['cold cache', '', 'official fixture', '', 1, true],
+    ['damaged cache and incomplete first mirror', 'partial', 'partial', 'official fixture', 2, true],
+    ['both mirrors unavailable', '', '', '', 2, false],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), 'cjk-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const bin = join(dir, 'bin');
+    const cache = join(dir, 'ubuntu-cjk');
+    mkdirSync(bin);
+    mkdirSync(cache);
+    if (cached) writeFileSync(join(cache, 'fixture.deb'), cached);
+    const stub = (command, body) => writeFileSync(join(bin, command), '#!/bin/sh\n' + body, { mode: 0o755 });
+    stub('curl', `echo call >> "$RUNNER_TEMP/downloads"
+      while [ "$1" != "--output" ]; do shift; done
+      case "$3" in https://azure.archive.ubuntu.com/*) bytes="$FIRST";; https://archive.ubuntu.com/*) bytes="$FALLBACK";; *) exit 2;; esac
+      [ -n "$bytes" ] && printf %s "$bytes" > "$2"`);
+    stub('sudo', `[ "$1" = dpkg ] && [ "$2" = --install ] && cat "$3" > "$RUNNER_TEMP/installed"`);
+    stub('dpkg-query', 'exit 0');
+    stub('fc-match', 'exit 0');
+    stub('fc-list', 'echo "Noto Sans CJK TC"');
+    const run = spawnSync('bash', [install], { encoding: 'utf8',
+      env: { ...process.env, PATH: bin + ':' + process.env.PATH, RUNNER_TEMP: dir,
+        PACKAGE_FILENAME: 'fixture.deb', PACKAGE_SHA256: digest, FIRST: first, FALLBACK: fallback },
+    });
+    assert.equal(run.status, installed ? 0 : 1, name + ': ' + run.stderr);
+    const outputs = readdirSync(dir);
+    const calls = outputs.includes('downloads') ? readFileSync(join(dir, 'downloads'), 'utf8').trim().split('\n').length : 0;
+    assert.equal(calls, expectedCalls, name);
+    assert.equal(outputs.includes('installed'), installed, name);
+    if (installed) assert.equal(readFileSync(join(dir, 'installed'), 'utf8'), 'official fixture', name);
+  }
 });
