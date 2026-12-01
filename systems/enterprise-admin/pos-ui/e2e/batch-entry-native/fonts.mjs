@@ -3,19 +3,31 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { capture, writeJson } from '../recovery-native/evidence.mjs';
 import { assertFontSources, readInstalledFontSources } from './font-sources.mjs';
 const targets = { '#receipt-title': '登記批次進貨', '.batch-list-page .page-title': '批號效期管理' };
-export async function readFontSnapshot(page, selector, sourceReader = readInstalledFontSources) {
+// Set up one debugging session per capture. Each sample still resolves the live
+// node and records new CDP glyphs and independently scanned system font bytes.
+export async function withFontReader(page, selector, sourceReader, observe) {
   assert.ok(Object.hasOwn(targets, selector));
-  const session = await page.context().newCDPSession(page); let primary = null;
+  const session = await page.context().newCDPSession(page);
+  let primary = null;
   try {
-    const target = await page.locator(selector).evaluate(node => { const rect = node.getBoundingClientRect(), css = getComputedStyle(node); return { text: node.textContent?.trim(), family: css.fontFamily, width: rect.width, height: rect.height, visible: css.display !== 'none' && css.visibility === 'visible' && Number(css.opacity) > 0 }; });
-    await session.send('DOM.enable'); await session.send('CSS.enable');
-    const { root } = await session.send('DOM.getDocument');
-    const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-    assert.ok(nodeId > 0, 'Actual capture text node must exist');
-    const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
-    let fontSources = null;
-    try { fontSources = sourceReader(fonts, target.text); } catch { /* Preserve the real CDP arrays; an unverifiable installed face cannot pass. */ }
-    return { selector, ...target, fonts, fontSources };
+    await session.send('DOM.enable');
+    await session.send('CSS.enable');
+    return await observe(async () => {
+      const target = await page.locator(selector).evaluate(node => {
+        const rect = node.getBoundingClientRect(), css = getComputedStyle(node);
+        return {
+          text: node.textContent?.trim(), family: css.fontFamily, width: rect.width, height: rect.height,
+          visible: css.display !== 'none' && css.visibility === 'visible' && Number(css.opacity) > 0,
+        };
+      });
+      const { root } = await session.send('DOM.getDocument');
+      const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      assert.ok(nodeId > 0, 'Actual capture text node must exist');
+      const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
+      let fontSources = null;
+      try { fontSources = sourceReader(fonts, target.text); } catch { /* Keep the CDP diagnostic when source proof fails. */ }
+      return { selector, ...target, fonts, fontSources };
+    });
   } catch (error) { primary = error; throw error; }
   finally { try { await session.detach(); } catch (error) { if (!primary) throw error; } }
 }
@@ -48,7 +60,7 @@ export async function captureWithFonts(page, directory, stage, metadata, selecto
   // Font loading and paint readiness are separate from React's visible element.
   // No CSS injection or fallback replacement; actual installed faces require identity/hash/charset proof.
   await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
-  const observation = await observeFonts(() => readFontSnapshot(page, selector, sourceReader));
+  const observation = await withFontReader(page, selector, sourceReader, observeFonts);
   if (!observation.ok) {
     const error = new Error('Installed CJK glyph and source proof did not converge');
     try { writeJson(directory, `${stage}-font-failure.json`, { ...metadata, stage, selector, observation }); } catch { /* Preserve the primary failed glyph criterion. */ }

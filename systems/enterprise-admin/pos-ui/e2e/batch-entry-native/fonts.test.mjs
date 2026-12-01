@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const { JSDOM } = createRequire(new URL('../../package.json', import.meta.url))('jsdom');
-import { readFontSnapshot, observeFonts, assertFontSnapshot, assertFontObservation, captureWithFonts } from './fonts.mjs';
+import { withFontReader, observeFonts, assertFontSnapshot, assertFontObservation, captureWithFonts } from './fonts.mjs';
 import { readInstalledFontSources } from './font-sources.mjs';
+const readFontSnapshot = (page, selector, sourceReader = readInstalledFontSources) =>
+  withFontReader(page, selector, sourceReader, read => read());
 const realFonts = [{familyName:'Noto Sans CJK TC',postScriptName:'NotoSansCJKtc-Regular',isCustomFont:false,glyphCount:6}];
 const realSources = readInstalledFontSources(realFonts, '登記批次進貨');
 const good = () => ({ selector: '#receipt-title', text: '登記批次進貨', family: 'Outfit, sans-serif', width: 140, height: 30, visible: true, fonts: structuredClone(realFonts), fontSources: structuredClone(realSources) });
@@ -20,6 +22,21 @@ function pageAdapter(values, {queryNode=7, sendError=null, detachError=null}={})
  return {page,calls,get detached(){return detached;}};
 }
 test('actual CDP reader returns target and actual platform-font response then detaches',async()=>{const p=pageAdapter([good().fonts]);assert.deepEqual(await readFontSnapshot(p.page,'#receipt-title'),good());assert.equal(p.detached,1);assert.deepEqual(p.calls.find(x=>x[0]==='CSS.getPlatformFontsForNode')[1],{nodeId:7});});
+test('one CDP setup serves distinct live node, glyph and source reads for stability', async () => {
+  const p = pageAdapter([good().fonts]);
+  const timingOptions = timing();
+  let scans = 0;
+  const sourceReader = (fonts, text) => {
+    scans++;
+    return readInstalledFontSources(fonts, text);
+  };
+  const proof = await withFontReader(p.page, '#receipt-title', sourceReader, read => observeFonts(read, timingOptions));
+  assertFontObservation(proof, proof.final.fonts);
+  for (const method of ['DOM.enable', 'CSS.enable']) assert.equal(p.calls.filter(([name]) => name === method).length, 1);
+  for (const method of ['DOM.querySelector', 'CSS.getPlatformFontsForNode']) assert.equal(p.calls.filter(([name]) => name === method).length, 2);
+  assert.equal(scans, 2);
+  assert.equal(p.detached, 1);
+});
 test('missing actual target rejects and detaches',async()=>{const p=pageAdapter([good().fonts],{queryNode:0});await assert.rejects(readFontSnapshot(p.page,'#receipt-title'),/text node must exist/);assert.equal(p.detached,1);});
 test('unknown selector fails before any CDP call',async()=>{const p=pageAdapter([good().fonts]);await assert.rejects(readFontSnapshot(p.page,'body'),assert.AssertionError);assert.equal(p.calls.length,0);});
 test('CDP primary error wins over detach error',async()=>{const primary=new Error('synthetic CDP failure'),p=pageAdapter([good().fonts],{sendError:primary,detachError:new Error('secondary detach')});await assert.rejects(readFontSnapshot(p.page,'#receipt-title'),e=>e===primary);assert.equal(p.detached,1);});
