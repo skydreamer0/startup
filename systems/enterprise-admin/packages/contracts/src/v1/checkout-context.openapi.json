@@ -1,0 +1,81 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PharmaSaaS checkout identity (v1 route fragment)",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/admin/pos/checkout-context": {
+      "get": {
+        "operationId": "getCheckoutContextV1",
+        "security": [
+          {
+            "posBearer": []
+          }
+        ],
+        "description": "Requires manage:pos. Tenant and authenticated user come from server context, not the selected sales staff or shift.",
+        "responses": {
+          "200": {
+            "description": "Authenticated cashier scope. Consumers ignore new unrelated fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CheckoutContextV1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated"
+          },
+          "403": {
+            "description": "No POS permission"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "posBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "OpaqueCheckoutIdV1": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?=\\S)(?![\\s\\S]*[:\\u0000-\\u001f\\u007f])[\\s\\S]*\\S(?![\\s\\S])"
+      },
+      "CheckoutContextV1": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "userId"
+        ],
+        "properties": {
+          "tenantId": {
+            "$ref": "#/components/schemas/OpaqueCheckoutIdV1"
+          },
+          "userId": {
+            "$ref": "#/components/schemas/OpaqueCheckoutIdV1"
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

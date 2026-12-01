@@ -168,6 +168,7 @@ HTTP Status Code 需精確映射錯誤類別：
 - 唯一範圍為當前 tenant + `POS_CHECKOUT` + commandId。相同 key／相同正規化 payload 回 `201` 和原始 order JSON（含 items/payments），即使班別已關閉、價格／庫存已改或訂單已退款；不從目前訂單狀態重建結果。相同 key／不同 payload 回 `409 COMMAND_PAYLOAD_CONFLICT`，不新增業務寫入。
 - `GET /pos/checkout-commands/:commandId` 沿用 auth + `manage:pos`。回 `{ success: true, data: { commandId, status: "SUCCEEDED", payloadHash: "<正規化 SHA-256>", result: <原 order JSON> } }`；不存在、已 rollback 或尚未提交時回 `200`、`{ commandId, status: "UNKNOWN" }`。UNKNOWN 不代表一定未成交，只能查詢或重送同一 key／原意圖，不能換 key。其他 tenant 的 key 不洩漏結果。UI 比對 frozen payload 的 version-1 hash，吻合才確認；hash 不符保留 conflict 證據。
 - PENDING claim、商品／批次扣庫、訂單／付款紀錄、movement／allocation 與 SUCCEEDED/result 同一 transaction。任何階段失敗全部 rollback；未成功的 claim 不永久綁定 key，等待者可接手。普通付款也保存一筆 payment record；沒有新增金流 provider 扣款。
+- 機器可讀的 [v1 checkout-context OpenAPI 片段](../../packages/contracts/src/v1/checkout-context.openapi.json) 是此路由共用來源；後端及 POS 解碼器由同一份契約產生，CI 以 `node scripts/architecture/generate-checkout-context.mjs --check` 驗證。這不代表其餘路由已遷移。
 - `GET /pos/checkout-context` 同樣要求 auth + `manage:pos`，回當前 `{ tenantId, userId }`。UI 用此穩定身分隔離 browser 意圖，不能用輪替 token 作紀錄 key。v1 保留原 tenant:user 儲存鍵；名稱缺失、空白或含分隔符時不可建立／查回意圖。命令查回只在同一活動身分、原 commandId、原 payloadHash 全部符合時自動確認。其他 command 即使購物車完全相同也不能銷案，未支援的回應狀態應保持凍結。這是瀏覽器操作員邊界；既有 v1 API 的授權仍為 tenant + manage:pos，未宣稱同店後端逐收銀員擁有權。
 - UI 首次 POST 前必須成功保存 frozen payload／commandId；unknown 保留草稿與持續可見的恢復入口，refresh 後恢復為 unknown。409 保留證據。確認成功才清對應意圖；不得保存 PIN 或 token 到意圖紀錄。
 - 此片不承諾不同 command 的唯一單號、business date、精確金額、歷史成本或退款對帳；不完成 #30/#29/#31/#37 或 G1/G2/G4，也沒有正式部署。

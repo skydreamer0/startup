@@ -163,3 +163,12 @@ This is a cash bookkeeping fixture, not an external payment-provider transfer
 or store deployment. Version 1 command lookup remains tenant + manage:pos;
 browser draft ownership uses authenticated tenant + user, not sales attribution.
 Do not use production credentials, personal browser profiles or store data.
+
+In upgrade mode, the readback case also checks the existing v1 authority through
+real synthetic cashier logins. A second cashier with manage:pos in the same
+tenant sees their own identity context and the tenant's original receipt; a
+cashier with the same permission in a different tenant sees UNKNOWN for that
+command. An authenticated user with no POS grant receives 403 and an
+unauthenticated receipt lookup returns 401. These assertions document the
+existing tenant authority, not a claim of same-tenant cashier-private server
+receipts. Checkout creates no new payment in any of those lookups.

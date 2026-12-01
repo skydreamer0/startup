@@ -50,6 +50,9 @@ jobs:
     - name: Validate agent context files
       run: ./scripts/validate-agent-context.sh
 
+    - name: Check generated cashier identity contracts
+      run: node scripts/architecture/generate-checkout-context.mjs --check
+
     - name: Validate dependency lock boundaries
       run: node scripts/validate-dependency-locks.mjs
 

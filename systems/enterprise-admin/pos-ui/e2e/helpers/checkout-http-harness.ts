@@ -5,7 +5,7 @@ import { cp, mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, resolve, join } from 'node:path';
-import { createRecoveryDatabase, seedRecoveryFixture, syntheticDatabaseUrl, recoverySnapshot } from '../../../backend/src/__tests__/helpers/checkout-http-fixture';
+import { createRecoveryDatabase, seedRecoveryFixture, syntheticDatabaseUrl, recoverySnapshot, seedRecoveryScopePeers } from '../../../backend/src/__tests__/helpers/checkout-http-fixture';
 
 async function freePort() {
   const server = createServer();
@@ -104,12 +104,13 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
     };
     await migrate(oldBackend, 'migrations');
     const fixture = await seedRecoveryFixture(databaseUrl, scenario);
+    const peers = previousRoot && scenario === 'query' ? await seedRecoveryScopePeers(databaseUrl, fixture) : [];
     let api = await start('api-first', [join(oldBackend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`);
     const startPos = (subject: string, label: string) => start(label, [join(subject, 'node_modules/vite/bin/vite.js'), '--config', join(subject, 'e2e/http-recovery.vite.config.mts'), '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], uiOrigin, uiOrigin,
       { ...env, POS_HTTP_RECOVERY_API_ORIGIN: apiOrigin });
     const ui = await startPos(oldPos, 'pos');
     return {
-      fixture, uiOrigin, databaseName,
+      fixture, peers, apiOrigin, uiOrigin, databaseName,
       snapshot: () => recoverySnapshot(databaseUrl, fixture),
       restartApi: async () => {
         const oldPid = api.pid;
