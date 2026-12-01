@@ -1,6 +1,6 @@
 # Additional isolated HTTP/PostgreSQL acceptance
 
-Refs #204/#205 and #31/#37. Test-only candidate; not application behavior,
+Refs #204, #31 and #37. The close/confirm race requires the conditional updates from #204. The runner and cases have no AR00 (#205) dependency. Test-only candidate; not application behavior,
 financial policy, browser acceptance or release approval. The existing
 pharmacy-gap-native runner and tests remain unchanged.
 
@@ -30,8 +30,7 @@ unchanged ownership, source, internal-network, no-published-port, nonprivileged
 container, read-only application mount, explicit opt-in and cleanup checks.
 Its differences from the original runner are the PHARMACY_EXTRA opt-in prefix,
 new test-file target/hash and the exact two new case titles. The shared
-pharmacy-gap label still prevents overlapping owned jobs. No guard was removed
-or relaxed. Original evidence/runner/test bytes are preserved.
+pharmacy-gap label still prevents overlapping owned jobs. The producer carries forward the final PostgreSQL TCP readiness probe and SIGTERM-safe creation and teardown guards from #228.
 
 Run `probe`, then only after its successful cleanup run `test` with its receipt,
 using the original documented arguments and the new script path. Each mode
