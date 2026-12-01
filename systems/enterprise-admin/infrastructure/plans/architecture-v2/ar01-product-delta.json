@@ -1,0 +1,139 @@
+[
+  {
+    "issue": 240,
+    "owner": "inventory / POS",
+    "effect": "Product, batch and FEFO availability queries now expose physical and eligible stock to POS. Existing sale posting remains authoritative. Two backend browser drivers check the displayed amounts.",
+    "files": {
+      "systems/enterprise-admin/backend/scripts/category-browser-fixture.ts": "100644:26da00d5344f173b87de47b685de3b4278443a59",
+      "systems/enterprise-admin/backend/scripts/package-browser-acceptance.mjs": "100644:11d2422ee21d8ff6dd0bb812570f69e6b5f5e2e0",
+      "systems/enterprise-admin/backend/src/lib/batch-expiry.ts": "100644:06d973a58dd9e90c86e95b10070236b774009296",
+      "systems/enterprise-admin/backend/src/lib/eligible-stock.ts": "100644:132ce9c6aa31f368698b3f024bbcf8ad85ed02e8",
+      "systems/enterprise-admin/backend/src/lib/inventory-posting.ts": "100644:0b8ecf6bee4a80b7f9999dbb4d743a5936edf9d8",
+      "systems/enterprise-admin/backend/src/modules/inventory/product-packages.service.ts": "100644:87999e8c45b334bab7cf73fa20e3dc9424f295a7",
+      "systems/enterprise-admin/backend/src/modules/pos/catalog-stock.ts": "100644:4c13a028a05a09c87cd6df4e098ce193272ff6fe",
+      "systems/enterprise-admin/backend/src/modules/pos/product-lookup.service.ts": "100644:14dfc50177a4a56c6b7e24398b6f570e891f85ad",
+      "systems/enterprise-admin/pos-ui/src/api/productPackages.ts": "100644:789aa10119be66fb246be9ccaa6b5e67bdf1662d",
+      "systems/enterprise-admin/pos-ui/src/components/BarcodeCandidates.tsx": "100644:3dde61f8e615f2a1e60cb815a5f4915e9acc4a0d",
+      "systems/enterprise-admin/pos-ui/src/components/CartItem.tsx": "100644:f7e3dc1299dcf5efa4027d9558408155c2898137",
+      "systems/enterprise-admin/pos-ui/src/components/PackageLookupDialog.tsx": "100644:5d01fe566533a064c4ecfb4112538aa5f6f62846",
+      "systems/enterprise-admin/pos-ui/src/components/ProductCard.tsx": "100644:97856e1e39435736547ee484051f189fd68dfe5c",
+      "systems/enterprise-admin/pos-ui/src/hooks/useBarcodeScanner.ts": "100644:ccb1dd2c17d1c93166f3986babbe6d91c64d173f",
+      "systems/enterprise-admin/pos-ui/src/lib/product-stock.ts": "100644:5e77a2d052b481d25bb9a9ed96759e6d2d164bcd",
+      "systems/enterprise-admin/pos-ui/src/pages/POSCheckoutPage.tsx": "100644:7179f9918cc72ec02c68e081bd64c3a19f7842af",
+      "systems/enterprise-admin/pos-ui/src/store/cartStore.ts": "100644:7f87971da63f0cd3c8e012b8ea91c2f20d02b074"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/inventory-fefo-trace.integration.test.ts",
+        "persists FEFO split, enforces tenant-scoped read access, and returns a read-only capped trace"
+      ],
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/ProductCard.test.tsx",
+        "distinguishes positive physical stock from lots that can be issued"
+      ]
+    ]
+  },
+  {
+    "issue": 242,
+    "owner": "inventory",
+    "effect": "Admin sends editable supplier metrics and the existing scoped supplier route creates or updates Supplier. The shared types also carry the stock representation from #240.",
+    "files": {
+      "systems/enterprise-admin/admin-ui/src/pages/Inventory/SupplierListPage.tsx": "100644:7526949ff00398309e2c7bdb610674315443393d",
+      "systems/enterprise-admin/backend/src/modules/inventory/inventory.schema.ts": "100644:142c0299c9bcdeb7fd98a9a35018c9dc9d4810ad",
+      "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts": "100644:95dbec69dd7ab9b3c2a2606eacef5545f6011292",
+      "systems/enterprise-admin/packages/types/src/index.ts": "100644:5765d81431870698cd2e0f97fc05937d402727f3"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "creates a supplier from the flat Admin form and persists its tenant and both percentages"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "edits an existing supplier, preserves zero and scopes validation and writes to its tenant"
+      ]
+    ]
+  },
+  {
+    "issue": 244,
+    "owner": "shifts",
+    "effect": "The existing open-shift command serializes attempts for the active staff member. Closing history protects linked orders and settlements on delete.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/shifts/shifts.service.ts": "100644:5660f567ceb7fb6bb238a88f0f957037240efe56"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "opens only one shift when two terminals submit for the same employee"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "retains orders and day-end history on closed shifts and allows deleting an unused closed shift"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "CRM / POS",
+    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. POS controller and compatibility facade dispatch to CRM and analytics; their stock reads retain #240.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/crm/pos-customers.ts": "100644:5e63730e8d772db6508303c12f8ba20ab58fe932",
+      "systems/enterprise-admin/backend/src/modules/crm/public.ts": "100644:a2fe45fef97108be718c89c9efc83058dab7c99d",
+      "systems/enterprise-admin/backend/src/modules/pos/checkout.service.ts": "100644:4e965f8658988b7386d570cfa1c876775e4bef06",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:05c36920e5251d47297a26c024dc1de1a970a425"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.customerLookup.test.ts",
+        "looks up a customer by phone within the current tenant and returns POS intelligence signals"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "should create a new customer and return PosCustomerLookup shape"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "analytics / kernel",
+    "effect": "Hot and personalized recommendations and reorder forecasts are reads. CRM and analytics reuse a pure elapsed-days helper.",
+    "files": {
+      "systems/enterprise-admin/backend/src/kernel/elapsed-days.ts": "100644:5e7e454df040a03e5c6391b8442e7e2c5491afb9",
+      "systems/enterprise-admin/backend/src/modules/analytics/pos-recommendations.ts": "100644:01de0cca348a2944d929383eea6a761181f5023f",
+      "systems/enterprise-admin/backend/src/modules/analytics/public.ts": "100644:1f24b2216c7813910c4d0a3029cef9c8ed91d86c"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.recommendations.test.ts",
+        "returns up to 3 tenant-scoped replenishment candidates from older in-stock purchases"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.recommendations.test.ts",
+        "returns hot seller recommendations when no customer is selected"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "catalog / inventory",
+    "effect": "Catalog defines product identifier validation. The POS package routes call the public inventory lookup and resolve handlers; existing package history and writes stay in inventory.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/catalog/domain/product-identifier.ts": "100644:1c96b67ba6ece7c2045f4163ff6eb3572c6a05c0",
+      "systems/enterprise-admin/backend/src/modules/catalog/public.ts": "100644:ebcdbe47d4faab623fcab0ad21197d08d82c86bf",
+      "systems/enterprise-admin/backend/src/modules/inventory/product-packages.schema.ts": "100644:238f338aa548ae3d14e90425efa78d103fc3f6b5",
+      "systems/enterprise-admin/backend/src/modules/inventory/public.ts": "100644:272a533630d0cd1523e18ff41f7b8540bfa82dac",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.routes.ts": "100644:46c2a6cc0324642896413de0f3c3782c99755b08",
+      "systems/enterprise-admin/backend/src/modules/pos/product-identifier.schema.ts": "100644:ef6d27bbaff0649d4cc6723648ead0428a63f0aa"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/productIdentifier.test.ts",
+        "keeps numeric manufacturer identifiers in their declared namespace"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/product-packages.integration.test.ts",
+        "keeps manufacturer colon literals case- and whitespace-exact through lookup and resolve"
+      ]
+    ]
+  }
+]
