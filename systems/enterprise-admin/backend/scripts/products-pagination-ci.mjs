@@ -79,6 +79,16 @@ export function assertReport(report, kind) {
   return suite.assertionResults.map(({ title, status, duration }) => ({ title, status, duration }));
 }
 
+// Recheck the saved results at cleanup against the same manifest used at run time.
+export function assertSavedCases(tests) {
+  assert.equal(tests.status, 'passed');
+  for (const [kind, titles] of Object.entries(expectedCases)) {
+    const saved = tests[kind];
+    assert.deepEqual(saved.map(row => row.title).sort(), [...titles].sort());
+    assert.ok(saved.every(row => row.status === 'passed'));
+  }
+}
+
 export function probeOriginalGuard(source) {
   const start = source.indexOf('// Opt in explicitly:');
   const end = source.indexOf('describe.skipIf(!databaseUrl)');
@@ -182,13 +192,9 @@ async function main(mode) {
     }
     assert.ok(zero);
     const tests = read('tests.json');
-    assert.equal(tests.status, 'passed');
-    assert.equal(tests.mock.length, 6);
-    assert.equal(tests.native.length, 8);
-    assert.equal(tests.http.length, 5);
-    assert.equal(tests.reconciliation.length, 5);
+    assertSavedCases(tests);
     save('accepted.json', { ...identity, status: 'passed', tests, cleanup: read('cleanup.json'), productionDataUsed: false });
-    console.log('Acceptance passed: 6 mocked + 8 real PostgreSQL + 5 product-update + 5 reconciliation real HTTP/PostgreSQL; fixture rows zero; owned DB removed');
+    console.log('All named pagination and reconciliation cases passed; fixture rows zero; owned DB removed');
     return;
   }
 
