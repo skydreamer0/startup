@@ -270,6 +270,19 @@ input { font-family: inherit; }
   padding: 10px 12px 0;
 }
 
+.recommendation-stock-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.recommendation-stock-check button {
+  min-height: 44px;
+  padding: 4px 12px;
+}
+
 .pos-recommendation-strip:empty {
   padding: 0;
 }
