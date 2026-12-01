@@ -103,14 +103,16 @@
     {
       "method": "POST",
       "path": "/api/v1/admin/inventory/suppliers",
-      "effect": "Creates Supplier metadata.",
-      "remaining": "Exercise authenticated creation in an isolated tenant."
+      "effect": "Admin form fields return HTTP 400 at the baseline. The validated controller path targets a tenant-scoped Supplier create.",
+      "remaining": "Adopt and verify the independently tested form correction from PR #242 on master.",
+      "outcome": "ar00-v1-http-20261201/writer-outcomes.json"
     },
     {
       "method": "PUT",
       "path": "/api/v1/admin/inventory/suppliers/:id",
-      "effect": "Updates Supplier metadata.",
-      "remaining": "Exercise update with same-tenant and foreign IDs."
+      "effect": "Admin form fields return HTTP 400 at the baseline. The validated controller path targets a tenant-scoped Supplier update.",
+      "remaining": "Adopt and verify the independently tested form correction from PR #242 on master.",
+      "outcome": "ar00-v1-http-20261201/writer-outcomes.json"
     },
     {
       "method": "POST",
@@ -297,7 +299,8 @@
       "method": "POST",
       "path": "/api/v1/admin/pos/staff-login",
       "effect": "Reads an active employee and issues an access token.",
-      "remaining": "Prove bounded employee-code selection and current role/store revalidation."
+      "remaining": "Verify subsequent scope or permission changes after a successful staff-code login.",
+      "outcome": "ar00-v1-http-20261201/writer-outcomes.json"
     },
     {
       "method": "POST",

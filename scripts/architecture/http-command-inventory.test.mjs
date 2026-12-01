@@ -36,3 +36,29 @@ test('all mounted non-GET entries have one effect and a test citation or specifi
   }
   assert.equal(details.size, 0);
 });
+
+test('bounded runtime outcomes match the frozen routes and distinguish follow-up code', async () => {
+  const commands = await load('http-command-inventory.json');
+  const reference = 'ar00-v1-http-20261201/writer-outcomes.json';
+  const results = JSON.parse(await readFile(new URL('../../verification/architecture-v2/' + reference, plan), 'utf8'));
+  assert.deepEqual(results.source, commands.source);
+  assert.deepEqual(results.entries.map(key).sort(), commands.entries.filter(entry => entry.outcome === reference).map(key).sort());
+  for (const result of results.entries) {
+    assert.ok(result.testSource.file && (result.testSource.case || result.testSource.cases?.length), key(result));
+    if (result.followUp) {
+      assert.equal(result.baseline.status, 'FAIL');
+      assert.notEqual(result.baseline.actualHttpStatus, result.baseline.expectedHttpStatus);
+      assert.equal(result.baseline.ownedDatabaseRemoved, true);
+      assert.equal(result.followUp.status, 'PASS');
+      assert.equal(result.followUp.actualHttpStatus, result.baseline.expectedHttpStatus);
+      assert.equal(result.followUp.ownedDatabaseRemoved, true);
+      assert.equal(result.testSource.head, result.followUp.head);
+      assert.notEqual(result.followUp.head, commands.source.head);
+    } else {
+      assert.equal(result.testSource.head, commands.source.head);
+      assert.equal(result.baseline.status, 'PASS');
+      assert.equal(result.testSource.cases.length, result.baseline.testCount);
+      assert.equal(result.baseline.fixtureEmptyBeforeAndAfter, true);
+    }
+  }
+});

@@ -77,7 +77,7 @@ JSON says “upsert” for daily settlement creation. The reviewed controller ca
 Eight entries link to the existing detailed [access/expense map](http-writers-access-expenses.json),
 including its unresolved authorisation and runtime effects. The user-create row
 also cites the existing API test. Of the other 41 entries, 30 cite an existing
-case and 11 record the verification still needed.
+case. For the other 11, [three execution outcomes](../../verification/architecture-v2/ar00-v1-http-20261201/writer-outcomes.json) now identify a test: staff-code login passed at the frozen head and the two normal supplier forms returned HTTP 400. The supplier correction was tested on its own PR head. Eight still have only a stated verification gap.
 Named tests can exercise a service or a rejection path. The entries identify
 which assertion an implementer can reuse; test execution and producer scope
 belong to the corresponding run. `node --test scripts/architecture/http-command-inventory.test.mjs`
