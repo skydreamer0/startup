@@ -12,8 +12,8 @@ export interface StockReconciliationPage {
     total: number; page: number; limit: number; observedAt: string; expiryCutoff: string;
     data: StockReconciliationRow[];
 }
-export async function getStockReconciliation(page: number, signal?: AbortSignal): Promise<StockReconciliationPage> {
+export async function getStockReconciliation(page: number, signal?: AbortSignal, differenceOnly = false): Promise<StockReconciliationPage> {
     const response = await api.get<{ success: boolean; data: StockReconciliationPage }>(
-        '/inventory/stock-reconciliation', { params: { page }, signal });
+        '/inventory/stock-reconciliation', { params: { page, differenceOnly: differenceOnly || undefined }, signal });
     return response.data.data;
 }

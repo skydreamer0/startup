@@ -3,12 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import StockReconciliationPage from './StockReconciliationPage';
 
-const state = vi.hoisted(() => ({ query: {} as Record<string, unknown>, permitted: true, page: '1', queryOptions: {} as Record<string, unknown> }));
+const state = vi.hoisted(() => ({ query: {} as Record<string, unknown>, permitted: true, page: '1', filter: 'false', queryOptions: {} as Record<string, unknown> }));
 vi.mock('../../hooks/authContext', () => ({ useAuth: () => ({ user: { id: 'synthetic-reader' }, hasPermission: () => state.permitted }) }));
 vi.mock('../../api/stock-reconciliation', () => ({ getStockReconciliation: vi.fn() }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: (options: Record<string, unknown>) => { state.queryOptions = options; return state.query; } }));
 vi.mock('react-router-dom', () => ({
-    useSearchParams: () => [new URLSearchParams({ page: state.page }), vi.fn()],
+    useSearchParams: () => [new URLSearchParams({ page: state.page, differenceOnly: state.filter }), vi.fn()],
     Link: ({ to, children }: { to: string; children: string }) => createElement('a', { href: to }, children),
 }));
 
@@ -22,7 +22,7 @@ const fixture = () => ({ total: 52, page: 1, limit: 50, observedAt: '2026-10-18T
 const render = () => renderToStaticMarkup(createElement(StockReconciliationPage));
 beforeEach(() => {
     state.query = { data: fixture(), isError: false, error: null, isPending: false, isFetching: false, refetch: vi.fn() };
-    state.permitted = true; state.page = '1';
+    state.permitted = true; state.page = '1'; state.filter = 'false';
 });
 describe('stock reconciliation read states (synthetic SSR, not browser acceptance)', () => {
     it('shows physical discrepancy, bounded trace link and explicit unknowns', () => {
@@ -57,6 +57,11 @@ describe('stock reconciliation read states (synthetic SSR, not browser acceptanc
         state.query.data = { ...fixture(), data: [], total: 0 }; expect(render()).toContain('尚無商品資料');
         state.query.data = { ...fixture(), data: [] }; expect(render()).toContain('本頁沒有商品');
     });
+    it('distinguishes an empty filtered result and keeps filtered rows under a separate cache key', () => {
+        state.filter = 'true'; state.query.data = { ...fixture(), data: [], total: 0 };
+        const html = render(); expect(html).toContain('沒有數量差異的商品'); expect(html).not.toContain('尚無商品資料');
+        expect(state.queryOptions.queryKey).toEqual(['inventory', 'stock-reconciliation', 'synthetic-reader', 1, true]);
+    });
     it('flags absent history and negative batches without creating corrections', () => {
         const data = fixture(); Object.assign(data.data[0], { batchCount: 0, negativeBatchCount: 1, difference: 0 });
         state.query.data = data; const html = render();
@@ -64,7 +69,7 @@ describe('stock reconciliation read states (synthetic SSR, not browser acceptanc
         expect(html).toContain('數量相符不代表歷史完整');
     });
     it('normalizes invalid URL pages and scopes query keys to the signed-in actor', () => {
-        state.page = '-1'; render(); expect(state.queryOptions.queryKey).toEqual(['inventory', 'stock-reconciliation', 'synthetic-reader', 1]);
-        state.page = '2'; render(); expect(state.queryOptions.queryKey).toEqual(['inventory', 'stock-reconciliation', 'synthetic-reader', 2]);
+        state.page = '-1'; render(); expect(state.queryOptions.queryKey).toEqual(['inventory', 'stock-reconciliation', 'synthetic-reader', 1, false]);
+        state.page = '2'; render(); expect(state.queryOptions.queryKey).toEqual(['inventory', 'stock-reconciliation', 'synthetic-reader', 2, false]);
     });
 });

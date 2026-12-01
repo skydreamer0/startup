@@ -11,3 +11,4 @@
 .stock-reconciliation-page .table th:nth-child(5) { width: 24%; }
 .stock-reconciliation-page .table th:nth-child(6) { width: 20%; }
 .stock-reconciliation-page nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.stock-reconciliation-page .stock-reconciliation-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }

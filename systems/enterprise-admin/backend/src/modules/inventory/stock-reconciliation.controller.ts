@@ -4,7 +4,7 @@ import { StockReconciliationService } from './stock-reconciliation.service';
 export class StockReconciliationController {
     static async list(req: Request, res: Response, next: NextFunction) {
         try {
-            const data = await StockReconciliationService.list(req.query.page);
+            const data = await StockReconciliationService.list(req.query.page, undefined, req.query.differenceOnly);
             res.status(200).json({ success: true, data });
         } catch (error) { next(error); }
     }

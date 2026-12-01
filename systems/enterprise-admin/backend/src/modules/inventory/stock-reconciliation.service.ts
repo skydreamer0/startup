@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
@@ -16,20 +17,46 @@ function exactInteger(value: number): number {
     return value;
 }
 
+// Aggregate all physical states in this tenant before counting or paging.
+// A single CTE gives the same predicate to the count and the bounded ID list,
+// including when the requested page lies beyond the last matching product.
+async function differencePage(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, tenantId: string, offset: number, limit: number) {
+    const [result] = await tx.$queryRaw<Array<{ total: bigint; ids: string[] }>>`
+        WITH differences AS (
+            SELECT p.id, p.name
+            FROM products p
+            LEFT JOIN product_batches b ON b.product_id = p.id AND b.tenant_id = p.tenant_id
+            WHERE p.tenant_id = ${tenantId}
+            GROUP BY p.id
+            HAVING p.stock_quantity <> COALESCE(SUM(b.quantity), 0)
+        )
+        SELECT COUNT(*) AS total,
+               ARRAY(SELECT id FROM differences ORDER BY name, id LIMIT ${limit} OFFSET ${offset}) AS ids
+        FROM differences
+    `;
+    return { total: exactInteger(Number(result.total)), ids: result.ids };
+}
+
 /** Diagnostic snapshot only. Never repairs projections or invents opening lots.
  * All quantities use the existing base stock unit. No reservation model exists;
  * eligible released quantity must not be labelled available-to-promise.
  */
 export class StockReconciliationService {
-    static async list(rawPage: unknown, now = new Date()) {
+    static async list(rawPage: unknown, now = new Date(), rawDifferenceOnly?: unknown) {
+        if (rawDifferenceOnly !== undefined && rawDifferenceOnly !== 'true' && rawDifferenceOnly !== 'false') {
+            throw new AppError(400, 'Invalid reconciliation differenceOnly');
+        }
         const page = reconciliationPage(rawPage);
         const tenantId = requireTenantId();
         const limit = 50;
         const cutoff = saleExpiryCutoff(now);
         return prisma.$transaction(async (tx) => {
-            const total = await tx.product.count({ where: { tenantId } });
+            const offset = (page - 1) * limit;
+            const differences = rawDifferenceOnly === 'true' ? await differencePage(tx, tenantId, offset, limit) : undefined;
+            const total = differences?.total ?? await tx.product.count({ where: { tenantId } });
             const products = await tx.product.findMany({
-                where: { tenantId }, skip: (page - 1) * limit, take: limit,
+                where: differences ? { tenantId, id: { in: differences.ids } } : { tenantId },
+                skip: differences ? 0 : offset, take: limit,
                 orderBy: [{ name: 'asc' }, { id: 'asc' }],
                 select: { id: true, sku: true, name: true, stockQuantity: true, stockUnitLabel: true },
             });

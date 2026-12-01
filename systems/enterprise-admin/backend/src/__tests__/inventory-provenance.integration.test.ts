@@ -367,6 +367,9 @@ describe.skipIf(!databaseUrl && !embeddedPath)(`Inventory provenance exact SQL: 
       const staff = await basePrisma.user.create({ data: { tenantId: tenant, email: `${tenant}@synthetic.test`, fullName: 'Synthetic', passwordHash: 'not-a-login-hash' } });
       const shift = await basePrisma.shift.create({ data: { tenantId: tenant, staffId: staff.id } });
       await basePrisma.customer.create({ data: { tenantId: tenant, phone: 'WALK_IN' } });
+      const { capture, compare } = await import('../../scripts/inventory-shadow.mjs');
+      const opening = await capture(native!, tenant, p);
+      await expect(capture(native!, 'other-synthetic-tenant', p)).rejects.toThrow('absent');
       await tenantContext.run({ tenantId: tenant, plan: 'pro' }, async () => {
         for (const [quantity, expiryDate] of [[3, '2099-01-01T00:00:00.000Z'], [2, '2099-02-01T00:00:00.000Z']] as const) {
           await prisma.$transaction(tx => InventoryPostingService.receiveBatch(tx, {
@@ -374,8 +377,14 @@ describe.skipIf(!databaseUrl && !embeddedPath)(`Inventory provenance exact SQL: 
           }));
         }
         const order = await CheckoutService.checkout({ commandId: randomUUID(), shiftId: shift.id, paymentMethod: 'CASH', orderDiscountAmount: 0, cartItems: [{ productId: p, quantity: 4, discountRate: 0 }] });
+        const sold = await capture(native!, tenant, p);
+        const rebuilt = compare(opening, sold);
+        expect(rebuilt).toMatchObject({ status: 'INTERVAL_MATCH', openingVerified: false, product: { expected: '1', observed: '1' } });
+        expect(rebuilt.batches.map((b: { expected: string }) => b.expected).sort()).toEqual(['0', '1']);
         const before = await report();
         await CheckoutService.refundOrder(order.id, 'Synthetic money-only refund');
+        const refunded = await capture(native!, tenant, p);
+        expect(compare(sold, refunded)).toMatchObject({ status: 'INTERVAL_MATCH', product: { opening: '1', expected: '1', observed: '1' } });
         const after = await report();
         expect(row(after, 'product', p)).toMatchObject({ product_quantity: '1', batch_quantity: '1', difference: '0' });
         expect(after.filter(r => r.section !== 'order_item')).toEqual(before.filter(r => r.section !== 'order_item'));

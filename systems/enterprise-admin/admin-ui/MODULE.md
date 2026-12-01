@@ -34,6 +34,14 @@
 
 ## Common task routes
 
+### Reopen a private receiving draft
+
+The New action in `src/pages/Receiving/ReceivingDraftPage.tsx` allocates a UUID
+for a blank draft. Reopening that tab's original `?draft=new-<UUID>` address
+queries the same ID under the signed-in actor. A failed read offers retry;
+a committed draft reopens with its saved revision. The manual save and GET
+readback compare titles using the server's whitespace normalization.
+
 ### Maintain reviewed product/package mappings
 
 ProductListPage opens `pages/Inventory/ProductPackagesDialog.tsx` through

@@ -17,7 +17,7 @@ const reconciliationFile = 'src/__tests__/stock-reconciliation-http.integration.
 const httpFile = 'src/__tests__/product-update-http.integration.test.ts';
 const mockFile = 'src/modules/inventory/__tests__/products-pagination.test.ts';
 export const expectedCases = {
-  reconciliation: ['reports the preserved legacy 9 versus 4 discrepancy with explicit untraced history', 'paginates stable same-name products without duplicates or missing rows', 'isolates concurrent tenant counts and batch totals', 'rejects unauthenticated and unauthorized readers without writes', 'distinguishes invalid pages from valid empty pages without writes'],
+  reconciliation: ['reports the preserved legacy 9 versus 4 discrepancy with explicit untraced history', 'paginates stable same-name products without duplicates or missing rows', 'isolates concurrent tenant counts and batch totals', 'filters signed quantity differences across the tenant before pagination and preserves the filtered total beyond the last page', 'rejects unauthenticated and unauthorized readers without writes', 'distinguishes invalid pages from valid empty pages without writes'],
   http: ['returns generic HTTP 404 for a missing product without writes', 'returns identical HTTP 404 across tenants and preserves the owner product', 'persists an authorized owner metadata update without changing stock', 'retains authentication and update permission rejection without writes', 'rejects direct stock updates without changing persisted product data'],
   mock: [
     'fills the first low-stock page after filtering and reports the full filtered total',
@@ -77,6 +77,16 @@ export function assertReport(report, kind) {
   assert.deepEqual(suite.assertionResults.map(test => test.title).sort(), [...names].sort());
   assert.ok(suite.assertionResults.every(test => test.status === 'passed'));
   return suite.assertionResults.map(({ title, status, duration }) => ({ title, status, duration }));
+}
+
+// Recheck the saved results at cleanup against the same manifest used at run time.
+export function assertSavedCases(tests) {
+  assert.equal(tests.status, 'passed');
+  for (const [kind, titles] of Object.entries(expectedCases)) {
+    const saved = tests[kind];
+    assert.deepEqual(saved.map(row => row.title).sort(), [...titles].sort());
+    assert.ok(saved.every(row => row.status === 'passed'));
+  }
 }
 
 export function probeOriginalGuard(source) {
@@ -182,13 +192,9 @@ async function main(mode) {
     }
     assert.ok(zero);
     const tests = read('tests.json');
-    assert.equal(tests.status, 'passed');
-    assert.equal(tests.mock.length, 6);
-    assert.equal(tests.native.length, 8);
-    assert.equal(tests.http.length, 5);
-    assert.equal(tests.reconciliation.length, 5);
+    assertSavedCases(tests);
     save('accepted.json', { ...identity, status: 'passed', tests, cleanup: read('cleanup.json'), productionDataUsed: false });
-    console.log('Acceptance passed: 6 mocked + 8 real PostgreSQL + 5 product-update + 5 reconciliation real HTTP/PostgreSQL; fixture rows zero; owned DB removed');
+    console.log('All named pagination and reconciliation cases passed; fixture rows zero; owned DB removed');
     return;
   }
 
