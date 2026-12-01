@@ -2,20 +2,88 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { root,planDir,readJson,loadPlan,verifyManifest,verifyInventory,validateEvidence,overlaps,digest,configuredCliEntries,verifyCliInventory } from './verify-plan.mjs';
+import { root,planDir,readJson,loadPlan,loadMainline,masterRef,verifyManifest,verifyInventory,validateEvidence,overlaps,digest,configuredCliEntries,verifyCliInventory } from './verify-plan.mjs';
 import { schedule } from './plan.mjs';
 const fresh=()=>readJson(path.join(root,'systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-closeout-20261108/frozen-planner/manifest.json'));
 const evidence=(task,checks)=>({id:`test-${task}`,taskId:task,checkIds:checks,subject:{sha:'a'.repeat(40),tree:'b'.repeat(40),dirty:false},command:'synthetic fixture only',executor:'author',recordedAt:'2026-11-07T00:00:00Z',environment:'TEST_ONLY',scope:'scheduler test, not pharmacy acceptance',result:'PASS',exitCode:0,artifacts:[{uri:'fixture://synthetic',sha256:'c'.repeat(64)}],limitations:['Synthetic validator test only'],review:{reviewer:'reviewer',sha:'a'.repeat(40),result:'PASS'}});
 function finish(t){t.status='complete';t.verification='PASS';t.owner='author';t.reviewer='reviewer';const e=evidence(t.id,t.requiredChecks.map(c=>c.id));t.completionEvidence=[e.id];t.verificationSubject={sha:e.subject.sha,tree:e.subject.tree};return e;}
+const FIXTURE_MASTER_HEAD='f'.repeat(40);
+const authoritative=(manifest,evidence=[])=>({head:FIXTURE_MASTER_HEAD,manifest,evidence});
+test('candidate PASS does not unlock mainline, even with a rewritten dependency',()=>{
+  const master=fresh();master.tasks=master.tasks.slice(0,3);const ar00=finish(master.tasks[0]);
+  const candidate=structuredClone(master), ar01=finish(candidate.tasks[1]);
+  candidate.tasks[2].dependsOn=[];
+  const plan=schedule(candidate,[ar00,ar01],authoritative(master,[ar00]));
+  assert.deepEqual(plan.ready,['AR-01']);
+  assert(plan.blocked.some(t=>t.id==='AR-02' && t.reasons.includes('DEPENDENCY:AR-01')));
+  assert.equal(plan.completion.find(t=>t.id==='AR-01').status,'CANDIDATE_VERIFIED_PENDING_MASTER');
+  assert.equal(plan.completion.find(t=>t.id==='AR-00').status,'MASTER_COMPLETE');
+});
+test('a reviewed record releases dependencies only after arriving in the pinned master ledger',()=>{
+  const master=fresh();master.tasks=master.tasks.slice(0,3);
+  const proofs=master.tasks.slice(0,2).map(finish);
+  const plan=schedule(structuredClone(master),structuredClone(proofs),authoritative(master,proofs));
+  assert.deepEqual(plan.ready,['AR-02']);
+  assert.equal(plan.completion.find(t=>t.id==='AR-01').status,'MASTER_COMPLETE');
+});
+test('absence of a pinned master never falls back to candidate readiness',()=>{
+  const m=fresh();m.tasks=m.tasks.slice(0,2);
+  const proof=finish(m.tasks[0]);
+  const plan=schedule(m,[proof]);
+  assert.deepEqual(plan.ready,[]);
+  assert.equal(plan.masterHead,null);
+  assert.equal(plan.completion[0].status,'CANDIDATE_VERIFIED_PENDING_MASTER');
+});
+test('AR-03 holds the schema lane; AR-05, stock posting, and inventory wait for their actual prerequisites',()=>{
+  const m=fresh();m.tasks=m.tasks.slice(0,8);
+  const proofs=m.tasks.slice(0,3).map(finish);
+  const plan=schedule(m,proofs,authoritative(m,proofs));
+  assert.deepEqual(plan.ready,['AR-03']);
+  assert(plan.blocked.find(t=>t.id==='AR-05').reasons.some(r=>r.startsWith('LOCK:schema-migrations')));
+  assert(plan.blocked.find(t=>t.id==='AR-04').reasons.includes('DEPENDENCY:AR-03'));
+  assert(plan.blocked.find(t=>t.id==='AR-06').reasons.includes('DEPENDENCY:AR-04,AR-05'));
+  assert(plan.blocked.find(t=>t.id==='AR-07').reasons.includes('DEPENDENCY:AR-03,AR-05,AR-06'));
+});
+const scheduleFixture=(m,e=[])=>schedule(m,e,authoritative(m,e));
+test('Git reads one pinned master object and ignores candidate HEAD, working files and substitute ledger',t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'ar251-master-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const git=(...args)=>{
+    const r=spawnSync('git',['-c','user.name=Fixture','-c','user.email=fixture@example.test','-c','commit.gpgsign=false',...args],{cwd:directory,encoding:'utf8'});
+    assert.equal(r.status,0,r.stderr);
+    return r.stdout.trim();
+  };
+  const files=path.join(directory,planDir);
+  const write=(name,value)=>fs.writeFileSync(path.join(files,name+'.json'),JSON.stringify(value));
+  fs.mkdirSync(files,{recursive:true});
+  git('init','-q');
+  assert.equal(loadMainline(directory),null);
+  const master=fresh();master.tasks=master.tasks.slice(0,3);const ar00=finish(master.tasks[0]);
+  write('manifest',master);write('evidence',[ar00]);git('add','.');git('commit','-qm','Synthetic master');
+  const head=git('rev-parse','HEAD');git('update-ref',masterRef,head);
+  const candidate=structuredClone(master),ar01=finish(candidate.tasks[1]);
+  write('manifest',candidate);write('evidence',[ar00,ar01]);git('add','.');git('commit','-qm','Candidate acceptance');
+  write('evidence',[]); // uncommitted change must not affect either authoritative file
+  assert.notEqual(git('rev-parse','HEAD'),head);
+  const authority=loadMainline(directory);
+  assert.equal(authority.head,head);
+  assert.deepEqual(authority.evidence,[ar00]);
+  assert.deepEqual(schedule(candidate,[ar00,ar01],authority).ready,['AR-01']);
+  // After the same validated records are committed to the official ref, they
+  // release dependency without requiring candidate source SHA ancestry.
+  git('update-ref',masterRef,git('rev-parse','HEAD'));
+  assert.deepEqual(schedule(candidate,[ar00,ar01],loadMainline(directory)).ready,['AR-02']);
+});
 const fails=(mutate,pattern)=>{const m=fresh();mutate(m);assert.match(verifyManifest(m).join('\n'),pattern);};
 test('checked baseline is valid and inventory source matches',()=>{const {manifest:m,evidence:ledger}=loadPlan();assert.deepEqual(verifyManifest(m,ledger),[]);assert.deepEqual(verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),readJson(path.join(root,planDir,'requirements.json')),m,true),[]);});
-test('original planning fixture stays active; no dependency is dispatched early',()=>{const p=schedule(fresh());assert.deepEqual(p.active,['AR-00']);assert.deepEqual(p.ready,[]);assert.equal(p.blocked.length,23);assert(p.activation.every(a=>a.status==='BLOCKED'));});
-test('readiness does not mutate manifest',()=>{const m=fresh(),before=JSON.stringify(m);schedule(m);assert.equal(JSON.stringify(m),before);});
-test('engineering readiness does not wait for an unrelated policy',()=>{const m=fresh();m.tasks=m.tasks.slice(0,2);const e=finish(m.tasks[0]);m.tasks[1].decisionGates=['D01'];const p=schedule(m,[e]);assert.deepEqual(p.ready,['AR-01']);assert.deepEqual(p.activation[1].decisionBlocked,['D01']);assert.equal(p.activation[1].status,'BLOCKED');});
-test('integration dependency is separate from contract start',()=>{const m=fresh();m.tasks=m.tasks.slice(0,3);const e=finish(m.tasks[0]);m.tasks[1].integrationDependsOn=['AR-02'];m.tasks[1].writePaths=['isolated/contract'];m.tasks[1].exclusiveLocks=[];m.tasks[2].dependsOn=['AR-00'];const p=schedule(m,[e]);assert.deepEqual([...p.ready].sort(),['AR-01','AR-02']);assert.deepEqual(p.activation.find(t=>t.id==='AR-01').integrationBlocked,['AR-02']);});
-test('scheduler caps suggestions at three and respects active slots',()=>{const m=fresh();m.tasks=m.tasks.slice(0,5);m.tasks.forEach((t,i)=>{t.dependsOn=[];t.integrationDependsOn=[];t.writePaths=[`isolated/${i}`];t.exclusiveLocks=[];});const p=schedule(m);assert.equal(p.ready.length,2);assert(p.blocked.some(t=>t.reasons.includes('WORKER_LIMIT')));});
-test('scheduler reserves locks for suggested work as well as active work',()=>{const m=fresh();m.tasks=m.tasks.slice(0,3);const e=finish(m.tasks[0]);m.tasks[2].dependsOn=['AR-00'];const p=schedule(m,[e]);assert.deepEqual(p.ready,['AR-01']);assert(p.blocked[0].reasons.some(r=>r.startsWith('LOCK:')));});
+test('original planning fixture stays active; no dependency is dispatched early',()=>{const p=scheduleFixture(fresh());assert.deepEqual(p.active,['AR-00']);assert.deepEqual(p.ready,[]);assert.equal(p.blocked.length,23);assert(p.activation.every(a=>a.status==='BLOCKED'));});
+test('readiness does not mutate manifest',()=>{const m=fresh(),before=JSON.stringify(m);scheduleFixture(m);assert.equal(JSON.stringify(m),before);});
+test('engineering readiness does not wait for an unrelated policy',()=>{const m=fresh();m.tasks=m.tasks.slice(0,2);const e=finish(m.tasks[0]);m.tasks[1].decisionGates=['D01'];const p=scheduleFixture(m,[e]);assert.deepEqual(p.ready,['AR-01']);assert.deepEqual(p.activation[1].decisionBlocked,['D01']);assert.equal(p.activation[1].status,'BLOCKED');});
+test('integration dependency is separate from contract start',()=>{const m=fresh();m.tasks=m.tasks.slice(0,3);const e=finish(m.tasks[0]);m.tasks[1].integrationDependsOn=['AR-02'];m.tasks[1].writePaths=['isolated/contract'];m.tasks[1].exclusiveLocks=[];m.tasks[2].dependsOn=['AR-00'];const p=scheduleFixture(m,[e]);assert.deepEqual([...p.ready].sort(),['AR-01','AR-02']);assert.deepEqual(p.activation.find(t=>t.id==='AR-01').integrationBlocked,['AR-02']);});
+test('scheduler caps suggestions at three and respects active slots',()=>{const m=fresh();m.tasks=m.tasks.slice(0,5);m.tasks.forEach((t,i)=>{t.dependsOn=[];t.integrationDependsOn=[];t.writePaths=[`isolated/${i}`];t.exclusiveLocks=[];});const p=scheduleFixture(m);assert.equal(p.ready.length,2);assert(p.blocked.some(t=>t.reasons.includes('WORKER_LIMIT')));});
+test('scheduler reserves locks for suggested work as well as active work',()=>{const m=fresh();m.tasks=m.tasks.slice(0,3);const e=finish(m.tasks[0]);m.tasks[2].dependsOn=['AR-00'];const p=scheduleFixture(m,[e]);assert.deepEqual(p.ready,['AR-01']);assert(p.blocked[0].reasons.some(r=>r.startsWith('LOCK:')));});
 test('unknown dependency rejected',()=>fails(m=>m.tasks[1].dependsOn=['AR-99'],/unknown\/self dependency/));
 test('self dependency rejected',()=>fails(m=>m.tasks[1].dependsOn=['AR-01'],/unknown\/self dependency/));
 test('cycles include integration edges',()=>fails(m=>m.tasks[0].integrationDependsOn=['AR-23'],/dependency cycle/));
@@ -95,7 +163,7 @@ test('omitted runtime source fingerprint is rejected',()=>{const m=fresh(),i=rea
 test('malformed evidence ledger rejected',()=>assert.match(verifyManifest(fresh(),{}).join('\n'),/ledger must be an array/));
 test('PASS cannot hide failed or skipped subcases',()=>{for(const key of ['failed','skipped','notRun']){const e=evidence('AR-00',['x']);e.counts={passed:1,failed:0,skipped:0,notRun:0};e.counts[key]=1;assert.match(validateEvidence(e).join('\n'),/cannot conceal/);}});
 
-test('integration lock prerequisites cannot deadlock AR09 and AR13/14',()=>{const m=fresh();const proofs=m.tasks.slice(0,9).map(finish);const p=schedule(m,proofs);assert(p.ready.includes('AR-13'));assert(!p.ready.includes('AR-09'));assert(p.blocked.find(t=>t.id==='AR-09').reasons.some(r=>r.startsWith('INTEGRATION_LOCK_PREREQUISITE:')));m.tasks[9].status='active';assert.match(verifyManifest(m,proofs).join('\n'),/hold locks while waiting/);});
+test('integration lock prerequisites cannot deadlock AR09 and AR13/14',()=>{const m=fresh();const proofs=m.tasks.slice(0,9).map(finish);const p=scheduleFixture(m,proofs);assert(p.ready.includes('AR-13'));assert(!p.ready.includes('AR-09'));assert(p.blocked.find(t=>t.id==='AR-09').reasons.some(r=>r.startsWith('INTEGRATION_LOCK_PREREQUISITE:')));m.tasks[9].status='active';assert.match(verifyManifest(m,proofs).join('\n'),/hold locks while waiting/);});
 test('evidence from seven different heads cannot assemble one completed task',()=>{const m=fresh(),t=m.tasks[0];finish(t);const proofs=t.requiredChecks.map((c,i)=>{const e=evidence(t.id,[c.id]);e.id=`proof-${i}`;e.subject.sha=String(i+1).repeat(40);e.review.sha=e.subject.sha;return e;});t.completionEvidence=proofs.map(e=>e.id);assert.match(verifyManifest(m,proofs).join('\n'),/missing exact reviewed PASS/);});
 test('one different tree cannot join otherwise matching subject evidence',()=>{const m=fresh(),e=finish(m.tasks[0]);e.subject.tree='d'.repeat(40);assert.match(verifyManifest(m,[e]).join('\n'),/missing exact reviewed PASS/);});
 test('rewritten requirement text with original hash is rejected',()=>{const m=fresh(),r=readJson(path.join(root,planDir,'requirements.json'));r.requirements[0].text='COMPLETELY REPLACED WITHOUT CHANGING HASH';assert.match(verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),r,m,true).join('\n'),/source requirement mismatch/);});

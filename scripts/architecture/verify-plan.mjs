@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -265,7 +267,70 @@ export function verifyInventory(inventory, requirements, m, checkSource = false)
 export function loadPlan(manifestPath = path.join(root,planDir,'manifest.json'), evidencePath=path.join(root,planDir,'evidence.json')) {
   return {manifest:readJson(manifestPath), evidence:readJson(evidencePath)};
 }
+export const masterRef = 'refs/remotes/origin/master';
+
+// Read the manifest and evidence at one locally fetched Git object. Never take
+// HEAD, the working tree, the historical manifest.master, or --evidence as
+// authority for master. A squash can land the reviewed acceptance record while
+// deliberately retaining the separate candidate SHA/tree it actually tested.
+export function loadMainline(repoRoot = root) {
+  const git = (...args) => spawnSync('git', ['--no-replace-objects', ...args], {
+    cwd: repoRoot, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
+  });
+  const revision = git('rev-parse', '--verify', masterRef + '^{commit}');
+  if (revision.error) throw revision.error;
+  if (revision.status !== 0) return null;
+  const head = revision.stdout.trim();
+  if (!hex.test(head)) throw Error('Invalid origin/master commit');
+  const atHead = name => {
+    const record = git('show', head + ':' + planDir + '/' + name);
+    if (record.error) throw record.error;
+    if (record.status !== 0) throw Error('Cannot read ' + name + ' at origin/master ' + head);
+    return JSON.parse(record.stdout);
+  };
+  const manifest = atHead('manifest.json'), evidence = atHead('evidence.json');
+  const errors = verifyManifest(manifest, evidence);
+  if (errors.length) throw Error('Invalid origin/master plan: ' + errors.join('; '));
+  return {head,manifest,evidence};
+}
+
+// Verification says what was tested. The independent copy at the pinned master
+// ref says which acceptance is landed. Draft records are never promoted here.
+export function completionStatuses(candidate, evidence, mainline) {
+  const byId = new Map(list(mainline?.manifest?.tasks).map(t => [t.id,t]));
+  const verified = new Map(list(evidence).map(e => [e.id,e]));
+  const landed = new Map(list(mainline?.evidence).map(e => [e.id,e]));
+  const acceptance = t => t && [
+    t.owner, t.reviewer, t.verificationSubject, t.requiredChecks, t.completionEvidence,
+  ];
+  return candidate.tasks.map(t => {
+    const official = byId.get(t.id);
+    const candidateVerification = t.status === 'complete' ? t.verificationSubject : null;
+    const masterVerification = official?.status === 'complete' ? official.verificationSubject : null;
+    const same = candidateVerification && masterVerification
+      && isDeepStrictEqual(acceptance(t), acceptance(official))
+      && t.completionEvidence.every(id => isDeepStrictEqual(verified.get(id), landed.get(id)));
+    return {
+      id:t.id,
+      status:candidateVerification && !same ? 'CANDIDATE_VERIFIED_PENDING_MASTER'
+        : masterVerification ? 'MASTER_COMPLETE' : 'NOT_COMPLETE',
+      candidateVerification,
+      masterVerification,
+    };
+  });
+}
 export function parseArgs(args){const opts={};for(let i=0;i<args.length;i++){if(['--manifest','--evidence'].includes(args[i])){if(!args[i+1]||args[i+1].startsWith('--'))throw Error(`${args[i]} needs a path`);opts[args[i].slice(2)]=path.resolve(args[++i]);}else if(args[i]==='--check-source')opts.checkSource=true;else throw Error(`Unknown option ${args[i]}`);}return opts;}
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  try { const args=parseArgs(process.argv.slice(2));if(args.manifest && args.checkSource)throw Error('--manifest cannot be combined with --check-source; source verification requires the repository baseline');const {manifest:m,evidence}=loadPlan(args.manifest,args.evidence);const errors=verifyManifest(m,evidence);if(!args.manifest)errors.push(...verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),readJson(path.join(root,planDir,'requirements.json')),m,args.checkSource)); console.log(JSON.stringify({result:errors.length?'FAIL':'PASS',tasks:m.tasks.length,errors,sourceChecked:Boolean(args.checkSource)},null,2));process.exitCode=errors.length?1:0;}catch(e){console.error(e.message);process.exitCode=1;}
+  try {
+    const args=parseArgs(process.argv.slice(2));
+    if(args.manifest && args.checkSource)throw Error('--manifest cannot be combined with --check-source; source verification requires the repository baseline');
+    const {manifest:m,evidence}=loadPlan(args.manifest,args.evidence);
+    const errors=verifyManifest(m,evidence);
+    if(!args.manifest)errors.push(...verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),readJson(path.join(root,planDir,'requirements.json')),m,args.checkSource));
+    const mainline=loadMainline();
+    console.log(JSON.stringify({result:errors.length?'FAIL':'PASS',tasks:m.tasks.length,errors,sourceChecked:Boolean(args.checkSource),
+      masterHead:mainline?.head ?? null, completion:errors.length ? [] : completionStatuses(m,evidence,mainline)},null,2));
+    process.exitCode=errors.length?1:0;
+  } catch(e){console.error(e.message);process.exitCode=1;}
 }
