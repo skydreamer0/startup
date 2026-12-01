@@ -35,9 +35,18 @@ describe('Shift opening and protected history over HTTP', () => {
         const open = () => request(app).post(path).set(auth).send({ staffId, openingCash: 100 });
         const pair = await Promise.all([open(), open()]);
         expect(pair.map(result => result.status).sort()).toEqual([201, 400]);
-        const [shift] = await basePrisma.shift.findMany({ where: { tenantId, staffId, status: 'OPEN' } });
+        const opened = await basePrisma.shift.findMany({ where: { tenantId, staffId, status: 'OPEN' } });
+        expect(opened).toHaveLength(1);
+        const [shift] = opened;
         expect(shift.id).toBe(pair.find(result => result.status === 201)!.body.data.id);
         expect((await request(app).delete(path + '/' + shift.id).set(auth)).status).toBe(400);
+    });
+
+    it('requires an active staff member to open a shift', async () => {
+        const former = await basePrisma.user.create({ data: { tenantId, fullName: 'Former staff',
+            email: crypto.randomUUID() + '@example.test', passwordHash: 'unused', status: 'suspended' } });
+        expect((await request(app).post(path).set(auth).send({ staffId: former.id, openingCash: 0 })).status).toBe(404);
+        expect(await basePrisma.shift.count({ where: { tenantId, staffId: former.id } })).toBe(0);
     });
 
     it('retains orders and day-end history on closed shifts and allows deleting an unused closed shift', async () => {
