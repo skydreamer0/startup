@@ -47,37 +47,65 @@
     {
       "method": "PUT",
       "path": "/api/v1/admin/users/:id",
-      "detail": "USERS-UPDATE"
+      "detail": "USERS-UPDATE",
+      "overlay": {
+        "evidence": "access-evidence.json",
+        "case": "AR-00 native administrative access commands PUT /users/:id updates a tenant employee, replaces their role links and records the actor"
+      }
     },
     {
       "method": "DELETE",
       "path": "/api/v1/admin/users/:id",
-      "detail": "USERS-DELETE"
+      "detail": "USERS-DELETE",
+      "overlay": {
+        "evidence": "access-evidence.json",
+        "case": "AR-00 native administrative access commands DELETE /users/:id soft-deletes the tenant employee and records an audit event"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/roles/",
-      "detail": "ROLES-CREATE"
+      "detail": "ROLES-CREATE",
+      "overlay": {
+        "evidence": "access-evidence.json",
+        "case": "AR-00 native administrative access commands POST /roles creates a tenant role with the requested permission links"
+      }
     },
     {
       "method": "PUT",
       "path": "/api/v1/admin/roles/:id/permissions",
-      "detail": "ROLES-REPLACE"
+      "detail": "ROLES-REPLACE",
+      "overlay": {
+        "evidence": "access-evidence.json",
+        "case": "AR-00 native administrative access commands PUT /roles/:id/permissions replaces the tenant role’s permission set"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/expenses/",
-      "detail": "EXPENSES-CREATE"
+      "detail": "EXPENSES-CREATE",
+      "overlay": {
+        "evidence": "crm-expenses-evidence.json",
+        "case": "AR-00 normal CRM, expense and integration writer effects creates an ordinary expense in the actor tenant with the submitted period and amount"
+      }
     },
     {
       "method": "PUT",
       "path": "/api/v1/admin/expenses/:id",
-      "detail": "EXPENSES-UPDATE"
+      "detail": "EXPENSES-UPDATE",
+      "overlay": {
+        "evidence": "crm-expenses-evidence.json",
+        "case": "AR-00 normal CRM, expense and integration writer effects updates only the submitted expense fields"
+      }
     },
     {
       "method": "DELETE",
       "path": "/api/v1/admin/expenses/:id",
-      "detail": "EXPENSES-DELETE"
+      "detail": "EXPENSES-DELETE",
+      "overlay": {
+        "evidence": "crm-expenses-evidence.json",
+        "case": "AR-00 normal CRM, expense and integration writer effects deletes an owned expense without removing the control row"
+      }
     },
     {
       "method": "POST",
@@ -92,13 +120,21 @@
       "method": "PUT",
       "path": "/api/v1/admin/crm/customers/:id",
       "effect": "Updates editable Customer fields.",
-      "remaining": "Confirm the owning customer and tenant after a metadata edit."
+      "remaining": "Confirm the owning customer and tenant after a metadata edit.",
+      "overlay": {
+        "evidence": "crm-expenses-evidence.json",
+        "case": "AR-00 normal CRM, expense and integration writer effects updates only the named customer metadata and retains purchase facts"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/crm/customers/:id/interactions",
       "effect": "Creates Interaction and updates Customer engagement in one transaction.",
-      "remaining": "Prove both effects and rollback when the second update fails."
+      "remaining": "Prove both effects and rollback when the second update fails.",
+      "overlay": {
+        "evidence": "crm-expenses-evidence.json",
+        "case": "AR-00 normal CRM, expense and integration writer effects records an in-store interaction and updates the same customer engagement timestamp"
+      }
     },
     {
       "method": "POST",
@@ -182,13 +218,21 @@
       "method": "PATCH",
       "path": "/api/v1/admin/orders/:id/status",
       "effect": "Updates Order.status without a stock reversal.",
-      "remaining": "Prove each permitted transition and unchanged inventory facts."
+      "remaining": "Prove each permitted transition and unchanged inventory facts.",
+      "overlay": {
+        "evidence": "operations-evidence.json",
+        "case": "AR-00 operations HTTP commands on the frozen product changes a general order delivery status without a second inventory or payment write"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/shifts/",
       "effect": "Creates Shift with opening cash and staff.",
-      "remaining": "Prove concurrent opening and actor/store binding at the API."
+      "remaining": "Prove concurrent opening and actor/store binding at the API.",
+      "overlay": {
+        "evidence": "operations-evidence.json",
+        "case": "AR-00 operations HTTP commands on the frozen product opens a shift with the assigned operator and counted starting cash"
+      }
     },
     {
       "method": "PATCH",
@@ -203,7 +247,11 @@
       "method": "DELETE",
       "path": "/api/v1/admin/shifts/:id",
       "effect": "Deletes Shift after business guards.",
-      "remaining": "Exercise eligible and referenced shifts and verify retained history."
+      "remaining": "Exercise eligible and referenced shifts and verify retained history.",
+      "overlay": {
+        "evidence": "operations-evidence.json",
+        "case": "AR-00 operations HTTP commands on the frozen product deletes an empty closed shift and preserves other shifts"
+      }
     },
     {
       "method": "POST",
@@ -284,7 +332,11 @@
       "method": "POST",
       "path": "/api/v1/admin/daily-settlements/",
       "effect": "Creates DailySettlement from submitted amounts after a tenant-scoped shift lookup.",
-      "remaining": "Reconcile submitted and authoritative totals; establish replay behavior."
+      "remaining": "Reconcile submitted and authoritative totals; establish replay behavior.",
+      "overlay": {
+        "evidence": "operations-evidence.json",
+        "case": "AR-00 operations HTTP commands on the frozen product saves an unconfirmed shift settlement draft with the submitted payment amounts"
+      }
     },
     {
       "method": "POST",
@@ -370,13 +422,21 @@
       "method": "POST",
       "path": "/api/v1/admin/accounting/sync/expenses/:expenseId",
       "effect": "Attempts configured provider call for an Expense, then records AccountingSyncLog.",
-      "remaining": "Exercise the expense-specific happy/failed/unknown paths with an isolated provider."
+      "remaining": "Exercise the expense-specific happy/failed/unknown paths with an isolated provider.",
+      "overlay": {
+        "evidence": "crm-expenses-evidence.json",
+        "case": "AR-00 normal CRM, expense and integration writer effects records a failed local provider attempt then reuses a successful expense sync on retry"
+      }
     },
     {
       "method": "POST",
       "path": "/api/v1/admin/line/webhook",
       "effect": "Handles signed follow events by logging them; no product or customer record is created.",
-      "remaining": "Confirm signature rejection and zero persistent effects with synthetic events."
+      "remaining": "Confirm signature rejection and zero persistent effects with synthetic events.",
+      "overlay": {
+        "evidence": "crm-expenses-evidence.json",
+        "case": "AR-00 normal CRM, expense and integration writer effects rejects an unsigned event and acknowledges a signed synthetic LINE event with no customer or broadcast write"
+      }
     },
     {
       "method": "POST",

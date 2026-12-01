@@ -1,0 +1,36 @@
+{
+  "subject": {
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "backendTree": "a8f5ad6bd22f05d91ea3f97faeab88fdb611ef4b",
+    "suite": "operations-shift.integration.test.ts",
+    "suiteSha256": "ca4976592f806df012764a42def7799531ef9681d518a36acb8933efcb4f9571",
+    "runnerSha256": "60a0c08ba7318cdb8705212c52642a4458255fccba139fc249415008f8860474",
+    "packageLockSha256": "7e2ef716731bfa001112eae2fee7a61b182f1ba0d16503836138238c61b85f88",
+    "prismaSchemaSha256": "4ee60fd190bdba17170d3516cf816548cdf64023696ac1ba5f0e011f7a5c09ae",
+    "postgres": "postgres (PostgreSQL) 15.20",
+    "node": "v22.23.4"
+  },
+  "result": {
+    "status": "PASS",
+    "cases": [
+      "AR-00 operations HTTP commands on the frozen product opens a shift with the assigned operator and counted starting cash",
+      "AR-00 operations HTTP commands on the frozen product deletes an empty closed shift and preserves other shifts",
+      "AR-00 operations HTTP commands on the frozen product saves an unconfirmed shift settlement draft with the submitted payment amounts",
+      "AR-00 operations HTTP commands on the frozen product changes a general order delivery status without a second inventory or payment write"
+    ],
+    "suiteSha256": "ca4976592f806df012764a42def7799531ef9681d518a36acb8933efcb4f9571",
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff"
+  },
+  "runs": [
+    {
+      "databaseSystemId": "7714364633926052567",
+      "initialPublicTables": 0,
+      "cleanup": {
+        "ownedDatabaseAbsent": true,
+        "postgresStopped": true,
+        "ownedDirectoryAbsent": true
+      },
+      "vitestReportSha256": "0c3cee9bd860ef2e9de068b8148778814a110eefc2387facb1f3fc5bf84e0b4d"
+    }
+  ]
+}

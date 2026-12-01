@@ -74,19 +74,11 @@ eligibility or cause an external delivery. The historical group summary in the f
 JSON says “upsert” for daily settlement creation. The reviewed controller calls
 `DailySettlementService.create`, which issues a Prisma create.
 
-Eight entries link to the existing detailed [access/expense map](http-writers-access-expenses.json),
-including its unresolved authorisation and runtime effects. The user-create row
-also cites the existing API test. Of the other 41 entries, 30 cite an existing
-case. For the other 11, [three execution outcomes](../../verification/architecture-v2/ar00-v1-http-20261201/writer-outcomes.json) now identify a test: staff-code login passed at the frozen head and the two normal supplier forms returned HTTP 400. The supplier correction was tested on its own PR head. Eight still have only a stated verification gap.
-Named tests can exercise a service or a rejection path. The entries identify
-which assertion an implementer can reuse; test execution and producer scope
-belong to the corresponding run. `node --test scripts/architecture/http-command-inventory.test.mjs`
-checks the route join, test declarations and gap coverage. Run the existing
-`verify-plan.mjs --check-source` to compare the mounted route inventory to source.
-GET/background/CLI effects, actual deployment settings and remaining runtime
-assertions still require their respective reviews before full AC01 acceptance.
-The [owned PG run](../../verification/architecture-v2/ar00-v1-http-20261201/receipt.json)
-separates the auth/users API tests from the mocked settlement arithmetic cases.
+The eight [access and expense commands](http-writers-access-expenses.json) have detailed source maps. Across all 49 routes, 31 reference original backend test cases. Three [native outcomes](../../verification/architecture-v2/ar00-v1-http-20261201/writer-outcomes.json) cover historical employee-code entry and the two supplier forms. Fifteen further commands use overlay tests against the frozen product, including seven from the detailed access and expense map. Each route now has an explicit test or a scoped execution result. The original supplier cases failed on this product subject. The follow-up corrections passed on their own recorded subject.
+
+The [owned PostgreSQL runner](../../verification/architecture-v2/ar00-v1-http-20261201/README-runner.md) can run the three overlay suites individually. The receipts separate [access commands](../../verification/architecture-v2/ar00-v1-http-20261201/access-evidence.json), [CRM, expense and provider commands](../../verification/architecture-v2/ar00-v1-http-20261201/crm-expenses-evidence.json) and [shift, settlement and order commands](../../verification/architecture-v2/ar00-v1-http-20261201/operations-evidence.json). These are ordinary scoped paths. The `remaining` fields identify additional assertions such as concurrency, fault handling and store activation. The [original HTTP run](../../verification/architecture-v2/ar00-v1-http-20261201/receipt.json) separates the authentication/user HTTP tests from modeled settlement arithmetic.
+
+[Writer-site mappings](http-writer-sites.json) connect all 96 source candidates to mounted commands or reads. They identify direct persistence, route or controller dispatch, hashes, comments and read-only SQL. Reviewed nested writes include order lines, payments, role links and package identifiers. Run `node --test scripts/architecture/http-command-inventory.test.mjs` for route and site joins. `verify-plan.mjs --check-source` compares the pinned source inventory to the checked-out product.
 [Non-HTTP entries](non-http-entries.md) covers browser storage, download, legacy
 checkout sync, devices and packaged tools.
 

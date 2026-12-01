@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 
 const root = new URL('../../', import.meta.url);
@@ -61,4 +62,54 @@ test('bounded runtime outcomes match the frozen routes and distinguish follow-up
       assert.equal(result.baseline.fixtureEmptyBeforeAndAfter, true);
     }
   }
+});
+
+const native = new URL('../../verification/architecture-v2/ar00-v1-http-20261201/', plan);
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+test('all mounted commands have specific behavior cases and native overlays match their archived subject', async () => {
+  const commands = await load('http-command-inventory.json');
+  const runnerHash = sha256(await readFile(new URL('run-owned.py', native)));
+  const sources = new Map();
+  for (const entry of commands.entries) {
+    assert.ok(entry.test || entry.outcome || entry.overlay, key(entry));
+    if (!entry.overlay) continue;
+    const { evidence, case: name } = entry.overlay;
+    assert.match(evidence, /^[a-z-]+-evidence\.json$/);
+    if (!sources.has(evidence)) {
+      const receipt = JSON.parse(await readFile(new URL(evidence, native), 'utf8'));
+      assert.equal(receipt.subject.baseline, commands.source.head);
+      assert.equal(receipt.result.status, 'PASS');
+      assert.equal(receipt.result.baseline, receipt.subject.baseline);
+      assert.equal(receipt.result.suiteSha256, receipt.subject.suiteSha256);
+      assert.equal(receipt.subject.runnerSha256, runnerHash);
+      assert.match(receipt.subject.suite, /^[a-z-]+\.integration\.test\.ts$/);
+      const fixture = await readFile(new URL(receipt.subject.suite, native));
+      assert.equal(sha256(fixture), receipt.subject.suiteSha256);
+      assert.ok(receipt.runs.length > 0);
+      for (const run of receipt.runs) {
+        assert.equal(run.initialPublicTables, 0);
+        assert.deepEqual(run.cleanup, { ownedDatabaseAbsent: true, postgresStopped: true, ownedDirectoryAbsent: true });
+        assert.match(run.vitestReportSha256, /^[a-f0-9]{64}$/);
+      }
+      sources.set(evidence, new Set(receipt.result.cases));
+    }
+    assert.ok(sources.get(evidence).delete(name), key(entry));
+  }
+  for (const names of sources.values()) assert.equal(names.size, 0);
+});
+
+test('every frozen write/raw source hit has one effect classification and known route owners', async () => {
+  const inventory = await load('source-inventory.json');
+  const sites = await load('http-writer-sites.json');
+  assert.deepEqual(sites.source, inventory.productSubject);
+  const routes = new Set(inventory.routes.map(row => row.method + ' ' + row.path.replace(/^\/api\/v1\/admin/, '')));
+  const classified = [];
+  for (const group of sites.groups) {
+    assert.ok(group.effect && group.routes.length && group.lines.length, group.file);
+    assert.ok(['persistence', 'dispatch', 'digest', 'read-or-type'].includes(group.kind), group.file);
+    for (const route of group.routes) assert.ok(routes.has(route), route);
+    for (const line of group.lines) classified.push(group.file + ':' + line);
+  }
+  assert.deepEqual(classified.sort(), inventory.writeAndRawCandidates.map(site => site.path + ':' + site.line).sort());
 });

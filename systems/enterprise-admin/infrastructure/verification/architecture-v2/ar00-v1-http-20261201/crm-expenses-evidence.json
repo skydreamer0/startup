@@ -1,0 +1,39 @@
+{
+  "subject": {
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "backendTree": "a8f5ad6bd22f05d91ea3f97faeab88fdb611ef4b",
+    "suite": "crm-expenses-integrations.integration.test.ts",
+    "suiteSha256": "030aee927e5943e24c5cd85e9b47c8512bdaf1685d66762633ae500a8067ad04",
+    "runnerSha256": "60a0c08ba7318cdb8705212c52642a4458255fccba139fc249415008f8860474",
+    "packageLockSha256": "7e2ef716731bfa001112eae2fee7a61b182f1ba0d16503836138238c61b85f88",
+    "prismaSchemaSha256": "4ee60fd190bdba17170d3516cf816548cdf64023696ac1ba5f0e011f7a5c09ae",
+    "postgres": "postgres (PostgreSQL) 15.20",
+    "node": "v22.23.4"
+  },
+  "result": {
+    "status": "PASS",
+    "cases": [
+      "AR-00 normal CRM, expense and integration writer effects updates only the named customer metadata and retains purchase facts",
+      "AR-00 normal CRM, expense and integration writer effects records an in-store interaction and updates the same customer engagement timestamp",
+      "AR-00 normal CRM, expense and integration writer effects creates an ordinary expense in the actor tenant with the submitted period and amount",
+      "AR-00 normal CRM, expense and integration writer effects updates only the submitted expense fields",
+      "AR-00 normal CRM, expense and integration writer effects deletes an owned expense without removing the control row",
+      "AR-00 normal CRM, expense and integration writer effects records a failed local provider attempt then reuses a successful expense sync on retry",
+      "AR-00 normal CRM, expense and integration writer effects rejects an unsigned event and acknowledges a signed synthetic LINE event with no customer or broadcast write"
+    ],
+    "suiteSha256": "030aee927e5943e24c5cd85e9b47c8512bdaf1685d66762633ae500a8067ad04",
+    "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff"
+  },
+  "runs": [
+    {
+      "databaseSystemId": "7714364607097469586",
+      "initialPublicTables": 0,
+      "cleanup": {
+        "ownedDatabaseAbsent": true,
+        "postgresStopped": true,
+        "ownedDirectoryAbsent": true
+      },
+      "vitestReportSha256": "0638a43cffdf6f003935f65f6b4bedb6e82d40214df6078225f968495eca84e2"
+    }
+  ]
+}
