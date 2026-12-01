@@ -60,7 +60,7 @@ On #205 at `53f56096`, the 1440px loading and denied captures recorded all six
 expected glyphs and an installed WenQuanYi file with full coverage. The first
 loading read and second denied read finished after the two-second deadline.
 The capture now attaches to CDP and enables its DOM and CSS domains once during
-setup. Every timed sample still resolves the live node, reads its actual glyphs,
+setup within the same two-second window, which includes session disposal. Every sample still resolves the live node, reads its actual glyphs,
 queries the face and hashes the file before and after the query. Session disposal
 must succeed before a PNG can be accepted. The controls exercise two live
 lookups and two source scans within a single session.

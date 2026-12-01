@@ -36,8 +36,8 @@ export function assertFontSnapshot(value) {
   assert.equal(value.visible, true); assert.ok(value.width > 0 && value.height > 0);
   assertFontSources(value.fonts, value.text, value.fontSources);
 }
-export async function observeFonts(read, { timeoutMs = 2000, intervalMs = 50, clock = () => performance.now(), sleep = delay } = {}) {
-  const started = clock(), samples = []; let previous = null;
+export async function observeFonts(read, { timeoutMs = 2000, intervalMs = 50, clock = () => performance.now(), sleep = delay, started = clock() } = {}) {
+  const samples = []; let previous = null;
   while (clock() - started < timeoutMs) {
     const value = await read(), elapsedMs = clock() - started;
     if (elapsedMs >= timeoutMs) return { ok: false, reason: 'late-read', samples, lateRead: value, elapsedMs };
@@ -50,6 +50,17 @@ export async function observeFonts(read, { timeoutMs = 2000, intervalMs = 50, cl
   }
   return { ok: false, reason: 'deadline', samples, elapsedMs: clock() - started };
 }
+export async function observePageFonts(page, selector, sourceReader, timing = {}) {
+  const { clock = () => performance.now(), timeoutMs = 2000 } = timing;
+  const started = clock();
+  const observation = await withFontReader(page, selector, sourceReader, read =>
+    observeFonts(read, { ...timing, clock, timeoutMs, started }));
+  const elapsedMs = clock() - started;
+  if (observation.ok && elapsedMs >= timeoutMs) {
+    return { ok: false, reason: 'late-detach', samples: observation.samples, elapsedMs };
+  }
+  return { ...observation, elapsedMs };
+}
 export function assertFontObservation(proof, fonts) {
   assert.equal(proof.ok, true); assert.ok(proof.samples.length >= 2); assert.ok(proof.elapsedMs >= 0 && proof.elapsedMs < 2000);
   const pair = proof.samples.slice(-2); pair.forEach(value => { assertFontSnapshot(value); assert.ok(value.elapsedMs >= 0 && value.elapsedMs <= proof.elapsedMs); });
@@ -60,7 +71,7 @@ export async function captureWithFonts(page, directory, stage, metadata, selecto
   // Font loading and paint readiness are separate from React's visible element.
   // No CSS injection or fallback replacement; actual installed faces require identity/hash/charset proof.
   await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
-  const observation = await withFontReader(page, selector, sourceReader, observeFonts);
+  const observation = await observePageFonts(page, selector, sourceReader);
   if (!observation.ok) {
     const error = new Error('Installed CJK glyph and source proof did not converge');
     try { writeJson(directory, `${stage}-font-failure.json`, { ...metadata, stage, selector, observation }); } catch { /* Preserve the primary failed glyph criterion. */ }
