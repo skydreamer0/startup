@@ -1,6 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { eligibleSaleBatch } from '../../lib/batch-expiry';
-import { AppError } from '../../lib/errors';
+import { eligibleStockByProduct } from '../../lib/eligible-stock';
 import { prisma } from '../../lib/prisma';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 
@@ -12,18 +11,7 @@ export async function findPosProducts(args: Pick<Prisma.ProductFindManyArgs, 'wh
       ...args, where: tenant.where(args.where ?? {}),
       include: { category: { select: { id: true, name: true } } },
     });
-    if (products.length === 0) return [];
-    const batches = await tx.productBatch.groupBy({
-      by: ['productId'],
-      where: tenant.where({ productId: { in: products.map(p => p.id) },
-        ...eligibleSaleBatch() }),
-      _sum: { quantity: true },
-    });
-    const eligible = new Map(batches.map(batch => {
-      const units = batch._sum.quantity ?? 0;
-      if (!Number.isSafeInteger(units)) throw new AppError(422, '批次合計超出可顯示的數量範圍');
-      return [batch.productId, units];
-    }));
+    const eligible = await eligibleStockByProduct(tx, products.map(product => product.id));
     return products.map(product => ({ ...product, eligibleReleasedQuantity: eligible.get(product.id) ?? 0 }));
   }, { isolationLevel: 'RepeatableRead' });
 }

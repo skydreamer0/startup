@@ -119,6 +119,11 @@ try {
   await db.userRole.create({ data: { userId: user.id, roleId: role.id } });
   await db.shift.create({ data: { tenantId: syntheticTenant, staffId: user.id, openingCash: 0 } });
   const product = await db.product.create({ data: { tenantId: syntheticTenant, sku: '000PKG', name: 'Z 合成商品規格', costPrice: 1, retailPrice: 2, stockQuantity: 300 } });
+  const lot = { tenantId: syntheticTenant, productId: product.id, costPrice: 1, expiryDate: new Date('2099-01-01T00:00:00Z') };
+  await db.productBatch.createMany({ data: [
+    { ...lot, batchNumber: 'PACKAGE-RELEASED', quantity: 30, status: 'RELEASED' },
+    { ...lot, batchNumber: 'PACKAGE-QUARANTINE', quantity: 270, status: 'QUARANTINE' },
+  ] });
   await db.product.createMany({ data: Array.from({ length: 110 }, (_, index) => ({ tenantId: syntheticTenant, sku: `FUZZY-${index}`, name: `A 合成清單商品 ${index}`, costPrice: 1, retailPrice: 2 })) });
   const baseline = await business();
   const token = signAccessToken({ userId: user.id, email: user.email, tenantId: syntheticTenant, plan: 'pro', permissions });
@@ -204,6 +209,7 @@ try {
     await expect(pos.locator('.pos-cart-panel').getByText('點擊商品加入購物車', { exact: true })).toBeVisible();
     const unknown = lookup.getByRole('button').filter({ hasText: `${prefix} 未知` }); await expect(unknown).toBeDisabled();
     const chosen = lookup.getByRole('button').filter({ hasText: `${prefix} 盒` });
+    await expect(chosen).toContainText('帳面庫存 300 · 可出庫候選 30 件');
     const geometry = await chosen.boundingBox(); assert.ok(geometry && geometry.width >= 44 && geometry.height >= 44);
     await capture(pos, `candidates-${viewport.width}.png`, viewport);
     await chosen.focus(); await pos.keyboard.press('Enter');

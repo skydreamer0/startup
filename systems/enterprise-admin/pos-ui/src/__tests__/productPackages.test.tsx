@@ -141,13 +141,22 @@ describe('package lookup POS confirmation dialog', () => {
     expect(apiMock.resolve).not.toHaveBeenCalled();
     cleanup(); reset();
     useCartStore.setState({ items: [{ product, quantity: 1, discountRate: 0 }] });
-    const low = { ...candidate, unitsPerPackage: 30, product: { ...product, stockQuantity: 30 } };
+    const low = { ...candidate, unitsPerPackage: 30, product: { ...product, stockQuantity: 200, eligibleReleasedQuantity: 30 } };
     apiMock.lookup.mockResolvedValue([low]);
     render(<PackageLookupDialog onClose={vi.fn()} scan={scan} />);
     await userEvent.setup().click(screen.getByRole('button', { name: '查找完全相符包裝' }));
     expect(await screen.findByRole('button', { name: /原廠瓶/ })).toBeDisabled();
     expect(apiMock.resolve).not.toHaveBeenCalled();
     expect(useCartStore.getState().items[0].quantity).toBe(1);
+  });
+
+  it('leaves the cart empty when the fresh resolve has fewer released units than one package', async () => {
+    setup();
+    const row = await findOne();
+    apiMock.resolve.mockResolvedValue({ ...candidate, product: { ...product, eligibleReleasedQuantity: 29 } });
+    await userEvent.setup().click(row);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('未加入任何數量'));
+    expect(useCartStore.getState().items).toEqual([]);
   });
 
   it.each([[403, '權限不足'], [409, '已變更或失效']])('shows fail-closed lookup message for HTTP %s', async (status, message) => {
