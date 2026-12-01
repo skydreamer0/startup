@@ -365,6 +365,12 @@ describe.skipIf(!enabled)('owned pharmacy gap HTTP/PostgreSQL acceptance', () =>
     expect(replay.status).toBe(201);
     expect(replay.body).toEqual(sale.body);
     expect(digest(await snapshot('sale-after-replay'))).toBe(digest(beforeReplay));
+    const partial = await api(1, 'post', `/pos/orders/${orderId}/refund`, {
+      amount: 20, reason: '只退一盒',
+    });
+    expect(partial.status).toBe(400);
+    expect(partial.body.error.code).toBe('VALIDATION_FAILED');
+    expect(digest(await snapshot('after-rejected-partial-refund'))).toBe(digest(beforeReplay));
     const refund = await api(1, 'post', `/pos/orders/${orderId}/refund`, {
       reason: '合成退款登記，未收回實物',
     });

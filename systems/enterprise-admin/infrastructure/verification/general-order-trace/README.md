@@ -57,6 +57,27 @@ verifies its absence, stops that cluster, checks the postmaster PID is gone, the
 removes only its owned directory. Failure logs and evidence remain. An interrupted
 host may prevent final cleanup; absence of a receipt is never treated as success.
 
+## Partial single-store day
+
+Append `--with-partial-day` to the owner runner command above. In addition to
+the eight trace cases, the runner uses a separate synthetic product with boxes
+as the stock unit and performs these operations over the running Express API.
+
+| Step | Observation checked against PostgreSQL |
+| --- | --- |
+| Save and reopen the staff member’s receiving draft | Two lines total 10 ordered and 8 arrived. Saving the draft leaves stock at zero. |
+| Create two initial batch receipts | Seven eligible released at 8.25 each and one quarantined at 9.50. Physical stock is 8. Both IN movements carry the original receipt cost and lot. |
+| Sell three at 20 each | One 60 cash payment, one OUT movement and a three-unit allocation from the released lot. The stock report shows 5 physical, 4 eligible released and 1 quarantined. |
+| Retrieve and replay the same command | Checkout lookup and replay return the original result. All business tables match their post-sale snapshot. |
+| Request a partial refund or restock | Three separate requests carrying an amount, line quantity or restock flag receive HTTP 400. All business tables match after each request. |
+
+`partial-store-day.json` records the command, order, payment, receipt lots,
+movement IDs and stock observations. The two initial receipts use independent
+batch creation, with no posted supplier order or link from the draft. Supplier
+order, formal partial receipt, one-unit financial refund, physical return into
+quarantine, final 6/4/2, historical sale cost and full day-end reconciliation
+are recorded as `NOT_RUN`. Browser and device coverage are separate.
+
 ## Local evidence and limits
 
 The initial execution used PostgreSQL 15.19 compiled from the official
