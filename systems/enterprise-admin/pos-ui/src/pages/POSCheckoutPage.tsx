@@ -23,8 +23,8 @@ import OrderLookupModal from '../components/OrderLookupModal';
 import RefundModal from '../components/RefundModal';
 import ShiftReportModal from '../components/ShiftReportModal';
 import { printReceipt, openCashDrawer } from '../services/receiptService';
-import { posOfflineLedger } from '../services/posOfflineLedger';
 import OfflineStatus from '../components/OfflineStatus';
+import LegacyCheckoutNotice from '../components/LegacyCheckoutNotice';
 import PrinterStatus from '../components/PrinterStatus';
 import { useShift } from '../hooks/useShift';
 import { useCheckout } from '../hooks/useCheckout';
@@ -338,20 +338,6 @@ export default function POSCheckoutPage() {
     showToast({ type: 'success', message: '收據已送出列印' });
   }
 
-  async function handleSync() {
-    const { attemptedCount, successCount, failureCount } = await posOfflineLedger.syncPendingCheckouts();
-    if (attemptedCount === 0) {
-      showToast({ type: 'info', message: '沒有待同步的交易' });
-      return;
-    }
-    showToast({
-      type: failureCount === 0 ? 'success' : 'warning',
-      message: failureCount === 0
-        ? `已同步 ${successCount} 筆離線交易`
-        : `同步完成：${successCount} 成功，${failureCount} 失敗`,
-    });
-  }
-
   const recoveryPanel = <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
     onQuery={queryCheckout} onRetry={() => handleCheckout()} />;
 
@@ -413,7 +399,7 @@ export default function POSCheckoutPage() {
           onFeedback={showToast}
         />
         <HoldOrderBar onFeedback={showToast} />
-        <OfflineStatus onSync={handleSync} />
+        <OfflineStatus />
         <ReorderForecastBadge forecasts={reorderForecast} />
         <PrinterStatus />
         <button ref={orderLookupButton} type="button" onClick={event => { event.currentTarget.focus(); setShowOrderLookup(true); }} title="訂單查詢 (F7)" className="pos-topbar-action">
@@ -435,6 +421,7 @@ export default function POSCheckoutPage() {
       <p id="pos-topbar-scroll-hint" className="pos-topbar-scroll-hint">↔ 左右滑動工具列；Tab 切換，聚焦後用方向鍵捲動。</p>
       </div>
 
+      <LegacyCheckoutNotice />
       <div className="pos-body">
         <div className="pos-product-area">
           {(productsError || recommendationsError || forecastError) && (

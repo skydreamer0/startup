@@ -85,6 +85,18 @@ input { font-family: inherit; }
   font-family: Inter, sans-serif;
 }
 
+.pos-legacy-checkout-notice {
+  padding: 6px 16px;
+  background: var(--warning-bg);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.pos-legacy-checkout-notice button {
+  min-height: 44px;
+  margin-inline-start: 8px;
+}
+
 /* Top bar: preserve the bounded scrolling row without shrinking its controls. */
 .pos-topbar-container {
   flex-shrink: 0;
