@@ -14,7 +14,7 @@ export const createSupplierSchema = z.object({
 
 export const updateSupplierSchema = createSupplierSchema.partial().extend({
     rating: z.number().int().min(0).max(100).nullish(),
-});
+}).strict().refine(fields => Object.keys(fields).length > 0, 'At least one supplier field is required');
 
 export type CreateSupplierInput = z.infer<typeof createSupplierSchema>;
 export type UpdateSupplierInput = z.infer<typeof updateSupplierSchema>;

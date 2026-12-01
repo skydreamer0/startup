@@ -314,7 +314,11 @@ describe('Inventory supplier forms (Integration)', () => {
         const otherScope = await request(app).put(`${path}/${id}`).set('Authorization', `Bearer ${tokens[1]}`)
             .send({ name: 'Other store' });
         expect(otherScope.status).toBe(404);
-        expect((await request(app).put(`${path}/${id}`).set(auth).send({ defectRate: 101 })).status).toBe(400);
+        for (const invalid of [{}, { body: { name: 'Wrong envelope' } }, { name: 'Partial', adress: 'Typo' }, { defectRate: 101 }]) {
+            const response = await request(app).put(`${path}/${id}`).set(auth).send(invalid);
+            expect(response.status).toBe(400);
+            expect(response.body.error.code).toBe('VALIDATION_FAILED');
+        }
         expect(await basePrisma.supplier.findUniqueOrThrow({ where: { id } })).toEqual(stored);
     });
 });
