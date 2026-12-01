@@ -142,6 +142,19 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
         await next.focus(); await page.keyboard.press('Enter');
         await expect(page).toHaveURL(/page=2$/); await expect(target).toHaveCount(0);
         await expect(table.getByRole('row')).toHaveCount(51);
+        const filter = page.getByRole('checkbox', { name: '只顯示數量有差異的商品' });
+        const filteredResponse = page.waitForResponse(response => {
+          const url = new URL(response.url());
+          return url.pathname === reportPath && url.searchParams.get('differenceOnly') === 'true'
+            && url.searchParams.get('page') === '1' && response.status() === 200;
+        });
+        await filter.focus(); await page.keyboard.press('Space');
+        const filtered = (await (await filteredResponse).json()).data;
+        assert.ok(filtered.data.length && filtered.data.every(row => row.difference !== 0));
+        await loaded(); await expect(filter).toBeChecked();
+        await expect(table.getByRole('row')).toHaveCount(filtered.data.length + 1);
+        await page.goBack(); await expect(filter).not.toBeChecked();
+        await expect(page).toHaveURL(/page=2$/); await expect(target).toHaveCount(0);
         await page.getByRole('button', { name: '上一頁', exact: true }).click();
         await expect(page).toHaveURL(/page=1$/); await loaded();
         const readableGeometry = await target.evaluate(row => ({
@@ -218,7 +231,7 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
         assert.ok(geometry && geometry.x >= 0 && geometry.x + geometry.width <= viewport.width + 1, 'Table scroll region must remain within viewport');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'No whole-page horizontal overflow');
         await capture(page, `reconciliation-ready-${viewport.width}.png`, viewport);
-        cases.push({ viewport, status: 'passed', loadingRealResponseHeld: true, initialHeldRequests: hold.receipt(), pageSizes: [50, 50], keyboardPagination: true,
+        cases.push({ viewport, status: 'passed', loadingRealResponseHeld: true, initialHeldRequests: hold.receipt(), pageSizes: [50, 50], keyboardPagination: true, quantityDifferenceFilter: true,
           traceBatchRows: 5, signedBatchQuantity: -2, zeroBatchQuantity: 0, negativeWarning: true, batch500Recovery: true, forwardAndReloadTrace: true, traceScope: 'heading focus, signed/zero quantities, warning and quarantine; no full trace-table narrow-layout acceptance', backNavigation: true, injected500InitialAndStaleRecovery: true, realDeniedTokenHttp: 403, permissionSource: 'signed JWT permissions=[] fast path; not role-grant lookup',
           deniedCacheHidden: true, retryRecovered: true, geometry, readableGeometry, keyboardHorizontalScroll, nativeTouchAndSoftwareKeyboard: 'NOT_RUN' });
       } catch (error) {

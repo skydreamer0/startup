@@ -17,7 +17,7 @@ const reconciliationFile = 'src/__tests__/stock-reconciliation-http.integration.
 const httpFile = 'src/__tests__/product-update-http.integration.test.ts';
 const mockFile = 'src/modules/inventory/__tests__/products-pagination.test.ts';
 export const expectedCases = {
-  reconciliation: ['reports the preserved legacy 9 versus 4 discrepancy with explicit untraced history', 'paginates stable same-name products without duplicates or missing rows', 'isolates concurrent tenant counts and batch totals', 'rejects unauthenticated and unauthorized readers without writes', 'distinguishes invalid pages from valid empty pages without writes'],
+  reconciliation: ['reports the preserved legacy 9 versus 4 discrepancy with explicit untraced history', 'paginates stable same-name products without duplicates or missing rows', 'isolates concurrent tenant counts and batch totals', 'filters signed quantity differences across the tenant before pagination and preserves the filtered total beyond the last page', 'rejects unauthenticated and unauthorized readers without writes', 'distinguishes invalid pages from valid empty pages without writes'],
   http: ['returns generic HTTP 404 for a missing product without writes', 'returns identical HTTP 404 across tenants and preserves the owner product', 'persists an authorized owner metadata update without changing stock', 'retains authentication and update permission rejection without writes', 'rejects direct stock updates without changing persisted product data'],
   mock: [
     'fills the first low-stock page after filtering and reports the full filtered total',
