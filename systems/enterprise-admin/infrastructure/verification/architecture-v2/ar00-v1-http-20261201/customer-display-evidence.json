@@ -1,0 +1,53 @@
+{
+  "baseline": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+  "posTree": "fe5996f6f467c144d05ff6d34d7fd77e76d4e6fc",
+  "testSha256": "31d3f4260cb7d1d9c02485c7b9b05ac64b960d32225574878dfa29a2f403656e",
+  "case": "cashier cart broadcasts quantities, totals and confirmed clear to the native customer window",
+  "status": "PASS",
+  "browser": "158.0.8127.37",
+  "messages": [
+    {
+      "items": [
+        {
+          "name": "客顯合成商品",
+          "quantity": 1,
+          "unitPrice": 20,
+          "lineTotal": 20
+        }
+      ],
+      "subtotal": 20,
+      "discount": 0,
+      "total": 20,
+      "paymentMethod": "CASH"
+    },
+    {
+      "items": [
+        {
+          "name": "客顯合成商品",
+          "quantity": 2,
+          "unitPrice": 20,
+          "lineTotal": 40
+        }
+      ],
+      "subtotal": 40,
+      "discount": 0,
+      "total": 40,
+      "paymentMethod": "CASH"
+    },
+    {
+      "type": "clear"
+    }
+  ],
+  "apiRequests": [
+    "GET /api/v1/admin/pos/shift/active",
+    "GET /api/v1/admin/pos/checkout-context",
+    "GET /api/v1/admin/pos/staff",
+    "GET /api/v1/admin/pos/products",
+    "GET /api/v1/admin/pos/categories",
+    "GET /api/v1/admin/pos/recommendations",
+    "GET /api/v1/admin/pos/reorder-forecast"
+  ],
+  "apiWrites": 0,
+  "httpFixture": "local synthetic GET-only catalog and context",
+  "physicalCustomerDisplay": "NOT_RUN"
+}

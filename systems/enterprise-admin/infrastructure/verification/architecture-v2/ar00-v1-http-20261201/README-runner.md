@@ -41,3 +41,23 @@ row outside the target records, including the second tenant's data.
 These four cases exercise authorized success and expected reader denial. Device
 operation, concurrent editing, partial-failure rollback and live customer
 records are outside this historical evidence.
+
+## POS customer display
+
+With the frozen pnpm dependencies available in a prepared POS checkout, run:
+
+```sh
+AR00_PREPARED_POS=/absolute/enterprise-admin/pos-ui \
+AR00_CHROMIUM=/absolute/path/to/chrome \
+AR00_EVIDENCE_DIR=/absolute/new/evidence \
+  node --test customer-display.native.test.mjs
+```
+
+The case builds the archived POS, opens the customer window using the cashier
+toolbar and observes the browser's real BroadcastChannel. Adding one item and
+then a second updates the item count, line amount and total. The first clear
+click leaves the order visible. Confirming clears the display. A local
+read-only catalog and session fixture supplies the UI. The case records every
+API request, the channel messages and the browser version. The cashier and
+customer pages run in two native browser windows on one computer. Testing a
+physical secondary monitor or kiosk remains pending.
