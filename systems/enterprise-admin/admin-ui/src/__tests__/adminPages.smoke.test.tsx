@@ -3,7 +3,9 @@ import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach, type Mock } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { AuthContext, type AuthContextType } from '../hooks/authContext';
+import { dashboardApi } from '../api/dashboard';
 import DashboardPage from '../pages/DashboardPage';
 import UsersPage from '../pages/UsersPage';
 import RolesPage from '../pages/RolesPage';
@@ -106,7 +108,7 @@ vi.mock('../api/reports', () => ({
 
 const mockedApi = api as unknown as { get: Mock; put: Mock; post: Mock; delete: Mock };
 
-function renderWithQuery(ui: ReactElement) {
+function renderWithQuery(ui: ReactElement, permitted?: string[]) {
     const queryClient = new QueryClient({
         defaultOptions: {
             queries: { retry: false },
@@ -114,8 +116,8 @@ function renderWithQuery(ui: ReactElement) {
         },
     });
 
-    const auth: AuthContextType = { user: { id: 'smoke-reader', email: 'synthetic@example.test', fullName: 'Reader', roles: [], permissions: ['read:reports'] }, loading: false, login: vi.fn(), demoLogin: vi.fn(), logout: vi.fn(), hasPermission: () => true };
-    return render(<QueryClientProvider client={queryClient}><AuthContext.Provider value={auth}>{ui}</AuthContext.Provider></QueryClientProvider>);
+    const auth: AuthContextType = { user: { id: 'smoke-reader', email: 'synthetic@example.test', fullName: 'Reader', roles: [], permissions: ['read:reports'] }, loading: false, login: vi.fn(), demoLogin: vi.fn(), logout: vi.fn(), hasPermission: perm => permitted === undefined || permitted.includes(perm) };
+    return render(<QueryClientProvider client={queryClient}><AuthContext.Provider value={auth}><MemoryRouter>{ui}</MemoryRouter></AuthContext.Provider></QueryClientProvider>);
 }
 
 describe('admin page visual refresh smoke tests', () => {
@@ -173,6 +175,22 @@ describe('admin page visual refresh smoke tests', () => {
         expect(container.querySelector('.admin-page.dashboard-content')).toBeInTheDocument();
         expect(container.querySelectorAll('.stat-card.card').length).toBeGreaterThanOrEqual(4);
         expect(screen.getByRole('button', { name: /refresh data/i })).toHaveClass('btn-primary');
+    });
+
+    it('opens personal stock work without fetching reports for an inventory-only reader', () => {
+        renderWithQuery(<DashboardPage />, ['read:products']);
+        expect(screen.getByRole('link', { name: '查看我的收貨草稿' })).toHaveAttribute('href', '/receiving');
+        expect(screen.getByRole('link', { name: '核對庫存數量差異' })).toHaveAttribute('href', '/inventory/reconciliation?page=1&differenceOnly=true');
+        expect(screen.queryByText('Lifetime Revenue')).not.toBeInTheDocument();
+        expect(dashboardApi.getKPIs).not.toHaveBeenCalled();
+        expect(dashboardApi.getCrmMetrics).not.toHaveBeenCalled();
+        expect(dashboardApi.getAnalyticsKpis).not.toHaveBeenCalled();
+    });
+
+    it('hides pharmacy tasks from a signed-in account without product access', () => {
+        renderWithQuery(<DashboardPage />, []);
+        expect(screen.queryByRole('navigation', { name: '藥局工作' })).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('目前帳號沒有可在工作台開啟的作業');
     });
 
     it('renders Users with shared table and badge primitives', async () => {
