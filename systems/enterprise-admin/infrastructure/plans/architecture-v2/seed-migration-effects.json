@@ -63,8 +63,8 @@
     },
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/manifest.json",
-      "gitBlobSha": "953d682851d8f6f6c414c5147ea9117894b2262d",
-      "sha256": "571ce7103c56c5dc54ec83c99801cbe40f1755959133151fa295bb48116a5a8b"
+      "gitBlobSha": "e3eaa97af2ebfcc65318b733b734e325056f500c",
+      "sha256": "08d6c07504685de6c3aeabcaeafb89f2e00869648c3f68bcf5f06b5d30e2cb4a"
     },
     {
       "path": "systems/enterprise-admin/backend/prisma/schema.prisma",

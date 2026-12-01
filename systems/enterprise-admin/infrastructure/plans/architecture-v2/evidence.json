@@ -96,5 +96,86 @@
       "sha": "b6ceab9ea87b027610f9cf7b4a5e043220107da1",
       "result": "PASS"
     }
+  },
+  {
+    "id": "ar00-v1-1745fde-software",
+    "taskId": "AR-00",
+    "checkIds": [
+      "AR-00-AC01",
+      "AR-00-AC02",
+      "AR-00-AC03",
+      "AR-00-AC04",
+      "AR-00-AC05",
+      "AR-00-TOOLS",
+      "AR-00-CONTEXT"
+    ],
+    "subject": {
+      "sha": "1745fdefdc84b20b4a6ae022792ae660b1846ac7",
+      "tree": "e9e29e68e20da26aef7d0c6fc8f77c37f743a28b",
+      "dirty": false
+    },
+    "command": "node --test scripts/architecture/*.test.mjs systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-closeout-20261108/gate-acceptance.test.mjs; node scripts/architecture/verify-plan.mjs --check-source; node scripts/architecture/http-writers-verify.mjs; node scripts/architecture/verify-seed-migrations.mjs; python3.12 scripts/architecture/verify-print-inventory.py; python3.12 -m unittest discover -s scripts/architecture; bash scripts/validate-agent-context.sh; git diff --check 21be453..HEAD",
+    "executor": "baseline-owner",
+    "recordedAt": "2026-12-01T16:18:04.924566Z",
+    "environment": "Clean Git checkout, Node 22.23.4, CPython 3.12.13. Scoped native overlays used isolated PostgreSQL 15.20, historical supplier/auth runs used PostgreSQL 15 Alpine, and the display used Chromium 158.",
+    "scope": "Software source baseline, accountable normal writers and mapped requirements through master 21be453. Planner dependencies, synthetic policy separation, result bookkeeping, distinct activation gates, context and whitespace.",
+    "result": "PASS",
+    "exitCode": 0,
+    "artifacts": [
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/plans/architecture-v2/phase1-source-delta.json",
+        "sha256": "5534b53c7732f42cfda0df7309439f9fbb49fee2b72c0e951e39771d0cdad3c4"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/plans/architecture-v2/http-command-inventory.json",
+        "sha256": "c2bb4afc335451610ee94321934997a54d86e7dfa9182dd1bab1d6d3a0139cbb"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/plans/architecture-v2/http-writer-sites.json",
+        "sha256": "6365bfaab74def89e01e669a3fc7c250a0fa3427b33655eff5354ca25900ad99"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/plans/architecture-v2/requirements.json",
+        "sha256": "dacbec247773bedd30e6292098be68b775c32fbd423b99d6235698a7781e6576"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-v1-http-20261201/access-evidence.json",
+        "sha256": "2ef6859aebe20dab293464248fa524dbe17434453571be982d9fc7ccf324207f"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-v1-http-20261201/operations-evidence.json",
+        "sha256": "262aa380eadb63c0e265890f95968a94af1e74519ca555625e5cf98f573c0505"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-v1-http-20261201/crm-expenses-evidence.json",
+        "sha256": "cae73b95108b01c404cdad03a29072af4772c50604bde4bca8a537bc7882b2ac"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-v1-http-20261201/database-effects-evidence.json",
+        "sha256": "3a5fca87bc9945fa93373d42ffb3e78041b64242ca6911dcf23ee6575e7c9eb0"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-v1-http-20261201/customer-display-evidence.json",
+        "sha256": "6753fcb806952a764ada8d7154f1337c0900f4ab2b1f853dd93733e9ce1041bc"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/verification/architecture-v2/ar00-v1-http-20261201/writer-outcomes.json",
+        "sha256": "c91b006feb5ec72b04d58b4aac0d6362bc5d5dcc41ec7c0afb89e11edbd9904b"
+      },
+      {
+        "uri": "https://github.com/skydreamer0/startup/blob/1745fdefdc84b20b4a6ae022792ae660b1846ac7/systems/enterprise-admin/infrastructure/plans/architecture-v2/non-http-entries.md",
+        "sha256": "ecc20d47d1319ffccbc4a240f0f3c4cb484720051d0b1bc2684e3f003997d4ea"
+      }
+    ],
+    "limitations": [
+      "Runtime results retain the individual environment and source in each artifact. Historical supplier forms failed and their correction ran on its own source.",
+      "No live system or deployment claim. Real hardware, external provider outcomes and G0–G7 remain unaccepted. Business decisions D01–D09 remain unapproved.",
+      "The customer-facing display reopens without replaying an existing cart until it changes. Further command-specific fault and transaction tests remain with their owning tasks."
+    ],
+    "review": {
+      "reviewer": "independent-reviewer-excel",
+      "sha": "1745fdefdc84b20b4a6ae022792ae660b1846ac7",
+      "result": "PASS"
+    }
   }
 ]

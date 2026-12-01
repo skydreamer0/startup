@@ -5,11 +5,7 @@ Refs [#180](https://github.com/skydreamer0/startup/issues/180), under the sole
 Snapshot `2026-11-07.1`. This is a versioned source/requirements baseline and
 read-only scheduling tool, not a second roadmap or operational activation.
 
-The [current product source inventory](source-inventory.md) follows master after the #204 settlement and receiving
-work and the #208 opt-in native acceptance runner. The inventory’s `productSubject` identifies the product
-files checked against the checkout. Its `sourceHead` and `sourceTree` link the original
-planning manifest. The issue snapshot, task graph, evidence ledger
-and dated verification receipts retain their original subjects.
+AR-00 software acceptance is recorded in the [reviewed evidence ledger](evidence.json) for the product changes through master `21be453`. The [source inventory](source-inventory.md) retains the historical route and write-site subject in `productSubject` and the integrated source inputs in `currentFilesSubject`. The [current delta](phase1-source-delta.json) describes every intervening product change and its tests. The original planning snapshot and dated receipts retain their own subjects.
 
 ## Frozen inputs and ownership (November 7)
 
@@ -36,10 +32,7 @@ needed. The tools only read files and print JSON. `plan.mjs` supports `--manifes
 and `--evidence` for reviewed fixture/state files; it cannot launch a task.
 An alternate `--manifest` cannot be combined with `--check-source`: source checks
 are only reported when the repository baseline was actually loaded and checked.
-The default evidence ledger records only the executed tooling/context checks;
-AR-00 stays active and AR-01 is blocked
-until its full acceptance and independent review are recorded. This PR does not
-manufacture completion evidence to make later tasks look ready.
+The default evidence ledger contains the independently reviewed AR-00 software acceptance. The scheduler now releases AR-01 to start when its locks are free. Store activation gates remain separate.
 
 ## 非 HTTP 入口清冊的有界檢查
 
