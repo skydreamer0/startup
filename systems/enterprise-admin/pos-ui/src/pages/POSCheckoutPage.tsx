@@ -37,6 +37,7 @@ import CloseShiftDialog from '../components/CloseShiftDialog';
 import CheckoutRecovery from '../components/CheckoutRecovery';
 import CustomerLookupPanel from '../components/CustomerLookupPanel';
 import RecommendationChips from '../components/RecommendationChips';
+import { useRecommendationStock } from '../hooks/useRecommendationStock';
 import ReorderForecastBadge from '../components/ReorderForecastBadge';
 import {
   buildCheckoutIntent,
@@ -178,9 +179,11 @@ export default function POSCheckoutPage() {
     }
   }
 
-  const scannerBlocked = !contextReady || !shift.activeShift || showStaffModal || showPaymentModal
+  const cartDialogOpen = showStaffModal || showPaymentModal
     || showSplitModal || showOrderLookup || showShiftReport || !!checkoutResult
     || !!shift.showCloseShift || !!adminPinPending || !!refundTarget || showManualScan || showImageScan || showCameraScan || !!packageLookup;
+  const scannerBlocked = !contextReady || !shift.activeShift || cartDialogOpen;
+  const recommendationStock = useRecommendationStock(checkoutScope, cartDialogOpen, showToast);
   const handleScannerSearchInput = useBarcodeScanner(products, searchRef, setSearchQuery, addItem, showToast, setBarcodeCandidates, {
     blocked: scannerBlocked,
     onStatus: setBarcodeLookupStatus,
@@ -188,18 +191,7 @@ export default function POSCheckoutPage() {
 
   function handleAddRecommendation(productId: string) {
     const recommendation = recommendations.find((item) => item.productId === productId);
-    if (!recommendation) return;
-    const added = addItem({
-      id: recommendation.productId,
-      name: recommendation.name,
-      sku: recommendation.sku,
-      retailPrice: recommendation.retailPrice,
-      stockQuantity: recommendation.stockQuantity,
-      eligibleReleasedQuantity: products.find(product => product.id === productId)?.eligibleReleasedQuantity,
-    });
-    showToast(added
-      ? { type: 'success', message: `已加入推薦商品：${recommendation.name}` }
-      : { type: 'warning', message: `未增加數量，請核對購物車與庫存：${recommendation.name}` });
+    if (recommendation) void recommendationStock.add(recommendation);
   }
 
   function requirePin(action: CheckoutAction, splitPayments?: PaymentEntry[]) {
@@ -460,7 +452,11 @@ export default function POSCheckoutPage() {
         </div>
         <div className="pos-cart">
           <div className="pos-recommendation-strip">
-            <RecommendationChips recommendations={recommendations} onAdd={handleAddRecommendation} />
+            <RecommendationChips recommendations={recommendations} onAdd={handleAddRecommendation} checking={recommendationStock.checking} />
+            {recommendationStock.checking && <div className="recommendation-stock-check">
+              <span role="status">正在核對推薦商品可出庫量…</span>
+              <button type="button" onClick={recommendationStock.cancel}>取消核對</button>
+            </div>}
           </div>
           <CartPanel
             currentStaffName={currentStaffName}

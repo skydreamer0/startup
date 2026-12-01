@@ -1,4 +1,4 @@
-import { draftStockLimit } from '../lib/product-stock';
+import { draftStockLimit, parseLookupProducts } from '../lib/product-stock';
 import { MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { PosProduct } from '../api/pos';
 import { lookupProduct } from '../api/productLookup';
@@ -23,30 +23,6 @@ export type BarcodeCandidateSelection = {
 
 function exactMatches(products: PosProduct[], code: string) {
   return products.filter((product) => product.sku === code || product.barcode === code);
-}
-
-function lookupProducts(value: unknown): PosProduct[] {
-  if (!Array.isArray(value) || value.some((row: unknown) => {
-    if (!row || typeof row !== 'object') return true;
-    const product = row as Record<string, unknown>;
-    const price = product.retailPrice;
-    const category = product.category;
-    if (category != null && (typeof category !== 'object'
-      || typeof (category as Record<string, unknown>).id !== 'string'
-      || typeof (category as Record<string, unknown>).name !== 'string')) return true;
-    return typeof product.id !== 'string' || !product.id
-      || typeof product.sku !== 'string' || !product.sku
-      || typeof product.name !== 'string' || !product.name
-      || (product.barcode !== undefined && typeof product.barcode !== 'string')
-      || typeof product.stockQuantity !== 'number' || !Number.isInteger(product.stockQuantity)
-      || (product.eligibleReleasedQuantity !== undefined && (typeof product.eligibleReleasedQuantity !== 'number'
-        || !Number.isSafeInteger(product.eligibleReleasedQuantity) || product.eligibleReleasedQuantity < 0))
-      || product.stockQuantity < 0
-      || (typeof price !== 'number' && typeof price !== 'string')
-      || (typeof price === 'string' && !price.trim())
-      || !Number.isFinite(Number(price)) || Number(price) < 0;
-  })) throw new Error('Invalid product lookup response');
-  return value as PosProduct[];
 }
 
 export function useBarcodeScanner(
@@ -213,7 +189,7 @@ export function useBarcodeScanner(
       void (async () => {
         const response = await lookupProduct(code);
         if (!await canPublish()) return;
-        const results = lookupProducts(response.data.data);
+        const results = parseLookupProducts(response.data.data);
         const matches = exactMatches(results, code);
         if (results.length === 0) {
           publishStatus({ kind: 'not-found', message: `找不到 SKU ${code}，請檢查代碼或使用人工搜尋` });
