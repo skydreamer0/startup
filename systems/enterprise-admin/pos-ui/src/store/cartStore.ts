@@ -1,3 +1,4 @@
+import { draftStockLimit } from '../lib/product-stock';
 import { create } from 'zustand';
 import { useCheckoutRecoveryStore } from './checkoutRecoveryStore';
 import type { PosCustomerLookup, PosProduct } from '@pharmasaas/types';
@@ -32,7 +33,7 @@ interface CartState extends EditableDraft {
   setCustomer: (customer: PosCustomerLookup | null) => void;
   heldCarts: HeldCart[];
 
-  addItem: (product: PosProduct) => void;
+  addItem: (product: PosProduct) => boolean;
   addPackage: (product: PosProduct, quantity: number) => boolean;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
@@ -79,28 +80,32 @@ export const useCartStore = create<CartState>((set, get) => {
     : { draftScope: scope }),
   setCustomer: (customer) => mutate({ selectedCustomer: customer, customerId: customer?.id ?? null }),
 
-  addItem: (product) => mutate((state) => {
-    const existing = state.items.find((item) => item.product.id === product.id);
+  addItem: (product) => {
+    if (useCheckoutRecoveryStore.getState().pending) return false;
+    const { items } = get();
+    const existing = items.find(item => item.product.id === product.id);
+    if ((existing?.quantity ?? 0) + 1 > draftStockLimit(product, existing?.product)) return false;
     if (existing) {
-      return {
-        items: state.items.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: Math.min(item.quantity + 1, product.stockQuantity) }
-            : item,
-        ),
+      const updatedProduct = {
+        ...existing.product, stockQuantity: product.stockQuantity,
+        eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? existing.product.eligibleReleasedQuantity,
       };
+      set({ items: items.map(item => item === existing
+        ? { ...item, product: updatedProduct, quantity: item.quantity + 1 } : item) });
+    } else {
+      set({ items: [...items, { product, quantity: 1, discountRate: 0 }] });
     }
-    return { items: [...state.items, { product, quantity: 1, discountRate: 0 }] };
-  }),
+    return true;
+  },
 
   addPackage: (product, quantity) => {
     if (useCheckoutRecoveryStore.getState().pending || !Number.isSafeInteger(quantity) || quantity < 1) return false;
     const state = get();
     const existing = state.items.find(item => item.product.id === product.id);
     const total = (existing?.quantity ?? 0) + quantity;
-    if (!Number.isSafeInteger(total) || total > product.stockQuantity) return false;
+    if (!Number.isSafeInteger(total) || total > draftStockLimit(product, existing?.product)) return false;
     set({ items: existing ? state.items.map(item => item.product.id === product.id
-      ? { ...item, product, quantity: total } : item)
+      ? { ...item, product: { ...product, eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? item.product.eligibleReleasedQuantity }, quantity: total } : item)
       : [...state.items, { product, quantity, discountRate: 0 }] });
     return true;
   },

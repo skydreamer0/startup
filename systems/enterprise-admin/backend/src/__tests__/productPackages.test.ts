@@ -12,6 +12,7 @@ import { ProductPackagesService } from '../modules/inventory/product-packages.se
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     $transaction: vi.fn(),
+    productBatch: { groupBy: vi.fn() },
     product: { findFirst: vi.fn(), updateMany: vi.fn() },
     productPackage: { findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
     productPackageRevision: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
@@ -59,6 +60,7 @@ const revisionCandidate = (overrides = {}) => ({
 beforeEach(() => {
   vi.resetAllMocks();
   prismaMock.$transaction.mockImplementation((work) => work(prismaMock));
+  prismaMock.productBatch.groupBy.mockResolvedValue([{ productId: 'product-a', _sum: { quantity: 7 } }]);
   prismaMock.productPackageRevision.findFirst.mockResolvedValue({ retiredAt: null });
 });
 
@@ -131,7 +133,7 @@ describe('ProductPackagesService.lookup and resolve', () => {
     expect(query).not.toHaveProperty('take');
     expect(rows[0]).toMatchObject({
       packageId: 'package-a', revision: 1, stockUnitLabel: 'tablet',
-      product: { id: 'product-a' },
+      product: { id: 'product-a', eligibleReleasedQuantity: 7 },
     });
   });
 

@@ -10,7 +10,7 @@ for (const [index, width] of widths.entries()) {
     const card = page.getByTestId(`product-card-${guard.bootstrap.productId}`);
     const alert = page.getByRole('alert');
     const retry = page.getByRole('button', { name: '重新整理庫存', exact: true });
-    await expect(card).toContainText('✓ 5 件');
+    await expect(card).toContainText('帳面 5 件');
     await card.click(); await expect(page.getByLabel('商品數量')).toHaveValue('1');
     await page.getByTestId('cart-checkout-button').click();
     await page.getByTestId('payment-tendered-input').fill('20');
@@ -19,7 +19,7 @@ for (const [index, width] of widths.entries()) {
     await expect(page.getByTestId('receipt-modal')).toContainText('結帳完成');
     await page.getByTestId('receipt-next-button').click();
     await expect(alert).toContainText('顯示資訊可能已過期', { timeout: 20_000 });
-    await expect(card).toContainText('✓ 5 件'); // Preserved cached value is explicitly stale.
+    await expect(card).toContainText('帳面 5 件'); // Preserved cached value is explicitly stale.
     await expect(page.getByLabel('商品數量')).toHaveCount(0); // Only the confirmed sold cart clears.
     // A new draft must survive the product retry and later refund.
     await card.click(); await expect(page.getByLabel('商品數量')).toHaveValue('1');
@@ -30,7 +30,7 @@ for (const [index, width] of widths.entries()) {
     await capture(page, info, 'checkout-stale');
     guard.phase = 'checkout-recovery';
     await retry.focus(); await expect(retry).toBeFocused(); await page.keyboard.press('Enter');
-    await expect(alert).toHaveCount(0); await expect(card).toContainText('✓ 4 件');
+    await expect(alert).toHaveCount(0); await expect(card).toContainText('帳面 4 件');
     expect(await cartSnapshot(page)).toEqual(draft);
     visibility.push({ stage: 'checkout-recovered', controls: await assertCartControlsVisible(page) });
     await capture(page, info, 'checkout-recovered');
@@ -56,12 +56,12 @@ for (const [index, width] of widths.entries()) {
     await page.getByRole('button', { name: '確認退款', exact: true }).click();
     await expect(page.getByText('退款已登記，庫存不變', { exact: true })).toBeVisible();
     await expect(alert).toContainText('顯示資訊可能已過期', { timeout: 20_000 });
-    await expect(card).toContainText('✓ 4 件'); expect(await cartSnapshot(page)).toEqual(draft);
+    await expect(card).toContainText('帳面 4 件'); expect(await cartSnapshot(page)).toEqual(draft);
     visibility.push({ stage: 'refund-stale', controls: await assertCartControlsVisible(page) });
     await capture(page, info, 'refund-stale');
     guard.phase = 'refund-recovery';
     await retry.click();
-    await expect(alert).toHaveCount(0); await expect(card).toContainText('✓ 4 件');
+    await expect(alert).toHaveCount(0); await expect(card).toContainText('帳面 4 件');
     expect(await cartSnapshot(page)).toEqual(draft);
     visibility.push({ stage: 'refund-recovered', controls: await assertCartControlsVisible(page) });
     await capture(page, info, 'refund-recovered');

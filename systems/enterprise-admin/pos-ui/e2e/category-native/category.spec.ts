@@ -18,7 +18,13 @@ for (const [index, width] of widths.entries()) {
     };
     await stable(); await expect(search).toBeEnabled();
     await expect.poll(productIds).toEqual([productA.id, productB.id].sort());
-    await page.getByTestId(`product-card-${productA.id}`).click();
+    const released = page.getByTestId(`product-card-${productA.id}`);
+    const quarantine = page.getByTestId(`product-card-${productB.id}`);
+    await expect(released).toContainText('可出庫候選 5 件');
+    await expect(quarantine).toContainText('帳面 5 件');
+    await expect(quarantine).toContainText('可出庫候選 0 件');
+    await expect(quarantine).toBeDisabled();
+    await released.click();
     await expect(page.getByLabel('商品數量')).toHaveValue('1');
     await expect(page.locator('.pos-cart-panel')).toContainText('合成分類收銀員');
     const baseline = await cartSnapshot(page);

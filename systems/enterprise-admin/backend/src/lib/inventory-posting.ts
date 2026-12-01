@@ -5,7 +5,7 @@ import type { prisma } from './prisma';
 import { AppError } from './errors';
 import { requireTenantId } from './tenant.context';
 import { deductSaleStock } from './sale-stock';
-import { saleExpiryCutoff } from './batch-expiry';
+import { eligibleSaleBatch, saleExpiryCutoff } from './batch-expiry';
 import { systemClock, type Clock } from './business-day';
 
 interface SaleLine {
@@ -64,8 +64,7 @@ export class InventoryPostingService {
       const product = products.get(item.productId)!;
       const batches = await tx.productBatch.findMany({
         where: {
-          tenantId, productId: item.productId, quantity: { gt: 0 },
-          status: 'RELEASED', expiryDate: { gte: saleExpiryCutoff(clock()) },
+          tenantId, productId: item.productId, ...eligibleSaleBatch(clock()),
         },
         orderBy: [{ expiryDate: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }],
       });

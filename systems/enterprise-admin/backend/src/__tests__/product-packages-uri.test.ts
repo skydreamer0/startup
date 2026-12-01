@@ -3,7 +3,11 @@ import { RESERVED_PACKAGE_URI_SCHEMES } from '../modules/inventory/product-packa
 import { ProductPackagesService } from '../modules/inventory/product-packages.service';
 
 const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }));
-vi.mock('../lib/prisma', () => ({ prisma: { productPackageRevision: { findMany } } }));
+vi.mock('../lib/prisma', () => ({
+  prisma: { $transaction: (read: (tx: unknown) => unknown) => read({
+    productPackageRevision: { findMany }, productBatch: { groupBy: async () => [] },
+  }) },
+}));
 vi.mock('../lib/tenant-persistence', () => ({
   tenantPersistence: () => ({ where: (where = {}) => ({ ...where, tenantId: 'synthetic-tenant' }) }),
 }));

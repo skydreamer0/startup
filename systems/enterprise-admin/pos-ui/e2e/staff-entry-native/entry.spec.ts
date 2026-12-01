@@ -38,7 +38,7 @@ for (const scenario of cases) test(scenario.title, async ({ page, guard }, info)
   guard.journey.loginKeys = await page.evaluate(() => (window as unknown as { __staffEntryKeys: unknown[] }).__staffEntryKeys);
   guard.releaseActive(); await expect(page).toHaveURL(origin + '/');
   const card = page.getByTestId(`product-card-${guard.fixture.productId}`);
-  await expect(card).toContainText('✓ 5 件'); await expect(page.locator('.pos-cart-panel')).toBeVisible();
+  await expect(card).toContainText('帳面 5 件'); await expect(page.locator('.pos-cart-panel')).toBeVisible();
   const readsComplete = () => readPaths.every(path => guard.requests.some(row => row.method === 'GET' && row.path === path && row.status === 200 && row.delivered));
   await expect.poll(readsComplete, { timeout: 20_000 }).toBe(true);
   await expect.poll(() => guard.controllers.size, { timeout: 20_000 }).toBe(0);
@@ -48,7 +48,7 @@ for (const scenario of cases) test(scenario.title, async ({ page, guard }, info)
   const beforeReload = await fingerprint();
   await record('pos-entered', `[data-testid="product-card-${guard.fixture.productId}"]`);
   const initialContextCount = guard.requests.filter(row => row.path.endsWith('/checkout-context') && row.delivered).length;
-  guard.stage = 'reload'; await page.reload(); await expect(page).toHaveURL(origin + '/'); await expect(card).toContainText('✓ 5 件');
+  guard.stage = 'reload'; await page.reload(); await expect(page).toHaveURL(origin + '/'); await expect(card).toContainText('帳面 5 件');
   await expect.poll(() => guard.requests.filter(row => row.path.endsWith('/checkout-context') && row.delivered).length, { timeout: 20_000 }).toBeGreaterThan(initialContextCount);
   await expect.poll(() => guard.controllers.size, { timeout: 20_000 }).toBe(0);
   guard.journey.reloadTokenUnchanged = await fingerprint() === beforeReload;

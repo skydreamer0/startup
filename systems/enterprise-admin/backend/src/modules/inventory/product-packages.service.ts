@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { isUnsupportedPackageIdentifier } from './product-packages-identifier-policy';
 import { prisma } from '../../lib/prisma';
+import { eligibleStockByProduct } from '../../lib/eligible-stock';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 import { AppError } from '../../lib/errors';
 import { packageIdentifierSchema, packageRevisionBody, type PackageRevisionInput } from './product-packages.schema';
@@ -9,13 +10,13 @@ const candidateInclude = { package: { include: { product: { include: {
   category: { select: { id: true, name: true } },
 } } } } } as const;
 type RevisionCandidate = Prisma.ProductPackageRevisionGetPayload<{ include: typeof candidateInclude }>;
-function candidate(row: RevisionCandidate) {
+function candidate(row: RevisionCandidate, eligibleReleasedQuantity: number) {
   return {
     packageId: row.packageId, revision: row.revision, revisionId: row.id,
     label: row.label, contents: row.contents, unitsPerPackage: row.unitsPerPackage,
     stockUnitLabel: row.package.product.stockUnitLabel,
     source: row.source, validFrom: row.validFrom, validUntil: row.validUntil,
-    product: row.package.product,
+    product: { ...row.package.product, eligibleReleasedQuantity },
   };
 }
 
@@ -120,15 +121,19 @@ export class ProductPackagesService {
     if (isUnsupportedPackageIdentifier(identifier.value)) {
       throw new AppError(422, '此內容屬內部標籤或連結，不能當作原廠碼查找');
     }
-    const rows = await prisma.productPackageRevision.findMany({
-      where: tenant.where({
-        retiredAt: null, validFrom: { lte: at },
-        OR: [{ validUntil: null }, { validUntil: { gt: at } }],
-        identifiers: { some: tenant.where({ namespace: identifier.namespace, value: identifier.value }) },
-      }),
-      include: candidateInclude, orderBy: [{ packageId: 'asc' }, { revision: 'asc' }],
-    });
-    return rows.map(candidate);
+    return prisma.$transaction(async tx => {
+      const rows = await tx.productPackageRevision.findMany({
+        where: tenant.where({
+          retiredAt: null, validFrom: { lte: at },
+          OR: [{ validUntil: null }, { validUntil: { gt: at } }],
+          identifiers: { some: tenant.where({ namespace: identifier.namespace, value: identifier.value }) },
+        }),
+        include: candidateInclude, orderBy: [{ packageId: 'asc' }, { revision: 'asc' }],
+      });
+      const productIds = [...new Set(rows.map(row => row.package.product.id))];
+      const eligible = await eligibleStockByProduct(tx, productIds, at);
+      return rows.map(row => candidate(row, eligible.get(row.package.product.id) ?? 0));
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
   static async resolve(identifier: unknown, packageId: string, revision: number) {

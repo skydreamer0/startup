@@ -1,5 +1,10 @@
 # pos-ui Module Context
 
+The product grid shows physical units and the eligible released lot total from the
+same catalogue read. The existing exact SKU lookup supplies the same figures for
+scans. Older responses and package/recommendation DTOs can omit the latter.
+A held draft is a snapshot. Checkout still rechecks stock in its own transaction.
+
 ## Purpose
 
 `pos-ui` is the React + Vite point-of-sale interface. It owns cashier-facing workflows, POS state, POS service calls, and POS UI tests / Playwright flows.

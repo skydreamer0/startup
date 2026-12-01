@@ -91,7 +91,9 @@ async function main() {
       assert.ok(receipt.geometry.x >= 0 && receipt.geometry.y >= 0);
       assert.ok(receipt.geometry.x + receipt.geometry.width <= receipt.geometry.viewportWidth);
       assert.ok(receipt.geometry.y + receipt.geometry.height <= receipt.geometry.viewportHeight);
-      assert.ok(receipt.stock.includes(stage === 'checkout-stale' ? '✓ 5 件' : '✓ 4 件'));
+      const expectedUnits = stage === 'checkout-stale' ? 5 : 4;
+      assert.ok(receipt.stock.includes(`帳面 ${expectedUnits} 件`));
+      assert.ok(receipt.stock.includes(`可出庫候選 ${expectedUnits} 件`));
       if (stage.endsWith('-stale')) assert.ok(receipt.text.includes('顯示資訊可能已過期'));
       const bytes = fs.readFileSync(path.join(output, 'tests', file)); const png = validatePng(bytes);
       assert.equal(png.width, receipt.geometry.viewportWidth); assert.equal(png.height, receipt.geometry.viewportHeight);

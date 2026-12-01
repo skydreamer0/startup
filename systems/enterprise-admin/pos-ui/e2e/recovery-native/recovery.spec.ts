@@ -24,7 +24,7 @@ for (const scenario of cases) test(scenario.title, async ({ page, guard }, info)
   };
   await page.goto(origin);
   const card = page.getByTestId(`product-card-${guard.fixture.productId}`), panel = page.getByTestId('checkout-recovery');
-  await expect(card).toContainText('✓ 5 件');
+  await expect(card).toContainText('帳面 5 件');
   await card.click(); await expect(page.getByLabel('商品數量')).toHaveValue('1');
   await page.getByTestId('cart-checkout-button').click();
   await page.getByTestId('payment-tendered-input').fill('20');
@@ -58,7 +58,7 @@ for (const scenario of cases) test(scenario.title, async ({ page, guard }, info)
     await expect(page.getByTestId('receipt-modal')).toContainText('結帳完成');
     await expect(panel).toHaveCount(0); expect(await saved(page, scope)).toBeNull();
     await record('original-order-confirmed', '[data-testid="receipt-modal"] h3');
-    await page.getByTestId('receipt-next-button').click(); await expect(card).toContainText('✓ 4 件');
+    await page.getByTestId('receipt-next-button').click(); await expect(card).toContainText('帳面 4 件');
   }
   if (scenario.id === 'query-refund') {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -108,7 +108,7 @@ for (const scenario of cases) test(scenario.title, async ({ page, guard }, info)
     await record('refund-pending-390', '[data-pos-modal="refund"] h3');
     guard.releaseRefund(); await expect(refund).toHaveCount(0); await expect(page.getByText('退款已登記，庫存不變', { exact: true })).toBeVisible(); await expect(toolbar).toBeFocused();
     guard.journey.draftAfterRefund = await draft(page); expect(guard.journey.draftAfterRefund).toEqual(before); guard.journey.refundViewport = 390;
-    await expect(card).toContainText('✓ 4 件');
+    await expect(card).toContainText('帳面 4 件');
     // The visible product/card is selected for the final money-only stock receipt.
     await record('refund-complete-390', `[data-testid="product-card-${guard.fixture.productId}"]`);
   }
