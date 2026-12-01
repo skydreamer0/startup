@@ -103,6 +103,12 @@ def snapshot(root: Path) -> dict:
     records = []
     for path in files(root):
         data = (root / path).read_bytes()
+        # Git materializes this tracked script as CRLF and stores its blob as LF.
+        if path == MODULE + '/scripts/diagnose_windows.ps1' and b'\r' in data:
+            normalized = data.replace(b'\r\n', b'\n')
+            if b'\r' in normalized or normalized.replace(b'\n', b'\r\n') != data:
+                raise ValueError(f'mixed or bare carriage returns: {path}')
+            data = normalized
         records.append({'path': path, 'sha256': digest(data),
                         'gitBlob': hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest(),
                         'facts': facts(data, path)})

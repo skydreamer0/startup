@@ -39,6 +39,15 @@ class InventoryTests(unittest.TestCase):
             record['sha256'] = hashlib.sha256(data).hexdigest()
             record['gitBlob'] = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
     def test_baseline(self): self.assertEqual(self.verify()['effects'], 26)
+    def test_windows_script_blob_matches_checkout_and_archive(self):
+        script = self.root / V.MODULE / 'scripts/diagnose_windows.ps1'
+        lf = script.read_bytes().replace(b'\r\n', b'\n')
+        for data in (lf, lf.replace(b'\n', b'\r\n')):
+            script.write_bytes(data)
+            self.verify()
+        for data in (lf.replace(b'\n', b'\r\n', 1), lf + b'\r', (lf + b'changed\n').replace(b'\n', b'\r\n')):
+            script.write_bytes(data)
+            self.rejected()
     def test_omit_source_record(self): self.inventory['files'].pop(); self.rejected()
     def test_omit_effect(self): self.effects['effects'].pop(); self.rejected()
     def test_omit_test_reference(self): self.effects['effects'][0]['existingTests'] = []; self.rejected()

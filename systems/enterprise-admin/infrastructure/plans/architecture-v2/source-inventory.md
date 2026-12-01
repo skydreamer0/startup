@@ -1,23 +1,21 @@
 # Source, writer and test inventory
 
-Source: #204 `67e4c43b52eab02f29c3050c2225ae1b91f558e6` /
-tree `cc5230b00434655a286e2e5b87e0db3187383580`. This inspection is read-only.
+Source: #204 `68726340a936d14c73605cfd533885c4d8fe34ff` /
+tree `b4349522f51283d01d3316d67d35cd44d2cf8f4f`. This inspection is read-only.
 [source-inventory.json](source-inventory.json) contains every mounted endpoint
 with its exact route statement/line, all model owners, test paths, CLI entries
 and source hashes. `verify-plan --check-source` checks the 122 endpoint set,
-33-model set, runtime-file coverage and 137 fingerprints against the checkout.
+33-model set, runtime-file coverage and 136 fingerprints against the checkout.
 It also compares backend package scripts, the separate Prisma seed hook and
 explicit final-stage Docker startup argv against their source declarations.
 
 ## Bounded seed/startup supplement
 
-The 2026-11-09 [seed/migration effects map](seed-migration-effects.json) and
+The [seed/migration effects map](seed-migration-effects.json) and
 [mechanical inventory](seed-migration-inventory.json) add explicit command →
-source → model/effect → domain/AR check → test/gap mappings at source head
-`b66e1f96447bbc5034110843b4349aef7ca44c4b`. All 25 seed call sites, one nested
-OrderItem create and 16 packaged migrations are represented. The existing
-137-fingerprint inventory above remains a preserved baseline, not a claim that
-it already included these SQL files.
+source → model/effect → domain/AR check → test/gap mappings at the product source above. All 25 seed call sites, one nested
+OrderItem create and 16 packaged migrations are represented. The migration supplement fingerprints its SQL files separately.
+The dated verification directories retain the original source, findings and results.
 
 Use `node scripts/architecture/verify-seed-migrations.mjs` and
 `node --test scripts/architecture/seed-migrations.test.mjs` from the repository
@@ -43,7 +41,7 @@ per endpoint; AR-04 must prove effective authorization with real PG/HTTP cases.
 | /audit-logs | access; AR-04 | Read only AuditLog |
 | /crm | CRM; AR-01, AR-11 | Customer/Interaction creation and metadata/engagement update; no stock/payment |
 | /inventory | catalog + inventory; AR-03, AR-07 | Supplier/Product/PackageRevision/Identifier metadata; new product/CSV stock=0, quantity edits rejected; stock reconciliation read only |
-| /dashboard | reporting; AR-12 | Read only aggregates; missing supplier-rate work belongs to open #166 |
+| /dashboard | reporting; AR-12 | Read-only aggregates. The Dashboard displays missing supplier rates as unavailable (#166). |
 | /orders | sales + fulfillment; AR-06, AR-07, AR-08, AR-11 | Create pending order immediately debits FEFO and writes OUT/allocation + CRM stats in one TX; status patch changes status only, no stock reversal or command dedupe |
 | /analytics | reporting; AR-12 | Read-only analytics; estimates are not approved financial facts |
 | /expenses | reporting/payments; AR-08, AR-12 | Expense CRUD; local record, not bank/provider transfer |
@@ -79,7 +77,7 @@ per endpoint; AR-04 must prove effective authorization with real PG/HTTP cases.
 - Existing `scripts/ocr-evaluation/evaluator.py` and `verify.py` evaluate synthetic six-field text. They are reused; no OCR engine/model installation or real-image accuracy claim.
 - Accounting and LINE side effects are configuration-dependent. No external request was made; credentials/live configuration were not inspected. No payment provider integration is inferred from CARD/LINE_PAY strings.
 
-## Existing evidence, scoped separately from this baseline
+## Historical evidence from the November 7 planning freeze
 
 | Input | Evidence known at freeze | Reuse boundary |
 | --- | --- | --- |

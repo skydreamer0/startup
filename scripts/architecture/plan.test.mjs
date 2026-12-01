@@ -48,6 +48,13 @@ test('SKIP cannot complete required acceptance',()=>{const m=fresh(),e=finish(m.
 test('missing source requirement owner is rejected',()=>{const m=fresh(),r=readJson(path.join(root,planDir,'requirements.json'));r.requirements[0].owners=[];assert.match(verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),r,m).join('\n'),/requirement incomplete/);});
 test('lost requirement row is rejected',()=>{const m=fresh(),r=readJson(path.join(root,planDir,'requirements.json'));r.requirements.pop();assert.match(verifyInventory(readJson(path.join(root,planDir,'source-inventory.json')),r,m).join('\n'),/count mismatch/);});
 test('unowned model is rejected',()=>{const m=fresh(),i=readJson(path.join(root,planDir,'source-inventory.json'));i.models.Product.destination=[];assert.match(verifyInventory(i,readJson(path.join(root,planDir,'requirements.json')),m).join('\n'),/unowned model/);});
+test('reviewed test and harness citations exist on the current product', () => {
+  const inventory = readJson(path.join(root, planDir, 'source-inventory.json'));
+  const citations = new Set([...inventory.testAndHarnessFiles, ...inventory.modules.flatMap(module => module.existingTests)]);
+  for (const file of citations) {
+    assert.ok(fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile(), file);
+  }
+});
 test('source fingerprint drift is rejected',()=>{const m=fresh(),i=readJson(path.join(root,planDir,'source-inventory.json'));i.sourceFiles[0].sha256='0'.repeat(64);assert.match(verifyInventory(i,readJson(path.join(root,planDir,'requirements.json')),m,true).join('\n'),/source drift/);});
 test('CLI refuses unknown and missing options',()=>{for(const args of [['--execute'],['--manifest']]){const r=spawnSync(process.execPath,['scripts/architecture/plan.mjs',...args],{cwd:root,encoding:'utf8'});assert.equal(r.status,1);}});
 test('CLI plan and verification are deterministic read-only',()=>{const file=path.join(root,planDir,'manifest.json'),before=digest(fs.readFileSync(file));for(const script of ['plan.mjs','verify-plan.mjs']){const r=spawnSync(process.execPath,[`scripts/architecture/${script}`],{cwd:root,encoding:'utf8'});assert.equal(r.status,0,r.stderr);JSON.parse(r.stdout);}assert.equal(digest(fs.readFileSync(file)),before);});

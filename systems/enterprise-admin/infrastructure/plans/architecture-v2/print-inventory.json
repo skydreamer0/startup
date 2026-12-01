@@ -66,8 +66,8 @@
     },
     {
       "path": "systems/enterprise-admin/local-print-agent/pyproject.toml",
-      "sha256": "044c1c2453a5dfa3b14dbd09e54689e4b0db2d9f7f2bd1bbed9db4d4a399a2f2",
-      "gitBlob": "ed1bd528351d4a6c36e74b9b32ecb5849516a842",
+      "sha256": "37ae777503e5731f40e9e480d7e5cd9f7c080c7aae6738f2b97dd2262011fe59",
+      "gitBlob": "d9985b05a70b95addb6247414133372325cc58a8",
       "facts": {}
     },
     {

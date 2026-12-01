@@ -1,15 +1,15 @@
 // Run after both canonical installs: node --test scripts/dependency-security-compat.test.cjs
-// Synthetic filesystem/workbook/loopback data only; no database or store access.
+// Synthetic filesystem/workbook data only; no network, database or store access.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
-const { mkdtemp, mkdir, writeFile, rm } = require('node:fs/promises');
+const { mkdtemp, mkdir, readFile, writeFile, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
-const http = require('node:http');
-const vm = require('node:vm');
+const { createHash } = require('node:crypto');
 const backend = createRequire(path.join(__dirname, '../systems/enterprise-admin/backend/package.json'));
 const admin = createRequire(path.join(__dirname, '../systems/enterprise-admin/admin-ui/package.json'));
+const pos = createRequire(path.join(__dirname, '../systems/enterprise-admin/pos-ui/package.json'));
 
 test('legacy glob consumer preserves recursive, brace, dot and ignore matching', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'pharmacy-glob-'));
@@ -75,30 +75,12 @@ test('actual ESLint consumers resolve patched Minimatch constructor and globstar
   }
 });
 
-test('follow-redirects strips cross-realm custom sensitive headers but keeps harmless headers', async () => {
-  const axios = createRequire(admin.resolve('axios/package.json'));
-  assert.equal(axios('follow-redirects/package.json').version, '1.16.2');
-  const target = http.createServer((req, res) => res.end(JSON.stringify(req.headers)));
-  const source = http.createServer((req, res) => {
-    res.writeHead(302, { location: `http://127.0.0.1:${target.address().port}/` }); res.end();
-  });
-  try {
-    await new Promise(resolve => target.listen(0, '127.0.0.1', resolve));
-    await new Promise(resolve => source.listen(0, '127.0.0.1', resolve));
-    const headers = await new Promise((resolve, reject) => {
-      axios('follow-redirects').http.get({
-        protocol: 'http:', hostname: '127.0.0.1', port: source.address().port, path: '/', timeout: 5000,
-        headers: { 'X-API-Key': 'synthetic-not-a-secret', 'X-Harmless': 'retained' },
-        sensitiveHeaders: vm.runInNewContext("['X-API-Key']"),
-      }, res => {
-        let body = ''; res.on('data', chunk => { body += chunk; });
-        res.on('end', () => resolve(JSON.parse(body))); res.on('error', reject);
-      }).on('timeout', function () { this.destroy(new Error('Synthetic redirect probe timed out')); })
-        .on('error', reject);
-    });
-    assert.equal(headers['x-api-key'], undefined);
-    assert.equal(headers['x-harmless'], 'retained');
-  } finally {
-    await Promise.all([source, target].map(server => new Promise(resolve => server.close(resolve))));
+test('both Axios consumers resolve the reviewed follow-redirects entry point', async () => {
+  for (const req of [admin, pos]) {
+    const axios = createRequire(req.resolve('axios/package.json'));
+    assert.equal(axios('follow-redirects/package.json').version, '1.16.2');
+    const entry = await readFile(axios.resolve('follow-redirects'));
+    assert.equal(createHash('sha256').update(entry).digest('hex'),
+      'c93380e360cdc3e7f97771e542f99253b1527f0650bdef32180bcf012840e1ce');
   }
 });

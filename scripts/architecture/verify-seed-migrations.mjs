@@ -175,7 +175,8 @@ export function verifySeedMigrations(base = root) {
     const checkTasks = new Map(manifest.tasks.flatMap(t => t.requiredChecks.map(c => [c.id, t.id])));
     const owners = new Set([...Object.values(oldInventory.models).map(m => m.owner), ...oldInventory.cli.map(c => c.owner)]);
     if (inventory.schemaVersion !== 1 || effects.schemaVersion !== 1) errors.push('unsupported inventory schema');
-    if (!same(inventory.verificationSubject, effects.verificationSubject)
+    if (inventory.verificationSubject?.head !== oldInventory.productSubject?.head || inventory.verificationSubject?.tree !== oldInventory.productSubject?.tree
+      || !same(inventory.verificationSubject, effects.verificationSubject)
       || !/^[0-9a-f]{40}$/.test(inventory.verificationSubject?.head ?? '')
       || !/^[0-9a-f]{40}$/.test(inventory.verificationSubject?.tree ?? '')) errors.push('verification subject mismatch');
     if (inventory.acceptance !== 'NOT_RUN' || inventory.runtime !== 'NOT_RUN') errors.push('inventory cannot certify application or AC01 acceptance');

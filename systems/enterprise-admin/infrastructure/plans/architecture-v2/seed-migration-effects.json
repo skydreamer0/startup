@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "verificationSubject": {
     "repository": "skydreamer0/startup",
-    "pullRequest": 205,
-    "head": "b66e1f96447bbc5034110843b4349aef7ca44c4b",
-    "tree": "eb5d6286792df789fae0870c884980b792a3673d"
+    "pullRequest": 204,
+    "head": "68726340a936d14c73605cfd533885c4d8fe34ff",
+    "tree": "b4349522f51283d01d3316d67d35cd44d2cf8f4f"
   },
   "purpose": "Curated source-effects map for seed and packaged migrations. Mechanical source detection is separate and cannot establish domain meaning or runtime acceptance.",
   "scope": {
@@ -58,8 +58,8 @@
   "referenceSources": [
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/source-inventory.json",
-      "gitBlobSha": "1509eaf57cef5aa699b80dbdb5542375e0768f3a",
-      "sha256": "0546cd744a8e54b06ee2883db45f8fc901ca16f05c1945870a43cec60c51de21"
+      "gitBlobSha": "82dc48e9e0e701a4f2c4fcf1e55cea7d32de9d79",
+      "sha256": "76a741b969062df224dfc939cb7e07405d79da6163e3d78129a8b3fbd74c84be"
     },
     {
       "path": "systems/enterprise-admin/infrastructure/plans/architecture-v2/manifest.json",
@@ -1331,8 +1331,8 @@
       "id": "package-seed",
       "source": {
         "path": "systems/enterprise-admin/backend/package.json",
-        "gitBlobSha": "12d264cee6129a28e8757b5dc90b395fe0b74f93",
-        "sha256": "92e4a0bc6ccfe4b92b11e5bc36714a0e3fcfc4e39255a69a8e0c050aec4c187e"
+        "gitBlobSha": "ff46eae46e79c49db59f3a41173e4527d3d391b4",
+        "sha256": "78049ff1da5816e7f97751f62ab67bf3382b482bf3d4c311aeb34e67949965cf"
       },
       "line": 14,
       "command": "tsx prisma/seed.ts",
@@ -1373,10 +1373,10 @@
       "id": "prisma-seed",
       "source": {
         "path": "systems/enterprise-admin/backend/package.json",
-        "gitBlobSha": "12d264cee6129a28e8757b5dc90b395fe0b74f93",
-        "sha256": "92e4a0bc6ccfe4b92b11e5bc36714a0e3fcfc4e39255a69a8e0c050aec4c187e"
+        "gitBlobSha": "ff46eae46e79c49db59f3a41173e4527d3d391b4",
+        "sha256": "78049ff1da5816e7f97751f62ab67bf3382b482bf3d4c311aeb34e67949965cf"
       },
-      "line": 67,
+      "line": 66,
       "command": "tsx prisma/seed.ts",
       "chain": [
         "package.json prisma.seed hook",
@@ -4418,8 +4418,8 @@
       "path": "systems/enterprise-admin/backend/src/__tests__/receiving-drafts.integration.test.ts",
       "source": {
         "path": "systems/enterprise-admin/backend/src/__tests__/receiving-drafts.integration.test.ts",
-        "gitBlobSha": "5c318e8fe3fed794740390c19ae8cdd35523176a",
-        "sha256": "22dce41ee3246c097c05b3b01c70bfbf89f7c2c1eaf39b87725c8efe881e9fa1"
+        "gitBlobSha": "923825bfa6d19cadb7897d9ccbb3438abf82dded",
+        "sha256": "ea084509833cc670cf4b03593b7c399495ad0a7e3f5f949494a4c06b7de4a313"
       },
       "scope": "Explicit-opt-in native PostgreSQL and real authenticated HTTP private-draft source",
       "assertions": [
@@ -4433,18 +4433,18 @@
         },
         {
           "line": 70,
-          "text": "Cross-tenant and same-tenant different-owner reads/updates/history return private 404/empty list."
+          "text": "Real authenticated peer and cross-tenant reads/updates return private 404 or empty list. Read-only PUT returns 403. All raw table snapshots match after the denied attempts."
         },
         {
-          "line": 101,
+          "line": 140,
           "text": "Composite owner/tenant FKs reject; historical revision UPDATE/DELETE reject append-only."
         },
         {
-          "line": 123,
+          "line": 162,
           "text": "Snapshot insert failure rolls back the head CAS."
         },
         {
-          "line": 130,
+          "line": 169,
           "text": "Stock/order/payment/movement snapshot remains unchanged."
         }
       ],

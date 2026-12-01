@@ -10,7 +10,7 @@ python3 scripts/architecture/test_print_inventory.py
 python3 scripts/architecture/test_print_worker_controls.py
 ```
 
-Python 3.11+ standard library is sufficient. No dependency installation or application import is needed. The verifier reads source/config/test files, not an existing printer token. It prunes `private/` (including `captures/private/`), runtime/cache/virtual-environment directories and generated preview files before descent. The JSON inventory lists these exclusions. Unreviewed source additions outside those exclusions fail closed. Private/runtime contents are deliberately outside coverage.
+Use CPython 3.12 for the recorded AST fingerprints. Its standard library is sufficient. No dependency installation or application import is needed. The verifier reads source/config/test files, not an existing printer token. It prunes `private/` (including `captures/private/`), runtime/cache/virtual-environment directories and generated preview files before descent. The JSON inventory lists these exclusions. Unreviewed source additions outside those exclusions fail closed. Private/runtime contents are deliberately outside coverage.
 
 ## What is checked
 

@@ -61,6 +61,11 @@ test('JSON indentation and object-key ordering do not change the semantic review
   put(base, effectsPath, JSON.stringify(Object.fromEntries(Object.entries(effects).reverse())));
   assert.equal(verifySeedMigrations(base).result, 'PASS');
 }));
+reject('supplement cannot cite a different product from the source inventory', base => {
+  edit(base, inventoryPath, inventory => { inventory.verificationSubject.head = '0'.repeat(40); });
+  edit(base, effectsPath, effects => { effects.verificationSubject.head = '0'.repeat(40); });
+  repinEffects(base);
+}, /verification subject mismatch/);
 test('literal scanner ignores call-looking comments and quoted text', () => {
   const source = read(root, seedPath), actual = scanSeed(source);
   assert.deepEqual(scanSeed(source + '\n// prisma.product.create({})\n').calls, actual.calls);
