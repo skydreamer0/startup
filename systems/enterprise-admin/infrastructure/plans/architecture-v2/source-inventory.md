@@ -56,12 +56,34 @@ per endpoint; AR-04 must prove effective authorization with real PG/HTTP cases.
 | /shifts | sales/payments; AR-08 | Shift create/close/delete; close CAS from #178/#204; no provider payment. Checkout-versus-close cutoff not proved |
 | /product-batches | inventory; AR-07, AR-10 | Initial receipt creates lot, IN and receipt cost via shared TX; controlled status/expiry/cost correction audits; ordinary PATCH rejected; only zero/unreferenced batch deletion allowed |
 | /receiving-drafts | receiving; AR-09 | Private actor/tenant draft CAS plus immutable revision, no receipt/stock/payment side effect |
-| /daily-settlements | reporting/payments; AR-08, AR-12 | Generate/upsert/confirm local settlement; first confirm preserved by CAS #178/#204. Not immutable financial fact redesign |
+| /daily-settlements | reporting/payments; AR-08, AR-12 | Calculate totals, create a local settlement and confirm once by CAS #178/#204. Not immutable financial fact redesign |
 | /pos | sales + access + CRM + catalog; AR-04, AR-06, AR-07, AR-08 | Checkout command TX: order/payment records/stock/movement/allocation/result. Refund updates status only, no stock or provider transfer. Customer creation delegates CRM; staff login JWT; package resolve read only |
 | /tenants | organization; AR-03 | Read current tenant plan; no write |
 | /excel | catalog; AR-03, AR-07 | Exports read only; product preview no write; signed confirm imports metadata at zero new stock, existing quantities preserved |
 | /accounting | integrations; AR-17 | Synchronous provider attempt then AccountingSyncLog; mock fallback and check-then-send are known gaps. Live configuration not inspected |
 | /line | integrations; AR-17 | Push/multicast external messaging when configured; broadcast log write. Signed webhook currently logs follow and writes no business rows. Not executed |
+
+## Phase 1 HTTP command coverage
+
+The [command inventory](http-command-inventory.json) reviews all 49 mounted
+POST/PUT/PATCH/DELETE entries on the product subject above. Join each method and
+path to `routes` in [source-inventory.json](source-inventory.json) for its owner,
+AR destination, router and handler. A POST can calculate totals or resolve a
+package without changing stock. The inventory also identifies writes that change
+eligibility or cause an external delivery. The historical group summary in the frozen
+JSON says “upsert” for daily settlement creation. The reviewed controller calls
+`DailySettlementService.create`, which issues a Prisma create.
+
+Eight entries link to the existing detailed [access/expense map](http-writers-access-expenses.json),
+including its unresolved authorisation and runtime effects. Another 26 entries
+name a specific existing test and 15 record the verification still needed.
+Named tests can exercise a service or a rejection path. The entries identify
+which assertion an implementer can reuse; test execution and producer scope
+belong to the corresponding run. `node --test scripts/architecture/http-command-inventory.test.mjs`
+checks the route join, test declarations and gap coverage. Run the existing
+`verify-plan.mjs --check-source` to compare the mounted route inventory to source.
+GET/background/CLI effects, actual deployment settings and remaining runtime
+assertions still require their respective reviews before full AC01 acceptance.
 
 ## Quantity/payment authority and caller cutover
 

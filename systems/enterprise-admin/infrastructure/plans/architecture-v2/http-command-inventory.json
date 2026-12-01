@@ -1,0 +1,379 @@
+{
+  "source": {
+    "head": "671fedf7f2b2f39ecaf4f63210f439861b6bf8ff",
+    "tree": "6393c2a88d23fae7e39d02f25c2b065688ae7e94"
+  },
+  "scope": "Mounted non-GET HTTP entries. Test references identify source cases only.",
+  "entries": [
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/auth/login",
+      "effect": "User lockout or last-login update; successful login also creates AuditLog and issues tokens.",
+      "remaining": "Prove failed attempts and audit persistence with an owned HTTP actor and PG."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/auth/refresh",
+      "effect": "Reads User and issues a renewed access token.",
+      "remaining": "Exercise refresh after membership or role changes with the runtime DB role."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/auth/logout",
+      "effect": "Creates a logout AuditLog for an authenticated user.",
+      "remaining": "Verify exact audit row and token lifecycle at the API."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/users/",
+      "detail": "USERS-CREATE"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/users/:id",
+      "detail": "USERS-UPDATE"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/users/:id",
+      "detail": "USERS-DELETE"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/roles/",
+      "detail": "ROLES-CREATE"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/roles/:id/permissions",
+      "detail": "ROLES-REPLACE"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/expenses/",
+      "detail": "EXPENSES-CREATE"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/expenses/:id",
+      "detail": "EXPENSES-UPDATE"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/expenses/:id",
+      "detail": "EXPENSES-DELETE"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/crm/customers",
+      "effect": "Creates Customer.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/modules/crm/__tests__/crm.test.ts",
+        "case": "should create a new customer"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/crm/customers/:id",
+      "effect": "Updates editable Customer fields.",
+      "remaining": "Confirm the owning customer and tenant after a metadata edit."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/crm/customers/:id/interactions",
+      "effect": "Creates Interaction and updates Customer engagement in one transaction.",
+      "remaining": "Prove both effects and rollback when the second update fails."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/inventory/suppliers",
+      "effect": "Creates Supplier metadata.",
+      "remaining": "Exercise authenticated creation in an isolated tenant."
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/inventory/suppliers/:id",
+      "effect": "Updates Supplier metadata.",
+      "remaining": "Exercise update with same-tenant and foreign IDs."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/inventory/products/:productId/packages",
+      "effect": "Creates ProductPackage with its revision and identifiers.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/product-packages.integration.test.ts",
+        "case": "persists multiple literal codes on one stable package without duplicated lookup results"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/inventory/products/:productId/packages/:packageId/revisions",
+      "effect": "Appends a revision and advances the current package revision.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/product-packages.integration.test.ts",
+        "case": "rejects stale concurrent revision writes atomically and preserves one current revision"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/inventory/products/:productId/packages/:packageId/retire",
+      "effect": "Retires the active mapping with an expected revision.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/product-packages.integration.test.ts",
+        "case": "retire then stale save returns HTTP 409 with no new mapping; refreshed replacement succeeds"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/inventory/products",
+      "effect": "Creates Product metadata with zero initial stock.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/inventory-receipt.integration.test.ts",
+        "case": "rejects an unbatched positive opening balance while allowing zero-stock metadata"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/inventory/products/:id",
+      "effect": "Updates editable Product metadata; direct stock quantity edits are rejected.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/product-update-http.integration.test.ts",
+        "case": "rejects direct stock updates without changing persisted product data"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/inventory/products/import/csv",
+      "effect": "Creates new Product metadata at zero; existing SKUs are skipped.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/inventory-metadata-invariance.integration.test.ts",
+        "case": "skips an existing CSV SKU and preserves the complete product/batch/ledger/audit snapshot"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/orders/",
+      "effect": "Allocates the order number, creates Order/OrderItem, debits Product/ProductBatch through sale posting, records OUT/allocation and updates Customer/Interaction in the transaction.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/stock-contention.integration.test.ts",
+        "case": "rolls back an earlier product debit if a later product has insufficient stock"
+      },
+      "remaining": "General-order duplicate submissions still need durable command identity."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/admin/orders/:id/status",
+      "effect": "Updates Order.status without a stock reversal.",
+      "remaining": "Prove each permitted transition and unchanged inventory facts."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/shifts/",
+      "effect": "Creates Shift with opening cash and staff.",
+      "remaining": "Prove concurrent opening and actor/store binding at the API."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/admin/shifts/:id/close",
+      "effect": "Updates OPEN Shift once, retaining the winning closing amounts.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/pharmacy-extra.native.test.ts",
+        "case": "native close and confirm races preserve the first winner and reject cross-tenant and later writes"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/shifts/:id",
+      "effect": "Deletes Shift after business guards.",
+      "remaining": "Exercise eligible and referenced shifts and verify retained history."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/product-batches/",
+      "effect": "Posts a new lot, physical product increment and IN entry with receipt cost in one transaction; an initial release also records its audit.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/inventory-receipt.integration.test.ts",
+        "case": "posts product, quarantined lot and durable IN movement together"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/admin/product-batches/:id",
+      "effect": "Rejects direct quantity, expiry, status or cost updates.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/batch-audit.integration.test.ts",
+        "case": "rejects ordinary PATCH of expiry status cost and quantity without mutation"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/product-batches/:id/status",
+      "effect": "Updates lot disposition and appends ProductBatchChange; release requires its capability.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/batch-audit.integration.test.ts",
+        "case": "requires independent release permission and persists actor before after reason and time"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/product-batches/:id/expiry-corrections",
+      "effect": "Corrects expiry with an audited reason while holding the product lock.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/batch-audit.integration.test.ts",
+        "case": "rejects expiry extension bypass and keeps corrected quarantined stock unsaleable"
+      },
+      "remaining": "Recheck expiry and eligibility with new location-level balances when the inventory model changes."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/product-batches/:id/cost-corrections",
+      "effect": "Changes the current lot cost and appends ProductBatchChange; receipt cost snapshots stay independent.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/batch-audit.integration.test.ts",
+        "case": "rolls back the batch update when the audit insert fails"
+      },
+      "remaining": "Establish new-layer historical cost reconciliation under AR-07/08."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/product-batches/:id",
+      "effect": "Deletes only a zero balance, unreferenced lot.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/stock-contention.integration.test.ts",
+        "case": "preserves referenced zero-stock batches and enforces allocation references and positive quantities in PostgreSQL"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/receiving-drafts/:id",
+      "effect": "CAS updates a private draft and inserts immutable ReceivingDraftRevision in the same transaction.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/receiving-drafts.integration.test.ts",
+        "case": "recovers a committed lost HTTP response using GET without another write"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/daily-settlements/calculate",
+      "effect": "Reads shift/orders and returns calculated totals for review.",
+      "remaining": "Verify the financial calculation against approved policy under AR-12."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/daily-settlements/",
+      "effect": "Creates DailySettlement from submitted amounts after a tenant-scoped shift lookup.",
+      "remaining": "Reconcile submitted and authoritative totals; establish replay behavior."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/daily-settlements/:id/confirm",
+      "effect": "Sets confirmedAt exactly once via a conditional update.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/pharmacy-extra.native.test.ts",
+        "case": "native close and confirm races preserve the first winner and reject cross-tenant and later writes"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/pos/staff-login",
+      "effect": "Reads an active employee and issues an access token.",
+      "remaining": "Prove bounded employee-code selection and current role/store revalidation."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/pos/checkout",
+      "effect": "Claims CheckoutCommand, allocates number, posts sale/order lines, payment records, OUT movements and allocations, and saves original result within the same transaction.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/checkout-command.integration.test.ts",
+        "case": "returns the same original result to concurrent copies of one command with only one sale"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/pos/packages/resolve",
+      "effect": "Validates the selected package/revision and returns its conversion.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/product-packages.integration.test.ts",
+        "case": "blocks unknown conversion and stale confirmation without lookup side effects"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/pos/customers",
+      "effect": "Delegates customer creation to CRM and returns a POS lookup DTO.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/pos.createCustomer.test.ts",
+        "case": "creates customer and returns POS lookup shape for a new customer"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/pos/orders/:orderId/refund",
+      "effect": "Transitions order refund status without adding stock or sending a provider refund.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/stock-contention.integration.test.ts",
+        "case": "keeps product, lot, OUT movements and allocations unchanged after a money-only refund"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/excel/import/products/preview",
+      "effect": "Issues signed preview identity for the file/normalized rows.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/excel-import.integration.test.ts",
+        "case": "issues a file/normalized revision identity without writing inventory"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/excel/import/products/confirm",
+      "effect": "Updates or creates Product metadata row by row; new product stock is zero.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/excel-import.integration.test.ts",
+        "case": "does not overwrite a real sale committed after preview or alter its lot/movement/allocation"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounting/sync/orders/:orderId",
+      "effect": "Attempts configured provider call, then records AccountingSyncLog.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/accounting.service.test.ts",
+        "case": "writes a synced log row with externalId on success"
+      },
+      "remaining": "Configured provider unknown-result/deduplication belongs to AR-17 and must use an isolated adapter."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounting/sync/expenses/:expenseId",
+      "effect": "Attempts configured provider call for an Expense, then records AccountingSyncLog.",
+      "remaining": "Exercise the expense-specific happy/failed/unknown paths with an isolated provider."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/line/webhook",
+      "effect": "Handles signed follow events by logging them; no product or customer record is created.",
+      "remaining": "Confirm signature rejection and zero persistent effects with synthetic events."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/line/broadcast",
+      "effect": "Sends multicast batches and records MessageBroadcast after provider attempts.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/line.service.test.ts",
+        "case": "filters customers by VIP segment and writes MessageBroadcast on success"
+      },
+      "remaining": "Evaluate partial delivery and replay with an isolated adapter."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/line/push/:customerId",
+      "effect": "Sends one LINE message to the linked customer.",
+      "test": {
+        "file": "systems/enterprise-admin/backend/src/__tests__/line.service.test.ts",
+        "case": "sends a push when customer has a lineUserId"
+      },
+      "remaining": "No network message was sent by this review."
+    }
+  ]
+}
