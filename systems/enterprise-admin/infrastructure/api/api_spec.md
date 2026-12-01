@@ -271,3 +271,13 @@ All routes below use the existing `/api/v1/admin` mount, authenticated active ac
 - `PUT /receiving-drafts/:id`: `{expectedRevision,payload}`. Expected0 creates a client UUID; otherwise conditional update only the exact actor/tenant/revision. A duplicate create/stale version is409, inaccessible existing ID404. Payload is strict `{title,lines}` with title1..120, at most100 unique UUID lines `{id,fields,reviewed}`; fields retain raw productId/baseUnit/batchNumber/expiryDate/quantity/note and optional orderedQuantity/quarantineQuantity/rejectedQuantity/packageDescription/unitCost/sourceReference. Incomplete fields can be saved unchecked; checked lines require valid full date, nonzero decimal quantity and required identifiers. Unknown keys, invalid payload or nonlocal product reference400.
 
 After unknown PUT response, GET the same ID. Identical payload confirms saved content without another PUT. Otherwise explicitly compare before saving against a newer revision. Only an unsaved expected0 draft with GET404 may retry the same ID. This API never posts receipts, releases stock, converts units or writes accounting entries. The additive schema remains a candidate; production migration is not part of this change.
+
+
+### POS 商品實體量與合格批次量
+
+`GET /pos/products` 與 `GET /pos/products/lookup` 的商品資料新增
+`eligibleReleasedQuantity` 整數欄位。後端在同一份 PostgreSQL 快照讀取
+`stockQuantity` 帳面實體量，以及同租戶、同商品、正數、已放行且晚於台北當日效期的批次餘量合計。
+清單的既有 `inStockOnly=true` 仍依帳面量篩選，因此全數隔離的正庫存商品可以被找到。
+櫃台可核對例如帳面 10 件、可出庫候選 0 件。掃碼或點選入車時，兩個已知數量取較小值。
+舊回應缺少新欄位時顯示合格批次量待查。候選量未扣保留，最後出庫仍在結帳交易內重驗。

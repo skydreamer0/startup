@@ -70,7 +70,9 @@ async function main() {
       categories.push(await db.productCategory.create({ data: { tenantId, name }, select: { id: true, name: true } }));
     }
     for (const [index, name] of ['合成維他命甲', '合成日用品乙'].entries()) {
-      await db.product.create({ data: { tenantId, categoryId: categories[index].id, sku: `CATEGORY-ONLY-${index + 1}`, name, stockQuantity: 5, safetyStock: 1, costPrice: 10, retailPrice: 20 } });
+      const product = await db.product.create({ data: { tenantId, categoryId: categories[index].id, sku: `CATEGORY-ONLY-${index + 1}`, name, stockQuantity: 5, safetyStock: 1, costPrice: 10, retailPrice: 20 } });
+      await db.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'CATEGORY-LOT',
+        status: index === 0 ? 'RELEASED' : 'QUARANTINE', quantity: 5, costPrice: 10, expiryDate: new Date('2099-01-01') } });
     }
     await db.shift.create({ data: { id: shiftId, tenantId, staffId: userId, status: 'OPEN', openingCash: 0 } });
     const products = await db.product.findMany({ where: { tenantId }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, categoryId: true, stockQuantity: true } });
@@ -131,6 +133,7 @@ async function main() {
         // No reset/truncate and no ambient IDs. Foreign-key failures stay failures.
         for (const id of [tenantId, emptyTenantId]) {
           await db.shift.deleteMany({ where: { tenantId: id } });
+          await db.productBatch.deleteMany({ where: { tenantId: id } });
           await db.product.deleteMany({ where: { tenantId: id } });
           await db.productCategory.deleteMany({ where: { tenantId: id } });
           await db.user.deleteMany({ where: { tenantId: id } });

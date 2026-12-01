@@ -6,6 +6,7 @@ import { tenantPersistence } from '../../lib/tenant-persistence';
 import { InventoryPostingService } from '../../lib/inventory-posting';
 import { ProductAnalyticsService } from '../analytics/product-analytics.service';
 import { CrmService } from '../crm/crm.service';
+import { findPosProducts } from './catalog-stock';
 import { CheckoutDto } from './pos.schema';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
@@ -153,8 +154,7 @@ export class CheckoutService {
   }
 
   static async getProducts(filters: { q?: string; categoryId?: string; inStockOnly?: string }) {
-    const tenant = tenantPersistence();
-    const where: Prisma.ProductWhereInput = tenant.where({
+    const where: Prisma.ProductWhereInput = {
       ...(filters.q
         ? {
             OR: [
@@ -165,14 +165,10 @@ export class CheckoutService {
         : {}),
       ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
       ...(filters.inStockOnly === 'true' ? { stockQuantity: { gt: 0 } } : {}),
-    });
+    };
 
-    return prisma.product.findMany({
-      where,
-      include: {
-        category: { select: { id: true, name: true } },
-      },
-      orderBy: { name: 'asc' },
+    return findPosProducts({
+      where, orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 100,
     });
   }

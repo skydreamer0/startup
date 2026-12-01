@@ -1,3 +1,4 @@
+import { draftStockLimit } from '../lib/product-stock';
 import { useState, useEffect } from 'react';
 import { CartItem as CartItemType, useCartStore } from '../store/cartStore';
 
@@ -27,7 +28,7 @@ export default function CartItem({ item }: Props) {
   function commitQuantity() {
     const val = parseInt(qtyInput, 10);
     if (isNaN(val) || val <= 0) { setQtyInput(String(cur.quantity)); return; }
-    const clamped = Math.min(val, cur.product.stockQuantity);
+    const clamped = Math.min(val, draftStockLimit(cur.product));
     updateQuantity(cur.product.id, clamped);
     setQtyInput(String(clamped));
   }
@@ -69,7 +70,7 @@ export default function CartItem({ item }: Props) {
           aria-label="商品數量"
           type="number"
           min={1}
-          max={cur.product.stockQuantity}
+          max={draftStockLimit(cur.product)}
           value={qtyInput}
           onChange={(e) => setQtyInput(e.target.value)}
           onBlur={commitQuantity}
@@ -79,7 +80,7 @@ export default function CartItem({ item }: Props) {
         <button
           type="button"
           aria-label="增加數量"
-          onClick={() => updateQuantity(cur.product.id, Math.min(cur.quantity + 1, cur.product.stockQuantity))}
+          onClick={() => updateQuantity(cur.product.id, Math.min(cur.quantity + 1, draftStockLimit(cur.product)))}
           style={{ width: 44, height: 44, minWidth: 44, minHeight: 44, flexShrink: 0, border: '1.5px solid var(--border)', borderRadius: 10, cursor: 'pointer', background: 'var(--bg-app)', fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
         >
           +

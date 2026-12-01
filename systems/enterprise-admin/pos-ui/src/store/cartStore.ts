@@ -1,3 +1,4 @@
+import { draftStockLimit } from '../lib/product-stock';
 import { create } from 'zustand';
 import { useCheckoutRecoveryStore } from './checkoutRecoveryStore';
 import type { PosCustomerLookup, PosProduct } from '@pharmasaas/types';
@@ -81,11 +82,15 @@ export const useCartStore = create<CartState>((set, get) => {
 
   addItem: (product) => mutate((state) => {
     const existing = state.items.find((item) => item.product.id === product.id);
+    if ((existing?.quantity ?? 0) + 1 > draftStockLimit(product, existing?.product)) return state;
     if (existing) {
       return {
         items: state.items.map((item) =>
           item.product.id === product.id
-            ? { ...item, quantity: Math.min(item.quantity + 1, product.stockQuantity) }
+            ? { ...item, quantity: item.quantity + 1, product: {
+                ...item.product, stockQuantity: product.stockQuantity,
+                eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? item.product.eligibleReleasedQuantity,
+              } }
             : item,
         ),
       };
@@ -98,9 +103,9 @@ export const useCartStore = create<CartState>((set, get) => {
     const state = get();
     const existing = state.items.find(item => item.product.id === product.id);
     const total = (existing?.quantity ?? 0) + quantity;
-    if (!Number.isSafeInteger(total) || total > product.stockQuantity) return false;
+    if (!Number.isSafeInteger(total) || total > draftStockLimit(product, existing?.product)) return false;
     set({ items: existing ? state.items.map(item => item.product.id === product.id
-      ? { ...item, product, quantity: total } : item)
+      ? { ...item, product: { ...product, eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? item.product.eligibleReleasedQuantity }, quantity: total } : item)
       : [...state.items, { product, quantity, discountRate: 0 }] });
     return true;
   },

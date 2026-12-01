@@ -1,3 +1,4 @@
+import { draftStockLimit } from '../lib/product-stock';
 import { PosProduct } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
 
@@ -6,11 +7,11 @@ interface Props {
 }
 
 function stockLabel(product: PosProduct): { label: string; color: string; bg: string } {
-  if (product.stockQuantity <= 0) return { label: '缺貨', color: '#DC2626', bg: '#FEF2F2' };
+  if (product.stockQuantity <= 0) return { label: `帳面 ${product.stockQuantity} 件`, color: '#DC2626', bg: '#FEF2F2' };
   if (product.safetyStock && product.stockQuantity <= product.safetyStock) {
-    return { label: `⚠ 低庫存 ${product.stockQuantity}`, color: '#D97706', bg: '#FEF3C7' };
+    return { label: `低庫存 · 帳面 ${product.stockQuantity} 件`, color: '#D97706', bg: '#FEF3C7' };
   }
-  return { label: `✓ ${product.stockQuantity} 件`, color: '#4A7C59', bg: '#ECFDF5' };
+  return { label: `帳面 ${product.stockQuantity} 件`, color: '#4A7C59', bg: '#ECFDF5' };
 }
 
 function productEmoji(product: PosProduct): string {
@@ -28,7 +29,7 @@ function productEmoji(product: PosProduct): string {
 
 export default function ProductCard({ product }: Props) {
   const addItem = useCartStore((state) => state.addItem);
-  const outOfStock = product.stockQuantity <= 0;
+  const outOfStock = draftStockLimit(product) <= 0;
   const { label, color, bg } = stockLabel(product);
   const emoji = productEmoji(product);
 
@@ -88,7 +89,10 @@ export default function ProductCard({ product }: Props) {
         {product.sku}
       </span>
 
-      {/* Price + stock */}
+      <span style={{ fontSize: 13, marginBottom: 6 }}>
+        {product.eligibleReleasedQuantity === undefined ? '合格批次量待查' : `可出庫候選 ${product.eligibleReleasedQuantity} 件`}
+      </span>
+      {/* Price + physical stock */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontWeight: 900, color: 'var(--accent)', fontSize: 22, letterSpacing: '-0.02em' }}>
           ${Number(product.retailPrice).toLocaleString()}

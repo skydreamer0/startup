@@ -93,7 +93,7 @@ afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear(
 describe('POS inventory refresh after confirmed mutations (synthetic API, real query cache)', () => {
   it('refetches confirmed checkout stock and invalidates every same-scope search/category cache only', async () => {
     const { client } = renderPage();
-    expect(await screen.findByText('✓ 3 件')).toBeInTheDocument();
+    expect(await screen.findByText('帳面 3 件')).toBeInTheDocument();
     const variants = [productKey(scope, 'vitamin'), productKey(scope, '', 'category-1'), productKey(scope, 'vitamin', 'category-1')];
     variants.forEach((key) => client.setQueryData(key, [product]));
     client.setQueryData(productKey(otherScope), [product]);
@@ -101,7 +101,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
 
     await checkout();
 
-    expect(await screen.findByText('✓ 2 件')).toBeInTheDocument();
+    expect(await screen.findByText('帳面 2 件')).toBeInTheDocument();
     expect(screen.getByText('已確認的收據')).toBeInTheDocument();
     variants.forEach((key) => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
     expect(client.getQueryState(productKey(otherScope))?.isInvalidated).toBe(false);
@@ -115,7 +115,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
   });
 
   it('removes a sold-out product using the server response, without estimating stock locally', async () => {
-    renderPage(); await screen.findByText('✓ 3 件');
+    renderPage(); await screen.findByText('帳面 3 件');
     vi.mocked(posApi.getProducts).mockResolvedValue(response([]));
     await checkout();
     expect(await screen.findByText('沒有符合條件的商品')).toBeInTheDocument();
@@ -128,7 +128,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     ['conflicting command', { response: { status: 409 } }, 'conflict'],
   ])('does not refresh or claim success after %s', async (_name, failure, status) => {
     vi.mocked(posApi.checkout).mockRejectedValue(failure);
-    const { client } = renderPage(); await screen.findByText('✓ 3 件');
+    const { client } = renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     await waitFor(() => expect(useCheckoutRecoveryStore.getState().pending?.status).toBe(status));
     expect(posApi.getProducts).toHaveBeenCalledTimes(1);
@@ -141,7 +141,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
 
   it.each(['query', 'replay'] as const)('refreshes stock only after the frozen command is confirmed by %s', async (mode) => {
     vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('Lost response'));
-    renderPage(); await screen.findByText('✓ 3 件');
+    renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     await waitFor(() => expect(useCheckoutRecoveryStore.getState().pending?.status).toBe('unknown'));
     const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
@@ -153,7 +153,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     } else {
       fireEvent.click(screen.getByRole('button', { name: '重送同一意圖' }));
     }
-    expect(await screen.findByText('✓ 1 件')).toBeInTheDocument();
+    expect(await screen.findByText('帳面 1 件')).toBeInTheDocument();
     expect(screen.getByText('已確認的收據')).toBeInTheDocument();
     expect(useCheckoutRecoveryStore.getState().pending).toBeNull();
     if (mode === 'replay') expect(vi.mocked(posApi.checkout).mock.calls[1][0]).toEqual(payload);
@@ -162,7 +162,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
 
   it.each(['UNKNOWN', 'mismatched hash', 'known conflict'] as const)('keeps %s lookup frozen without refreshing inventory', async (outcome) => {
     vi.mocked(posApi.checkout).mockRejectedValueOnce(outcome === 'known conflict' ? { response: { status: 409 } } : new Error('Lost response'));
-    renderPage(); await screen.findByText('✓ 3 件');
+    renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     await waitFor(() => expect(useCheckoutRecoveryStore.getState().pending?.status).toBe(outcome === 'known conflict' ? 'conflict' : 'unknown'));
     const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
@@ -180,12 +180,12 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
   it('refreshes a late confirmed sale without clearing a newer cart', async () => {
     const sale = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
     vi.mocked(posApi.checkout).mockReturnValue(sale.promise);
-    renderPage(); await screen.findByText('✓ 3 件');
+    renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     act(() => { useCartStore.setState({ items: [{ product, quantity: 2, discountRate: 0 }], orderDiscountNote: 'new draft' }); });
     vi.mocked(posApi.getProducts).mockResolvedValue(response([{ ...product, stockQuantity: 2 }]) as Awaited<ReturnType<typeof posApi.getProducts>>);
     await act(async () => { sale.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>); });
-    await screen.findByText('✓ 2 件');
+    await screen.findByText('帳面 2 件');
     expect(useCartStore.getState().items[0].quantity).toBe(2);
     expect(useCartStore.getState().orderDiscountNote).toBe('new draft');
     expect(useCheckoutRecoveryStore.getState().pending).toBeNull();
@@ -200,14 +200,14 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     expect(posApi.getProducts).not.toHaveBeenCalled();
     expect(screen.queryByText('Other tenant private product')).not.toBeInTheDocument();
     await act(async () => { context.resolve(response({ tenantId: 'tenant-1', userId: 'cashier-1' }) as Awaited<ReturnType<typeof posApi.getCheckoutContext>>); });
-    await screen.findByText('✓ 3 件');
+    await screen.findByText('帳面 3 件');
     expect(client.getQueryData(productKey())).toEqual([product]);
   });
 
   it('does not refresh or clear a replacement pending intent when an older command returns', async () => {
     const sale = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
     vi.mocked(posApi.checkout).mockReturnValue(sale.promise);
-    renderPage(); await screen.findByText('✓ 3 件');
+    renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     const original = useCheckoutRecoveryStore.getState().pending!;
     const replacement = { ...original, payload: { ...original.payload, commandId: 'replacement-command' } };
@@ -222,13 +222,13 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
   it('ignores an old tenant checkout success after reauthentication without refreshing the new tenant', async () => {
     const sale = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
     vi.mocked(posApi.checkout).mockReturnValue(sale.promise);
-    const oldPage = renderPage(); await screen.findByText('✓ 3 件');
+    const oldPage = renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     const oldIntent = localStorage.getItem(`pos-checkout-intent-v1:${scope}`);
     oldPage.unmount();
     vi.mocked(posApi.getCheckoutContext).mockResolvedValue(response({ tenantId: 'tenant-2', userId: 'cashier-2' }) as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
     vi.mocked(posApi.getProducts).mockResolvedValue(response([{ ...product, name: 'Tenant two product', stockQuantity: 8 }]) as Awaited<ReturnType<typeof posApi.getProducts>>);
-    renderPage(oldPage.client); await screen.findByText('✓ 8 件');
+    renderPage(oldPage.client); await screen.findByText('帳面 8 件');
     expect(screen.queryByText('Synthetic product')).not.toBeInTheDocument();
     const fetches = vi.mocked(posApi.getProducts).mock.calls.length;
     await act(async () => { sale.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>); });
@@ -241,7 +241,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
   it('refreshes successful refund stock and orders without adding inventory or touching a pending checkout', async () => {
     const refund = deferred<Awaited<ReturnType<typeof posApi.refundOrder>>>();
     vi.mocked(posApi.refundOrder).mockReturnValue(refund.promise);
-    const { client } = renderPage(); await screen.findByText('✓ 3 件');
+    const { client } = renderPage(); await screen.findByText('帳面 3 件');
     client.setQueryData(productKey(scope, 'vitamin', 'category-1'), [product]);
     client.setQueryData(productKey(otherScope), [product]);
     client.setQueryData(todayOrdersKey(otherScope), [order]);
@@ -253,7 +253,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     await act(async () => { refund.resolve(response({ ...order, status: 'refunded' }) as Awaited<ReturnType<typeof posApi.refundOrder>>); });
     expect(await screen.findByText('退款已登記，庫存不變')).toBeInTheDocument();
     await waitFor(() => expect(posApi.getProducts).toHaveBeenCalledTimes(2));
-    expect(within(screen.getByTestId('product-card-product-1')).getByText('✓ 3 件')).toBeInTheDocument();
+    expect(within(screen.getByTestId('product-card-product-1')).getByText('帳面 3 件')).toBeInTheDocument();
     expect(client.getQueryState(productKey(scope, 'vitamin', 'category-1'))?.isInvalidated).toBe(true);
     expect(client.getQueryState(todayOrdersKey(scope))?.isInvalidated).toBe(true);
     expect(client.getQueryState(productKey(otherScope))?.isInvalidated).toBe(false);
@@ -264,7 +264,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
 
   it.each([new Error('Lost response'), { response: { status: 400 } }, { response: { status: 409 } }])('does not refresh or claim a failed refund succeeded: %j', async (failure) => {
     vi.mocked(posApi.refundOrder).mockRejectedValue(failure);
-    const { client } = renderPage(); await screen.findByText('✓ 3 件');
+    const { client } = renderPage(); await screen.findByText('帳面 3 件');
     await openRefund();
     fireEvent.click(screen.getByRole('button', { name: '確認退款' }));
     expect(await screen.findByText('退款登記失敗，請稍後再試')).toBeInTheDocument();
@@ -279,12 +279,12 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
   it('marks only the old tenant refund cache stale without refetching through a new login', async () => {
     const refund = deferred<Awaited<ReturnType<typeof posApi.refundOrder>>>();
     vi.mocked(posApi.refundOrder).mockReturnValue(refund.promise);
-    const oldPage = renderPage(); await screen.findByText('✓ 3 件');
+    const oldPage = renderPage(); await screen.findByText('帳面 3 件');
     await openRefund(); fireEvent.click(screen.getByRole('button', { name: '確認退款' }));
     oldPage.unmount();
     vi.mocked(posApi.getCheckoutContext).mockResolvedValue(response({ tenantId: 'tenant-2', userId: 'cashier-2' }) as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
     vi.mocked(posApi.getProducts).mockResolvedValue(response([{ ...product, stockQuantity: 8 }]) as Awaited<ReturnType<typeof posApi.getProducts>>);
-    renderPage(oldPage.client); await screen.findByText('✓ 8 件');
+    renderPage(oldPage.client); await screen.findByText('帳面 8 件');
     const fetches = vi.mocked(posApi.getProducts).mock.calls.length;
     await act(async () => { refund.resolve(response({ ...order, status: 'refunded' }) as Awaited<ReturnType<typeof posApi.refundOrder>>); });
     expect(posApi.getProducts).toHaveBeenCalledTimes(fetches);
@@ -294,7 +294,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
   });
 
   it.each(['checkout', 'refund'] as const)('warns on stock refetch failure after confirmed %s without undoing success, and supports retry', async (action) => {
-    renderPage(); await screen.findByText('✓ 3 件');
+    renderPage(); await screen.findByText('帳面 3 件');
     vi.mocked(posApi.getProducts).mockRejectedValue(new Error('Stock fetch unavailable'));
     if (action === 'checkout') await checkout();
     else { await openRefund(); fireEvent.click(screen.getByRole('button', { name: '確認退款' })); }
@@ -306,7 +306,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     vi.mocked(posApi.getProducts).mockResolvedValue(response([{ ...product, stockQuantity: action === 'checkout' ? 2 : 3 }]) as Awaited<ReturnType<typeof posApi.getProducts>>);
     fireEvent.click(screen.getByRole('button', { name: '重新整理庫存' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(screen.getByText(action === 'checkout' ? '✓ 2 件' : '✓ 3 件')).toBeInTheDocument();
+    expect(screen.getByText(action === 'checkout' ? '帳面 2 件' : '帳面 3 件')).toBeInTheDocument();
   });
 });
 
@@ -537,7 +537,7 @@ describe('POS independent category navigation (synthetic API, real query cache)'
 describe('POS scanner page wiring (hook mocked; hook safety tested separately)', () => {
   it('blocks background scans while payment or order lookup is open and restores the flag after cancel', async () => {
     renderPage();
-    await screen.findByText('✓ 3 件');
+    await screen.findByText('帳面 3 件');
     const scannerOptions = () => vi.mocked(useBarcodeScanner).mock.calls[vi.mocked(useBarcodeScanner).mock.calls.length - 1]?.[6];
     expect(scannerOptions()?.blocked).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: '開始結帳' }));
@@ -551,7 +551,7 @@ describe('POS scanner page wiring (hook mocked; hook safety tested separately)',
 
   it('renders hook-owned lookup feedback and explicit candidate selection without page-level cart mutation', async () => {
     renderPage();
-    await screen.findByText('✓ 3 件');
+    await screen.findByText('帳面 3 件');
     const scan = vi.mocked(useBarcodeScanner).mock.calls[vi.mocked(useBarcodeScanner).mock.calls.length - 1]!;
     const select = vi.fn();
     const dismiss = vi.fn();
@@ -577,7 +577,7 @@ describe('POS scanner page wiring (hook mocked; hook safety tested separately)',
 
 describe('order/refund keyboard handoff (real dialogs; synthetic transport)', () => {
   it('returns cancellation focus to the surviving order toolbar with zero refund submissions', async () => {
-    renderPage(); await screen.findByText('✓ 3 件');
+    renderPage(); await screen.findByText('帳面 3 件');
     const opener = screen.getByRole('button', { name: '📋 訂單 (F7)' });
     fireEvent.click(opener);
     fireEvent.click(await screen.findByRole('button', { name: `展開訂單 ${order.orderNumber}` }));
@@ -591,7 +591,7 @@ describe('order/refund keyboard handoff (real dialogs; synthetic transport)', ()
   it('pending refund owns Escape/backdrop/F7 until its real parent handler settles once', async () => {
     const pending = deferred<Awaited<ReturnType<typeof posApi.refundOrder>>>();
     vi.mocked(posApi.refundOrder).mockReturnValue(pending.promise);
-    renderPage(); await screen.findByText('✓ 3 件'); await openRefund();
+    renderPage(); await screen.findByText('帳面 3 件'); await openRefund();
     fireEvent.change(screen.getByLabelText('退款原因（選填）'), { target: { value: '合成退款' } });
     fireEvent.click(screen.getByRole('button', { name: '確認退款' }));
     const dialog = screen.getByRole('dialog', { name: '登記退款' }); expect(dialog).toHaveAttribute('aria-busy','true');

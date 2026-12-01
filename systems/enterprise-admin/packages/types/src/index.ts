@@ -85,6 +85,8 @@ export interface PosProduct {
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
   retailPrice: number | string;
   stockQuantity: number;
+  /** Positive released lot units strictly beyond today in Taipei. Absent on older reads. */
+  eligibleReleasedQuantity?: number;
   safetyStock?: number;
   category?: { id: string; name: string };
 }
