@@ -12,5 +12,6 @@ ignoredBuiltDependencies:
 
 # Security compatibility is checked by the dependency regression suite.
 overrides:
-  minimatch: 11.0.1
+  minimatch: 11.0.8
+  'jsdom@26.1.0>ws': 8.23.0
   follow-redirects: 1.16.2
