@@ -7,6 +7,7 @@ import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecas
 import { Request, Response, NextFunction } from 'express';
 import { CheckoutService } from './checkout.service';
 import { CheckoutCommandService } from './checkout-command.service';
+import { parseCheckoutContextV1 } from './checkout-context.generated';
 import { ReceiptService } from './receipt.service';
 import { prisma } from '../../lib/prisma';
 import { signAccessToken } from '../../lib/jwt';
@@ -64,7 +65,7 @@ export class PosController {
 
   static async getCheckoutContext(req: Request, res: Response, next: NextFunction) {
     try {
-      res.json({ success: true, data: { tenantId: requireTenantId(), userId: req.user!.userId } });
+      res.json({ success: true, data: parseCheckoutContextV1({ tenantId: requireTenantId(), userId: req.user!.userId }) });
     } catch (err) { next(err); }
   }
 

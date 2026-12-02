@@ -1,19 +1,12 @@
+import { reconciliationResponse, type StockReconciliationPage } from '@pharmasaas/contracts/v1/stock-reconciliation';
 import api from './client';
 
-export interface StockReconciliationRow {
-    id: string; sku: string; name: string; stockUnitLabel: string | null;
-    stockQuantity: number; physicalBatchQuantity: number; difference: number; batchCount: number;
-    releasedQuantity: number; quarantineQuantity: number; blockedQuantity: number;
-    expiredQuantity: number; eligibleReleasedQuantity: number;
-    negativeBatchCount: number; untracedReceiptCount: number;
-    reservedQuantity: null; availableQuantity: null; historyComplete: null;
-}
-export interface StockReconciliationPage {
-    total: number; page: number; limit: number; observedAt: string; expiryCutoff: string;
-    data: StockReconciliationRow[];
-}
+export type { StockReconciliationPage, StockReconciliationRow } from '@pharmasaas/contracts/v1/stock-reconciliation';
+
 export async function getStockReconciliation(page: number, signal?: AbortSignal, differenceOnly = false): Promise<StockReconciliationPage> {
-    const response = await api.get<{ success: boolean; data: StockReconciliationPage }>(
+    const response = await api.get<unknown>(
         '/inventory/stock-reconciliation', { params: { page, differenceOnly: differenceOnly || undefined }, signal });
-    return response.data.data;
+    const parsed = reconciliationResponse.safeParse(response.data);
+    if (!parsed.success || parsed.data.data.page !== page) throw new Error('庫存核對回應格式或頁碼不符，請重試');
+    return parsed.data.data;
 }

@@ -4,12 +4,12 @@ import { requireTenantId } from '../../lib/tenant.context';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
 import { AppError } from '../../lib/errors';
 
+import { pageParameter, differenceParameter, reconciliationPageLimit } from './stock-reconciliation.generated';
+
 export function reconciliationPage(value: unknown): number {
-    if (value === undefined) return 1;
-    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) throw new AppError(400, 'Invalid reconciliation page');
-    const page = Number(value);
-    if (!Number.isSafeInteger(page) || page > 1_000_000) throw new AppError(400, 'Invalid reconciliation page');
-    return page;
+    const parsed = pageParameter.safeParse(value);
+    if (!parsed.success) throw new AppError(400, 'Invalid reconciliation page');
+    return Number(parsed.data);
 }
 
 function exactInteger(value: number): number {
@@ -43,16 +43,17 @@ async function differencePage(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, t
  */
 export class StockReconciliationService {
     static async list(rawPage: unknown, now = new Date(), rawDifferenceOnly?: unknown) {
-        if (rawDifferenceOnly !== undefined && rawDifferenceOnly !== 'true' && rawDifferenceOnly !== 'false') {
+        const filter = differenceParameter.safeParse(rawDifferenceOnly);
+        if (!filter.success) {
             throw new AppError(400, 'Invalid reconciliation differenceOnly');
         }
         const page = reconciliationPage(rawPage);
         const tenantId = requireTenantId();
-        const limit = 50;
+        const limit = reconciliationPageLimit;
         const cutoff = saleExpiryCutoff(now);
         return prisma.$transaction(async (tx) => {
             const offset = (page - 1) * limit;
-            const differences = rawDifferenceOnly === 'true' ? await differencePage(tx, tenantId, offset, limit) : undefined;
+            const differences = filter.data === 'true' ? await differencePage(tx, tenantId, offset, limit) : undefined;
             const total = differences?.total ?? await tx.product.count({ where: { tenantId } });
             const products = await tx.product.findMany({
                 where: differences ? { tenantId, id: { in: differences.ids } } : { tenantId },

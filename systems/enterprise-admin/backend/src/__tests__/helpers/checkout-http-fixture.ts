@@ -53,6 +53,31 @@ export async function seedRecoveryFixture(connection: string, scenario: string) 
 
 export type RecoveryFixture = Awaited<ReturnType<typeof seedRecoveryFixture>>;
 
+/** Add only isolated synthetic users; no real credentials or business writes. */
+export async function seedRecoveryScopePeers(connection: string, fixture: RecoveryFixture) {
+  const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
+  try {
+    return await db.$transaction(async tx => {
+      const permission = await tx.permission.findFirstOrThrow({ where: { action: 'manage', resource: 'pos' } });
+      const other = await tx.tenant.create({ data: { name: 'Synthetic recovery B', slug: 'synthetic-recovery-b', plan: 'pro' } });
+      const peers = [];
+      for (const [label, tenantId, granted] of [
+        ['coworker', fixture.tenantId, true], ['other-tenant', other.id, true], ['no-pos', fixture.tenantId, false],
+      ] as const) {
+        const role = granted ? await tx.role.create({ data: {
+          tenantId, name: 'synthetic-' + label, rolePermissions: { create: { permissionId: permission.id } },
+        } }) : null;
+        const user = await tx.user.create({ data: {
+          tenantId, email: label + '@http-recovery.test', fullName: label, employeeCode: 'SYN-' + label,
+          passwordHash: 'not-a-login-hash', ...(role ? { userRoles: { create: { roleId: role.id } } } : {}),
+        } });
+        peers.push({ label, tenantId, userId: user.id, employeeCode: user.employeeCode! });
+      }
+      return peers;
+    });
+  } finally { await db.$disconnect(); }
+}
+
 export async function recoverySnapshot(connection: string, fixture: RecoveryFixture) {
   const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   const tenantId = fixture.tenantId;

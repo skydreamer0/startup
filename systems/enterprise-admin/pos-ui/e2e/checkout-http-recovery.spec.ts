@@ -53,6 +53,31 @@ for (const recovery of ['query', 'retry'] as const) {
       const committed = await harness.snapshot();
       expect(committed.commands[0].result).toEqual(original!.data);
       await harness.restartApi();
+      // The v1 backend deliberately authorizes within the tenant + manage:pos.
+      // The browser’s narrower operator-owned frozen draft is a distinct policy.
+      if (harness.peers.length) {
+        const base = harness.apiOrigin + '/api/v1/admin/pos';
+        const lookup = base + '/checkout-commands/' + String(posts[0].commandId);
+        expect((await page.request.get(lookup)).status()).toBe(401);
+        for (const peer of harness.peers) {
+          const login = await page.request.post(base + '/staff-login', { data: { employeeCode: peer.employeeCode },
+            headers: { 'x-tenant-id': peer.tenantId } });
+          expect(login.status()).toBe(200);
+          const headers = { Authorization: 'Bearer ' + (await login.json()).data.accessToken };
+          const context = await page.request.get(base + '/checkout-context', { headers });
+          const receipt = await page.request.get(lookup, { headers });
+          if (peer.label === 'no-pos') {
+            expect(context.status()).toBe(403); expect(receipt.status()).toBe(403);
+          } else {
+            expect(context.status()).toBe(200);
+            expect((await context.json()).data).toEqual({ tenantId: peer.tenantId, userId: peer.userId });
+            expect(receipt.status()).toBe(200);
+            const data = (await receipt.json()).data;
+            if (peer.label === 'other-tenant') expect(data).toEqual({ commandId: posts[0].commandId, status: 'UNKNOWN' });
+            else { expect(data.status).toBe('SUCCEEDED'); expect(data.result).toEqual(original!.data); }
+          }
+        }
+      }
       const restarted = await harness.snapshot();
       expect(restarted).toEqual(committed);
       await page.reload();

@@ -62,23 +62,28 @@ export function verifyDelta(groups, actual, readCase) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [flag, subject, ...rest] = process.argv.slice(2);
+    const args = process.argv.slice(2);
+    const ar02 = args[0] === '--ar02';
+    if (ar02) args.shift();
+    const [flag, subject, ...rest] = args;
+    const base = ar02 ? '94d9f0aecd80d91fbd684d6dd8c275831be84d49' : productBase;
+    const ledger = ar02 ? plan.replace('ar01-product', 'ar02-product') : plan;
     if (rest.length || (flag !== undefined && (flag !== '--subject' || !/^[0-9a-f]{40}$/.test(subject)))) {
-      throw Error('Usage: node scripts/architecture/verify-product-delta.mjs [--subject FULL_COMMIT_SHA]');
+      throw Error('Usage: node scripts/architecture/verify-product-delta.mjs [--ar02] [--subject FULL_COMMIT_SHA]');
     }
     const ledgerHead = git('rev-parse', 'HEAD').trim();
     const head = git('rev-parse', '--verify', (subject ?? ledgerHead) + '^{commit}').trim();
-    git('merge-base', '--is-ancestor', productBase, head);
-    const changed = entries(git('diff', '--name-only', '--no-renames', '-z', productBase, head)).filter(isProductSource);
+    git('merge-base', '--is-ancestor', base, head);
+    const changed = entries(git('diff', '--name-only', '--no-renames', '-z', base, head)).filter(isProductSource);
     const files = new Map(entries(git('ls-tree', '-r', '-z', head)).map(row => {
       const separator = row.indexOf('\t');
       const [mode, , object] = row.slice(0, separator).split(' ');
       return [row.slice(separator + 1), mode + ':' + object];
     }));
     const actual = new Map(changed.map(file => [file, files.get(file) ?? null]));
-    const groups = JSON.parse(git('show', `${ledgerHead}:${plan}`));
+    const groups = JSON.parse(git('show', `${ledgerHead}:${ledger}`));
     const counts = verifyDelta(groups, actual, file => git('show', `${head}:${file}`));
-    console.log(JSON.stringify({ result: 'PASS', productBase, head, ledgerHead, ...counts, runtimeTests: 'NOT_RUN' }));
+    console.log(JSON.stringify({ result: 'PASS', productBase: base, head, ledgerHead, ...counts, runtimeTests: 'NOT_RUN' }));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

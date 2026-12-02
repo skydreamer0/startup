@@ -1,0 +1,40 @@
+{
+  "issues": [182, 185, 186],
+  "adoptionCategories": ["package dependency", "source copy", "adapted port", "specification reference"],
+  "entries": [
+    {
+      "repo": "vendurehq/vendure",
+      "commit": "bdec9209462ae1cc52692bce472bb1dd23d53d5e",
+      "file": "packages/core/src/connection/transactional-connection.ts",
+      "licenseFile": "LICENSE.md",
+      "license": "GPLv3 community or commercial",
+      "adoption": "specification reference",
+      "reason": "getRepository selects the active transaction manager from ctx. The local POS callback already accepts a transaction-bound Prisma client; only the fresh-attempt retry loop is shared. No Vendure repository fallback, framework source, or plugin exception is used.",
+      "product": "backend/src/modules/pos/checkout-command.service.ts",
+      "verification": "checkout-command-retry.test.ts"
+    },
+    {
+      "repo": "medusajs/medusa",
+      "commit": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "file": "packages/core/core-flows/src/reservation/steps/create-reservations.ts",
+      "licenseFile": "LICENSE; ENTERPRISE-LICENSE.md",
+      "license": "MIT for this core-flows file; separately designated enterprise packages excluded",
+      "adoption": "specification reference",
+      "reason": "The step deduplicates inventory-item lock keys, persists created IDs as a compensation token, and reacquires locks to release. Compensation would not make checkout stock/payment/order writes atomic. The reservation-only port comparison belongs to AR-11.",
+      "product": "backend/src/platform/commands/command-executor.ts",
+      "verification": "checkout-command-retry.test.ts"
+    },
+    {
+      "repo": "frappe/erpnext",
+      "commit": "9bab8ce692fe3e63094e61a65f9ea0fefd0c0095",
+      "file": "erpnext/stock/stock_ledger.py",
+      "licenseFile": "license.txt",
+      "license": "GPLv3",
+      "adoption": "specification reference",
+      "reason": "make_sl_entries groups postings under their voucher and cancellation references the original voucher. Preserve the local immutable command snapshot on a duplicate claim; avoid replaying stock posting. No Frappe valuation or cancellation implementation imported.",
+      "product": "backend/src/modules/pos/checkout-command.service.ts",
+      "verification": "checkout-command.integration.test.ts"
+    }
+  ],
+  "maintenance": "No external code, runtime dependency or notice added by these three comparisons. Re-evaluate licensing, diff and behavior when considering any import or a newer revision."
+}

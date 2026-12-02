@@ -17,6 +17,7 @@
   "description": "",
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
+    "@pharmasaas/contracts": "workspace:*",
     "@pharmasaas/types": "workspace:*",
     "@tanstack/react-query": "^5.108.2",
     "axios": "^1.21.1",
