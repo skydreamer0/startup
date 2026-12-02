@@ -5,6 +5,7 @@ import { useCheckoutRecoveryStore, type PendingCheckout } from '../store/checkou
 import type { PosToastMessage } from '../components/PosToast';
 import type { PaymentEntry } from '@pharmasaas/types';
 import { buildCheckoutPayload } from '../services/checkoutIntent';
+import { classifyCheckoutFailure } from '../../../packages/contracts/src/v2/command-error';
 import { checkoutScopeKeyV1 } from '../../../packages/contracts/src/v1/checkout-context';
 import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
 
@@ -111,7 +112,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     } catch (err: unknown) {
       if (!ownsIntent()) return;
       const response = (err as { response?: { status: number; data?: { error?: { message?: string } } } }).response;
-      useCheckoutRecoveryStore.getState().mark(response?.status === 409 ? 'conflict' : 'unknown');
+      useCheckoutRecoveryStore.getState().mark(classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');
       setRecoveryError(useCheckoutRecoveryStore.getState().pending?.status === 'conflict'
         ? CONFLICT_RECOVERY_MESSAGE
         : response?.data?.error?.message ?? '尚未確認結帳結果，請查詢或重送同一意圖');

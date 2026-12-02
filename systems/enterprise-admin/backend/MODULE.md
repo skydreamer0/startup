@@ -296,3 +296,10 @@ All setup prefixes retain ownership-scoped deletion; the original SKU cleanup
 still proves zero rows and owned DB absence. Native evidence remains required;
 local adapter and PGlite controls do not certify real PostgreSQL/Prisma/browser
 behavior. See `pos-ui/e2e/layout-native/README.md`.
+
+Checkout service errors and shared decimal components are specified in
+`../packages/contracts/src/v2/command.openapi.json`. Regenerate the image-local
+copies with `node scripts/architecture/generate-command-contract.mjs --write`.
+`src/platform/commands/command-executor.ts` owns the bounded transaction attempt
+loop; the POS adapter owns validation, authorization context, hashing, claim,
+snapshot and the Prisma error allowlist.

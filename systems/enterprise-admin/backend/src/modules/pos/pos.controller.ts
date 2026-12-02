@@ -4,6 +4,8 @@ import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts } from '../catalog/public';
 import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
+import { randomUUID } from 'node:crypto';
+import { describeCheckoutFailure } from '../../platform/commands/command-error.generated';
 import { Request, Response, NextFunction } from 'express';
 import { CheckoutService } from './checkout.service';
 import { CheckoutCommandService } from './checkout-command.service';
@@ -35,7 +37,10 @@ export class PosController {
     try {
       const order = await CheckoutService.checkout(req.body);
       res.status(201).json({ success: true, data: order });
-    } catch (err) { next(err); }
+    } catch (err) {
+      res.locals.commandError = describeCheckoutFailure(err instanceof AppError ? err.statusCode : 500, randomUUID());
+      next(err);
+    }
   }
 
   static async getCategories(_req: Request, res: Response, next: NextFunction) {

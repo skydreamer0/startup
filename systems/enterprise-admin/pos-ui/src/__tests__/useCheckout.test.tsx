@@ -23,6 +23,17 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe('Frozen POS checkout recovery (synthetic API)', () => {
+  it('retains unsupported stored versions byte-for-byte and blocks a new checkout', async () => {
+    const key = 'pos-checkout-intent-v1:tenant-1:cashier-1';
+    const saved = JSON.stringify({ status: 'unknown', payload: { commandId: 'original', payloadVersion: 9 }, draft: { items: [] } });
+    localStorage.setItem(key, saved);
+    const h = hook();
+    await waitFor(() => expect(h.result.current.recoveryError).toBeTruthy());
+    expect(h.result.current.contextReady).toBe(false);
+    await act(async () => { await h.result.current.handleCheckout(); });
+    expect(posApi.checkout).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).toBe(saved);
+  });
   it('persists before sending, guards double submit, retains unknown draft and queries the original order', async () => {
     let fail: (reason: Error) => void = () => {};
     vi.mocked(posApi.checkout).mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
+import { runCommandTransaction } from '../../platform/commands/command-executor';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { tenantPersistence } from '../../lib/tenant-persistence';
@@ -82,16 +82,7 @@ export class CheckoutCommandService {
       return result as JsonResult<T>;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
-    for (let number = 1; ; number++) {
-      try {
-        return await attempt();
-      } catch (error) {
-        // Await the rejected transaction (and its rollback) before reacquiring
-        // the same key/hash in a fresh transaction. At most three total attempts.
-        if (number >= 3 || !isConfirmedTransactionAbort(error)) throw error;
-        await delay(10 * number);
-      }
-    }
+    return runCommandTransaction(attempt, isConfirmedTransactionAbort);
   }
 
   static async getResult(commandId: string) {

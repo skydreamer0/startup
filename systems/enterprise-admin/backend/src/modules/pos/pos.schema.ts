@@ -7,6 +7,8 @@ const paymentEntrySchema = z.object({
 
 export const checkoutSchema = {
   body: z.object({
+    payloadVersion: z.literal(1).optional(),
+    schemaVersion: z.literal(1).optional(),
     commandId: z.string().uuid().transform((id) => id.toLowerCase()),
     cartItems: z.array(
       z.object({

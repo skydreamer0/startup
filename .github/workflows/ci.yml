@@ -53,6 +53,9 @@ jobs:
     - name: Check generated cashier identity contracts
       run: node scripts/architecture/generate-checkout-context.mjs --check
 
+    - name: Check shared command component generation
+      run: node scripts/architecture/generate-command-contract.mjs --check
+
     - name: Validate dependency lock boundaries
       run: node scripts/validate-dependency-locks.mjs
 

@@ -285,3 +285,22 @@ After unknown PUT response, GET the same ID. Identical payload confirms saved co
 清單的既有 `inStockOnly=true` 仍依帳面量篩選，因此全數隔離的正庫存商品可以被找到。
 櫃台可核對例如帳面 10 件、可出庫候選 0 件。掃碼或點選入車時，兩個已知數量取較小值。
 舊回應缺少新欄位時顯示合格批次量待查。候選量未扣保留，最後出庫仍在結帳交易內重驗。
+
+### Checkout command version compatibility
+
+The original POS checkout accepts its unversioned v1 payload and explicit integer
+`payloadVersion: 1` or `schemaVersion: 1`. Other values fail validation before
+posting. Version markers do not alter the frozen v1 hash. An unreadable or
+unsupported local intent keeps its original storage entry and holds submission.
+POST service errors keep the legacy code/message and add `error.command`,
+containing a server-generated requestId, outcome, category and retryability.
+Clients can consume the legacy HTTP status when a v1 server or earlier middleware
+returns no command metadata. Recover an uncertain outcome with the original key.
+
+[OpenAPI command components](../../packages/contracts/src/v2/command.openapi.json)
+define the additive error and future decimal wire types. Decimal strings are
+canonical, signed, and bounded to 64 characters for transport. Quantity additionally
+requires the caller's explicit unit/precision map. Operation-specific approval,
+rounding and limits belong to #185. These components do not advertise a v2
+posting URL. Run `node scripts/architecture/generate-command-contract.mjs --check`
+from repository root to check backend artifacts against shared consumers.

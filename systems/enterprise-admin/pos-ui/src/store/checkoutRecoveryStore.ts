@@ -57,7 +57,12 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     // Clear in-memory state before reading a different authenticated identity.
     set({ scope: null, pending: null });
     const raw = localStorage.getItem(storageKey(scope));
-    const saved = raw ? JSON.parse(raw) as PendingCheckout : null;
+    const saved = raw ? JSON.parse(raw) : null;
+    if (raw && (!saved || !['pending', 'unknown', 'conflict'].includes(saved.status)
+      || [saved.schemaVersion, saved.payloadVersion, saved.payload?.schemaVersion, saved.payload?.payloadVersion]
+        .some((version: unknown) => version !== undefined && version !== 1))) {
+      throw new Error('結帳意圖版本無法辨識，請保留紀錄並聯絡管理員');
+    }
     if (saved && (!saved.payload?.commandId || !Array.isArray(saved.draft?.items))) {
       throw new Error('結帳意圖紀錄無法讀取，請保留紀錄並聯絡管理員');
     }
