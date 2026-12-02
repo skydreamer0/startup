@@ -51,10 +51,12 @@ export function parseCommandErrorV2(raw: unknown): CommandErrorV2 {
 `;
 const metadata = await read('packages/contracts/src/common/command-metadata.ts');
 const artifacts = [
-  ['backend/src/platform/commands/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],
+  ['backend/src/platform/commands/command-metadata.generated.ts', "// Generated compatibility export.\nexport { parseUtcInstant, parseBusinessDate, parseRevision, parseCommandId } from '../../kernel/common/command-metadata.generated';\n"],
+  ['backend/src/kernel/common/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],
   ['packages/contracts/src/v2/command-error.ts', code],
   ['backend/src/platform/commands/command-error.generated.ts', code],
-  ['backend/src/platform/commands/exact-decimal.generated.ts', '// Generated from packages/contracts/src/common/exact-decimal.ts.\n' + exact],
+  ['backend/src/platform/commands/exact-decimal.generated.ts', "// Generated compatibility export.\nexport { type Quantity, parseExactDecimal, addExactDecimals, multiplyExactDecimals, decimalPlaces, scaledInteger, decimalFromInteger, parseQuantity } from '../../kernel/common/exact-decimal.generated';\n"],
+  ['backend/src/kernel/common/exact-decimal.generated.ts', '// Generated from packages/contracts/src/common/exact-decimal.ts.\n' + exact],
 ];
 for (const [path, expected] of artifacts) {
   if (mode === '--write') await writeFile(new URL(path, root), expected);

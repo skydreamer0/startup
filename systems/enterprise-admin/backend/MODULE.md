@@ -98,6 +98,16 @@ inconsistency is NOT an approved policy or fixed by this slice. See
 `../infrastructure/verification/split-payment-totals/README.md` for the bounded
 contract, isolated native API/DB runner and remaining financial gates.
 
+`src/kernel/money/amounts.ts` and `src/kernel/quantity/conversion.ts` provide
+isolated exact calculation, remainder allocation, refund bounds and conversion
+snapshots for #185. The caller supplies currency, units, conversion revisions
+and allocation policy/precision. Rates are fractions in [0,1]. Allocation
+rejects excess precision before distributing minor units and uses the supplied
+line order to break equal remainders. Unit price multiplication performs no
+rounding. The policy fixture is synthetic. Existing posting services continue
+using their established calculation path until the policy and transaction
+integration gates are met.
+
 ### Close shifts and confirm daily settlements
 
 `shifts.service.ts` and `daily-settlements.service.ts` preserve the first completed
