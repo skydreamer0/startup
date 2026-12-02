@@ -1,3 +1,9 @@
+import { getTodayPosOrders, getPosOrderById } from '../orders/public';
+import { getActivePosShift } from '../shifts/public';
+import { listPosStaff } from '../users/public';
+import { getPosCategories, listPosProducts } from '../catalog/public';
+import { createPosCustomer, lookupPosCustomer } from '../crm/public';
+import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
 import { Request, Response, NextFunction } from 'express';
 import { CheckoutService } from './checkout.service';
 import { CheckoutCommandService } from './checkout-command.service';
@@ -33,7 +39,7 @@ export class PosController {
 
   static async getCategories(_req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await CheckoutService.getCategories();
+      const data = await getPosCategories();
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
@@ -43,7 +49,7 @@ export class PosController {
       const query = (req as unknown as Record<string, unknown>).validatedQuery as {
         q?: string; categoryId?: string; inStockOnly?: string;
       } ?? {};
-      const data = await CheckoutService.getProducts(query);
+      const data = await listPosProducts(query);
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
@@ -64,7 +70,7 @@ export class PosController {
 
   static async getStaff(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await CheckoutService.getStaff();
+      const data = await listPosStaff();
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
@@ -72,14 +78,14 @@ export class PosController {
   static async lookupCustomer(req: Request, res: Response, next: NextFunction) {
     try {
       const query = (req as unknown as Record<string, unknown>).validatedQuery as { q: string };
-      const data = await CheckoutService.lookupCustomer(query.q);
+      const data = await lookupPosCustomer(query.q);
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
 
   static async createCustomer(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await CheckoutService.createCustomer(req.body as { phone: string; name?: string });
+      const data = await createPosCustomer(req.body as { phone: string; name?: string });
       res.status(201).json({ success: true, data });
     } catch (err) { next(err); }
   }
@@ -89,14 +95,14 @@ export class PosController {
       const customerId = Array.isArray(req.params.customerId)
         ? req.params.customerId[0]
         : req.params.customerId;
-      const data = await CheckoutService.getRecommendations(customerId);
+      const data = await getCustomerRecommendations(customerId);
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
 
   static async getHotRecommendations(_req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await CheckoutService.getHotRecommendations();
+      const data = await getHotRecommendations();
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
@@ -105,14 +111,14 @@ export class PosController {
     try {
       const rawLimit = Number(req.query.limit);
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
-      const data = await CheckoutService.getReorderForecast(limit);
+      const data = await getPosReorderForecast(limit);
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
 
   static async getActiveShift(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await CheckoutService.getActiveShift();
+      const data = await getActivePosShift();
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
@@ -130,7 +136,7 @@ export class PosController {
   static async getTodayOrders(req: Request, res: Response, next: NextFunction) {
     try {
       const shiftId = typeof req.query.shiftId === 'string' ? req.query.shiftId : undefined;
-      const data = await CheckoutService.getTodayOrders(shiftId);
+      const data = await getTodayPosOrders(shiftId);
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
@@ -138,7 +144,7 @@ export class PosController {
   static async getOrderById(req: Request, res: Response, next: NextFunction) {
     try {
       const orderId = Array.isArray(req.params.orderId) ? req.params.orderId[0] : req.params.orderId;
-      const data = await CheckoutService.getOrderById(orderId);
+      const data = await getPosOrderById(orderId);
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }

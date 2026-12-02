@@ -73,7 +73,7 @@ function fixture() {
     return { id: 'metadata-unit-user', email: 'fixture@example.invalid', status: 'active' };
   });
   boundary.handlers.set('product.findFirst', args => {
-    expect(args).toEqual({ where: { sku: product.sku, tenantId } });
+    expect(args).toEqual({ where: { sku: product.sku, tenantId }, select: { id: true } });
     return structuredClone(product);
   });
   boundary.handlers.set('product.update', args => {

@@ -22,6 +22,12 @@ count confirmation, location/disposition entries, cost layers, writer cutover an
 full 10/8/1/3/refund/return/day-end scenario remain open. The guard for [#175](https://github.com/skydreamer0/startup/pull/175)
 tracks archive compatibility independently of the inventory dependency chain.
 
+The POS membership endpoints now use CRM's public operations and the recommendation
+endpoints read through analytics. The scoped phone index resolves concurrent member
+registrations. Checkout continues to post the order, payment and batch movement in
+one transaction. The domain graph and compatibility callers are listed in
+[ADR-026](infrastructure/adr/adr_026_backend_domain_boundaries.md).
+
 The [single-store milestone record](https://github.com/skydreamer0/startup/issues/37#issuecomment-7316885806) tracks the merged PRs, the synthetic day and the remaining finance and physical-return steps.
 
 ### Architecture v2 execution entry (2026-11-07)

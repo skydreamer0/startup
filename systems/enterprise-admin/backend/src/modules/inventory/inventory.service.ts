@@ -80,6 +80,7 @@ export class InventoryService {
     static async createProduct(data: {
         sku: string;
         name: string;
+        description?: string | null;
         englishName?: string;
         strength?: string;
         dosageForm?: string;
@@ -100,6 +101,7 @@ export class InventoryService {
     static async updateProduct(id: string, data: {
         sku?: string;
         name?: string;
+        description?: string | null;
         englishName?: string | null;
         strength?: string | null;
         dosageForm?: string | null;

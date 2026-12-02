@@ -1,5 +1,10 @@
 # backend Module Context
 
+The POS membership, recommendation and reviewed-package readers use the
+[domain entry points](../infrastructure/adr/adr_026_backend_domain_boundaries.md).
+That decision also records the caller-owned posting transaction and the remaining
+cross-module imports.
+
 ## Purpose
 
 `backend` is the Express + Prisma API service for `enterprise-admin`. It owns authentication, tenant-aware domain APIs, persistence, and backend tests.
@@ -290,3 +295,5 @@ All setup prefixes retain ownership-scoped deletion; the original SKU cleanup
 still proves zero rows and owned DB absence. Native evidence remains required;
 local adapter and PGlite controls do not certify real PostgreSQL/Prisma/browser
 behavior. See `pos-ui/e2e/layout-native/README.md`.
+
+Product CSV and Excel imports share inventory’s `importProductMetadata` contract. The import accepts only catalog columns, creates products with zero stock and leaves existing quantities untouched. CSV skips known SKUs; Excel updates their metadata after preview verification.

@@ -102,6 +102,12 @@ jobs:
     - name: Install Dependencies
       run: npm ci
 
+    - name: Verify backend module boundaries and regression controls
+      working-directory: .
+      run: |
+        node scripts/architecture/check-boundaries.mjs
+        node --test scripts/architecture/check-boundaries.test.mjs
+
     - name: Dependency security audit
       run: npm audit --audit-level=low
 
