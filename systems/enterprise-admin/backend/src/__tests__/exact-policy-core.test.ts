@@ -61,3 +61,14 @@ it('reproduces a conversion from its original package and unit revisions after t
   expect(() => convertQuantity({ unit: 'box', amount: '0.1' }, pack)).toThrow();
   expect(() => convertQuantity({ unit: 'box', amount: '1' }, { ...pack, packageRevision: -1 })).toThrow();
 });
+
+it('uses the shared quantity precision contract for both conversion units', () => {
+  const quantity = { unit: 'box', amount: '0.1' };
+  const snapshot = { ...pack, fromPrecision: 63, toPrecision: 63 };
+  expect(convertQuantity(quantity, snapshot).converted).toEqual({ unit: 'piece', amount: '1.2' });
+  for (const field of ['fromPrecision', 'toPrecision'] as const) {
+    for (const invalid of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => convertQuantity(quantity, { ...snapshot, [field]: invalid })).toThrow();
+    }
+  }
+});

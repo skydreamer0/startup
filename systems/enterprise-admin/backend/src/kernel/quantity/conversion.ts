@@ -13,9 +13,6 @@ export function convertQuantity(quantity: Quantity, snapshot: ConversionSnapshot
     throw new Error('Missing package or unit identifier');
   }
   for (const value of [snapshot.packageRevision, snapshot.fromRevision, snapshot.toRevision]) parseRevision(value);
-  if (![snapshot.fromPrecision, snapshot.toPrecision].every(v => Number.isSafeInteger(v) && v >= 0 && v <= 62)) {
-    throw new Error('Invalid quantity precision');
-  }
   const factor = parseExactDecimal(snapshot.factor);
   if (factor === '0' || factor.startsWith('-')) throw new Error('Nonpositive conversion factor');
   if (snapshot.fromUnit === snapshot.toUnit && (factor !== '1' || snapshot.fromRevision !== snapshot.toRevision
