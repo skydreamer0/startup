@@ -30,6 +30,12 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     expect(() => checkoutRecoveryPathV2({ commandId, resultVersion: 2 })).toThrow();
     expect(() => checkoutRecoveryPathV2({ commandId: '../other', resultVersion: 1 })).toThrow();
   });
+  it('rejects a failed identity envelope even if it includes a previous cashier scope', async () => {
+    vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: false, data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as unknown as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+    const h = hook(); await waitFor(() => expect(h.result.current.recoveryError).toBeTruthy());
+    expect(h.result.current.contextReady).toBe(false);
+    expect(useCheckoutRecoveryStore.getState().scope).toBeNull();
+  });
   it.each(['', 'null', '{', '{}', JSON.stringify({ status: 'unknown', payload: { commandId: 'bad' }, draft: { items: [] } })])(
     'keeps damaged storage and prevents creating a replacement checkout: %j', async raw => {
       const key = 'pos-checkout-intent-v1:tenant-1:cashier-1';

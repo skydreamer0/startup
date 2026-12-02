@@ -24,7 +24,7 @@
       "systems/enterprise-admin/packages/contracts/src/v2/command-error.ts": "100644:3c89e52ef9a126ae8a2074d44572f27535bd9b11",
       "systems/enterprise-admin/packages/contracts/src/v2/command.openapi.json": "100644:806f72ed4bb3583467a2c8510365e2426839b4c0",
       "systems/enterprise-admin/pos-ui/playwright.http-recovery.config.ts": "100644:89c411f5a027607c3e5ebff43607f0fd75f91230",
-      "systems/enterprise-admin/pos-ui/src/hooks/useCheckout.ts": "100644:8b32376ec5d1dd689e08d177010874011cc4e12b",
+      "systems/enterprise-admin/pos-ui/src/hooks/useCheckout.ts": "100644:41e1a7254879e5fac811c545b828d1c1fc4247d5",
       "systems/enterprise-admin/pos-ui/src/store/checkoutRecoveryStore.ts": "100644:aeed69af0bef073db05441d6978436c33044861c",
       "systems/enterprise-admin/packages/contracts/src/v2/checkout-recovery.ts": "100644:ab90c3f317ce1b8980c2ee02d89d83740e6416d5",
       "systems/enterprise-admin/pos-ui/src/api/pos.ts": "100644:0d5d86a5dfacc8e0de2f574aae1772af857ad032"

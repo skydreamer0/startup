@@ -34,7 +34,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     mounted.current = true;
     posApi.getCheckoutContext().then(({ data }) => {
       if (!active) return;
-      const scope = checkoutScopeKeyV1(data.data);
+      const scope = checkoutScopeKeyV1(checkoutResponseDataV1(data));
       useCartStore.getState().bindCheckoutScope(scope);
       const restored = useCheckoutRecoveryStore.getState().hydrate(scope);
       if (restored) {
