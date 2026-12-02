@@ -69,10 +69,20 @@ test('actual ESLint consumers resolve patched Minimatch constructor and globstar
   for (const req of [backend, admin]) {
     const eslint = createRequire(req.resolve('eslint/package.json'));
     const minimatch = eslint('minimatch');
-    assert.equal(eslint('minimatch/package.json').version, '11.0.1');
+    assert.equal(eslint('minimatch/package.json').version, '11.0.8');
     assert.equal(new minimatch.Minimatch('**/*.{ts,tsx}').match('src/nested/example.tsx'), true);
     assert.equal(new minimatch.Minimatch('**/*.ts').match('src/example.js'), false);
   }
+});
+
+test('Admin jsdom resolves the patched WebSocket dependency', () => {
+  const jsdom = createRequire(admin.resolve('jsdom/package.json'));
+  assert.equal(jsdom('ws/package.json').version, '8.23.0');
+  const dom = new (admin('jsdom').JSDOM)('<main>synthetic</main>');
+  try {
+    assert.equal(typeof dom.window.WebSocket, 'function');
+    assert.equal(dom.window.document.querySelector('main').textContent, 'synthetic');
+  } finally { dom.window.close(); }
 });
 
 test('both Axios consumers resolve the reviewed follow-redirects entry point', async () => {
