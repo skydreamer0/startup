@@ -46,7 +46,7 @@ export function verifyDelta(groups, actual, readCase) {
         if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(title) || !source.includes('async function ' + title + '(')
           || !source.includes('await ' + title + '(')) throw Error(`Missing native driver case: ${file} / ${title}`);
       } else {
-        if (!/\.(test|spec)\.[tj]sx?$/.test(file)) throw Error(`Invalid named case: ${file}`);
+        if (!/\.(test|spec)\.(?:[cm]?js|[tj]sx?)$/.test(file)) throw Error(`Invalid named case: ${file}`);
         const titles = [...source.matchAll(/\b(?:it|test)\(\s*(['"`])([^\r\n]*?)\1\s*,/g)];
         if (!titles.some(match => match[2] === title)) throw Error(`Missing named case: ${file} / ${title}`);
       }

@@ -38,7 +38,6 @@
     "files": {
       "systems/enterprise-admin/admin-ui/src/pages/Inventory/SupplierListPage.tsx": "100644:7526949ff00398309e2c7bdb610674315443393d",
       "systems/enterprise-admin/backend/src/modules/inventory/inventory.schema.ts": "100644:142c0299c9bcdeb7fd98a9a35018c9dc9d4810ad",
-      "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts": "100644:95dbec69dd7ab9b3c2a2606eacef5545f6011292",
       "systems/enterprise-admin/packages/types/src/index.ts": "100644:5765d81431870698cd2e0f97fc05937d402727f3"
     },
     "tests": [
@@ -126,7 +125,6 @@
       "systems/enterprise-admin/backend/src/modules/catalog/pos-catalog.ts": "100644:98fe236f079eaa741b08bf36cee93a341689182e",
       "systems/enterprise-admin/backend/src/modules/catalog/public.ts": "100644:c720869f940e2b522ff3394af7b7bb50fe11876f",
       "systems/enterprise-admin/backend/src/modules/inventory/product-packages.schema.ts": "100644:238f338aa548ae3d14e90425efa78d103fc3f6b5",
-      "systems/enterprise-admin/backend/src/modules/inventory/public.ts": "100644:272a533630d0cd1523e18ff41f7b8540bfa82dac",
       "systems/enterprise-admin/backend/src/modules/pos/pos.routes.ts": "100644:46c2a6cc0324642896413de0f3c3782c99755b08",
       "systems/enterprise-admin/backend/src/modules/pos/product-identifier.schema.ts": "100644:ef6d27bbaff0649d4cc6723648ead0428a63f0aa",
       "systems/enterprise-admin/backend/src/modules/pos/product-lookup.service.ts": "100644:d865704a8b293717b447a0e415e8e08e5121347f"
@@ -242,6 +240,53 @@
         "systems/enterprise-admin/pos-ui/e2e/sku-acceptance/sku.spec.ts",
         "two cashier tabs reopen and clear only their own customer displays",
         "systems/enterprise-admin/pos-ui/e2e/sku-acceptance/cases.mjs"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "inventory metadata imports",
+    "effect": "Both CSV and Excel delegate to the inventory owner. The import contract limits fields, skips existing CSV SKUs and preserves quantities and postings on workbook updates.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/excel/excel.service.ts": "100644:0c60f86438ddb4ea0cb6d9165ef7732118a6934f",
+      "systems/enterprise-admin/backend/src/modules/inventory/csv.controller.ts": "100644:08dbd8f93351b567332e41e9314251c998adba51",
+      "systems/enterprise-admin/backend/src/modules/inventory/import-product-metadata.ts": "100644:41562346c6a635c8857d63d18bc3478f4c3c0db9",
+      "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts": "100644:3f607e9800ffa9b01143b2dc84774e8d6de601a6",
+      "systems/enterprise-admin/backend/src/modules/inventory/public.ts": "100644:8388f48823ab21010257034546f9c8062385bcf5"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/inventory-metadata-invariance.test.ts",
+        "skips an existing CSV SKU, ignoring changed stock, cost and extra batch columns"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/excel-import.integration.test.ts",
+        "does not overwrite a real sale committed after preview or alter its lot/movement/allocation"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/excel-import.integration.test.ts",
+        "creates new product metadata at zero stock instead of inventing an opening lot"
+      ]
+    ]
+  },
+  {
+    "issue": 253,
+    "owner": "dependency maintenance",
+    "effect": "Master updates the backend and SPA dependency constraints and resolved artifacts. Existing compatibility tests cover glob consumers, workbook IO and the jsdom WebSocket consumer.",
+    "files": {
+      "systems/enterprise-admin/backend/package.json": "100644:360fe2abb67bd9eac3eff3c031d7eaebf8170d0e",
+      "systems/enterprise-admin/backend/package-lock.json": "100644:ce97f1ce7036109f63a4629bedb770fe0b0ac21d",
+      "systems/enterprise-admin/pnpm-workspace.yaml": "100644:b33e6feb93b13c6eb7bc14b623ff878ac8ada718",
+      "systems/enterprise-admin/pnpm-lock.yaml": "100644:92306ba842b97e8b8f88e49f16b15f9c0136703a"
+    },
+    "tests": [
+      [
+        "scripts/dependency-security-compat.test.cjs",
+        "legacy glob consumer preserves recursive, brace, dot and ignore matching"
+      ],
+      [
+        "scripts/dependency-security-compat.test.cjs",
+        "ExcelJS streaming ZIP writer and reader retain multilingual cell values"
       ]
     ]
   }

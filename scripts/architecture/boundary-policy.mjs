@@ -2,6 +2,7 @@
 export const publicDependencies = {
   pos: ['analytics', 'catalog', 'crm', 'inventory', 'orders', 'shifts', 'users'],
   inventory: ['catalog'],
+  excel: ['inventory'],
 };
 
 // Remove an entry in the same change that removes its final import. New cross-module
@@ -24,10 +25,8 @@ export const inventoryWriters = {
   'lib/inventory-posting.ts': { 'product.updateMany': 1, 'productBatch.create': 1,
     'productBatch.updateMany': 1, 'inventoryTransaction.create': 2, 'saleBatchAllocation.createMany': 1 },
   'lib/sale-stock.ts': { 'product.updateMany': 1 },
-  'modules/inventory/csv.controller.ts': { 'product.create': 1 },
   'modules/inventory/inventory.service.ts': { 'product.create': 1, 'product.update': 1 },
   'modules/inventory/product-packages.service.ts': { 'product.updateMany': 1 },
   'modules/product-batches/batch-audit.service.ts': { 'productBatch.updateMany': 1, 'productBatchChange.create': 1 },
   'modules/product-batches/product-batches.service.ts': { 'productBatch.delete': 1, 'productBatchChange.create': 1 },
-  'modules/excel/excel.service.ts': { 'product.create': 1, 'product.update': 1 },
 };

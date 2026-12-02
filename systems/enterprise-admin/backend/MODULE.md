@@ -295,3 +295,5 @@ All setup prefixes retain ownership-scoped deletion; the original SKU cleanup
 still proves zero rows and owned DB absence. Native evidence remains required;
 local adapter and PGlite controls do not certify real PostgreSQL/Prisma/browser
 behavior. See `pos-ui/e2e/layout-native/README.md`.
+
+Product CSV and Excel imports share inventory’s `importProductMetadata` contract. The import accepts only catalog columns, creates products with zero stock and leaves existing quantities untouched. CSV skips known SKUs; Excel updates their metadata after preview verification.
