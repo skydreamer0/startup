@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
-import { saleExpiryCutoff } from '../../lib/batch-expiry';
+import { eligibleSaleBatch } from '../../lib/batch-expiry';
 import { AppError } from '../../lib/errors';
 
 import { pageParameter, differenceParameter, reconciliationPageLimit } from './stock-reconciliation.generated';
@@ -50,7 +50,8 @@ export class StockReconciliationService {
         const page = reconciliationPage(rawPage);
         const tenantId = requireTenantId();
         const limit = reconciliationPageLimit;
-        const cutoff = saleExpiryCutoff(now);
+        const saleEligibility = eligibleSaleBatch(now);
+        const cutoff = saleEligibility.expiryDate.gte;
         return prisma.$transaction(async (tx) => {
             const offset = (page - 1) * limit;
             const differences = filter.data === 'true' ? await differencePage(tx, tenantId, offset, limit) : undefined;
@@ -67,7 +68,7 @@ export class StockReconciliationService {
                 _sum: { quantity: true }, _count: { _all: true },
             });
             const eligible = await tx.productBatch.groupBy({
-                by: ['productId'], where: { ...where, status: 'RELEASED', quantity: { gt: 0 }, expiryDate: { gte: cutoff } },
+                by: ['productId'], where: { ...where, ...saleEligibility },
                 _sum: { quantity: true },
             });
             const expired = await tx.productBatch.groupBy({
