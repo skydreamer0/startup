@@ -1,6 +1,15 @@
 {
-  "issues": [182, 185, 186],
-  "adoptionCategories": ["package dependency", "source copy", "adapted port", "specification reference"],
+  "issues": [
+    182,
+    185,
+    186
+  ],
+  "adoptionCategories": [
+    "package dependency",
+    "source copy",
+    "adapted port",
+    "specification reference"
+  ],
   "entries": [
     {
       "repo": "vendurehq/vendure",
@@ -34,7 +43,29 @@
       "reason": "make_sl_entries groups postings under their voucher and cancellation references the original voucher. Preserve the local immutable command snapshot on a duplicate claim; avoid replaying stock posting. No Frappe valuation or cancellation implementation imported.",
       "product": "backend/src/modules/pos/checkout-command.service.ts",
       "verification": "checkout-command.integration.test.ts"
+    },
+    {
+      "repo": "medusajs/medusa",
+      "commit": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "file": "packages/core/utils/src/totals/big-number.ts",
+      "licenseFile": "LICENSE; ENTERPRISE-LICENSE.md",
+      "license": "MIT for this core utility; designated Enterprise materials excluded",
+      "adoption": "specification reference",
+      "reason": "The utility retains a raw value alongside a numeric projection and accepts a precision option. Preserve the exact wire representation throughout local price multiplication, residual allocation and refund bounds. Use the existing canonical decimal parser and BigInt coefficients. No numeric projection, implicit precision or external implementation is imported.",
+      "product": "backend/src/kernel/money/amounts.ts",
+      "verification": "exact-policy-core.test.ts"
+    },
+    {
+      "repo": "frappe/erpnext",
+      "commit": "9bab8ce692fe3e63094e61a65f9ea0fefd0c0095",
+      "file": "erpnext/stock/doctype/purchase_receipt/purchase_receipt.py",
+      "licenseFile": "license.txt",
+      "license": "GPLv3",
+      "adoption": "specification reference",
+      "reason": "Purchase receipt completion tracks received quantity times its row conversion factor against stock quantity and validates integer stock UOM. The local conversion uses an explicit source package revision, source and target unit revisions, decimal factor and precision. Results can be reproduced from the returned snapshot without catalog lookup. No Frappe controller code is imported.",
+      "product": "backend/src/kernel/quantity/conversion.ts",
+      "verification": "exact-policy-core.test.ts"
     }
   ],
-  "maintenance": "No external code, runtime dependency or notice added by these three comparisons. Re-evaluate licensing, diff and behavior when considering any import or a newer revision."
+  "maintenance": "No external code, runtime dependency or notice added by these comparisons. Re-evaluate licensing, diff and behavior when considering any import or a newer revision."
 }
