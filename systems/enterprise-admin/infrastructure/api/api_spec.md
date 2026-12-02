@@ -304,3 +304,11 @@ requires the caller's explicit unit/precision map. Operation-specific approval,
 rounding and limits belong to #185. These components do not advertise a v2
 posting URL. Run `node scripts/architecture/generate-command-contract.mjs --check`
 from repository root to check backend artifacts against shared consumers.
+
+The v1 inventory reconciliation operation is defined in `packages/contracts/src/v1/stock-reconciliation.ts`.
+Admin validates each response and its requested page. The backend projects the same public row fields before sending them.
+Pages are ordered by product name and ID inside one repeatable-read snapshot. The observation time applies to that request.
+Run `node scripts/architecture/generate-stock-reconciliation.mjs --write` from the repository root after a contract change.
+
+For #182 this route directly uses Zod 4.6.7 (MIT), already used in the backend, for runtime validation and its JSON Schema export.
+The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://github.com/colinhacks/zod/blob/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src/v4/classic/schemas.ts).

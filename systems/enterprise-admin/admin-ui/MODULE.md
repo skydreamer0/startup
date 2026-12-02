@@ -45,7 +45,7 @@ readback compare titles using the server's whitespace normalization.
 ### Open daily work from the Admin dashboard
 
 `src/pages/DashboardPage.tsx` links product readers to their private receiving list
-and to reconciliation with the server-side quantity difference filter enabled.
+and to reconciliation with the server-side quantity difference filter enabled. The Admin client and backend validate reconciliation pages with the shared v1 Zod contract in `packages/contracts/src/v1/stock-reconciliation.ts`.
 The existing list API counts all owned drafts. It does not classify incomplete
 review for the dashboard. Reporting queries are separate from these links and
 are scoped to the signed-in profile, auth generation and backend capabilities.
