@@ -19,7 +19,7 @@
 
 ## 上游來源決定
 
-四種採用方式為套件依賴、原碼拷入、改編移植、僅參考規格。本切片五筆均為僅參考規格，產品實作由本案撰寫；新增依賴與第三方原碼各零。下列固定連結包含 repo、SHA 及實際讀過的路徑。
+採用分類為 1 既有套件、2 合法移植、3 參考後重新實作、4 比較後不採用。下表初步觀察的 ERPNext／Odoo／Medusa 對應 3，OpenBoxes baseline 與 Open mSupply inbound 工作流對應 4。收貨／退回領域由本案撰寫；本切片 1、2 各零。下列固定連結包含 repo、SHA 及實際讀過的路徑。
 
 | 來源及授權 | 觀察與採用理由 | 產品位置 |
 |---|---|---|
@@ -28,6 +28,16 @@
 | [OpenBoxes ProductInventoryTransactionService](https://github.com/openboxes/openboxes/blob/565c6786e50114dba1dbb25912b661469147707f/grails-app/services/org/pih/warehouse/inventory/ProductInventoryTransactionService.groovy)，EPL-1.0 | baseline 保存來源、facility 與當時可用項目。藥局的 legacy 差異需保留；opening snapshot 要可證明。 | #187 opening／reconcile，尚待 migration |
 | [Open mSupply inbound validation](https://github.com/msupply-foundation/open-msupply/blob/e9e03362164360f3d53cd2b3f5cafdb1e9badb70/server/service/src/invoice/inbound_shipment/update/validate.rs)，MSUPPLY OPEN SOURCE LICENSE v2，限制受益群體 | 會核對單據、store、可編輯性與狀態轉移。本案將來源 revision 核對與數量拆分放在領域預覽。 | #189 receipt preview；正式核准仍須交易重驗 |
 | [Medusa InventoryLevel](https://github.com/medusajs/medusa/blob/d33ce49461c1a90c2d5a8eb18fa330d1a43cd579/packages/modules/inventory/src/models/inventory-level.ts)，社群 MIT，另有 Enterprise 排除範圍 | 分存 stocked／reserved／incoming、另列 computed available。待到貨不算實物，保留已包含在實物。 | #187 availableStockUnits；#191 reservation 另案 |
+
+### 指定版本與下游位置
+
+| 採用分類與實際原始碼 | 查核與產品位置 |
+|---|---|
+| 3 參考後重新實作 · [ERPNext Purchase Receipt](https://github.com/frappe/erpnext/blob/9bab8ce692fe3e63094e61a65f9ea0fefd0c0095/erpnext/stock/doctype/purchase_receipt/purchase_receipt.py)，GPLv3 | 原單行與收貨連結，累計實收會使用 conversion_factor。previewReceipt 分開保存 delivery／line／revision／cost layer，未到貨沒有 entry；正式累計與換算屬 #185/#189。 |
+| 4 比較後不採用 · [ERPNext stock ledger](https://github.com/frappe/erpnext/blob/9bab8ce692fe3e63094e61a65f9ea0fefd0c0095/erpnext/stock/stock_ledger.py)，GPLv3 | make_sl_entries 處理取消時會呼叫 set_as_cancel 標記舊憑證流水。本案 #187/#190 規格以具來源的反向 entry 更正，沒有採用改寫舊行的機制。正式沖銷仍待實作。 |
+| 3 參考後重新實作 · [Odoo Community return picking](https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/stock/wizard/stock_picking_return.py)，LGPLv3 | 退回 move 設 origin_returned_move_id 並交換出入位置。previewPhysicalReturn 保存 saleId／allocationId，並將實際辨識 lot 與出貨批號獨立核對。 |
+| 4 比較後不採用 · [Odoo Community product_expiry quant](https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/product_expiry/models/stock_quant.py)，LGPLv3 | upstream FEFO 以 removal_date、in_date、id 排序。現有 InventoryPostingService 已採本店效期、入庫時間與 id；preview 透過相同效期 cutoff 算資格。未改成本店需要額外管理 removal_date 的策略。 |
+| 3 參考後重新實作 · [Open mSupply stock_effect](https://github.com/msupply-foundation/open-msupply/blob/e9e03362164360f3d53cd2b3f5cafdb1e9badb70/server/service/src/invoice/stock_effect.rs)，受限 MSUPPLY OPEN SOURCE LICENSE v2 | stock_effects 依單據類型和前後狀態決定增、減、沖銷或無效果。previewPhysicalReturn 與 previewInspectedRelease 分別表達實物回庫與處置轉換；退款無庫存 entry。未拷貝 match 表。 |
 
 ## 證據與缺口
 
