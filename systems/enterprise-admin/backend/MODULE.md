@@ -303,3 +303,4 @@ copies with `node scripts/architecture/generate-command-contract.mjs --write`.
 `src/platform/commands/command-executor.ts` owns the bounded transaction attempt
 loop; the POS adapter owns validation, authorization context, hashing, claim,
 snapshot and the Prisma error allowlist.
+Product CSV and Excel imports share inventory’s `importProductMetadata` contract. The import accepts only catalog columns, creates products with zero stock and leaves existing quantities untouched. CSV skips known SKUs; Excel updates their metadata after preview verification.

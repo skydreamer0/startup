@@ -198,6 +198,8 @@ describe('ExcelService.importProducts', () => {
         expect(summary.created).toBe(1);
         expect(summary.updated).toBe(1);
         expect(summary.errors).toEqual([]);
+        expect(mockProductCreate.mock.calls[0][0].data).toMatchObject({ tenantId: 'test-tenant-id', stockQuantity: 0, description: 'blue' });
+        expect(mockProductUpdate.mock.calls[0][0].data).not.toHaveProperty('stockQuantity');
         expect(mockProductCreate).toHaveBeenCalledTimes(1);
         expect(mockProductUpdate).toHaveBeenCalledTimes(1);
         expect(mockProductCreate).toHaveBeenCalledWith(

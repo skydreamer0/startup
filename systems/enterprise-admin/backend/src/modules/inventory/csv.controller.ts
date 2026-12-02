@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { CsvService } from './csv.service';
-import { prisma } from '../../lib/prisma';
+import { importProductMetadata } from './import-product-metadata';
 import { requireTenantId } from '../../lib/tenant.context';
 
 export class CsvController {
@@ -34,22 +34,14 @@ export class CsvController {
         });
       }
 
-      const tenantId = requireTenantId();
+      requireTenantId();
       let created = 0;
       let skipped = 0;
 
       for (const row of valid) {
-        const existing = await prisma.product.findFirst({
-          where: { sku: row.sku, tenantId },
-        });
-        if (existing) {
-          skipped++;
-          continue;
-        }
-        await prisma.product.create({
-          data: { ...row, tenantId, stockQuantity: 0 },
-        });
-        created++;
+        const result = await importProductMetadata(row, 'skip');
+        if (result === 'created') created++;
+        else skipped++;
       }
 
       return res.json({ success: true, data: { created, skipped, errors: [], warnings: ['CSV 僅匯入商品資料，不匯入庫存數量；新商品從零庫存開始，請另行登記批次進貨。'] } });

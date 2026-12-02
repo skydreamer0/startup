@@ -1,3 +1,4 @@
+import { importProductMetadata } from '../inventory/public';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
@@ -436,7 +437,7 @@ export class ExcelService {
     }
 
     static async importProducts(buffer: Buffer, previewToken: string): Promise<ImportSummary> {
-        const tenantId = requireTenantId();
+        requireTenantId();
         const preview = verifyProductImportPreview(previewToken);
         if (preview.fileHash !== createHash('sha256').update(buffer).digest('hex')) {
             throw new AppError(409, '匯入檔案已變更，請重新預覽');
@@ -457,36 +458,9 @@ export class ExcelService {
             }
             const data = r.parsed;
             try {
-                const existing = await prisma.product.findFirst({
-                    where: { sku: data.sku },
-                    select: { id: true },
-                });
-                if (existing) {
-                    await prisma.product.update({
-                        where: { id: existing.id },
-                        data: {
-                            name: data.name,
-                            description: data.description ?? null,
-                            costPrice: data.costPrice,
-                            retailPrice: data.retailPrice,
-                            safetyStock: data.safetyStock,
-                        },
-                    });
-                    updated++;
-                } else {
-                    const createData = {
-                        tenantId,
-                        sku: data.sku,
-                        name: data.name,
-                        description: data.description ?? null,
-                        costPrice: data.costPrice,
-                        retailPrice: data.retailPrice,
-                        stockQuantity: 0,
-                        safetyStock: data.safetyStock,
-                    };
-                    await prisma.product.create({ data: createData });
-                    created++;
-                }
+                const result = await importProductMetadata({ ...data, description: data.description ?? null }, 'update');
+                if (result === 'created') created++;
+                else updated++;
             } catch (err) {
                 const message = err instanceof Error ? err.message : 'Unknown DB error';
                 errors.push({ row: r.rowNumber, message });

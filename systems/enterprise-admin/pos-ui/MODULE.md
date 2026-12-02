@@ -2,7 +2,10 @@
 
 The product grid shows physical units and the eligible released lot total from the
 same catalogue read. The existing exact SKU lookup supplies the same figures for
-scans. Older responses and package/recommendation DTOs can omit the latter.
+scans. The recommendation shortcut resolves its exact SKU and product ID before
+adding a unit, including recommendations outside the current catalogue filter.
+Without an eligible quantity it directs the cashier to the catalogue. Closing
+the lookup or changing the session, shift, customer, operator or draft discards its response.
 A held draft is a snapshot. Checkout still rechecks stock in its own transaction.
 
 ## Customer display

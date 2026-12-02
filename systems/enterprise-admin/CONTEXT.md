@@ -71,6 +71,9 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
 For the architecture upgrade, start with [AR-00's versioned execution baseline](infrastructure/plans/architecture-v2/README.md)
 after this context. It maps the current writers, original requirements and AR-00–23
 DAG, and provides read-only plan/evidence checks under `scripts/architecture/`.
+Mainline readiness uses the pinned local `origin/master` ledger; candidate PASS
+alone never releases downstream work. See the baseline for AR-03 schema ownership
+and AR-05 pure preparation boundaries.
 It does not replace #37, authorize an action or mark policy/device/store gates passed.
 
 
