@@ -3,13 +3,14 @@ import type { PosRecommendation } from '../api/pos';
 interface Props {
   recommendations: PosRecommendation[];
   onAdd: (productId: string) => void;
+  checking?: boolean;
 }
 
 function formatPrice(price: number) {
   return `$${price.toLocaleString('en-US')}`;
 }
 
-export default function RecommendationChips({ recommendations, onAdd }: Props) {
+export default function RecommendationChips({ recommendations, onAdd, checking }: Props) {
   if (recommendations.length === 0) return null;
 
   return (
@@ -27,6 +28,7 @@ export default function RecommendationChips({ recommendations, onAdd }: Props) {
         <button
           key={recommendation.productId}
           type="button"
+          disabled={checking}
           aria-label={`Add ${recommendation.name}`}
           onClick={() => onAdd(recommendation.productId)}
           style={{

@@ -1,0 +1,5 @@
+# Ubuntu's published binary SHA256 for each supported ubuntu-latest image.
+# https://packages.ubuntu.com/noble/all/fonts-noto-cjk/download
+# https://packages.ubuntu.com/resolute/all/fonts-noto-cjk/download
+noble fonts-noto-cjk_20230817+repack1-3_all.deb 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
+resolute fonts-noto-cjk_20240730+repack1-1build1_all.deb be378a571b8f49b4b9146f7d13b31990950d35ee3e0bf1999f554c3ed5670dc0

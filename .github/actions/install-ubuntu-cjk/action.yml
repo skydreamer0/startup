@@ -1,0 +1,30 @@
+name: Install verified Ubuntu CJK fonts
+description: Cache the official fonts-noto-cjk package used by the native Chrome jobs.
+runs:
+  using: composite
+  steps:
+    - name: Select the runner's Ubuntu package
+      id: package
+      shell: bash
+      run: |
+        source /etc/os-release
+        test "$ID" = ubuntu
+        awk -v release="$VERSION_CODENAME" '
+          $1 == release { print "filename=" $2; print "sha256=" $3; found++ }
+          END { if (found != 1) { print "Missing or duplicate CJK font pin for " release > "/dev/stderr"; exit 1 } }
+        ' "$GITHUB_ACTION_PATH/packages.lock" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the pinned font package
+      uses: actions/cache@v6
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+      with:
+        path: ${{ runner.temp }}/ubuntu-cjk/${{ steps.package.outputs.filename }}
+        key: ubuntu-cjk-deb-v1-${{ steps.package.outputs.sha256 }}
+
+    - name: Verify package bytes, install and check Traditional Chinese coverage
+      shell: bash
+      env:
+        PACKAGE_FILENAME: ${{ steps.package.outputs.filename }}
+        PACKAGE_SHA256: ${{ steps.package.outputs.sha256 }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
