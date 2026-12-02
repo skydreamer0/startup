@@ -8,6 +8,7 @@ const product = (sku: string, id = sku, stockQuantity = 10) => ({
 });
 type Product = ReturnType<typeof product>;
 type Result = Product[] | number;
+const frozenCommandId = 'c5bf44e9-6a08-41c1-987e-764790af076f';
 const cart = (page: Page) => page.locator('.pos-cart-panel');
 const input = (page: Page) => page.getByTestId('product-search-input');
 const selection = (page: Page) => page.getByRole('region', { name: '掃碼候選商品' });
@@ -51,13 +52,18 @@ async function setup(page: Page, guard: Guard, options: { initial?: Product[]; u
     }
     return false;
   }, { employeeCode: 'SYNTHETIC-CASHIER', accessToken: 'synthetic-ui-only-token' });
-  await page.addInitScript(({ unknown, safe }) => {
-    if (unknown) localStorage.setItem('pos-checkout-intent-v1:tenant-a:cashier', JSON.stringify({
-      status: 'unknown', payload: { commandId: 'synthetic-unknown', cartItems: [{ productId: safe.id, quantity: 1, discountRate: 0 }], paymentMethod: 'CASH' },
+  await page.addInitScript(({ unknown, safe, commandId }) => {
+    if (!unknown || sessionStorage.getItem('sku-fixture-seeded')) return;
+    sessionStorage.setItem('sku-fixture-seeded', '1');
+    localStorage.setItem('pos-checkout-intent-v1:tenant-a:cashier', JSON.stringify({
+      status: 'unknown', payload: {
+        commandId, cartItems: [{ productId: safe.id, quantity: 1, discountRate: 0 }],
+        paymentMethod: 'CASH', shiftId: '890c4ab0-c072-4ed2-ad85-0c974484eb46', orderDiscountAmount: 0,
+      },
       draft: { items: [{ product: safe, quantity: 1, discountRate: 0 }], orderDiscountAmount: 0,
         orderDiscountNote: '', paymentMethod: 'CASH', currentSalesStaffId: 'cashier' },
     }));
-  }, { unknown: !!options.unknown, safe: product('SAFE') });
+  }, { unknown: !!options.unknown, commandId: frozenCommandId, safe: { ...product('SAFE'), id: 'e00319f6-e733-4bc4-9e3c-63a8a1c3c684' } });
   await page.goto(origin);
   await expect(page.getByTestId('login-employee-code-input')).toBeVisible();
   await page.getByTestId('login-employee-code-input').fill('SYNTHETIC-CASHIER');
@@ -198,14 +204,14 @@ test(names[3], async ({ page, guard }) => {
 
 test(names[4], async ({ page, guard }) => {
   await setup(page, guard, { unknown: true });
-  await expect(page.getByTestId('checkout-recovery')).toContainText('synthetic-unknown');
+  await expect(page.getByTestId('checkout-recovery')).toContainText(frozenCommandId);
   await expect(input(page)).toBeDisabled();
   await page.locator('body').click({ position: { x: 1, y: 1 } });
   await page.keyboard.type('NEW'); await page.keyboard.press('Enter'); await settle(page);
   await expect(cart(page).getByLabel('商品數量')).toHaveValue('1');
   expect(guard.requests.some(url => url.includes('/products/lookup'))).toBe(false);
   await page.reload();
-  await expect(page.getByTestId('checkout-recovery')).toContainText('synthetic-unknown');
+  await expect(page.getByTestId('checkout-recovery')).toContainText(frozenCommandId);
   await expect(cart(page).getByText('合成商品 SAFE', { exact: true })).toBeVisible();
 });
 
