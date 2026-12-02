@@ -15,9 +15,6 @@
       "systems/enterprise-admin/pos-ui/src/components/CartItem.tsx": "100644:f7e3dc1299dcf5efa4027d9558408155c2898137",
       "systems/enterprise-admin/pos-ui/src/components/PackageLookupDialog.tsx": "100644:5d01fe566533a064c4ecfb4112538aa5f6f62846",
       "systems/enterprise-admin/pos-ui/src/components/ProductCard.tsx": "100644:97856e1e39435736547ee484051f189fd68dfe5c",
-      "systems/enterprise-admin/pos-ui/src/hooks/useBarcodeScanner.ts": "100644:ccb1dd2c17d1c93166f3986babbe6d91c64d173f",
-      "systems/enterprise-admin/pos-ui/src/lib/product-stock.ts": "100644:5e77a2d052b481d25bb9a9ed96759e6d2d164bcd",
-      "systems/enterprise-admin/pos-ui/src/pages/POSCheckoutPage.tsx": "100644:7179f9918cc72ec02c68e081bd64c3a19f7842af",
       "systems/enterprise-admin/pos-ui/src/store/cartStore.ts": "100644:7f87971da63f0cd3c8e012b8ea91c2f20d02b074"
     },
     "tests": [
@@ -287,6 +284,26 @@
       [
         "scripts/dependency-security-compat.test.cjs",
         "ExcelJS streaming ZIP writer and reader retain multilingual cell values"
+      ]
+    ]
+  },
+  {
+    "issue": 248,
+    "owner": "POS recommendations",
+    "effect": "Recommendations recheck current eligible stock and use the current SKU price and identity before adding an item.",
+    "files": {
+      "systems/enterprise-admin/pos-ui/src/api/productLookup.ts": "100644:320ce224d3ac748e3bb65ed5d5d3357657f8483b",
+      "systems/enterprise-admin/pos-ui/src/components/RecommendationChips.tsx": "100644:6f1227547dc753ecd06d1c161c09b45f37c92ee4",
+      "systems/enterprise-admin/pos-ui/src/hooks/useBarcodeScanner.ts": "100644:2b95f2e3a14826720b0ceab5e83765cd2c13e31f",
+      "systems/enterprise-admin/pos-ui/src/hooks/useRecommendationStock.ts": "100644:45ca4db6f4c54cfb8acaea2d801efbdb0eb69a97",
+      "systems/enterprise-admin/pos-ui/src/index.css": "100644:57756d0c7f08f4decf079eb552b505b6cc23d9ef",
+      "systems/enterprise-admin/pos-ui/src/lib/product-stock.ts": "100644:f823fe453c7b7103e6fc02502e8e73589bb98b85",
+      "systems/enterprise-admin/pos-ui/src/pages/POSCheckoutPage.tsx": "100644:b5d0381bf6a6ac3321edf1fedf8eba125a39206b"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/useRecommendationStock.test.tsx",
+        "uses the current SKU and product stock, price and identity for a product outside the page"
       ]
     ]
   }
