@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env';
 import { checkReadiness } from './lib/readiness';
+import { checkoutErrorContract } from './middleware/checkout-error.middleware';
 import { errorMiddleware } from './middleware/error.middleware';
 
 // Route imports
@@ -34,6 +35,8 @@ const app = express();
 // ─── Security & Parsing ──────────────────────────────────
 app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
+app.post('/api/v1/admin/pos/checkout', checkoutErrorContract);
+app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 

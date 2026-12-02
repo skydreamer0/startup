@@ -1,0 +1,310 @@
+[
+  {
+    "issue": 240,
+    "owner": "inventory / POS",
+    "effect": "Product, batch and FEFO availability queries now expose physical and eligible stock to POS. Existing sale posting remains authoritative. Two backend browser drivers check the displayed amounts.",
+    "files": {
+      "systems/enterprise-admin/backend/scripts/category-browser-fixture.ts": "100644:26da00d5344f173b87de47b685de3b4278443a59",
+      "systems/enterprise-admin/backend/scripts/package-browser-acceptance.mjs": "100644:11d2422ee21d8ff6dd0bb812570f69e6b5f5e2e0",
+      "systems/enterprise-admin/backend/src/lib/batch-expiry.ts": "100644:06d973a58dd9e90c86e95b10070236b774009296",
+      "systems/enterprise-admin/backend/src/lib/eligible-stock.ts": "100644:132ce9c6aa31f368698b3f024bbcf8ad85ed02e8",
+      "systems/enterprise-admin/backend/src/lib/inventory-posting.ts": "100644:0b8ecf6bee4a80b7f9999dbb4d743a5936edf9d8",
+      "systems/enterprise-admin/backend/src/modules/inventory/product-packages.service.ts": "100644:87999e8c45b334bab7cf73fa20e3dc9424f295a7",
+      "systems/enterprise-admin/pos-ui/src/api/productPackages.ts": "100644:789aa10119be66fb246be9ccaa6b5e67bdf1662d",
+      "systems/enterprise-admin/pos-ui/src/components/BarcodeCandidates.tsx": "100644:3dde61f8e615f2a1e60cb815a5f4915e9acc4a0d",
+      "systems/enterprise-admin/pos-ui/src/components/CartItem.tsx": "100644:f7e3dc1299dcf5efa4027d9558408155c2898137",
+      "systems/enterprise-admin/pos-ui/src/components/PackageLookupDialog.tsx": "100644:5d01fe566533a064c4ecfb4112538aa5f6f62846",
+      "systems/enterprise-admin/pos-ui/src/components/ProductCard.tsx": "100644:97856e1e39435736547ee484051f189fd68dfe5c",
+      "systems/enterprise-admin/pos-ui/src/store/cartStore.ts": "100644:7f87971da63f0cd3c8e012b8ea91c2f20d02b074"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/inventory-fefo-trace.integration.test.ts",
+        "persists FEFO split, enforces tenant-scoped read access, and returns a read-only capped trace"
+      ],
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/ProductCard.test.tsx",
+        "distinguishes positive physical stock from lots that can be issued"
+      ]
+    ]
+  },
+  {
+    "issue": 242,
+    "owner": "inventory",
+    "effect": "Admin sends editable supplier metrics and the existing scoped supplier route creates or updates Supplier. The shared types also carry the stock representation from #240.",
+    "files": {
+      "systems/enterprise-admin/admin-ui/src/pages/Inventory/SupplierListPage.tsx": "100644:7526949ff00398309e2c7bdb610674315443393d",
+      "systems/enterprise-admin/backend/src/modules/inventory/inventory.schema.ts": "100644:142c0299c9bcdeb7fd98a9a35018c9dc9d4810ad",
+      "systems/enterprise-admin/packages/types/src/index.ts": "100644:5765d81431870698cd2e0f97fc05937d402727f3"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "creates a supplier from the flat Admin form and persists its tenant and both percentages"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "edits an existing supplier, preserves zero and scopes validation and writes to its tenant"
+      ]
+    ]
+  },
+  {
+    "issue": 244,
+    "owner": "shifts",
+    "effect": "The existing open-shift command serializes attempts for the active staff member. Closing history protects linked orders and settlements on delete.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/shifts/shifts.service.ts": "100644:5660f567ceb7fb6bb238a88f0f957037240efe56"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "opens only one shift when two terminals submit for the same employee"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "retains orders and day-end history on closed shifts and allows deleting an unused closed shift"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "CRM / POS",
+    "effect": "The existing POS create-customer route delegates its Customer write to CRM. Lookup stays read-only. The synthetic store-day driver registers a member, reads their completed purchase and recovers the original checkout. Both Admin and POS customer creation return 409 on the same tenant/phone unique conflict, including overlapping inserts. The disposable PostgreSQL owner and built POS browser driver exercise the two-tenant workflow; the recorded browser execution is in infrastructure/verification/general-order-trace/member-pos-execution.json.",
+    "files": {
+      "systems/enterprise-admin/backend/scripts/general-order-trace-owned.py": "100644:043122bd6f4a34d63712f884e1d06aa0ba22a821",
+      "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs": "100644:b888dc9c5579b660c18e5cc691d259009c21e200",
+      "systems/enterprise-admin/backend/scripts/partial-store-day.ts": "100644:d6418465affb61f645215cbf1126fbde7e008d72",
+      "systems/enterprise-admin/backend/src/modules/crm/crm.service.ts": "100644:6957d14a81d2562a434e02b5537187fccaa111d1",
+      "systems/enterprise-admin/backend/src/modules/crm/pos-customers.ts": "100644:5e63730e8d772db6508303c12f8ba20ab58fe932",
+      "systems/enterprise-admin/backend/src/modules/crm/public.ts": "100644:a2fe45fef97108be718c89c9efc83058dab7c99d"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.customerLookup.test.ts",
+        "looks up a customer by phone within the current tenant and returns POS intelligence signals"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "should create a new customer and return PosCustomerLookup shape"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/api.integration.test.ts",
+        "returns a phone conflict when another registration commits while the insert is waiting"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "analytics / kernel",
+    "effect": "Hot and personalized recommendations and reorder forecasts are reads. CRM and analytics reuse a pure elapsed-days helper.",
+    "files": {
+      "systems/enterprise-admin/backend/src/kernel/elapsed-days.ts": "100644:5e7e454df040a03e5c6391b8442e7e2c5491afb9",
+      "systems/enterprise-admin/backend/src/modules/analytics/pos-recommendations.ts": "100644:01de0cca348a2944d929383eea6a761181f5023f",
+      "systems/enterprise-admin/backend/src/modules/analytics/public.ts": "100644:1f24b2216c7813910c4d0a3029cef9c8ed91d86c"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.recommendations.test.ts",
+        "returns up to 3 tenant-scoped replenishment candidates from older in-stock purchases"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.recommendations.test.ts",
+        "returns hot seller recommendations when no customer is selected"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "catalog / inventory",
+    "effect": "Catalog defines product identifier validation. The POS package routes call the public inventory lookup and resolve handlers; existing package history and writes stay in inventory. Category, list and exact SKU reads belong to catalog, including the repeatable-read transaction for physical and eligible stock from #240.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/catalog/domain/product-identifier.ts": "100644:1c96b67ba6ece7c2045f4163ff6eb3572c6a05c0",
+      "systems/enterprise-admin/backend/src/modules/catalog/pos-catalog.ts": "100644:98fe236f079eaa741b08bf36cee93a341689182e",
+      "systems/enterprise-admin/backend/src/modules/catalog/public.ts": "100644:c720869f940e2b522ff3394af7b7bb50fe11876f",
+      "systems/enterprise-admin/backend/src/modules/inventory/product-packages.schema.ts": "100644:238f338aa548ae3d14e90425efa78d103fc3f6b5",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.routes.ts": "100644:46c2a6cc0324642896413de0f3c3782c99755b08",
+      "systems/enterprise-admin/backend/src/modules/pos/product-identifier.schema.ts": "100644:ef6d27bbaff0649d4cc6723648ead0428a63f0aa",
+      "systems/enterprise-admin/backend/src/modules/pos/product-lookup.service.ts": "100644:d865704a8b293717b447a0e415e8e08e5121347f"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/productIdentifier.test.ts",
+        "keeps numeric manufacturer identifiers in their declared namespace"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/product-packages.integration.test.ts",
+        "keeps manufacturer colon literals case- and whitespace-exact through lookup and resolve"
+      ],
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "POS",
+    "effect": "The existing POS controller dispatches catalog, staff, shift, order, CRM and analytics reads to their owners. CheckoutService retains its read aliases, sale command and monetary refund.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/pos/checkout.service.ts": "100644:0f6c5ed72953eafc22372cc35038ac8894fcc0f3",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:ee54dc3387101daef37f59c98a671a2d3ea53283"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.checkout.test.ts",
+        "creates order with correct totalAmount after discount"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "orders",
+    "effect": "Today’s scoped orders and order detail are queries; the detail includes tenant-bound batch allocations. The browser driver requests its own detail and receives 404 for the other shop.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/orders/pos-order-queries.ts": "100644:923b91a57f4463a5307f06815d473e6bab238c15",
+      "systems/enterprise-admin/backend/src/modules/orders/public.ts": "100644:536d0ce061897f91e2e960b7f9a407158d730b6f"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/pos.todayOrders.test.ts",
+        "fails closed without tenant context before reading the clock or orders"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "shifts",
+    "effect": "The active POS shift read returns the tenant’s open shift and staff projection. Shift commands stay in their existing service.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/shifts/pos-active-shift.ts": "100644:ee7102d1d888c76bc9e89f3366f2efbe89f2f899",
+      "systems/enterprise-admin/backend/src/modules/shifts/public.ts": "100644:ced4b8c3212c3408f8b95e59506d25d793ea8e5e"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "users",
+    "effect": "The POS staff selector reads active nondeleted staff for the current tenant. Native readback checks the exact permitted fields for both shops.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/users/pos-staff.ts": "100644:579fa5d21b1f3ce01c7a322abf82604de0516b05",
+      "systems/enterprise-admin/backend/src/modules/users/public.ts": "100644:4ccf1a51e750e84e3695da64ad63a741a22ca5cc"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/scripts/member-pos-browser.mjs",
+        "checkReadback"
+      ]
+    ]
+  },
+  {
+    "issue": 245,
+    "owner": "Admin dashboard",
+    "effect": "Navigates to private receiving drafts and the filtered inventory discrepancy list under the existing product permission. The links leave business records untouched.",
+    "files": {
+      "systems/enterprise-admin/admin-ui/src/pages/DashboardPage.css": "100644:cfe505b65b1fa7219f8fe9751c8db0cbe94d2e2d",
+      "systems/enterprise-admin/admin-ui/src/pages/DashboardPage.tsx": "100644:3ef9e68f008660c36b5603a559c6d4e1fca11ebf"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/admin-ui/src/__tests__/adminPages.smoke.test.tsx",
+        "hides pharmacy tasks from a signed-in account without product access"
+      ]
+    ]
+  },
+  {
+    "issue": 246,
+    "owner": "POS customer display",
+    "effect": "A cashier window pairs a customer display and replays its own current cart. The browser-window protocol stays outside the API and stock ledger.",
+    "files": {
+      "systems/enterprise-admin/pos-ui/src/hooks/useCustomerDisplay.ts": "100644:a5542182e274b42f4e4dcb1e0a36f6a4db70b630",
+      "systems/enterprise-admin/pos-ui/src/pages/CustomerDisplayPage.tsx": "100644:ff1f6c1b1a2bcf3a67c7d40c17b136707d7737a3"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/pos-ui/e2e/sku-acceptance/sku.spec.ts",
+        "two cashier tabs reopen and clear only their own customer displays",
+        "systems/enterprise-admin/pos-ui/e2e/sku-acceptance/cases.mjs"
+      ]
+    ]
+  },
+  {
+    "issue": 181,
+    "owner": "inventory metadata imports",
+    "effect": "Both CSV and Excel delegate to the inventory owner. The import contract limits fields, skips existing CSV SKUs and preserves quantities and postings on workbook updates.",
+    "files": {
+      "systems/enterprise-admin/backend/src/modules/excel/excel.service.ts": "100644:0c60f86438ddb4ea0cb6d9165ef7732118a6934f",
+      "systems/enterprise-admin/backend/src/modules/inventory/csv.controller.ts": "100644:08dbd8f93351b567332e41e9314251c998adba51",
+      "systems/enterprise-admin/backend/src/modules/inventory/import-product-metadata.ts": "100644:41562346c6a635c8857d63d18bc3478f4c3c0db9",
+      "systems/enterprise-admin/backend/src/modules/inventory/inventory.service.ts": "100644:3f607e9800ffa9b01143b2dc84774e8d6de601a6",
+      "systems/enterprise-admin/backend/src/modules/inventory/public.ts": "100644:8388f48823ab21010257034546f9c8062385bcf5"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/inventory-metadata-invariance.test.ts",
+        "skips an existing CSV SKU, ignoring changed stock, cost and extra batch columns"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/excel-import.integration.test.ts",
+        "does not overwrite a real sale committed after preview or alter its lot/movement/allocation"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/excel-import.integration.test.ts",
+        "creates new product metadata at zero stock instead of inventing an opening lot"
+      ]
+    ]
+  },
+  {
+    "issue": 253,
+    "owner": "dependency maintenance",
+    "effect": "Master updates the backend and SPA dependency constraints and resolved artifacts. Existing compatibility tests cover glob consumers, workbook IO and the jsdom WebSocket consumer.",
+    "files": {
+      "systems/enterprise-admin/backend/package.json": "100644:360fe2abb67bd9eac3eff3c031d7eaebf8170d0e",
+      "systems/enterprise-admin/backend/package-lock.json": "100644:ce97f1ce7036109f63a4629bedb770fe0b0ac21d",
+      "systems/enterprise-admin/pnpm-workspace.yaml": "100644:b33e6feb93b13c6eb7bc14b623ff878ac8ada718",
+      "systems/enterprise-admin/pnpm-lock.yaml": "100644:92306ba842b97e8b8f88e49f16b15f9c0136703a"
+    },
+    "tests": [
+      [
+        "scripts/dependency-security-compat.test.cjs",
+        "legacy glob consumer preserves recursive, brace, dot and ignore matching"
+      ],
+      [
+        "scripts/dependency-security-compat.test.cjs",
+        "ExcelJS streaming ZIP writer and reader retain multilingual cell values"
+      ]
+    ]
+  },
+  {
+    "issue": 248,
+    "owner": "POS recommendations",
+    "effect": "Recommendations recheck current eligible stock and use the current SKU price and identity before adding an item.",
+    "files": {
+      "systems/enterprise-admin/pos-ui/src/api/productLookup.ts": "100644:320ce224d3ac748e3bb65ed5d5d3357657f8483b",
+      "systems/enterprise-admin/pos-ui/src/components/RecommendationChips.tsx": "100644:6f1227547dc753ecd06d1c161c09b45f37c92ee4",
+      "systems/enterprise-admin/pos-ui/src/hooks/useBarcodeScanner.ts": "100644:2b95f2e3a14826720b0ceab5e83765cd2c13e31f",
+      "systems/enterprise-admin/pos-ui/src/hooks/useRecommendationStock.ts": "100644:45ca4db6f4c54cfb8acaea2d801efbdb0eb69a97",
+      "systems/enterprise-admin/pos-ui/src/index.css": "100644:57756d0c7f08f4decf079eb552b505b6cc23d9ef",
+      "systems/enterprise-admin/pos-ui/src/lib/product-stock.ts": "100644:f823fe453c7b7103e6fc02502e8e73589bb98b85",
+      "systems/enterprise-admin/pos-ui/src/pages/POSCheckoutPage.tsx": "100644:b5d0381bf6a6ac3321edf1fedf8eba125a39206b"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/useRecommendationStock.test.tsx",
+        "uses the current SKU and product stock, price and identity for a product outside the page"
+      ]
+    ]
+  }
+]

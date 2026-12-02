@@ -1,3 +1,4 @@
+import { checkoutRecoveryPathV2 } from '../../../packages/contracts/src/v2/checkout-recovery';
 import { webcrypto } from 'node:crypto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,12 +18,70 @@ beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
   useCheckoutRecoveryStore.setState({ scope: null, pending: null });
   useCartStore.setState({ items: [{ product, quantity: 1, discountRate: 0 }], orderDiscountAmount: 0, orderDiscountNote: '', paymentMethod: 'CASH', currentSalesStaffId: 'cashier-1', heldCarts: [], draftScope: null, customerId: null, selectedCustomer: null });
-  vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+  vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: true, data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
 });
 
 afterAll(() => vi.unstubAllGlobals());
 
 describe('Frozen POS checkout recovery (synthetic API)', () => {
+  it('queries a frozen v1 command through the new read adapter without serializing the payload', () => {
+    const commandId = '00000000-0000-4000-8000-0000000000AB';
+    expect(checkoutRecoveryPathV2({ commandId, resultVersion: 1 })).toBe('/pos/checkout-commands/' + commandId.toLowerCase());
+    expect(() => checkoutRecoveryPathV2({ commandId, resultVersion: 2 })).toThrow();
+    expect(() => checkoutRecoveryPathV2({ commandId: '../other', resultVersion: 1 })).toThrow();
+  });
+  it('rejects a failed identity envelope even if it includes a previous cashier scope', async () => {
+    vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: false, data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as unknown as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+    const h = hook(); await waitFor(() => expect(h.result.current.recoveryError).toBeTruthy());
+    expect(h.result.current.contextReady).toBe(false);
+    expect(useCheckoutRecoveryStore.getState().scope).toBeNull();
+  });
+  it.each(['', 'null', '{', '{}', JSON.stringify({ status: 'unknown', payload: { commandId: 'bad' }, draft: { items: [] } })])(
+    'keeps damaged storage and prevents creating a replacement checkout: %j', async raw => {
+      const key = 'pos-checkout-intent-v1:tenant-1:cashier-1';
+      localStorage.setItem(key, raw);
+      const h = hook(); await waitFor(() => expect(h.result.current.recoveryError).toBeTruthy());
+      await act(async () => { await h.result.current.handleCheckout(); });
+      expect(h.result.current.contextReady).toBe(false);
+      expect(localStorage.getItem(key)).toBe(raw);
+      expect(posApi.checkout).not.toHaveBeenCalled();
+    });
+  it.each([
+    ['missing receipt', { success: true }],
+    ['failed envelope', { success: false, data: result }],
+    ['bad total', { success: true, data: { ...result, totalAmount: 'NaN' } }],
+    ['future version', { success: true, data: { ...result, resultVersion: 2 } }],
+    ['invalid line', { success: true, data: { ...result, items: [{}] } }],
+  ])('retains the frozen checkout after a malformed 2xx POST: %s', async (_name, body) => {
+    vi.mocked(posApi.checkout).mockResolvedValue({ data: body } as Awaited<ReturnType<typeof posApi.checkout>>);
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(async () => { await h.result.current.handleCheckout(); });
+    expect(h.result.current.pending?.status).toBe('unknown');
+    expect(h.result.current.checkoutResult).toBeNull();
+    expect(success).not.toHaveBeenCalled();
+  });
+  it('preserves a matching-hash command when GET omits the original receipt', async () => {
+    vi.mocked(posApi.checkout).mockRejectedValue(new Error('lost response'));
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(async () => { await h.result.current.handleCheckout(); });
+    const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
+    const body = { success: true, data: { status: 'SUCCEEDED', commandId: payload.commandId, payloadHash: await checkoutPayloadHash(payload) } };
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: body } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    await act(async () => { await h.result.current.queryCheckout(); });
+    expect(h.result.current.pending?.payload).toEqual(payload);
+    expect(h.result.current.checkoutResult).toBeNull();
+  });
+  it('retains unsupported stored versions byte-for-byte and blocks a new checkout', async () => {
+    const key = 'pos-checkout-intent-v1:tenant-1:cashier-1';
+    const saved = JSON.stringify({ status: 'unknown', payload: { commandId: 'original', payloadVersion: 9 }, draft: { items: [] } });
+    localStorage.setItem(key, saved);
+    const h = hook();
+    await waitFor(() => expect(h.result.current.recoveryError).toBeTruthy());
+    expect(h.result.current.contextReady).toBe(false);
+    await act(async () => { await h.result.current.handleCheckout(); });
+    expect(posApi.checkout).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).toBe(saved);
+  });
   it('persists before sending, guards double submit, retains unknown draft and queries the original order', async () => {
     let fail: (reason: Error) => void = () => {};
     vi.mocked(posApi.checkout).mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
@@ -38,12 +97,76 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     await act(async () => { fail(new Error('Lost response')); await first; });
     expect(h.result.current.pending?.status).toBe('unknown'); expect(success).not.toHaveBeenCalled();
     expect(useCartStore.getState().items).toHaveLength(1);
-    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { data: { commandId: payload.commandId, status: 'SUCCEEDED', payloadHash: await checkoutPayloadHash(payload), result } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { success: true, data: { commandId: payload.commandId, status: 'SUCCEEDED', payloadHash: await checkoutPayloadHash(payload), result } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
     await act(async () => { await h.result.current.queryCheckout(); });
     expect(h.result.current.checkoutResult?.id).toBe('original-order');
     expect(useCartStore.getState().items).toHaveLength(0);
     expect(localStorage.getItem('pos-checkout-intent-v1:tenant-1:cashier-1')).toBeNull();
   });
+
+  it.each([{}, { tenantId: 'store', userId: '' }, { tenantId: 'a:b', userId: 'c' },
+    { tenantId: 'a', userId: 'b:c' }, { tenantId: 'store', userId: false },
+    { tenantId: 'store', userId: 'a' + String.fromCharCode(0) + 'b' }, { tenantId: 'store', userId: 'a' + String.fromCharCode(129) + 'b' }])(
+    'rejects malformed cashier context instead of manufacturing a recovery key: %j', async context => {
+      vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: true, data: context } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+      const h = hook(); await waitFor(() => expect(h.result.current.recoveryError).toContain('身分'));
+      expect(h.result.current.contextReady).toBe(false);
+      await act(async () => { await h.result.current.handleCheckout(); await h.result.current.queryCheckout(); });
+      expect(posApi.checkout).not.toHaveBeenCalled(); expect(posApi.getCheckoutCommand).not.toHaveBeenCalled();
+      expect(useCheckoutRecoveryStore.getState().scope).toBeNull(); expect(localStorage.length).toBe(0);
+      h.unmount();
+    },
+  );
+
+  it('freezes an unsupported transaction status and never retries automatically', async () => {
+    vi.mocked(posApi.checkout).mockRejectedValue(new Error('Lost response'));
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(async () => { await h.result.current.handleCheckout(); });
+    const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { success: true, data: {
+      commandId: payload.commandId, status: 'NEW_SERVER_STATE',
+    } } } as unknown as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    await act(async () => { await h.result.current.queryCheckout(); await h.result.current.handleCheckout(); });
+    expect(h.result.current.pending).toMatchObject({ payload, status: 'conflict' });
+    expect(success).not.toHaveBeenCalled(); expect(posApi.checkout).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
+
+  it('does not accept another command with an identical cart hash', async () => {
+    vi.mocked(posApi.checkout).mockRejectedValue(new Error('Lost response'));
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(async () => { await h.result.current.handleCheckout(); });
+    const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { success: true, data: {
+      commandId: crypto.randomUUID(), status: 'SUCCEEDED', payloadHash: await checkoutPayloadHash(payload), result,
+    } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    await act(async () => { await h.result.current.queryCheckout(); await h.result.current.handleCheckout(); });
+    expect(h.result.current.pending).toMatchObject({ payload, status: 'conflict' });
+    expect(h.result.current.checkoutResult).toBeNull(); expect(posApi.checkout).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
+
+  it.each([{ tenantId: 'tenant-1', userId: 'cashier-2' }, { tenantId: 'tenant-2', userId: 'cashier-1' }])(
+    'ignores a late lookup from the previous identity after switching to %j', async nextContext => {
+      vi.mocked(posApi.checkout).mockRejectedValue(new Error('Lost response'));
+      const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+      await act(async () => { await h.result.current.handleCheckout(); });
+      let reply!: (value: Awaited<ReturnType<typeof posApi.getCheckoutCommand>>) => void;
+      vi.mocked(posApi.getCheckoutCommand).mockImplementation(() => new Promise(resolve => { reply = resolve; }));
+      let inFlight!: Promise<void>; act(() => { inFlight = h.result.current.queryCheckout(); });
+      h.unmount();
+      vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: true, data: nextContext } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+      const next = hook(); await waitFor(() => expect(next.result.current.contextReady).toBe(true));
+      act(() => { useCartStore.getState().addItem(product); });
+      await act(async () => { await next.result.current.handleCheckout(); });
+      const frozen = JSON.stringify(useCheckoutRecoveryStore.getState().pending);
+      expect(useCheckoutRecoveryStore.getState().pending?.status).toBe('unknown');
+      await act(async () => { reply({ data: { success: true, data: { commandId: crypto.randomUUID(), status: 'SUCCEEDED', payloadHash: 'wrong', result } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>); await inFlight; });
+      expect(JSON.stringify(useCheckoutRecoveryStore.getState().pending)).toBe(frozen);
+      expect(next.result.current.checkoutResult).toBeNull(); expect(posApi.checkout).toHaveBeenCalledTimes(2);
+      next.unmount();
+    },
+  );
 
   it('refresh restores unknown and a query miss resends exactly the frozen command', async () => {
     vi.mocked(posApi.checkout).mockRejectedValue(new Error('Disconnected'));
@@ -53,9 +176,9 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     useCheckoutRecoveryStore.setState({ scope: null, pending: null }); useCartStore.setState({ items: [] });
     const refreshed = hook(); await waitFor(() => expect(refreshed.result.current.pending?.status).toBe('unknown'));
     expect(useCartStore.getState().items).toHaveLength(1);
-    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { data: { commandId: payload.commandId, status: 'UNKNOWN' } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { success: true, data: { commandId: payload.commandId, status: 'UNKNOWN' } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
     await act(async () => { await refreshed.result.current.queryCheckout(); });
-    vi.mocked(posApi.checkout).mockResolvedValue({ data: { data: result } } as Awaited<ReturnType<typeof posApi.checkout>>);
+    vi.mocked(posApi.checkout).mockResolvedValue({ data: { success: true, data: result } } as Awaited<ReturnType<typeof posApi.checkout>>);
     await act(async () => { await refreshed.result.current.handleCheckout([{ method: 'CASH', amount: 100 }]); });
     expect(vi.mocked(posApi.checkout).mock.calls[1][0]).toEqual(payload);
     expect(refreshed.result.current.checkoutResult?.id).toBe('original-order');
@@ -130,7 +253,7 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     const response = status === 'SUCCEEDED'
       ? { commandId: payload.commandId, status, payloadHash: await checkoutPayloadHash(payload), result }
       : { commandId: payload.commandId, status };
-    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { data: response } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { success: true, data: response } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
     await act(async () => { await h.result.current.queryCheckout(); });
     expect(h.result.current.pending?.status).toBe('conflict');
     expect(h.result.current.checkoutResult).toBeNull();
@@ -151,7 +274,7 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
     await act(async () => { await h.result.current.handleCheckout(); });
     const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
-    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { data: { commandId: payload.commandId, status: 'SUCCEEDED', payloadHash: 'different-intent-hash', result } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValue({ data: { success: true, data: { commandId: payload.commandId, status: 'SUCCEEDED', payloadHash: 'different-intent-hash', result } } } as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
     await act(async () => { await h.result.current.queryCheckout(); });
     expect(h.result.current.pending?.status).toBe('conflict'); expect(h.result.current.checkoutResult).toBeNull();
     expect(useCartStore.getState().items).toHaveLength(1); expect(localStorage.length).toBe(1);
@@ -187,7 +310,7 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
       if (change === 'customer only') useCartStore.setState({ customerId: 'new-draft-customer' });
       else useCartStore.setState({ draftRevision: useCartStore.getState().draftRevision + 1 });
     });
-    await act(async () => { reply({ data: { data: result } } as Awaited<ReturnType<typeof posApi.checkout>>); await submission; });
+    await act(async () => { reply({ data: { success: true, data: result } } as Awaited<ReturnType<typeof posApi.checkout>>); await submission; });
     expect(useCartStore.getState().items).toHaveLength(1);
     if (change === 'customer only') expect(useCartStore.getState().customerId).toBe('new-draft-customer');
     expect(h.result.current.checkoutResult?.id).toBe(result.id);
@@ -208,7 +331,7 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     useCartStore.setState({ items: [], selectedCustomer: null, customerId: null });
     const restored = hook(); await waitFor(() => expect(restored.result.current.pending?.status).toBe('unknown'));
     expect(useCartStore.getState()).toMatchObject({ customerId: 'A', selectedCustomer: null, paymentMethod: 'CARD' });
-    vi.mocked(posApi.checkout).mockResolvedValue({ data: { data: result } } as Awaited<ReturnType<typeof posApi.checkout>>);
+    vi.mocked(posApi.checkout).mockResolvedValue({ data: { success: true, data: result } } as Awaited<ReturnType<typeof posApi.checkout>>);
     await act(async () => { await restored.result.current.handleCheckout([{ method: 'CASH', amount: 100 }]); });
     expect(vi.mocked(posApi.checkout).mock.calls[1][0]).toEqual(original);
     expect(useCartStore.getState()).toMatchObject({ items: [], customerId: null, selectedCustomer: null });
@@ -220,7 +343,7 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
     let submission: Promise<void> = Promise.resolve(); act(() => { submission = h.result.current.handleCheckout(); });
     useCartStore.setState({ items: [{ product, quantity: 3, discountRate: 0 }] });
-    await act(async () => { reply({ data: { data: result } } as Awaited<ReturnType<typeof posApi.checkout>>); await submission; });
+    await act(async () => { reply({ data: { success: true, data: result } } as Awaited<ReturnType<typeof posApi.checkout>>); await submission; });
     expect(useCartStore.getState().items[0].quantity).toBe(3); expect(h.result.current.checkoutResult?.id).toBe(result.id);
   });
 
@@ -228,12 +351,12 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     vi.mocked(posApi.checkout).mockRejectedValue({ response: { status: 401 } });
     const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
     await act(async () => { await h.result.current.handleCheckout(); }); h.unmount();
-    vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { data: { tenantId: 'tenant-2', userId: 'cashier-2' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+    vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: true, data: { tenantId: 'tenant-2', userId: 'cashier-2' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
     const other = hook(); await waitFor(() => expect(other.result.current.contextReady).toBe(true));
     expect(other.result.current.pending).toBeNull(); expect(localStorage.length).toBe(1);
     expect(useCartStore.getState().items).toHaveLength(0);
     other.unmount();
-    vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+    vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: true, data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
     const restored = hook(); await waitFor(() => expect(restored.result.current.pending?.status).toBe('unknown'));
     expect(restored.result.current.pending?.payload.commandId).toBe(vi.mocked(posApi.checkout).mock.calls[0][0].commandId);
   });

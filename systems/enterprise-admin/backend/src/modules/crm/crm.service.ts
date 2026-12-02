@@ -68,14 +68,17 @@ export class CrmService {
         gender?: string;
         birthday?: string;
     }) {
-        if (data.phone) {
-            const existing = await prisma.customer.findUnique({
-                where: { phone_tenantId: { phone: data.phone, tenantId: requireTenantId() } },
-            });
-            if (existing) throw new AppError(409, 'Phone number already registered');
+        try {
+            return await prisma.customer.create({ data: { ...data, tenantId: requireTenantId() } });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+                const fields = error.meta?.target;
+                if (Array.isArray(fields) && fields.includes('phone') && fields.includes('tenant_id')) {
+                    throw new AppError(409, 'Phone number already registered');
+                }
+            }
+            throw error;
         }
-
-        return await prisma.customer.create({ data: data as Prisma.CustomerUncheckedCreateInput });
     }
 
     // 4. Update Customer

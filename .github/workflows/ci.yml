@@ -47,8 +47,19 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
+    - name: Verify published command and read contract compatibility
+      run: |
+        node --test scripts/architecture/check-v1-compatibility.test.mjs
+        node scripts/architecture/check-v1-compatibility.mjs
+
     - name: Validate agent context files
       run: ./scripts/validate-agent-context.sh
+
+    - name: Check generated cashier identity contracts
+      run: node scripts/architecture/generate-checkout-context.mjs --check
+
+    - name: Check shared command component generation
+      run: node scripts/architecture/generate-command-contract.mjs --check
 
     - name: Validate dependency lock boundaries
       run: node scripts/validate-dependency-locks.mjs
@@ -101,6 +112,15 @@ jobs:
 
     - name: Install Dependencies
       run: npm ci
+
+    - name: Verify checkout command OpenAPI against runtime inputs
+      run: node --import tsx scripts/checkout-openapi.ts --check
+
+    - name: Verify backend module boundaries and regression controls
+      working-directory: .
+      run: |
+        node scripts/architecture/check-boundaries.mjs
+        node --test scripts/architecture/check-boundaries.test.mjs
 
     - name: Dependency security audit
       run: npm audit --audit-level=low

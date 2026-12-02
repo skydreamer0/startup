@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { productIdentifierSchema } from '../pos/product-identifier.schema';
+import { productIdentifierSchema } from '../catalog/public';
 
 const text = z.string().trim().min(1).max(1000);
 export const packageIdentifierSchema = productIdentifierSchema.refine(

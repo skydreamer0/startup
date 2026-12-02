@@ -1,3 +1,4 @@
+import { checkoutRecoveryPathV2 } from '../../../packages/contracts/src/v2/checkout-recovery';
 import api from './client';
 import type {
   PosProduct,
@@ -56,7 +57,7 @@ export const posApi = {
     api.post<ApiSuccess<CheckoutResult>>('/pos/checkout', payload),
 
   getCheckoutCommand: (commandId: string) =>
-    api.get<ApiSuccess<CheckoutCommandResult>>(`/pos/checkout-commands/${commandId}`),
+    api.get<ApiSuccess<CheckoutCommandResult>>(checkoutRecoveryPathV2({ resultVersion: 1, commandId })),
 
   getCheckoutContext: () =>
     api.get<ApiSuccess<CheckoutContext>>('/pos/checkout-context'),

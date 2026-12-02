@@ -1,0 +1,81 @@
+[
+  {
+    "issue": 182,
+    "owner": "POS checkout contracts",
+    "effect": "Generate and validate cashier scope, exact command metadata and error categories, preserve v1 POST/hash and block unrecognized stored intent versions.",
+    "files": {
+      "systems/enterprise-admin/backend/scripts/checkout-openapi.ts": "100644:a439dce01ddb9aa743d5423a64d7c97f1dfdb235",
+      "systems/enterprise-admin/backend/src/app.ts": "100644:476c0732652d58b063d80dccde53869badd6b1e5",
+      "systems/enterprise-admin/backend/src/middleware/checkout-error.middleware.ts": "100644:bbebcb21f4cc0ae09b2a43ff28b2eb738d311c6c",
+      "systems/enterprise-admin/backend/src/modules/pos/checkout-command.service.ts": "100644:3b0d3c88537a6702b59886a7d7e259f9d066aa15",
+      "systems/enterprise-admin/backend/src/modules/pos/checkout-context.generated.ts": "100644:61803cd0c688520708de0210f8f68878cab9ec01",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:433a203d6f5e95d6870aecc8c8ec1961358d2d62",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.schema.ts": "100644:569842b29cda1a9380fe801c9165f805d29d44ab",
+      "systems/enterprise-admin/backend/src/platform/commands/command-error.generated.ts": "100644:3c89e52ef9a126ae8a2074d44572f27535bd9b11",
+      "systems/enterprise-admin/backend/src/platform/commands/command-executor.ts": "100644:49015e8fc27f1eb45d48fee67a3e35c30b53e075",
+      "systems/enterprise-admin/backend/src/platform/commands/command-metadata.generated.ts": "100644:67855286b4b18165ac53cff6296caf2c9547a3e2",
+      "systems/enterprise-admin/backend/src/platform/commands/exact-decimal.generated.ts": "100644:e06bf26ec0bd986122903468feb4a3fefc3accf7",
+      "systems/enterprise-admin/packages/contracts/src/common/command-metadata.ts": "100644:0f8dae5ab62097842ff73df6ef75886f45747594",
+      "systems/enterprise-admin/packages/contracts/src/common/exact-decimal.ts": "100644:7511cad9dfece964da78514011cf70e6c846a8e0",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-command.openapi.json": "100644:f742a0a4a98b889b9ae92faeb58a78f8e2fddb73",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-context.openapi.json": "100644:181a032940f216370541e34dea58c49911861b9c",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-context.ts": "100644:d3c2c7b7f615e76f66bcf99225b881d2c38f9737",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-result.ts": "100644:98565a999aeff15186459258b731818c82cc0699",
+      "systems/enterprise-admin/packages/contracts/src/v2/command-error.ts": "100644:3c89e52ef9a126ae8a2074d44572f27535bd9b11",
+      "systems/enterprise-admin/packages/contracts/src/v2/command.openapi.json": "100644:806f72ed4bb3583467a2c8510365e2426839b4c0",
+      "systems/enterprise-admin/pos-ui/playwright.http-recovery.config.ts": "100644:89c411f5a027607c3e5ebff43607f0fd75f91230",
+      "systems/enterprise-admin/pos-ui/src/hooks/useCheckout.ts": "100644:41e1a7254879e5fac811c545b828d1c1fc4247d5",
+      "systems/enterprise-admin/pos-ui/src/store/checkoutRecoveryStore.ts": "100644:aeed69af0bef073db05441d6978436c33044861c",
+      "systems/enterprise-admin/packages/contracts/src/v2/checkout-recovery.ts": "100644:ab90c3f317ce1b8980c2ee02d89d83740e6416d5",
+      "systems/enterprise-admin/pos-ui/src/api/pos.ts": "100644:0d5d86a5dfacc8e0de2f574aae1772af857ad032"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/__tests__/command-components.test.ts",
+        "preserves unversioned v1 and rejects unrecognized checkout input versions"
+      ],
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/useCheckout.test.tsx",
+        "retains unsupported stored versions byte-for-byte and blocks a new checkout"
+      ],
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/useCheckout.test.tsx",
+        "preserves a matching-hash command when GET omits the original receipt"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/command-components.test.ts",
+        "keeps pre-controller authorization and validation codes alongside structured outcomes"
+      ],
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/useCheckout.test.tsx",
+        "queries a frozen v1 command through the new read adapter without serializing the payload"
+      ]
+    ]
+  },
+  {
+    "issue": 182,
+    "owner": "inventory / Admin API",
+    "effect": "Validate the bounded and ordered reconciliation snapshot and project public diagnostic fields for Admin.",
+    "files": {
+      "systems/enterprise-admin/admin-ui/package.json": "100644:6ce5512a1054e8095ba7342ab45961bf98ca55ce",
+      "systems/enterprise-admin/admin-ui/src/api/stock-reconciliation.ts": "100644:11bfd6cbd46c16139db609aacb8bf80c79893b7c",
+      "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.controller.ts": "100644:a771f02e6cb65209d6e01265784d19214761fdea",
+      "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.generated.ts": "100644:f721597a17aef9559029b4f1b7d8339e68b8baa9",
+      "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.service.ts": "100644:0d8e7dce6caf1956997ead9823e39eba1d6cdea6",
+      "systems/enterprise-admin/packages/contracts/package.json": "100644:d0b0234fe616c71dbddd8c41800b4c8b3470e975",
+      "systems/enterprise-admin/packages/contracts/src/v1/stock-reconciliation.openapi.json": "100644:fd42a3882b04e57c5805c665d03f836a515a98f9",
+      "systems/enterprise-admin/packages/contracts/src/v1/stock-reconciliation.ts": "100644:79964835a5fd403ca763af4af5bbb9f2200e3b2f",
+      "systems/enterprise-admin/pnpm-lock.yaml": "100644:a380f7a15f28b64b676b038935bdc0e25c5dbbee"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/modules/inventory/__tests__/stock-reconciliation-contract.test.ts",
+        "keeps the v1 Admin, backend and OpenAPI reconciliation contract in sync"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/modules/inventory/__tests__/stock-reconciliation-contract.test.ts",
+        "projects the public wire fields and preserves unknown availability"
+      ]
+    ]
+  }
+]

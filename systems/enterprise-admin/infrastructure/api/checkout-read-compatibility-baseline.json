@@ -1,0 +1,961 @@
+{
+  "sourceRevision": "85b04b6277167dab69035853ac1cae2af53941fc",
+  "contracts": {
+    "v1/checkout-context": {
+      "paths": {
+        "/api/v1/admin/pos/checkout-context": {
+          "get": {
+            "operationId": "getCheckoutContextV1",
+            "security": [
+              {
+                "posBearer": []
+              }
+            ],
+            "description": "Requires manage:pos. Tenant and authenticated user come from server context, not the selected sales staff or shift.",
+            "responses": {
+              "200": {
+                "description": "Authenticated cashier scope. Consumers ignore new unrelated fields.",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "const": true
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/CheckoutContextV1"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Not authenticated"
+              },
+              "403": {
+                "description": "No POS permission"
+              }
+            }
+          }
+        }
+      },
+      "components": {
+        "securitySchemes": {
+          "posBearer": {
+            "type": "http",
+            "scheme": "bearer"
+          }
+        },
+        "schemas": {
+          "OpaqueCheckoutIdV1": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?=\\S)(?![\\s\\S]*[:\\p{Cc}])[\\s\\S]*\\S(?![\\s\\S])"
+          },
+          "CheckoutContextV1": {
+            "type": "object",
+            "required": [
+              "tenantId",
+              "userId"
+            ],
+            "properties": {
+              "tenantId": {
+                "$ref": "#/components/schemas/OpaqueCheckoutIdV1"
+              },
+              "userId": {
+                "$ref": "#/components/schemas/OpaqueCheckoutIdV1"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "v1/checkout-command": {
+      "paths": {
+        "/api/v1/admin/pos/checkout": {
+          "post": {
+            "operationId": "postCheckoutV1",
+            "security": [
+              {
+                "posBearer": []
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "number",
+                        "const": 1
+                      },
+                      "resultVersion": {
+                        "type": "number",
+                        "const": 1
+                      },
+                      "payloadVersion": {
+                        "type": "number",
+                        "const": 1
+                      },
+                      "schemaVersion": {
+                        "type": "number",
+                        "const": 1
+                      },
+                      "commandId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "cartItems": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "productId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "quantity": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "discountRate": {
+                              "default": 0,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            }
+                          },
+                          "required": [
+                            "productId",
+                            "quantity"
+                          ]
+                        }
+                      },
+                      "paymentMethod": {
+                        "type": "string",
+                        "enum": [
+                          "CASH",
+                          "CARD",
+                          "LINE_PAY",
+                          "TRANSFER",
+                          "OTHER"
+                        ]
+                      },
+                      "payments": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "method": {
+                              "type": "string",
+                              "enum": [
+                                "CASH",
+                                "CARD",
+                                "LINE_PAY",
+                                "TRANSFER",
+                                "OTHER"
+                              ]
+                            },
+                            "amount": {
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "method",
+                            "amount"
+                          ]
+                        }
+                      },
+                      "orderDiscountAmount": {
+                        "default": 0,
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "orderDiscountNote": {
+                        "type": "string"
+                      },
+                      "customerId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "shiftId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "salesStaffId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "adminPin": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "commandId",
+                      "cartItems",
+                      "paymentMethod",
+                      "shiftId"
+                    ]
+                  }
+                }
+              }
+            },
+            "responses": {
+              "201": {
+                "description": "Original committed receipt",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "const": true
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/CheckoutReceiptV1"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "default": {
+                "description": "Legacy error code and message with additive command outcome metadata.",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "error"
+                      ],
+                      "properties": {
+                        "success": {
+                          "const": false
+                        },
+                        "error": {
+                          "type": "object",
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "command": {
+                              "$ref": "../v2/command.openapi.json#/components/schemas/CommandErrorV2"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "/api/v1/admin/pos/checkout-commands/{commandId}": {
+          "get": {
+            "operationId": "getCheckoutCommandV1",
+            "security": [
+              {
+                "posBearer": []
+              }
+            ],
+            "parameters": [
+              {
+                "name": "commandId",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "Stored command result or unknown outcome",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "const": true
+                        },
+                        "data": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "required": [
+                                "commandId",
+                                "status"
+                              ],
+                              "properties": {
+                                "commandId": {
+                                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "status": {
+                                  "const": "UNKNOWN"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "commandId",
+                                "status",
+                                "payloadHash",
+                                "result"
+                              ],
+                              "properties": {
+                                "commandId": {
+                                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "status": {
+                                  "const": "SUCCEEDED"
+                                },
+                                "payloadHash": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "result": {
+                                  "$ref": "#/components/schemas/CheckoutReceiptV1"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "default": {
+                "description": "Legacy error code and message with additive command outcome metadata.",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "error"
+                      ],
+                      "properties": {
+                        "success": {
+                          "const": false
+                        },
+                        "error": {
+                          "type": "object",
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "command": {
+                              "$ref": "../v2/command.openapi.json#/components/schemas/CommandErrorV2"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "components": {
+        "securitySchemes": {
+          "posBearer": {
+            "type": "http",
+            "scheme": "bearer"
+          }
+        },
+        "schemas": {
+          "CheckoutReceiptV1": {
+            "type": "object",
+            "required": [
+              "id",
+              "orderNumber",
+              "paymentMethod",
+              "totalAmount",
+              "items"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "orderNumber": {
+                "type": "string",
+                "minLength": 1
+              },
+              "paymentMethod": {
+                "type": "string",
+                "minLength": 1
+              },
+              "totalAmount": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?![\\s\\S])"
+                  }
+                ]
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "productId",
+                    "quantity",
+                    "unitPrice",
+                    "finalUnitPrice"
+                  ],
+                  "properties": {
+                    "productId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "quantity": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "unitPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?![\\s\\S])"
+                        }
+                      ]
+                    },
+                    "finalUnitPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?![\\s\\S])"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "v1/stock-reconciliation": {
+      "paths": {
+        "/api/v1/admin/inventory/stock-reconciliation": {
+          "get": {
+            "security": [
+              {
+                "bearerAuth": []
+              }
+            ],
+            "operationId": "getStockReconciliationV1",
+            "description": "Requires read:products. Tenant-scoped repeatable-read snapshot, ordered by name and ID. observedAt is the observation instant. Unknown query keys are ignored. Repeated known keys are invalid.",
+            "parameters": [
+              {
+                "in": "query",
+                "name": "page",
+                "required": false,
+                "schema": {
+                  "default": "1",
+                  "type": "string",
+                  "pattern": "^(?:[1-9][0-9]{0,5}|1000000)(?![\\s\\S])"
+                }
+              },
+              {
+                "in": "query",
+                "name": "differenceOnly",
+                "required": false,
+                "schema": {
+                  "default": "false",
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "Current physical balance diagnostics",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "page": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 1000000
+                            },
+                            "limit": {
+                              "type": "number",
+                              "const": 50
+                            },
+                            "total": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "observedAt": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                            },
+                            "expiryCutoff": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                            },
+                            "data": {
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "sku": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "stockUnitLabel": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "stockQuantity": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "physicalBatchQuantity": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "difference": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "batchCount": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "releasedQuantity": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "quarantineQuantity": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "blockedQuantity": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "expiredQuantity": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "eligibleReleasedQuantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "negativeBatchCount": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "untracedReceiptCount": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "reservedQuantity": {
+                                    "type": "null"
+                                  },
+                                  "availableQuantity": {
+                                    "type": "null"
+                                  },
+                                  "historyComplete": {
+                                    "type": "null"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "sku",
+                                  "name",
+                                  "stockUnitLabel",
+                                  "stockQuantity",
+                                  "physicalBatchQuantity",
+                                  "difference",
+                                  "batchCount",
+                                  "releasedQuantity",
+                                  "quarantineQuantity",
+                                  "blockedQuantity",
+                                  "expiredQuantity",
+                                  "eligibleReleasedQuantity",
+                                  "negativeBatchCount",
+                                  "untracedReceiptCount",
+                                  "reservedQuantity",
+                                  "availableQuantity",
+                                  "historyComplete"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "limit",
+                            "total",
+                            "observedAt",
+                            "expiryCutoff",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              },
+              "400": {
+                "description": "Invalid reconciliation query",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/ReadError"
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/ReadError"
+                    }
+                  }
+                }
+              },
+              "403": {
+                "description": "Missing permission",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/ReadError"
+                    }
+                  }
+                }
+              },
+              "422": {
+                "description": "Aggregate exceeds the exact integer range",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/ReadError"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "components": {
+        "securitySchemes": {
+          "bearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT"
+          }
+        },
+        "schemas": {
+          "ReadError": {
+            "type": "object",
+            "properties": {
+              "success": {
+                "type": "boolean",
+                "const": false
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "success",
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "v2/command": {
+      "paths": {},
+      "components": {
+        "schemas": {
+          "ExactDecimal": {
+            "type": "string",
+            "pattern": "^(?:0|-?[1-9][0-9]*(?:\\.[0-9]*[1-9])?|-?0\\.[0-9]*[1-9])(?![\\s\\S])",
+            "maxLength": 64
+          },
+          "Quantity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "amount",
+              "unit"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/ExactDecimal"
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "CommandErrorV2": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "requestId",
+                  "retryability",
+                  "outcomeStatus"
+                ],
+                "properties": {
+                  "code": {
+                    "const": "VALIDATION"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,128}(?![\\s\\S])"
+                  },
+                  "retryability": {
+                    "const": "NONE"
+                  },
+                  "outcomeStatus": {
+                    "const": "REJECTED"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "requestId",
+                  "retryability",
+                  "outcomeStatus"
+                ],
+                "properties": {
+                  "code": {
+                    "const": "CONFLICT"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,128}(?![\\s\\S])"
+                  },
+                  "retryability": {
+                    "const": "NONE"
+                  },
+                  "outcomeStatus": {
+                    "const": "REJECTED"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "requestId",
+                  "retryability",
+                  "outcomeStatus"
+                ],
+                "properties": {
+                  "code": {
+                    "const": "UNKNOWN"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,128}(?![\\s\\S])"
+                  },
+                  "retryability": {
+                    "const": "QUERY_SAME_COMMAND"
+                  },
+                  "outcomeStatus": {
+                    "const": "UNKNOWN"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "requestId",
+                  "retryability",
+                  "outcomeStatus"
+                ],
+                "properties": {
+                  "code": {
+                    "const": "DENIED"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,128}(?![\\s\\S])"
+                  },
+                  "retryability": {
+                    "const": "NONE"
+                  },
+                  "outcomeStatus": {
+                    "const": "REJECTED"
+                  }
+                }
+              }
+            ]
+          },
+          "UtcInstant": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z(?![\\s\\S])"
+          },
+          "BusinessDate": {
+            "type": "string",
+            "format": "date",
+            "minLength": 10,
+            "maxLength": 10
+          },
+          "Revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "CommandId": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      }
+    }
+  }
+}

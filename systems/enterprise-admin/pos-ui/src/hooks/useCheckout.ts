@@ -5,6 +5,9 @@ import { useCheckoutRecoveryStore, type PendingCheckout } from '../store/checkou
 import type { PosToastMessage } from '../components/PosToast';
 import type { PaymentEntry } from '@pharmasaas/types';
 import { buildCheckoutPayload } from '../services/checkoutIntent';
+import { classifyCheckoutFailure } from '../../../packages/contracts/src/v2/command-error';
+import { checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
+import { checkoutScopeKeyV1 } from '../../../packages/contracts/src/v1/checkout-context';
 import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
 
 const CONFLICT_RECOVERY_MESSAGE = '此意圖曾發生衝突。請保留紀錄，由管理員核對原訂單，不能自動確認或建立新意圖';
@@ -21,16 +24,17 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [contextReady, setContextReady] = useState(false);
   const [checkoutScope, setCheckoutScope] = useState<string | null>(null);
-  const pending = useCheckoutRecoveryStore((state) => state.pending);
+  const pending = useCheckoutRecoveryStore((state) => checkoutScope && state.scope === checkoutScope ? state.pending : null);
+  const mounted = useRef(false);
   const busy = useRef(false);
   const submittedDraft = useRef<{ commandId: string; revision: number } | null>(null);
 
   useEffect(() => {
     let active = true;
+    mounted.current = true;
     posApi.getCheckoutContext().then(({ data }) => {
       if (!active) return;
-      const { tenantId, userId } = data.data;
-      const scope = `${tenantId}:${userId}`;
+      const scope = checkoutScopeKeyV1(checkoutResponseDataV1(data));
       useCartStore.getState().bindCheckoutScope(scope);
       const restored = useCheckoutRecoveryStore.getState().hydrate(scope);
       if (restored) {
@@ -47,12 +51,12 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     }).catch(() => {
       if (active) setRecoveryError('無法確認結帳身分或讀取意圖紀錄，請重新登入後查回原意圖');
     });
-    return () => { active = false; };
+    return () => { active = false; mounted.current = false; };
   }, []);
 
   function confirmed(intent: PendingCheckout, scope: string | null, result: CheckoutResult) {
     const recovery = useCheckoutRecoveryStore.getState();
-    if (!scope || recovery.scope !== scope || recovery.pending?.payload.commandId !== intent.payload.commandId) return;
+    if (!mounted.current || !scope || recovery.scope !== scope || recovery.pending?.status === 'conflict' || recovery.pending?.payload.commandId !== intent.payload.commandId) return;
     // Clear only this confirmed intent, preserving any later cart that bypassed
     // the normal frozen-cart UI while the request was in flight.
     const cart = useCartStore.getState();
@@ -73,28 +77,44 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
   }
 
   async function recover(intent: PendingCheckout, queryOnly: boolean) {
-    const scope = useCheckoutRecoveryStore.getState().scope;
+    const scope = checkoutScope;
+    const ownsIntent = () => {
+      const current = useCheckoutRecoveryStore.getState();
+      return mounted.current && !!scope && current.scope === scope && current.pending?.payload.commandId === intent.payload.commandId;
+    };
+    if (!ownsIntent()) return;
     try {
       if (queryOnly) {
-        const { data } = await posApi.getCheckoutCommand(intent.payload.commandId);
-        if (intent.status === 'conflict') {
+        const response = await posApi.getCheckoutCommand(intent.payload.commandId);
+        const command = checkoutResponseDataV1(response.data);
+        if (!ownsIntent()) return;
+        if (useCheckoutRecoveryStore.getState().pending?.status === 'conflict') {
           setRecoveryError(CONFLICT_RECOVERY_MESSAGE);
-        } else if (data.data.status === 'SUCCEEDED') {
-          if (data.data.payloadHash === await checkoutPayloadHash(intent.payload)) confirmed(intent, scope, data.data.result);
+        } else if (typeof command.commandId !== 'string' || command.commandId.toLowerCase() !== intent.payload.commandId.toLowerCase()) {
+          useCheckoutRecoveryStore.getState().mark('conflict');
+          setRecoveryError('查回的交易編號與原意圖不同，請保留紀錄並聯絡管理員');
+        } else if (command.status === 'SUCCEEDED') {
+          const hash = await checkoutPayloadHash(intent.payload);
+          if (!ownsIntent() || useCheckoutRecoveryStore.getState().pending?.status === 'conflict') return;
+          if (command.payloadHash === hash) confirmed(intent, scope, parseCheckoutReceiptV1(command.result));
           else {
             useCheckoutRecoveryStore.getState().mark('conflict');
             setRecoveryError('查回結果與保留意圖不同，請保留紀錄並聯絡管理員');
           }
         }
-        else useCheckoutRecoveryStore.getState().mark('unknown');
+        else if (command.status === 'UNKNOWN') useCheckoutRecoveryStore.getState().mark('unknown');
+        else {
+          useCheckoutRecoveryStore.getState().mark('conflict');
+          setRecoveryError('無法辨識交易回應版本，請保留原意圖，勿重新結帳');
+        }
       } else {
         const { data } = await posApi.checkout(intent.payload);
-        confirmed(intent, scope, data.data);
+        confirmed(intent, scope, parseCheckoutReceiptV1(checkoutResponseDataV1(data)));
       }
     } catch (err: unknown) {
-      if (useCheckoutRecoveryStore.getState().scope !== scope) return;
+      if (!ownsIntent()) return;
       const response = (err as { response?: { status: number; data?: { error?: { message?: string } } } }).response;
-      useCheckoutRecoveryStore.getState().mark(response?.status === 409 ? 'conflict' : 'unknown');
+      useCheckoutRecoveryStore.getState().mark(classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');
       setRecoveryError(useCheckoutRecoveryStore.getState().pending?.status === 'conflict'
         ? CONFLICT_RECOVERY_MESSAGE
         : response?.data?.error?.message ?? '尚未確認結帳結果，請查詢或重送同一意圖');
@@ -107,7 +127,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     setCheckoutLoading(true);
     try {
       const recovery = useCheckoutRecoveryStore.getState();
-      if (recovery.pending?.status === 'conflict') return;
+      if (!checkoutScope || recovery.scope !== checkoutScope || recovery.pending?.status === 'conflict') return;
       let intent = recovery.pending;
       if (!intent) {
         const cart = useCartStore.getState();

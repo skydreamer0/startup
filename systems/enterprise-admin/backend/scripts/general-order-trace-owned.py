@@ -18,8 +18,12 @@ import urllib.request
 p = argparse.ArgumentParser()
 p.add_argument('--pg-bin', required=True, type=Path)
 p.add_argument('--output', required=True, type=Path)
-p.add_argument('--with-partial-day', action='store_true', help='also run the partial single-store operations journey')
+mode = p.add_mutually_exclusive_group()
+mode.add_argument('--member-pos-browser', type=Path, metavar='CHROMIUM', help='run the two-store POS member journey with this Chromium executable')
+mode.add_argument('--with-partial-day', action='store_true', help='also run the partial single-store operations journey')
 args = p.parse_args()
+if not __debug__:
+    raise SystemExit('Ownership checks require Python assertions')
 backend = Path(__file__).resolve().parents[1]
 repo = backend.parents[2]
 output = args.output.resolve()
@@ -40,8 +44,8 @@ environment = {'PATH': os.environ['PATH'], 'HOME': str(owned), 'LANG': 'C.UTF-8'
 def save(name, value):
     (output / name).write_text(json.dumps(value, indent=2))
 
-def run(command, log=None, check=True, timeout=180, env=None):
-    result = subprocess.run([str(x) for x in command], cwd=backend, env=env or environment,
+def run(command, log=None, check=True, timeout=180, env=None, cwd=None):
+    result = subprocess.run([str(x) for x in command], cwd=cwd or backend, env=env or environment,
                             capture_output=True, text=True, timeout=timeout)
     if log:
         (output / log).write_text(result.stdout + result.stderr)
@@ -127,7 +131,17 @@ try:
     if args.with_partial_day:
         testenv['GENERAL_TRACE_PARTIAL_DAY'] = '1'
     run(['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy'], 'migrations.log', env=testenv)
-    suite = run(['node', '--import', 'tsx', 'scripts/general-order-trace-local.ts'],
+    script = 'scripts/general-order-trace-local.ts'
+    if args.member_pos_browser:
+        browser = args.member_pos_browser.resolve(strict=True)
+        assert browser.is_file() and os.access(browser, os.X_OK)
+        pos = backend.parent / 'pos-ui'
+        assert all(not (pos / name).exists() for name in ('.env', '.env.local', '.env.production', '.env.production.local'))
+        run(['node', 'node_modules/vite/bin/vite.js', 'build', '--outDir', owned / 'pos-dist'],
+            'pos-build.log', cwd=pos)
+        testenv['MEMBER_POS_CHROMIUM'] = str(browser)
+        script = 'scripts/member-pos-browser.mjs'
+    suite = run(['node', '--import', 'tsx', script],
                 'acceptance.log', check=False, timeout=240, env=testenv)
     save('suite-process.json', {'exitCode': suite.returncode})
     assert suite.returncode == 0, 'Trace acceptance failed; retained log and receipts identify the case'

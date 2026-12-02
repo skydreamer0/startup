@@ -1,31 +1,17 @@
+import { getTodayPosOrders, getPosOrderById } from '../orders/public';
+import { getActivePosShift } from '../shifts/public';
+import { listPosStaff } from '../users/public';
+import { getPosCategories, listPosProducts } from '../catalog/public';
 import { prisma } from '../../lib/prisma';
-import type { Prisma } from '@prisma/client';
 import { AppError } from '../../lib/errors';
-import { requireTenantId } from '../../lib/tenant.context';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 import { InventoryPostingService } from '../../lib/inventory-posting';
-import { ProductAnalyticsService } from '../analytics/product-analytics.service';
-import { CrmService } from '../crm/crm.service';
-import { findPosProducts } from './catalog-stock';
+import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
+import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { CheckoutDto } from './pos.schema';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
 import { allocateOrderNumber } from './order-number';
-
-type PosRfmSegment = 'vip' | 'loyal' | 'new' | 'at_risk';
-type PosRecommendationReason = 'REPLENISHMENT_DUE' | 'HOT_SELLER';
-
-function daysBetween(from: Date, to: Date) {
-  const msPerDay = 24 * 60 * 60 * 1000;
-  return Math.floor((to.getTime() - from.getTime()) / msPerDay);
-}
-
-function classifyCustomer(totalSpent: number, purchaseCount: number, daysSinceLastPurchase: number | null): PosRfmSegment {
-  if (daysSinceLastPurchase !== null && daysSinceLastPurchase >= 90) return 'at_risk';
-  if (totalSpent >= 10000 || purchaseCount >= 8) return 'vip';
-  if (purchaseCount >= 3) return 'loyal';
-  return 'new';
-}
 
 export class CheckoutService {
   static async checkout(dto: CheckoutDto, clock: Clock = systemClock) {
@@ -144,302 +130,18 @@ export class CheckoutService {
     });
   }
 
-  static async getCategories() {
-    const tenant = tenantPersistence();
-    return prisma.productCategory.findMany({
-      where: tenant.where(),
-      select: { id: true, name: true },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-  }
-
-  static async getProducts(filters: { q?: string; categoryId?: string; inStockOnly?: string }) {
-    const where: Prisma.ProductWhereInput = {
-      ...(filters.q
-        ? {
-            OR: [
-              { name: { contains: filters.q, mode: 'insensitive' } },
-              { sku: { contains: filters.q, mode: 'insensitive' } },
-            ],
-          }
-        : {}),
-      ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
-      ...(filters.inStockOnly === 'true' ? { stockQuantity: { gt: 0 } } : {}),
-    };
-
-    return findPosProducts({
-      where, orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      take: 100,
-    });
-  }
-
-  static async getStaff() {
-    const tenant = tenantPersistence();
-    return prisma.user.findMany({
-      where: tenant.where({ status: 'active', deletedAt: null }),
-      select: { id: true, fullName: true, email: true, employeeCode: true },
-      orderBy: { fullName: 'asc' },
-    });
-  }
-
-  static async lookupCustomer(q: string, now = new Date()) {
-    const tenant = tenantPersistence();
-    const query = q.trim();
-    if (!query) return null;
-
-    const customer = await prisma.customer.findFirst({
-      where: {
-        tenantId: tenant.tenantId,
-        OR: [
-          { phone: { contains: query } },
-          { id: query },
-        ],
-      },
-      include: {
-        orders: {
-          where: tenant.where(),
-          orderBy: { createdAt: 'desc' },
-          take: 3,
-          include: {
-            items: {
-              include: {
-                product: { select: { id: true, name: true, sku: true, retailPrice: true } },
-              },
-            },
-          },
-        },
-      },
-    });
-    if (!customer) return null;
-
-    const lastPurchaseDate = customer.lastPurchaseDate ?? customer.orders[0]?.createdAt ?? null;
-    const daysSinceLastPurchase = lastPurchaseDate ? daysBetween(lastPurchaseDate, now) : null;
-    const totalSpent = Number(customer.totalSpent);
-    const rfmSegment = classifyCustomer(totalSpent, customer.purchaseCount, daysSinceLastPurchase);
-
-    const recentPurchases = customer.orders.flatMap((order) =>
-      order.items.map((item) => ({
-        productId: item.product.id,
-        name: item.product.name,
-        sku: item.product.sku,
-        quantity: item.quantity,
-        purchasedAt: order.createdAt.toISOString(),
-      })),
-    ).slice(0, 5);
-
-    const dueByProduct = new Map<string, {
-      productId: string;
-      name: string;
-      sku: string;
-      daysSincePurchase: number;
-    }>();
-
-    for (const order of customer.orders) {
-      const age = daysBetween(order.createdAt, now);
-      if (age < 25) continue;
-      for (const item of order.items) {
-        if (!dueByProduct.has(item.product.id)) {
-          dueByProduct.set(item.product.id, {
-            productId: item.product.id,
-            name: item.product.name,
-            sku: item.product.sku,
-            daysSincePurchase: age,
-          });
-        }
-      }
-    }
-
-    return {
-      id: customer.id,
-      name: customer.name,
-      phone: customer.phone,
-      rfmSegment,
-      totalSpent,
-      purchaseCount: customer.purchaseCount,
-      lastPurchaseDate: lastPurchaseDate?.toISOString() ?? null,
-      daysSinceLastPurchase,
-      recentPurchases,
-      supplementDueItems: Array.from(dueByProduct.values()).slice(0, 3),
-    };
-  }
-
-  static async createCustomer(data: { phone: string; name?: string }) {
-    const customer = await CrmService.createCustomer({ phone: data.phone, name: data.name });
-    return {
-      id: customer.id,
-      name: customer.name ?? null,
-      phone: customer.phone ?? null,
-      rfmSegment: 'new' as const,
-      totalSpent: 0,
-      purchaseCount: 0,
-      lastPurchaseDate: null,
-      daysSinceLastPurchase: null,
-      recentPurchases: [],
-      supplementDueItems: [],
-    };
-  }
-
-  static async getRecommendations(customerId: string, now = new Date()) {
-    const tenant = tenantPersistence();
-
-    const customer = await prisma.customer.findFirst({
-      where: tenant.where({ id: customerId }),
-      select: { id: true },
-    });
-    if (!customer) throw new AppError(404, 'Customer not found');
-
-    const cutoff = new Date(now);
-    cutoff.setDate(cutoff.getDate() - 25);
-
-    const purchasedItems = await prisma.orderItem.findMany({
-      where: {
-        order: {
-          customerId,
-          tenantId: tenant.tenantId,
-          createdAt: { lte: cutoff },
-        },
-        product: tenant.where({ stockQuantity: { gt: 0 } }),
-      },
-      include: {
-        order: { select: { createdAt: true } },
-        product: { select: { id: true, name: true, sku: true, retailPrice: true, stockQuantity: true } },
-      },
-      orderBy: { order: { createdAt: 'desc' } },
-      take: 50,
-    });
-
-    const recommendations = new Map<string, {
-      productId: string;
-      name: string;
-      sku: string;
-      retailPrice: number;
-      stockQuantity: number;
-      lastPurchasedAt: string;
-      daysSincePurchase: number;
-      reason: PosRecommendationReason;
-    }>();
-
-    for (const item of purchasedItems) {
-      if (recommendations.has(item.productId)) continue;
-      recommendations.set(item.productId, {
-        productId: item.product.id,
-        name: item.product.name,
-        sku: item.product.sku,
-        retailPrice: Number(item.product.retailPrice),
-        stockQuantity: item.product.stockQuantity,
-        lastPurchasedAt: item.order.createdAt.toISOString(),
-        daysSincePurchase: daysBetween(item.order.createdAt, now),
-        reason: 'REPLENISHMENT_DUE',
-      });
-      if (recommendations.size >= 3) break;
-    }
-
-    return Array.from(recommendations.values());
-  }
-
-  static async getHotRecommendations(now = new Date()) {
-    const tenant = tenantPersistence();
-    const startDate = new Date(now);
-    startDate.setDate(startDate.getDate() - 7);
-
-    const soldItems = await prisma.orderItem.findMany({
-      where: {
-        order: {
-          tenantId: tenant.tenantId,
-          status: 'completed',
-          createdAt: { gte: startDate, lte: now },
-        },
-        product: tenant.where({ stockQuantity: { gt: 0 } }),
-      },
-      include: {
-        product: { select: { id: true, name: true, sku: true, retailPrice: true, stockQuantity: true } },
-      },
-      take: 200,
-    });
-
-    const byProduct = new Map<string, {
-      productId: string;
-      name: string;
-      sku: string;
-      retailPrice: number;
-      stockQuantity: number;
-      quantitySold: number;
-      reason: PosRecommendationReason;
-    }>();
-
-    for (const item of soldItems) {
-      const existing = byProduct.get(item.productId);
-      if (existing) {
-        existing.quantitySold += item.quantity;
-        continue;
-      }
-      byProduct.set(item.productId, {
-        productId: item.product.id,
-        name: item.product.name,
-        sku: item.product.sku,
-        retailPrice: Number(item.product.retailPrice),
-        stockQuantity: item.product.stockQuantity,
-        quantitySold: item.quantity,
-        reason: 'HOT_SELLER',
-      });
-    }
-
-    return Array.from(byProduct.values())
-      .sort((a, b) => b.quantitySold - a.quantitySold)
-      .slice(0, 3);
-  }
-
-  static async getReorderForecast(limit = 20) {
-    requireTenantId();
-    return ProductAnalyticsService.getReorderForecast(limit);
-  }
-
-  static async getActiveShift() {
-    const tenant = tenantPersistence();
-    return prisma.shift.findFirst({
-      where: tenant.where({ status: 'OPEN' }),
-      include: { staff: { select: { id: true, fullName: true } } },
-      orderBy: { openedAt: 'desc' },
-    });
-  }
-
-  static async getTodayOrders(shiftId?: string, clock: Clock = systemClock) {
-    const tenant = tenantPersistence();
-    const { start, end } = taipeiBusinessDay(clock());
-    return prisma.order.findMany({
-      where: tenant.where({
-        createdAt: { gte: start, lt: end },
-        ...(shiftId ? { shiftId } : {}),
-      }),
-      include: {
-        items: {
-          include: { product: { select: { id: true, name: true, sku: true } } },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
-  }
-
-  static async getOrderById(orderId: string) {
-    const tenant = tenantPersistence();
-    const order = await prisma.order.findFirst({
-      where: tenant.where({ id: orderId }),
-      include: {
-        items: {
-          include: {
-            product: { select: { id: true, name: true, sku: true } },
-            batchAllocations: {
-              where: tenant.where(),
-              include: { batch: { select: { id: true, batchNumber: true, expiryDate: true } } },
-            },
-          },
-        },
-      },
-    });
-    if (!order) throw new AppError(404, 'Order not found');
-    return order;
-  }
+  // Compatibility for consumers of the original POS service API.
+  static getCategories = getPosCategories;
+  static getProducts = listPosProducts;
+  static getStaff = listPosStaff;
+  static lookupCustomer = lookupPosCustomer;
+  static createCustomer = createPosCustomer;
+  static getRecommendations = getCustomerRecommendations;
+  static getHotRecommendations = getHotRecommendations;
+  static getReorderForecast = getPosReorderForecast;
+  static getActiveShift = getActivePosShift;
+  static getTodayOrders = getTodayPosOrders;
+  static getOrderById = getPosOrderById;
 
   static async refundOrder(orderId: string, reason?: string) {
     const tenant = tenantPersistence();
