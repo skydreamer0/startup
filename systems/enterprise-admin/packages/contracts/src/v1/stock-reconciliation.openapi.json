@@ -4,11 +4,57 @@
     "title": "Pharmacy stock reconciliation",
     "version": "1"
   },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "ReadError": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": false
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "success",
+          "error"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
   "paths": {
     "/api/v1/admin/inventory/stock-reconciliation": {
       "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "operationId": "getStockReconciliationV1",
-        "description": "Tenant-scoped repeatable-read snapshot, ordered by name and ID. observedAt is the observation instant. Unknown query keys are ignored. Repeated known keys are invalid.",
+        "description": "Requires read:products. Tenant-scoped repeatable-read snapshot, ordered by name and ID. observedAt is the observation instant. Unknown query keys are ignored. Repeated known keys are invalid.",
         "parameters": [
           {
             "in": "query",
@@ -199,6 +245,46 @@
                     "data"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid reconciliation query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Aggregate exceeds the exact integer range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
                 }
               }
             }
