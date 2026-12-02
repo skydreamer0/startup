@@ -1,11 +1,9 @@
 // Compare the published baseline to each current v1 operation. A route can add
 // optional properties or operations without weakening the established contract.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const baseline = '85b04b6277167dab69035853ac1cae2af53941fc';
 const contracts = ['v1/checkout-context', 'v1/checkout-command', 'v1/stock-reconciliation', 'v2/command'];
 const annotations = new Set(['description', 'summary', 'title', 'examples', 'example', '$comment']);
 
@@ -52,9 +50,11 @@ export function compatible(previous, current, path = []) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const baseline = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/checkout-read-compatibility-baseline.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(baseline.contracts).sort(), [...contracts].sort());
   for (const name of contracts) {
     const file = 'systems/enterprise-admin/packages/contracts/src/' + name + '.openapi.json';
-    const previous = JSON.parse(execFileSync('git', ['show', baseline + ':' + file], { encoding: 'utf8' }));
+    const previous = baseline.contracts[name];
     const current = JSON.parse(readFileSync(file, 'utf8'));
     compatible(previous.paths, current.paths, ['paths']);
     compatible(previous.components, current.components, ['components']);
