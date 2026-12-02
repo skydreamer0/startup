@@ -1,4 +1,4 @@
-import { type Quantity, decimalFromInteger, decimalPlaces, multiplyExactDecimals, parseExactDecimal, scaledInteger } from '../../platform/commands/exact-decimal.generated';
+import { type Quantity, decimalFromInteger, decimalPlaces, multiplyExactDecimals, parseExactDecimal, scaledInteger } from '../common/exact-decimal.generated';
 
 export type MoneyAmount = Readonly<{ currency: string; amount: string }>;
 export type UnitPrice = Readonly<{ currency: string; amountPerUnit: string; unit: string }>;

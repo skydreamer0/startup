@@ -1,5 +1,5 @@
-import { type Quantity, multiplyExactDecimals, parseExactDecimal, parseQuantity } from '../../platform/commands/exact-decimal.generated';
-import { parseRevision } from '../../platform/commands/command-metadata.generated';
+import { type Quantity, multiplyExactDecimals, parseExactDecimal, parseQuantity } from '../common/exact-decimal.generated';
+import { parseRevision } from '../common/command-metadata.generated';
 
 export type ConversionSnapshot = Readonly<{
   packageId: string; packageRevision: number;
