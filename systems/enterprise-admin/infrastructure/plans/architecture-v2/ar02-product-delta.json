@@ -10,22 +10,24 @@
       "systems/enterprise-admin/backend/src/modules/pos/checkout-command.service.ts": "100644:3b0d3c88537a6702b59886a7d7e259f9d066aa15",
       "systems/enterprise-admin/backend/src/modules/pos/checkout-context.generated.ts": "100644:61803cd0c688520708de0210f8f68878cab9ec01",
       "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:433a203d6f5e95d6870aecc8c8ec1961358d2d62",
-      "systems/enterprise-admin/backend/src/modules/pos/pos.schema.ts": "100644:4c4ce5e57ee62fa009923c53c6ffdba1149c1a3e",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.schema.ts": "100644:569842b29cda1a9380fe801c9165f805d29d44ab",
       "systems/enterprise-admin/backend/src/platform/commands/command-error.generated.ts": "100644:3c89e52ef9a126ae8a2074d44572f27535bd9b11",
       "systems/enterprise-admin/backend/src/platform/commands/command-executor.ts": "100644:49015e8fc27f1eb45d48fee67a3e35c30b53e075",
       "systems/enterprise-admin/backend/src/platform/commands/command-metadata.generated.ts": "100644:67855286b4b18165ac53cff6296caf2c9547a3e2",
       "systems/enterprise-admin/backend/src/platform/commands/exact-decimal.generated.ts": "100644:e06bf26ec0bd986122903468feb4a3fefc3accf7",
       "systems/enterprise-admin/packages/contracts/src/common/command-metadata.ts": "100644:0f8dae5ab62097842ff73df6ef75886f45747594",
       "systems/enterprise-admin/packages/contracts/src/common/exact-decimal.ts": "100644:7511cad9dfece964da78514011cf70e6c846a8e0",
-      "systems/enterprise-admin/packages/contracts/src/v1/checkout-command.openapi.json": "100644:59574f4929069c6315dec7e58f5070d2c7f7a4c1",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-command.openapi.json": "100644:f742a0a4a98b889b9ae92faeb58a78f8e2fddb73",
       "systems/enterprise-admin/packages/contracts/src/v1/checkout-context.openapi.json": "100644:181a032940f216370541e34dea58c49911861b9c",
       "systems/enterprise-admin/packages/contracts/src/v1/checkout-context.ts": "100644:d3c2c7b7f615e76f66bcf99225b881d2c38f9737",
-      "systems/enterprise-admin/packages/contracts/src/v1/checkout-result.ts": "100644:520a82d168d98fb0ed6adad9676051b4bbbd48ed",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-result.ts": "100644:98565a999aeff15186459258b731818c82cc0699",
       "systems/enterprise-admin/packages/contracts/src/v2/command-error.ts": "100644:3c89e52ef9a126ae8a2074d44572f27535bd9b11",
       "systems/enterprise-admin/packages/contracts/src/v2/command.openapi.json": "100644:806f72ed4bb3583467a2c8510365e2426839b4c0",
       "systems/enterprise-admin/pos-ui/playwright.http-recovery.config.ts": "100644:89c411f5a027607c3e5ebff43607f0fd75f91230",
       "systems/enterprise-admin/pos-ui/src/hooks/useCheckout.ts": "100644:8b32376ec5d1dd689e08d177010874011cc4e12b",
-      "systems/enterprise-admin/pos-ui/src/store/checkoutRecoveryStore.ts": "100644:1b3dda4b428b2af4bc2121f2cda1118ebbb01087"
+      "systems/enterprise-admin/pos-ui/src/store/checkoutRecoveryStore.ts": "100644:aeed69af0bef073db05441d6978436c33044861c",
+      "systems/enterprise-admin/packages/contracts/src/v2/checkout-recovery.ts": "100644:ab90c3f317ce1b8980c2ee02d89d83740e6416d5",
+      "systems/enterprise-admin/pos-ui/src/api/pos.ts": "100644:0d5d86a5dfacc8e0de2f574aae1772af857ad032"
     },
     "tests": [
       [
@@ -43,6 +45,10 @@
       [
         "systems/enterprise-admin/backend/src/__tests__/command-components.test.ts",
         "keeps pre-controller authorization and validation codes alongside structured outcomes"
+      ],
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/useCheckout.test.tsx",
+        "queries a frozen v1 command through the new read adapter without serializing the payload"
       ]
     ]
   },
@@ -57,7 +63,7 @@
       "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.generated.ts": "100644:f721597a17aef9559029b4f1b7d8339e68b8baa9",
       "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.service.ts": "100644:0d8e7dce6caf1956997ead9823e39eba1d6cdea6",
       "systems/enterprise-admin/packages/contracts/package.json": "100644:d0b0234fe616c71dbddd8c41800b4c8b3470e975",
-      "systems/enterprise-admin/packages/contracts/src/v1/stock-reconciliation.openapi.json": "100644:27bcaed2ea5c75d517ce8e9a29ce14b0b2c57b12",
+      "systems/enterprise-admin/packages/contracts/src/v1/stock-reconciliation.openapi.json": "100644:fd42a3882b04e57c5805c665d03f836a515a98f9",
       "systems/enterprise-admin/packages/contracts/src/v1/stock-reconciliation.ts": "100644:79964835a5fd403ca763af4af5bbb9f2200e3b2f",
       "systems/enterprise-admin/pnpm-lock.yaml": "100644:a380f7a15f28b64b676b038935bdc0e25c5dbbee"
     },

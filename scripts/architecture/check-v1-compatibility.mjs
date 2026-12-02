@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const baseline = '23aab3dc328558aeeffe1afd873d753301676493';
+const baseline = '85b04b6277167dab69035853ac1cae2af53941fc';
 const contracts = ['v1/checkout-context', 'v1/checkout-command', 'v1/stock-reconciliation', 'v2/command'];
 const annotations = new Set(['description', 'summary', 'title', 'examples', 'example', '$comment']);
 
