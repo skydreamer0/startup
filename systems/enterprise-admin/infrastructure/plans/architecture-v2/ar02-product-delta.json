@@ -4,10 +4,12 @@
     "owner": "POS checkout contracts",
     "effect": "Generate and validate cashier scope, exact command metadata and error categories, preserve v1 POST/hash and block unrecognized stored intent versions.",
     "files": {
-      "systems/enterprise-admin/backend/src/middleware/error.middleware.ts": "100644:32efccd21b9b1bebc2853f15e309457db0829654",
+      "systems/enterprise-admin/backend/scripts/checkout-openapi.ts": "100644:a439dce01ddb9aa743d5423a64d7c97f1dfdb235",
+      "systems/enterprise-admin/backend/src/app.ts": "100644:476c0732652d58b063d80dccde53869badd6b1e5",
+      "systems/enterprise-admin/backend/src/middleware/checkout-error.middleware.ts": "100644:bbebcb21f4cc0ae09b2a43ff28b2eb738d311c6c",
       "systems/enterprise-admin/backend/src/modules/pos/checkout-command.service.ts": "100644:3b0d3c88537a6702b59886a7d7e259f9d066aa15",
       "systems/enterprise-admin/backend/src/modules/pos/checkout-context.generated.ts": "100644:61803cd0c688520708de0210f8f68878cab9ec01",
-      "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:d3a7343c2fde02cba9f7a5d25a6bf7eccabe1629",
+      "systems/enterprise-admin/backend/src/modules/pos/pos.controller.ts": "100644:433a203d6f5e95d6870aecc8c8ec1961358d2d62",
       "systems/enterprise-admin/backend/src/modules/pos/pos.schema.ts": "100644:4c4ce5e57ee62fa009923c53c6ffdba1149c1a3e",
       "systems/enterprise-admin/backend/src/platform/commands/command-error.generated.ts": "100644:3c89e52ef9a126ae8a2074d44572f27535bd9b11",
       "systems/enterprise-admin/backend/src/platform/commands/command-executor.ts": "100644:49015e8fc27f1eb45d48fee67a3e35c30b53e075",
@@ -15,12 +17,14 @@
       "systems/enterprise-admin/backend/src/platform/commands/exact-decimal.generated.ts": "100644:e06bf26ec0bd986122903468feb4a3fefc3accf7",
       "systems/enterprise-admin/packages/contracts/src/common/command-metadata.ts": "100644:0f8dae5ab62097842ff73df6ef75886f45747594",
       "systems/enterprise-admin/packages/contracts/src/common/exact-decimal.ts": "100644:7511cad9dfece964da78514011cf70e6c846a8e0",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-command.openapi.json": "100644:59574f4929069c6315dec7e58f5070d2c7f7a4c1",
       "systems/enterprise-admin/packages/contracts/src/v1/checkout-context.openapi.json": "100644:181a032940f216370541e34dea58c49911861b9c",
       "systems/enterprise-admin/packages/contracts/src/v1/checkout-context.ts": "100644:d3c2c7b7f615e76f66bcf99225b881d2c38f9737",
+      "systems/enterprise-admin/packages/contracts/src/v1/checkout-result.ts": "100644:520a82d168d98fb0ed6adad9676051b4bbbd48ed",
       "systems/enterprise-admin/packages/contracts/src/v2/command-error.ts": "100644:3c89e52ef9a126ae8a2074d44572f27535bd9b11",
       "systems/enterprise-admin/packages/contracts/src/v2/command.openapi.json": "100644:806f72ed4bb3583467a2c8510365e2426839b4c0",
       "systems/enterprise-admin/pos-ui/playwright.http-recovery.config.ts": "100644:89c411f5a027607c3e5ebff43607f0fd75f91230",
-      "systems/enterprise-admin/pos-ui/src/hooks/useCheckout.ts": "100644:5e35443995f6a5e4afe133a4cce0e319222b119f",
+      "systems/enterprise-admin/pos-ui/src/hooks/useCheckout.ts": "100644:8b32376ec5d1dd689e08d177010874011cc4e12b",
       "systems/enterprise-admin/pos-ui/src/store/checkoutRecoveryStore.ts": "100644:1b3dda4b428b2af4bc2121f2cda1118ebbb01087"
     },
     "tests": [
@@ -31,6 +35,14 @@
       [
         "systems/enterprise-admin/pos-ui/src/__tests__/useCheckout.test.tsx",
         "retains unsupported stored versions byte-for-byte and blocks a new checkout"
+      ],
+      [
+        "systems/enterprise-admin/pos-ui/src/__tests__/useCheckout.test.tsx",
+        "preserves a matching-hash command when GET omits the original receipt"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/__tests__/command-components.test.ts",
+        "keeps pre-controller authorization and validation codes alongside structured outcomes"
       ]
     ]
   }

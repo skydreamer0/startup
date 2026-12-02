@@ -292,10 +292,10 @@ The original POS checkout accepts its unversioned v1 payload and explicit intege
 `payloadVersion: 1` or `schemaVersion: 1`. Other values fail validation before
 posting. Version markers do not alter the frozen v1 hash. An unreadable or
 unsupported local intent keeps its original storage entry and holds submission.
-POST service errors keep the legacy code/message and add `error.command`,
+Command HTTP errors, including authentication and validation responses, keep the legacy code/message and add `error.command`,
 containing a server-generated requestId, outcome, category and retryability.
 Clients can consume the legacy HTTP status when a v1 server or earlier middleware
-returns no command metadata. Recover an uncertain outcome with the original key.
+returns no command metadata. Success decoding checks the envelope, known result version, order identity, amount, and every item before clearing the local intent. Recover an uncertain outcome with the original key.
 
 [OpenAPI command components](../../packages/contracts/src/v2/command.openapi.json)
 define the additive error and future decimal wire types. Decimal strings are

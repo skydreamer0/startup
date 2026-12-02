@@ -6,6 +6,7 @@ import type { PosToastMessage } from '../components/PosToast';
 import type { PaymentEntry } from '@pharmasaas/types';
 import { buildCheckoutPayload } from '../services/checkoutIntent';
 import { classifyCheckoutFailure } from '../../../packages/contracts/src/v2/command-error';
+import { checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
 import { checkoutScopeKeyV1 } from '../../../packages/contracts/src/v1/checkout-context';
 import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
 
@@ -84,30 +85,31 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     if (!ownsIntent()) return;
     try {
       if (queryOnly) {
-        const { data } = await posApi.getCheckoutCommand(intent.payload.commandId);
+        const response = await posApi.getCheckoutCommand(intent.payload.commandId);
+        const command = checkoutResponseDataV1(response.data);
         if (!ownsIntent()) return;
         if (useCheckoutRecoveryStore.getState().pending?.status === 'conflict') {
           setRecoveryError(CONFLICT_RECOVERY_MESSAGE);
-        } else if (typeof data.data.commandId !== 'string' || data.data.commandId.toLowerCase() !== intent.payload.commandId.toLowerCase()) {
+        } else if (typeof command.commandId !== 'string' || command.commandId.toLowerCase() !== intent.payload.commandId.toLowerCase()) {
           useCheckoutRecoveryStore.getState().mark('conflict');
           setRecoveryError('查回的交易編號與原意圖不同，請保留紀錄並聯絡管理員');
-        } else if (data.data.status === 'SUCCEEDED') {
+        } else if (command.status === 'SUCCEEDED') {
           const hash = await checkoutPayloadHash(intent.payload);
           if (!ownsIntent() || useCheckoutRecoveryStore.getState().pending?.status === 'conflict') return;
-          if (data.data.payloadHash === hash) confirmed(intent, scope, data.data.result);
+          if (command.payloadHash === hash) confirmed(intent, scope, parseCheckoutReceiptV1(command.result));
           else {
             useCheckoutRecoveryStore.getState().mark('conflict');
             setRecoveryError('查回結果與保留意圖不同，請保留紀錄並聯絡管理員');
           }
         }
-        else if (data.data.status === 'UNKNOWN') useCheckoutRecoveryStore.getState().mark('unknown');
+        else if (command.status === 'UNKNOWN') useCheckoutRecoveryStore.getState().mark('unknown');
         else {
           useCheckoutRecoveryStore.getState().mark('conflict');
           setRecoveryError('無法辨識交易回應版本，請保留原意圖，勿重新結帳');
         }
       } else {
         const { data } = await posApi.checkout(intent.payload);
-        confirmed(intent, scope, data.data);
+        confirmed(intent, scope, parseCheckoutReceiptV1(checkoutResponseDataV1(data)));
       }
     } catch (err: unknown) {
       if (!ownsIntent()) return;

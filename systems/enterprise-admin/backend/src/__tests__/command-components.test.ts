@@ -50,3 +50,24 @@ describe('isolated command components', () => {
     }
   });
 });
+
+describe('v1 checkout HTTP error adapter', () => {
+  it('keeps pre-controller authorization and validation codes alongside structured outcomes', async () => {
+    const { default: express } = await import('express');
+    const { default: request } = await import('supertest');
+    const { checkoutErrorContract } = await import('../middleware/checkout-error.middleware');
+    const { requirePermission } = await import('../middleware/rbac.middleware');
+    const { validate } = await import('../middleware/validate.middleware');
+    const app = express();
+    app.post('/denied', checkoutErrorContract, requirePermission('manage:pos'));
+    app.post('/invalid', checkoutErrorContract, express.json(), validate(checkoutSchema));
+    for (const [path, status, legacy, category] of [
+      ['/denied', 401, 'UNAUTHORIZED', 'DENIED'], ['/invalid', 400, 'VALIDATION_FAILED', 'VALIDATION'],
+    ] as const) {
+      const res = await request(app).post(path).send({});
+      expect(res.status).toBe(status);
+      expect(res.body.error.code).toBe(legacy);
+      expect(parseCommandErrorV2(res.body.error.command)).toMatchObject({ code: category, outcomeStatus: 'REJECTED' });
+    }
+  });
+});

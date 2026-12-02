@@ -18,7 +18,6 @@ export function errorMiddleware(err: Error, _req: Request, res: Response, _next:
         success: false,
         error: {
             code: errorCode,
-            ...(res.locals?.commandError && { command: res.locals.commandError }),
             message: process.env.NODE_ENV === 'production' && statusCode === 500
                 ? 'Internal server error'
                 : err.message,
