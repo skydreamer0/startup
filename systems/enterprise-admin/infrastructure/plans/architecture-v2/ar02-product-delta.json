@@ -45,5 +45,31 @@
         "keeps pre-controller authorization and validation codes alongside structured outcomes"
       ]
     ]
+  },
+  {
+    "issue": 182,
+    "owner": "inventory / Admin API",
+    "effect": "Validate the bounded and ordered reconciliation snapshot and project public diagnostic fields for Admin.",
+    "files": {
+      "systems/enterprise-admin/admin-ui/package.json": "100644:6ce5512a1054e8095ba7342ab45961bf98ca55ce",
+      "systems/enterprise-admin/admin-ui/src/api/stock-reconciliation.ts": "100644:11bfd6cbd46c16139db609aacb8bf80c79893b7c",
+      "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.controller.ts": "100644:a771f02e6cb65209d6e01265784d19214761fdea",
+      "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.generated.ts": "100644:f721597a17aef9559029b4f1b7d8339e68b8baa9",
+      "systems/enterprise-admin/backend/src/modules/inventory/stock-reconciliation.service.ts": "100644:0d8e7dce6caf1956997ead9823e39eba1d6cdea6",
+      "systems/enterprise-admin/packages/contracts/package.json": "100644:d0b0234fe616c71dbddd8c41800b4c8b3470e975",
+      "systems/enterprise-admin/packages/contracts/src/v1/stock-reconciliation.openapi.json": "100644:27bcaed2ea5c75d517ce8e9a29ce14b0b2c57b12",
+      "systems/enterprise-admin/packages/contracts/src/v1/stock-reconciliation.ts": "100644:79964835a5fd403ca763af4af5bbb9f2200e3b2f",
+      "systems/enterprise-admin/pnpm-lock.yaml": "100644:a380f7a15f28b64b676b038935bdc0e25c5dbbee"
+    },
+    "tests": [
+      [
+        "systems/enterprise-admin/backend/src/modules/inventory/__tests__/stock-reconciliation-contract.test.ts",
+        "keeps the v1 Admin, backend and OpenAPI reconciliation contract in sync"
+      ],
+      [
+        "systems/enterprise-admin/backend/src/modules/inventory/__tests__/stock-reconciliation-contract.test.ts",
+        "projects the public wire fields and preserves unknown availability"
+      ]
+    ]
   }
 ]
