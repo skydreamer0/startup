@@ -5,7 +5,7 @@ function record(raw: unknown): raw is Record<string, unknown> {
 }
 
 function supported(raw: Record<string, unknown>) {
-  return [raw.schemaVersion, raw.resultVersion].every(version => version === undefined || version === 1);
+  return [raw.version, raw.schemaVersion, raw.resultVersion].every(version => version === undefined || version === 1);
 }
 
 export function checkoutResponseDataV1<T>(envelope: { success: boolean; data: T }): T {

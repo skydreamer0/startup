@@ -1,3 +1,4 @@
+import { checkoutRecoveryPathV2 } from '../../../packages/contracts/src/v2/checkout-recovery';
 import { webcrypto } from 'node:crypto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,22 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe('Frozen POS checkout recovery (synthetic API)', () => {
+  it('queries a frozen v1 command through the new read adapter without serializing the payload', () => {
+    const commandId = '00000000-0000-4000-8000-0000000000AB';
+    expect(checkoutRecoveryPathV2({ commandId, resultVersion: 1 })).toBe('/pos/checkout-commands/' + commandId.toLowerCase());
+    expect(() => checkoutRecoveryPathV2({ commandId, resultVersion: 2 })).toThrow();
+    expect(() => checkoutRecoveryPathV2({ commandId: '../other', resultVersion: 1 })).toThrow();
+  });
+  it.each(['', 'null', '{', '{}', JSON.stringify({ status: 'unknown', payload: { commandId: 'bad' }, draft: { items: [] } })])(
+    'keeps damaged storage and prevents creating a replacement checkout: %j', async raw => {
+      const key = 'pos-checkout-intent-v1:tenant-1:cashier-1';
+      localStorage.setItem(key, raw);
+      const h = hook(); await waitFor(() => expect(h.result.current.recoveryError).toBeTruthy());
+      await act(async () => { await h.result.current.handleCheckout(); });
+      expect(h.result.current.contextReady).toBe(false);
+      expect(localStorage.getItem(key)).toBe(raw);
+      expect(posApi.checkout).not.toHaveBeenCalled();
+    });
   it.each([
     ['missing receipt', { success: true }],
     ['failed envelope', { success: false, data: result }],

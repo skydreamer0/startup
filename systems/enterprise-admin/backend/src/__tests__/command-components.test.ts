@@ -16,7 +16,7 @@ describe('isolated command components', () => {
     const id = parseCommandId('00000000-0000-4000-8000-000000000001');
     const payload = { commandId: id, cartItems: [{ productId: id, quantity: 1 }], shiftId: id, paymentMethod: 'CASH' };
     expect(checkoutSchema.body.safeParse(payload).success).toBe(true);
-    for (const key of ['payloadVersion', 'schemaVersion']) {
+    for (const key of ['version', 'resultVersion', 'payloadVersion', 'schemaVersion']) {
       expect(checkoutSchema.body.safeParse({ ...payload, [key]: 2 }).success).toBe(false);
     }
   });

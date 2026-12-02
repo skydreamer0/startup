@@ -46,6 +46,14 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Verify published command and read contract compatibility
+      run: |
+        node --test scripts/architecture/check-v1-compatibility.test.mjs
+        node scripts/architecture/check-v1-compatibility.mjs
 
     - name: Validate agent context files
       run: ./scripts/validate-agent-context.sh

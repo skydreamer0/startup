@@ -288,8 +288,7 @@ After unknown PUT response, GET the same ID. Identical payload confirms saved co
 
 ### Checkout command version compatibility
 
-The original POS checkout accepts its unversioned v1 payload and explicit integer
-`payloadVersion: 1` or `schemaVersion: 1`. Other values fail validation before
+The original POS checkout accepts its unversioned v1 payload and explicit integer 1 for version, payloadVersion, resultVersion or schemaVersion. Other values fail validation before
 posting. Version markers do not alter the frozen v1 hash. An unreadable or
 unsupported local intent keeps its original storage entry and holds submission.
 Command HTTP errors, including authentication and validation responses, keep the legacy code/message and add `error.command`,

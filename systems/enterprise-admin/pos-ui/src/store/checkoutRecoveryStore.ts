@@ -41,6 +41,36 @@ function safePayload(payload: CheckoutPayload): CheckoutPayload {
   };
 }
 
+function readFrozenIntent(raw: unknown): PendingCheckout {
+  const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+  const money = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const item = (v: unknown): v is Record<string, unknown> => record(v)
+    && typeof v.quantity === 'number' && Number.isSafeInteger(v.quantity) && v.quantity > 0
+    && (v.discountRate === undefined || (money(v.discountRate) && v.discountRate <= 100));
+  const method = (v: unknown) => typeof v === 'string' && ['CASH', 'CARD', 'LINE_PAY', 'TRANSFER', 'OTHER'].includes(v);
+  const version = (v: Record<string, unknown>) => ['version', 'schemaVersion', 'payloadVersion', 'resultVersion']
+    .every(key => v[key] === undefined || v[key] === 1);
+  const invalid = () => new Error('結帳意圖紀錄無法讀取，請保留紀錄並聯絡管理員');
+  if (!record(raw) || !version(raw) || !record(raw.payload) || !record(raw.draft)
+      || typeof raw.status !== 'string' || !['unknown', 'pending', 'conflict'].includes(raw.status)) throw invalid();
+  const p = raw.payload;
+  const d = raw.draft;
+  if (!version(p) || !text(p.commandId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(p.commandId) || !text(p.shiftId) || !method(p.paymentMethod)
+      || !Array.isArray(p.cartItems) || !p.cartItems.length || !p.cartItems.every(v => item(v) && text(v.productId))
+      || !money(p.orderDiscountAmount) || (p.orderDiscountNote !== undefined && typeof p.orderDiscountNote !== 'string')
+      || [p.salesStaffId, p.customerId].some(v => v !== undefined && !text(v))
+      || (p.payments !== undefined && (!Array.isArray(p.payments)
+        || !p.payments.every(v => record(v) && method(v.method) && money(v.amount))))) throw invalid();
+  if (!Array.isArray(d.items) || !d.items.length || !d.items.every(v => item(v) && money(v.discountRate)
+      && record(v.product) && text(v.product.id) && text(v.product.name) && text(v.product.sku)
+      && Number.isSafeInteger(v.product.stockQuantity) && (money(v.product.retailPrice)
+        || (text(v.product.retailPrice) && /^\d+(?:\.\d+)?$/.test(v.product.retailPrice))))
+      || !method(d.paymentMethod) || !money(d.orderDiscountAmount) || typeof d.orderDiscountNote !== 'string'
+      || (d.currentSalesStaffId !== null && !text(d.currentSalesStaffId))) throw invalid();
+  return raw as unknown as PendingCheckout;
+}
+
 interface RecoveryState {
   scope: string | null;
   pending: PendingCheckout | null;
@@ -57,15 +87,7 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     // Clear in-memory state before reading a different authenticated identity.
     set({ scope: null, pending: null });
     const raw = localStorage.getItem(storageKey(scope));
-    const saved = raw ? JSON.parse(raw) : null;
-    if (raw && (!saved || !['pending', 'unknown', 'conflict'].includes(saved.status)
-      || [saved.schemaVersion, saved.payloadVersion, saved.payload?.schemaVersion, saved.payload?.payloadVersion]
-        .some((version: unknown) => version !== undefined && version !== 1))) {
-      throw new Error('結帳意圖版本無法辨識，請保留紀錄並聯絡管理員');
-    }
-    if (saved && (!saved.payload?.commandId || !Array.isArray(saved.draft?.items))) {
-      throw new Error('結帳意圖紀錄無法讀取，請保留紀錄並聯絡管理員');
-    }
+    const saved = raw === null ? null : readFrozenIntent(JSON.parse(raw));
     const pending = saved ? { ...saved, status: saved.status === 'conflict' ? 'conflict' as const : 'unknown' as const } : null;
     set({ scope, pending });
     return pending;

@@ -21,6 +21,14 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "version": {
+                    "type": "number",
+                    "const": 1
+                  },
+                  "resultVersion": {
+                    "type": "number",
+                    "const": 1
+                  },
                   "payloadVersion": {
                     "type": "number",
                     "const": 1
