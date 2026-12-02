@@ -290,3 +290,13 @@ All setup prefixes retain ownership-scoped deletion; the original SKU cleanup
 still proves zero rows and owned DB absence. Native evidence remains required;
 local adapter and PGlite controls do not certify real PostgreSQL/Prisma/browser
 behavior. See `pos-ui/e2e/layout-native/README.md`.
+
+
+### Preview a split receipt or audit stock writers
+
+For #187/#189, `src/modules/inventory/domain/receipt-preview.ts` models a single
+resolved lot and bin. The adjacent `return-preview.ts` plans a physical return and
+a balanced release after inspection. Both previews are side-effect free. Sale posting and the
+reconciliation query share `eligibleSaleBatch`; runtime quantity changes still
+go through `InventoryPostingService`. The [writer inventory and source decisions](../infrastructure/plans/architecture-v2/receipt-preview.md)
+identify the remaining transaction and migration gates.
