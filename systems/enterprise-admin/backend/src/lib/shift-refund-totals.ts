@@ -4,6 +4,18 @@ import { AppError } from './errors';
 type Reader = Pick<typeof import('./prisma').prisma, 'refundFact'>;
 type Period = { id: string; storeId: string; openedAt: Date; closedAt: Date | null };
 
+// Use the same paid cohort in both till readers (including non-completed paid orders).
+export const paidShiftOrders: Prisma.OrderWhereInput = {
+  OR: [{ status: 'refunded' }, { paymentStatus: 'paid' },
+    { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }],
+};
+
+export function netTenders(gross: Record<string, number>, refunds: ReadonlyMap<string, Prisma.Decimal>) {
+  return Object.fromEntries(Array.from(new Set([...Object.keys(gross), ...refunds.keys()]), method => [
+    method, new Prisma.Decimal(Object.prototype.hasOwnProperty.call(gross, method) ? gross[method] : 0).minus(refunds.get(method) ?? 0).toNumber(),
+  ])) as Record<string, number>;
+}
+
 // Legacy status-only refunds never recorded the payout tender, amount, or shift.
 // Refuse reconciliation instead of inventing a cash debit or counting them as paid.
 export function rejectLegacyRefunds(orders: readonly { status: string }[]) {

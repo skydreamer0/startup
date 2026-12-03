@@ -44,14 +44,14 @@ it('shift report reads the same stored split and expected cash intake', async ()
   });
 });
 
-it('daily keeps its original paid cohort and non-completed classification', async () => {
+it('daily keeps its paid cohort and uses actual tender for non-completed orders', async () => {
   vi.mocked(prisma.shift.findFirst).mockResolvedValue({ id: 'shift-1' } as never);
   vi.mocked(prisma.order.findMany).mockResolvedValue(['pending'].map(status => ({
     status, totalAmount: 100, paymentMethod: 'CASH',
     payments: [{ method: 'CASH', amount: 60 }, { method: 'CARD', amount: 40 }],
   })) as never);
   expect(await DailySettlementService.calculate('shift-1')).toMatchObject({
-    totalOrders: 1, totalSales: 100, cashAmount: 100, cardAmount: 0,
+    totalOrders: 1, totalSales: 100, cashAmount: 60, cardAmount: 40,
   });
   expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
     where: { tenantId: 'tenant-1', shiftId: 'shift-1', OR: [{ status: 'refunded' }, { paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }] },
@@ -71,7 +71,7 @@ it('a legacy card payment is not proof that cash was paid back', async () => {
   expect(prisma.shift.findFirst).toHaveBeenCalledWith(expect.objectContaining({
     where: { id: 'shift-1', tenantId: 'tenant-1' },
     include: expect.objectContaining({ orders: expect.objectContaining({
-      where: { status: { in: ['completed', 'refunded'] } },
+      where: { tenantId: 'tenant-1', OR: [{ status: 'refunded' }, { paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }] },
       select: expect.objectContaining({ payments: { where: { tenantId: 'tenant-1' }, select: { method: true, amount: true } } }),
     }) }),
   }));
@@ -126,7 +126,7 @@ it('shift sums decimal tender and subtracts only the posted decimal payout', asy
   expect(await ShiftService.getReport('shift-1')).toMatchObject({
     orderCount: 2, refundCount: 1, grossSales: 0.3, refundTotal: 0.4,
     netTotal: -0.1, discountTotal: 0,
-    paymentBreakdown: { CASH: 0.3 }, cashBalance: -0.1,
+    paymentBreakdown: { CASH: -0.1 }, cashBalance: -0.1,
   });
 });
 
@@ -164,4 +164,20 @@ it('does not turn an unattributed payout in the same store and period into a zer
   await expect(ShiftService.getReport('shift-1')).rejects.toMatchObject({ errorCode: 'UNATTRIBUTED_REFUND' });
   await expect(DailySettlementService.calculate('shift-1')).rejects.toMatchObject({ errorCode: 'UNATTRIBUTED_REFUND' });
   expect(prisma.refundFact.groupBy).not.toHaveBeenCalled();
+});
+
+it('both drawer readers return unknown when no reliable tender was recorded', async () => {
+  const order = { status: 'completed', totalAmount: 60, paymentMethod: 'CASH', payments: [] };
+  vi.mocked(prisma.shift.findFirst).mockResolvedValue({ id: 's', staff: { fullName: '' }, orders: [order] } as never);
+  vi.mocked(prisma.order.findMany).mockResolvedValue([order] as never);
+  await expect(DailySettlementService.calculate('s')).rejects.toMatchObject({ errorCode: 'UNRECONCILED_PAYMENT' });
+  await expect(ShiftService.getReport('s')).rejects.toMatchObject({ errorCode: 'UNRECONCILED_PAYMENT' });
+});
+
+it('legacy create contract accepts signed amounts for every tender but not a negative count', async () => {
+  const { createDailySettlementSchema: { body } } = await import('../modules/daily-settlements/daily-settlements.schema');
+  const signed = { shiftId: 's', date: '2026-01-31T00:00:00.000Z', totalSales: -80, totalOrders: 0,
+    cashAmount: -20, cardAmount: -20, linePayAmount: -20, otherAmount: -20 };
+  expect(body.parse(signed)).toEqual(signed);
+  expect(body.safeParse({ ...signed, totalOrders: -1 }).success).toBe(false);
 });
