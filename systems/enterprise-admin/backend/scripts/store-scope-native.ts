@@ -8,6 +8,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { legacyFixture, checkMigratedSale, checkExpiryWhileLocked } from './wave2-a-migration-fixture';
 import { PrismaClient } from '@prisma/client';
+import { grantFixtureRole } from '../src/__tests__/helpers/live-role-fixture';
 
 const backend = path.resolve(__dirname, '..');
 const migrations = path.join(backend, 'prisma/migrations');
@@ -57,6 +58,13 @@ async function main() {
     INSERT INTO roles(id,tenant_id,name,updated_at) VALUES ('${ra}','${a}','CASHIER',now()),('${rb}','${b}','CASHIER',now());
     INSERT INTO user_roles VALUES ('${ua}','${ra}'),('${ub}','${rb}');
     INSERT INTO role_permissions VALUES ('${ra}','${permission}'),('${rb}','${permission}');`);
+  const [emptyBatch, referencedBatch, originalReceipt] = Array.from({ length: 3 }, () => randomUUID());
+  sql(`INSERT INTO product_batches(id,tenant_id,product_id,batch_number,expiry_date,quantity,cost_price)
+    VALUES ('${emptyBatch}','${a}','${pa}','empty','2099-12-31',0,2),
+           ('${referencedBatch}','${a}','${pa}','depleted','2099-12-31',0,2);
+    INSERT INTO inventory_transactions(id,tenant_id,product_id,batch_id,type,quantity,cost_price_at_receipt)
+    VALUES ('${originalReceipt}','${a}','${pa}','${lot}','IN',7,2),
+           ('${randomUUID()}','${a}','${pa}','${referencedBatch}','IN',1,2);`);
   const legacy = legacyFixture(a, ua, pa);
   sql(legacy.seed);
   const original = sql(legacy.digest);
@@ -117,8 +125,47 @@ async function main() {
   await tenantContext.run({...scopes[0],plan:'free',requestPermissions:[]},async()=>{
     await assert.rejects(withScopedTransaction(scopes[0],tx=>requireCapability(tx,scopes[0],'manage:pos')),{statusCode:403});
   });
+  // A clerk in the upgraded database reads and deletes through the restricted runtime login.
+  const clerk = await owner.user.create({data:{tenantId:a,email:'batch-clerk@example.invalid',fullName:'QA',passwordHash:'unused'}});
+  const batchGrants = ['read:products', 'update:products'];
+  await grantFixtureRole(owner,a,clerk.id,batchGrants);
+  const {signAccessToken} = await import('../src/lib/jwt');
+  const batchToken = (permissions:string[]) => signAccessToken({userId:clerk.id,tenantId:a,email:clerk.email,permissions});
+  const batchApi = '/api/v1/admin/product-batches/';
+  const stockSource = await owner.inventoryTransaction.create({data:{tenantId:a,productId:pa,batchId:lot,
+    type:'OUT',quantity:1,sourceType:'TEST_ONLY',sourceId:randomUUID()}});
+  const allocation = await owner.saleBatchAllocation.create({data:{
+    tenantId:a,orderId:legacy.order,orderItemId:legacy.line,productId:pa,batchId:lot,
+    movementId:stockSource.id,quantity:1,expiryDateAtSale:new Date('2099-12-31'),
+  }});
+  const facts = () => owner!.inventoryTransaction.findMany({where:{batchId:lot},orderBy:{id:'asc'}});
+  const beforeTrace = await facts();
+  assert.deepEqual(beforeTrace.map(row => row.type).sort(), ['IN','OPENING','OUT']);
+  assert.ok(beforeTrace.some(row => row.type==='OPENING' && row.sourceType==='LEGACY_OPENING'));
+  const trace = await request(app).get(batchApi+lot).auth(batchToken(['read:products']),{type:'bearer'}).expect(200);
+  assert.deepEqual(trace.body.data.receiptMovements.map((m:{id:string;type:string;quantity:number})=>[m.id,m.type,m.quantity]),
+    [[originalReceipt,'IN',7]]);
+  assert.deepEqual(trace.body.data.saleAllocations.map((row:{id:string;movementId:string})=>[row.id,row.movementId]),
+    [[allocation.id,stockSource.id]]);
+  assert.equal(trace.body.data._count.saleAllocations,1);
+  assert.deepEqual(await facts(),beforeTrace);
+  await request(app).delete(batchApi+emptyBatch).auth(batchToken(['read:products']),{type:'bearer'}).expect(403);
+  const remove = (id:string) => request(app).delete(batchApi+id).auth(batchToken(batchGrants),{type:'bearer'});
+  await remove(referencedBatch).expect(400);
+  await remove(lot).expect(400);
+  await remove(emptyBatch).expect(200);
+  await assert.rejects(withScopedTransaction({tenantId:a,storeId:a,actorId:clerk.id},
+    tx=>tx.productBatch.delete({where:{id:referencedBatch}})),{code:'P2003'});
+  const [rights] = await basePrisma.$queryRaw<{deleteFacts:boolean;truncateBatches:boolean}[]>`SELECT
+    has_table_privilege(current_user,'inventory_transactions','DELETE') AS "deleteFacts",
+    has_table_privilege(current_user,'product_batches','TRUNCATE') AS "truncateBatches"`;
+  assert.deepEqual(rights,{deleteFacts:false,truncateBatches:false});
+  assert.equal(await owner.productBatch.count({where:{id:emptyBatch}}),0);
+  assert.equal(await owner.productBatch.count({where:{id:referencedBatch,quantity:0}}),1);
+  assert.equal(await owner.inventoryTransaction.count({where:{id:stockSource.id}}),1);
+  assert.deepEqual(await facts(),beforeTrace);
+  console.log('PASS migrated OPENING and linked OUT excluded from receipt trace, genuine IN retained, restricted runtime empty-batch delete, read-only and referenced batch deletion denied');
   const {authMiddleware}=await import('../src/middleware/auth.middleware');
-  const {signAccessToken}=await import('../src/lib/jwt');
   const express=(await import('express')).default;
   const guardTest=express(); // test-only route; uses the actual authentication and transaction guard
   guardTest.get('/write-capability',authMiddleware,async (_req,res)=>{
