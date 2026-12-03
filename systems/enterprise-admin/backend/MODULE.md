@@ -353,7 +353,8 @@ transaction. Scoped v2 commands additionally bind the store, actor, versions and
 expected revision. See `src/platform/commands/unit-of-work.ts` for the transaction
 and replay API and `src/application/refund/` for the refund adapter.
 The explicit TEST_ONLY financial profile stores the checkout policy and each line's
-allocated net amount. Refunds reference those frozen amounts and original local
+allocated net amount. Profiled sales require a single original tender. A split tender
+receives 422 before posting. Legacy split receipts remain recoverable. Refunds reference those frozen amounts and original local
 payment records. Run `scripts/refund-command-native.sh` to exercise Express and an
 isolated PostgreSQL instance with a restricted runtime role, replay, concurrent
 requests and rollback at command completion. The v1 Chrome upgrade runner in
@@ -453,8 +454,8 @@ units-per-pack, stock-unit label and quantity in that same transaction. This
 adapter uses the existing exact-decimal kernel and PostgreSQL row locks.
 Validity is checked against one database instant **after** both source locks are acquired. It
 does not change inventory, make a v1 receipt versioned, or backfill unknown
-historic units. It is not yet called by the existing checkout/receiving
-writers: wiring belongs to the local integrator, without changing the v1 payload.
+historic units. The dedicated package-checkout endpoint selects this adapter in the sale transaction.
+The original v1 checkout wire format stays frozen.
 No new database, table, role, policy or second inventory authority is required.
 
 The existing disposable `npx tsx scripts/store-scope-native.ts` test now
@@ -477,3 +478,5 @@ change or dependency addition. Source comparison at pinned revisions:
 
 Only synthetic records are used. Production cutover, rollback from a real
 backup, and operational decisions D01–D09 are not accepted by this change.
+
+Receipt approvals with a selected package use the catalog resolver in the approval and delivery transactions. Supply the revision, pack count and delivered base-unit quantity. The recorded conversion remains on the immutable approval across catalog changes. The restricted-runtime regression and separate owner control are in `scripts/receipt-source-native.sh`. Per-store replay serves tenants whose historical product total includes multiple stores.
