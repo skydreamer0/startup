@@ -4,7 +4,7 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { aggregateOrderPayments } from '../../lib/order-payment-totals';
 
-import { rejectLegacyRefunds, shiftRefundTotals } from './shift-refund-totals';
+import { rejectLegacyRefunds, shiftRefundTotals } from '../../lib/shift-refund-totals';
 
 export interface CreateShiftDto {
   staffId: string;

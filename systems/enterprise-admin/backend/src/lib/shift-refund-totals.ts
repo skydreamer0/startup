@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
-import { AppError } from '../../lib/errors';
+import { AppError } from './errors';
 
-type Reader = Pick<typeof import('../../lib/prisma').prisma, 'refundFact'>;
+type Reader = Pick<typeof import('./prisma').prisma, 'refundFact'>;
 type Period = { id: string; storeId: string; openedAt: Date; closedAt: Date | null };
 
 // Legacy status-only refunds never recorded the payout tender, amount, or shift.
