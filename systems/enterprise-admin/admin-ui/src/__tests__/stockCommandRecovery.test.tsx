@@ -64,7 +64,7 @@ it('keeps a lost response across remount and replay denial, then freezes a known
   fireEvent.change(screen.getByLabelText('訂購數量'), { target: { value: '10' } });
   post.mockRejectedValueOnce(new Error('connection closed'));
   fireEvent.click(screen.getByRole('button', { name: '建立訂購行' }));
-  expect(await screen.findByRole('button', { name: '重送原命令' })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: '重送原命令' })).toBeEnabled());
   const first = post.mock.calls[0], raw = sessionStorage.getItem(key);
   expect(raw).not.toBeNull();
   unmount();

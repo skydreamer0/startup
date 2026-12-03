@@ -9,6 +9,7 @@ import {
   readStockReceipt,
   type PendingPost,
 } from '../../../../packages/contracts/src/v2/browser-command';
+import type { ReceiptFields } from '../../domain/receiptDraft';
 import { inventoryApi } from '../../api/inventory';
 import api from '../../api/client';
 import './StockOperations.css';
@@ -75,7 +76,7 @@ function commandBody(action: Action, data: FormData, ws: StockWorkspace, product
       };
   }
 }
-function Qty({ name, label, min = 1 }: { name: string; label: string; min?: number }) {
+function Qty({ name, label, min = 1, source }: { name: string; label: string; min?: number; source?: string }) {
   return (
     <label>
       {label}{' '}
@@ -86,21 +87,35 @@ function Qty({ name, label, min = 1 }: { name: string; label: string; min?: numb
         max={2147483647}
         step="1"
         required
-        defaultValue={min === 0 ? 0 : undefined}
+        readOnly={!!source}
+        defaultValue={source ? Number(source) : min === 0 ? 0 : undefined}
       />
     </label>
   );
 }
-function OperationForm({
+export function OperationForm({
   ws,
   productId,
+  source,
+  refreshing = false,
   reload,
 }: {
   ws: StockWorkspace;
   productId: string;
+  source?: { revision: string; fields: ReceiptFields };
+  refreshing?: boolean;
   reload: () => Promise<unknown>;
 }) {
-  const [action, setAction] = useState<Action>('purchase-lines');
+  const approvals = ws.approvals.filter(a => !source || a.sourceRevision === source.revision);
+  const linePrefix = source?.revision.slice(0, source.revision.lastIndexOf(':') + 1);
+  const postedSource = !!linePrefix && ws.approvals.some(a => a.posted && a.sourceRevision?.startsWith(linePrefix));
+  const [action, setAction] = useState<Action>(() => {
+    if (!source) return 'purchase-lines';
+    return approvals.some(a => !a.posted) ? 'deliveries' : 'receipt-approvals';
+  });
+  const permitted = source ? (action === 'receipt-approvals' ? ws.policy.canApprove : ws.policy.canReceive)
+    : action !== 'return-releases' || ws.policy.canInspectRelease;
+  const fields = source?.fields;
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const ref = useRef(false);
@@ -134,7 +149,7 @@ function OperationForm({
   );
   async function post(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ref.current) return;
+    if (ref.current || refreshing) return;
     const form = event.currentTarget;
     ref.current = true;
     setBusy(true);
@@ -150,6 +165,8 @@ function OperationForm({
       finishPost(key, cmd);
       setFeedback(names[cmd.path as Action] + '完成，來源紀錄 ' + id);
       form.reset();
+      if (source && cmd.path === 'purchase-lines') setAction('receipt-approvals');
+      if (source && cmd.path === 'receipt-approvals') setAction('deliveries');
       void reload();
     } catch (error) {
       if (cmd) {
@@ -178,13 +195,14 @@ function OperationForm({
             setFeedback('');
           }}
         >
-          {actions.map((a) => (
+          {actions.filter(a => !source || ['purchase-lines', 'receipt-approvals', 'deliveries'].includes(a)).map((a) => (
             <option key={a} value={a}>
               {names[a]}
             </option>
           ))}
         </select>
       </label>
+      {postedSource && <p role="status">這一草稿行已過帳。</p>}
       <form key={current + productId} onSubmit={(e) => void post(e)}>
         {saved ? (
           <p>{saved.conflict ? '命令衝突（CONFLICT），請保留命令供核對。' : '結果未知（UNKNOWN），可重送原命令核對。'} {saved.body.commandId}</p>
@@ -223,23 +241,23 @@ function OperationForm({
                       ))}
                   </select>
                 </label>
-                <label>
+                {source ? <input type="hidden" name="sourceRevision" value={source.revision} /> : <label>
                   來源單號與版本 <input name="sourceRevision" required />
+                </label>}
+                <label>
+                  批號 <input name="batchNumber" required defaultValue={fields?.batchNumber} readOnly={!!fields} />
                 </label>
                 <label>
-                  批號 <input name="batchNumber" required />
+                  有效期限 <input type="date" name="expiryDate" required defaultValue={fields?.expiryDate} readOnly={!!fields} />
                 </label>
                 <label>
-                  有效期限 <input type="date" name="expiryDate" required />
+                  本次實收單位成本 <input name="unitCost" inputMode="decimal" required defaultValue={fields?.unitCost} readOnly={!!fields?.unitCost} />
                 </label>
-                <label>
-                  本次實收單位成本 <input name="unitCost" inputMode="decimal" required />
-                </label>
-                <Qty name="delivered" label="本次到貨" />
+                <Qty name="delivered" label="本次到貨" source={fields?.quantity} />
                 <Qty name="released" label="合格放行" min={0} />
-                <Qty name="quarantined" label="驗收隔離" min={0} />
+                <Qty name="quarantined" label="驗收隔離" min={0} source={fields?.quarantineQuantity} />
                 <Qty name="pending" label="待驗" min={0} />
-                <Qty name="rejected" label="拒收" min={0} />
+                <Qty name="rejected" label="拒收" min={0} source={fields?.rejectedQuantity} />
               </>
             )}
             {action === 'deliveries' && (
@@ -247,7 +265,7 @@ function OperationForm({
                 已核准到貨{' '}
                 <select aria-label="已核准到貨" name="approvalId" required defaultValue="">
                   <option value="">選擇到貨紀錄</option>
-                  {ws.approvals
+                  {approvals
                     .filter((a) => !a.posted)
                     .map((a) => (
                       <option key={a.id} value={a.id}>
@@ -314,7 +332,7 @@ function OperationForm({
         )}
         <button
           className="btn btn-primary"
-          disabled={busy || saved?.conflict || (!saved && action === 'return-releases' && !ws.policy.canInspectRelease)}
+          disabled={busy || refreshing || saved?.conflict || (!saved && (postedSource || !permitted))}
         >
           {saved ? '重送原命令' : names[action]}
         </button>

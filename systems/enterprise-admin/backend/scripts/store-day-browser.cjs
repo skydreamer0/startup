@@ -29,7 +29,7 @@ async function fixture() {
   const actor=await db.user.create({data:{tenantId:tenant.id,email:'wave2@example.test',passwordHash:await hashPassword(password),
     employeeCode:'WAVE2',fullName:'合成藥師',userRoles:{create:{roleId:role.id}}}});
   await db.customer.create({data:{tenantId:tenant.id,phone:'WALK_IN'}});
-  const product=await db.product.create({data:{tenantId:tenant.id,sku:'WAVE2-TEST',name:'合成商品',retailPrice:20,costPrice:9}});
+  const product=await db.product.create({data:{tenantId:tenant.id,sku:'WAVE2-TEST',name:'合成商品',stockUnitLabel:'片',retailPrice:20,costPrice:9}});
   const location=await db.stockLocation.create({data:{tenantId:tenant.id,storeId:tenant.id,name:'驗收庫位',code:'QA'}});
   await db.shift.create({data:{tenantId:tenant.id,staffId:actor.id}});
   return {actor,password,product,location};
@@ -122,7 +122,8 @@ async function run() {
     const approval=await post('核准到貨分配','receipt-approvals');
     await choose('收貨過帳');await admin.getByLabel('已核准到貨').selectOption(approval);await post('收貨過帳','deliveries');
   }
-  await receive(8,7,1,'10','DELIVERY-A/1');await stock('第一次收貨',8,7,1);
+  await require('./receiving-draft-stock-browser.cjs')({admin,adminOrigin,expect,post,f,line});
+  await stock('第一次收貨',8,7,1);
   await pos.goto(posOrigin+'/login');await pos.getByTestId('login-employee-code-input').fill('WAVE2');
   await pos.getByTestId('login-submit-button').click();
   for(let i=0;i<3;i++)await pos.getByTestId('product-card-'+f.product.id).click();

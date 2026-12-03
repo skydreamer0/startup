@@ -15,7 +15,7 @@ export const stockWorkspace = z.object({
     }),
   ),
   approvals: z.array(
-    z.object({ id, purchaseLineId: id, batchNumber: id, delivered: qty, posted: z.boolean() }),
+    z.object({ id, purchaseLineId: id, batchNumber: id, sourceRevision: id.optional(), delivered: qty, posted: z.boolean() }),
   ),
   balances: z.array(
     z.object({

@@ -2,6 +2,9 @@ import api from './client';
 import { addLine, createDraft, reviewLine } from '../domain/receiptDraft';
 import type { ReceiptDraft, ReceiptFields } from '../domain/receiptDraft';
 
+export const isDraftId = (id: string | undefined): id is string =>
+  !!id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+
 export type SavedDraftPayload = { title: string; lines: { id: string; fields: ReceiptFields; reviewed: boolean }[] };
 export type SavedReceivingDraft = {
   id: string; revision: number; tenantId: string; ownerId: string; updatedAt: string; payload: SavedDraftPayload;
