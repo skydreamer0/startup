@@ -332,3 +332,7 @@ to the existing PIN overlay, and restores its opener without stealing a newer
 surface's focus. Financial and authentication policy are unchanged. Native PNG,
 geometry and owned cleanup remain required; local jsdom/adapters/PGlite are not
 native acceptance. See the harness README for exact scope and limitations.
+
+### 依原付款登記部分退款
+
+從訂單查詢開啟退款視窗，選「部分退款」，從後端提供的原單明細及付款列選擇來源。前端保存 command ID、revision 與精確字串，確認回應符合原訂單、明細、付款、金額及數量後才清除。金流政策由後端決定，實物退回另由庫存過帳頁操作。

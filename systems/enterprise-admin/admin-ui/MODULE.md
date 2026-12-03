@@ -205,3 +205,9 @@ limits in `../infrastructure/verification/admin-auth-handover/README.md`.
 `src/api/receiptProducts.ts` validates the existing paginated inventory response before `BatchListPage` publishes product choices. Invalid rows, inconsistent page/total/limit, duplicates and non-progress pages stay inside the existing retryable form read error; retry retains the unsent draft. No receipt submit, release permission, price or API policy changed.
 
 The owned browser runner is `../pos-ui/e2e/batch-entry-native/run.mjs`, with the production API fixture in `../backend/scripts/admin-batch-entry-browser-fixture.ts`. It reuses the same-head built Admin from the successful preceding package acceptance step, allows only exact owned GET reads, validates all 33 raw tables before/after, drains HTTP before exact-ID cleanup, and records immutable originals. Its bounded scope and unexecuted gates are in `../pos-ui/e2e/batch-entry-native/README.md`.
+
+### 正式庫存過帳與日結查核
+
+側欄的「庫存過帳」開啟 `/inventory/operations`。選商品、庫位及正式訂購行後，可核准到貨分配、對該版本過帳，再讀回各次成本來源與批次餘額。退回須指定原出庫，檢查放行須另送命令。分頁會保留尚未確認的命令與原始內容。私人收貨草稿仍由原頁管理。
+
+「班別管理與日結」的「日結報表」新增逐筆檢視，採台北營業日與後端實際付款、退款事實。確認保存指紋對應的明細，結算後事實改變時保留原快照並提示；未知歷史阻擋確認。

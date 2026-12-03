@@ -311,3 +311,9 @@ Run `node scripts/architecture/generate-stock-reconciliation.mjs --write` from t
 
 For #182 this route directly uses Zod 4.6.7 (MIT), already used in the backend, for runtime validation and its JSON Schema export.
 The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://github.com/colinhacks/zod/blob/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src/v4/classic/schemas.ts).
+
+### 門店營業日明細與確認
+
+`GET /api/v1/admin/daily-settlements/v2/store-days/:day?page=1` 需要 read:shifts，從已驗證的門店 scope 選取付款與退款。day 是台北 YYYY-MM-DD；每頁 50 筆，依交易時間、事實種類及識別碼排序。金額為十進位字串，無法對帳的淨現金為 null。日期與篩選同時適用於統計及明細。已結算的查詢固定回傳原快照，changedAfterClose 指示後續差異。
+
+`POST /api/v1/admin/daily-settlements/v2/store-days/:day/close` 接受 `{fingerprint}`，需要 manage:shifts。只有明確啟用 TEST_ONLY_V1 的隔離測試環境可以過帳。資料已改變、先前確認的版本不同或待核對時回 409；相同指紋重送回原快照。庫存異動與日結為不同來源紀錄。

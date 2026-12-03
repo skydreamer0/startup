@@ -1,0 +1,475 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { stockWorkspace, type StockWorkspace } from '../../../../packages/contracts/src/v2/stock-workspace';
+import {
+  freezePost,
+  readPendingPost,
+  finishPost,
+  type PendingPost,
+} from '../../../../packages/contracts/src/v2/browser-command';
+import { inventoryApi } from '../../api/inventory';
+import api from '../../api/client';
+import './StockOperations.css';
+import { useAuth } from '../../hooks/authContext';
+
+const actions = ['purchase-lines', 'receipt-approvals', 'deliveries', 'returns', 'return-releases'] as const;
+type Action = (typeof actions)[number];
+const names: Record<Action, string> = {
+  'purchase-lines': '建立訂購行',
+  'receipt-approvals': '核准到貨分配',
+  deliveries: '收貨過帳',
+  returns: '實物退回隔離',
+  'return-releases': '檢查放行',
+};
+const base = '/inventory/operations/';
+const numberField = (data: FormData, key: string) => {
+  const value = data.get(key);
+  if (typeof value !== 'string' || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+    throw new Error('數量須為非負整數');
+  return Number(value);
+};
+function commandBody(action: Action, data: FormData, ws: StockWorkspace, productId: string) {
+  const value = (name: string) => String(data.get(name) ?? '').trim();
+  switch (action) {
+    case 'purchase-lines':
+      return {
+        productId,
+        stockLocationId: value('stockLocationId'),
+        orderedQuantity: numberField(data, 'orderedQuantity'),
+        ...(value('supplierId') ? { supplierId: value('supplierId') } : {}),
+      };
+    case 'receipt-approvals': {
+      const line = ws.purchaseLines.find((l) => l.id === value('purchaseLineId'));
+      if (!line) throw new Error('請重新選擇訂購行');
+      return {
+        purchaseLineId: line.id,
+        lineRevision: line.revision,
+        batchNumber: value('batchNumber'),
+        expiryDate: new Date(value('expiryDate') + 'T00:00:00Z').toISOString(),
+        sourceRevision: value('sourceRevision'),
+        unitCost: value('unitCost'),
+        delivered: numberField(data, 'delivered'),
+        released: numberField(data, 'released'),
+        quarantined: numberField(data, 'quarantined'),
+        pending: numberField(data, 'pending'),
+        rejected: numberField(data, 'rejected'),
+      };
+    }
+    case 'deliveries':
+      return { approvalId: value('approvalId') };
+    case 'returns':
+      return {
+        allocationId: value('allocationId'),
+        stockLocationId: value('stockLocationId'),
+        observedBatchId: value('observedBatchId') || null,
+        quantity: numberField(data, 'quantity'),
+        reason: value('reason'),
+      };
+    case 'return-releases':
+      return {
+        returnId: value('returnId'),
+        quantity: numberField(data, 'quantity'),
+        reason: value('reason'),
+      };
+  }
+}
+function Qty({ name, label, min = 1 }: { name: string; label: string; min?: number }) {
+  return (
+    <label>
+      {label}{' '}
+      <input
+        name={name}
+        type="number"
+        min={min}
+        max={2147483647}
+        step="1"
+        required
+        defaultValue={min === 0 ? 0 : undefined}
+      />
+    </label>
+  );
+}
+function OperationForm({
+  ws,
+  productId,
+  reload,
+}: {
+  ws: StockWorkspace;
+  productId: string;
+  reload: () => Promise<unknown>;
+}) {
+  const [action, setAction] = useState<Action>('purchase-lines');
+  const [feedback, setFeedback] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ref = useRef(false);
+  const key = JSON.stringify(['store-stock-command', ws.scope.tenantId, ws.scope.storeId, ws.scope.actorId]);
+  const {hasPermission} = useAuth();
+  const suppliers = useQuery({
+    queryKey: ['stock-operation-suppliers', ws.scope],
+    queryFn: ({ signal }) => inventoryApi.getSuppliers(signal),
+    enabled: action === 'purchase-lines' && hasPermission('read:suppliers'),
+  });
+  let saved: PendingPost | null = null;
+  try {
+    saved = readPendingPost(key, actions);
+  } catch {
+    return <p role="alert">待核對命令無法讀取，請保留分頁。</p>;
+  }
+  const current = (saved?.path as Action) || action;
+  const locName = (id: string) => ws.locations.find((l) => l.id === id)?.name ?? id;
+  const locations = (
+    <label>
+      庫位{' '}
+      <select aria-label="庫位" name="stockLocationId" required defaultValue="">
+        <option value="">選擇庫位</option>
+        {ws.locations.map((l) => (
+          <option key={l.id} value={l.id}>
+            {l.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  async function post(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (ref.current) return;
+    const form = event.currentTarget;
+    ref.current = true;
+    setBusy(true);
+    try {
+      let cmd = readPendingPost(key, actions);
+      if (!cmd)
+        cmd = freezePost(key, actions, action, commandBody(action, new FormData(form), ws, productId));
+      const response = (await api.post(base + cmd.path, cmd.body)).data;
+      if (
+        response.success !== true ||
+        response.data?.commandId !== cmd.body.commandId ||
+        typeof response.data.id !== 'string'
+      )
+        throw new Error('交易收據無法核對，請重送原命令');
+      finishPost(key, cmd);
+      setFeedback(names[cmd.path as Action] + '完成，來源紀錄 ' + response.data.id);
+      form.reset();
+      await reload();
+    } catch (e) {
+      const response = (
+        e as { response?: { status: number; data?: { error?: { message?: string; code?: string } } } }
+      ).response;
+      if (!saved && response && [400, 403, 404, 422].includes(response.status)) {
+        const cmd = readPendingPost(key, actions);
+        if (cmd) finishPost(key, cmd);
+      }
+      setFeedback(response?.data?.error?.message ?? (e instanceof Error ? e.message : '命令尚未確認'));
+    } finally {
+      ref.current = false;
+      setBusy(false);
+    }
+  }
+  const batches = new Map(
+    ws.balances.filter((b) => b.batchId && b.batchNumber).map((b) => [b.batchId!, b.batchNumber!]),
+  );
+  return (
+    <div className="card stock-operations">
+      <label>
+        作業{' '}
+        <select aria-label="作業"
+          value={current}
+          disabled={busy || !!saved}
+          onChange={(e) => {
+            setAction(e.target.value as Action);
+            setFeedback('');
+          }}
+        >
+          {actions.map((a) => (
+            <option key={a} value={a}>
+              {names[a]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <form key={current + productId} onSubmit={(e) => void post(e)}>
+        {saved ? (
+          <p>上次作業尚待確認。核對命令 {saved.body.commandId} 後可重送。</p>
+        ) : (
+          <fieldset disabled={busy}>
+            {action === 'purchase-lines' && (
+              <>
+                {locations}
+                <Qty name="orderedQuantity" label="訂購數量" />
+                <label>
+                  供應商{' '}
+                  <select aria-label="供應商" name="supplierId" defaultValue="">
+                    <option value="">未指定</option>
+                    {suppliers.data?.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            {action === 'receipt-approvals' && (
+              <>
+                <label>
+                  訂購行{' '}
+                  <select aria-label="訂購行" name="purchaseLineId" defaultValue="" required>
+                    <option value="">選擇訂購行</option>
+                    {ws.purchaseLines
+                      .filter((l) => l.productId === productId && l.orderedQuantity > l.deliveredQuantity)
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {locName(l.stockLocationId)} · 已收 {l.deliveredQuantity}/{l.orderedQuantity} ·{' '}
+                          {l.id}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  來源單號與版本 <input name="sourceRevision" required />
+                </label>
+                <label>
+                  批號 <input name="batchNumber" required />
+                </label>
+                <label>
+                  有效期限 <input type="date" name="expiryDate" required />
+                </label>
+                <label>
+                  本次實收單位成本 <input name="unitCost" inputMode="decimal" required />
+                </label>
+                <Qty name="delivered" label="本次到貨" />
+                <Qty name="released" label="合格放行" min={0} />
+                <Qty name="quarantined" label="驗收隔離" min={0} />
+                <Qty name="pending" label="待驗" min={0} />
+                <Qty name="rejected" label="拒收" min={0} />
+              </>
+            )}
+            {action === 'deliveries' && (
+              <label>
+                已核准到貨{' '}
+                <select aria-label="已核准到貨" name="approvalId" required defaultValue="">
+                  <option value="">選擇到貨紀錄</option>
+                  {ws.approvals
+                    .filter((a) => !a.posted)
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.batchNumber} · {a.delivered} 件 · {a.id}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {action === 'returns' && (
+              <>
+                <label>
+                  原銷售出庫{' '}
+                  <select aria-label="原銷售出庫" name="allocationId" required defaultValue="">
+                    <option value="">選擇出庫明細</option>
+                    {ws.allocations
+                      .filter((a) => a.quantity > a.returnedQuantity)
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.orderId} · {a.batchNumber} · 可退 {a.quantity - a.returnedQuantity}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                {locations}
+                <label>
+                  實際辨識批號{' '}
+                  <select aria-label="實際辨識批號" name="observedBatchId" defaultValue="">
+                    <option value="">無法辨識，保留隔離</option>
+                    {[...batches].map(([id, num]) => (
+                      <option key={id} value={id}>
+                        {num}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            {action === 'return-releases' && (
+              <label>
+                待檢退回{' '}
+                <select aria-label="待檢退回" name="returnId" required defaultValue="">
+                  <option value="">選擇退回紀錄</option>
+                  {ws.returns
+                    .filter((r) => r.batchId && r.quantity > r.releasedQuantity)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {batches.get(r.batchId!) ?? r.batchId} · 待檢 {r.quantity - r.releasedQuantity} ·{' '}
+                        {r.id}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {(action === 'returns' || action === 'return-releases') && (
+              <>
+                <Qty name="quantity" label="處理數量" />
+                <label>
+                  {action === 'returns' ? '退回原因' : '檢查結果與放行理由'} <input name="reason" required />
+                </label>
+              </>
+            )}
+          </fieldset>
+        )}
+        <button
+          className="btn btn-primary"
+          disabled={busy || (!saved && action === 'return-releases' && !ws.policy.canInspectRelease)}
+        >
+          {saved ? '重送原命令' : names[action]}
+        </button>
+      </form>
+      {feedback && <p role="status">{feedback}</p>}
+    </div>
+  );
+}
+export default function StockOperationsPage() {
+  const { user } = useAuth();
+  const [page, setPage] = useState(1),
+    [product, setProduct] = useState(''),
+    [order, setOrder] = useState(''),
+    [orderFilter, setOrderFilter] = useState('');
+  const products = useQuery({
+    queryKey: ['operations-products', user?.id, page],
+    queryFn: () => inventoryApi.getProducts({ page: String(page) }),
+  });
+  const workspace = useQuery({
+    queryKey: ['operations-workspace', user?.id, product, orderFilter],
+    enabled: !!product,
+    queryFn: async ({ signal }) =>
+      stockWorkspace.parse(
+        (
+          await api.get(base + 'workspace', {
+            signal,
+            params: { productId: product, ...(orderFilter ? { orderId: orderFilter } : {}) },
+          })
+        ).data.data,
+      ),
+  });
+  const ws = workspace.data;
+  return (
+    <main>
+      <h1>庫存過帳</h1>
+      <div className="card stock-operations">
+        <label>
+          商品{' '}
+          <select aria-label="商品"
+            value={product}
+            onChange={(e) => {
+              setProduct(e.target.value);
+              setOrderFilter('');
+              setOrder('');
+            }}
+          >
+            <option value="">選擇商品</option>
+            {products.data?.data.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.sku} · {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {products.data && products.data.total > products.data.limit && (
+          <div>
+            <button
+              disabled={page === 1}
+              onClick={() => {
+                setPage(page - 1);
+                setProduct('');
+              }}
+            >
+              上一頁商品
+            </button>{' '}
+            第 {page} 頁{' '}
+            <button
+              disabled={page * products.data.limit >= products.data.total}
+              onClick={() => {
+                setPage(page + 1);
+                setProduct('');
+              }}
+            >
+              下一頁商品
+            </button>
+          </div>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setOrderFilter(order.trim());
+          }}
+        >
+          <label>
+            篩選原訂單 ID <input value={order} onChange={(e) => setOrder(e.target.value)} />
+          </label>
+          <button>查詢出庫明細</button>
+        </form>
+      </div>
+      {(products.isError || workspace.isError) && (
+        <p role="alert">
+          讀取失敗，請核對權限後重試。{' '}
+          <button
+            onClick={() => {
+              void products.refetch();
+              if (product) void workspace.refetch();
+            }}
+          >
+            重新查詢
+          </button>
+        </p>
+      )}
+      {ws && (
+        <>
+          <OperationForm
+            key={JSON.stringify([ws.scope, product])}
+            ws={ws}
+            productId={product}
+            reload={() => workspace.refetch()}
+          />
+          <section className="card stock-operations">
+            <h2>批次庫位餘額</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>批號</th>
+                  <th>庫位</th>
+                  <th>處置</th>
+                  <th>實物</th>
+                  <th>保留</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ws.balances.map((b) => (
+                  <tr key={JSON.stringify([b.batchId, b.stockLocationId, b.disposition])}>
+                    <td>{b.batchNumber ?? '未辨識'}</td>
+                    <td>{ws.locations.find((l) => l.id === b.stockLocationId)?.name ?? b.stockLocationId ?? '未知庫位'}</td>
+                    <td>{b.disposition}</td>
+                    <td>{b.quantity}</td>
+                    <td>{b.reserved}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <h2>各次收貨成本</h2>
+            <ul>
+              {ws.costLayers.map((c) => (
+                <li key={c.id}>
+                  {c.quantity} 件 · 單位成本 {c.unitCost ?? '未知'} · 流水 {c.movementId}
+                </li>
+              ))}
+            </ul>
+            <h2>過帳紀錄</h2>
+            <ul>
+              {ws.movements.map((m) => (
+                <li key={m.id}>
+                  {m.type} · {m.quantity} 件 · {m.sourceType} {m.sourceId ?? '歷史來源不明'} · {m.id}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+    </main>
+  );
+}

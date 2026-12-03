@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
+import PartialRefundForm from './PartialRefundForm';
 import { PosOrderSummary } from '../api/pos';
 
 interface Props {
@@ -10,9 +11,11 @@ interface Props {
   onClose: () => void;
   loading: boolean;
   returnFocus?: HTMLElement | null;
+  scope?: string | null;
 }
 
-export default function RefundModal({ order, onConfirm, onClose, loading, returnFocus }: Props) {
+export default function RefundModal({ order, onConfirm, onClose, loading, returnFocus, scope }: Props) {
+  const [partial,setPartial] = useState(false);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const busy = useRef(false);
@@ -31,6 +34,9 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
       <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-busy={pending} aria-labelledby={titleId} tabIndex={-1} className="pos-order-dialog">
         <div style={{ fontSize: 28, textAlign: 'center', marginBottom: 8 }}>↩️</div>
         <h3 id={titleId} style={{ margin: '0 0 4px', textAlign: 'center', fontSize: 16 }}>登記退款</h3>
+        {scope && <button type="button" disabled={pending} onClick={()=>setPartial(!partial)}>{partial ? '返回整單退款' : '部分退款'}</button>}
+        {partial && scope ? <><PartialRefundForm key={scope+order.id} scope={scope} order={order}/>
+          <button type="button" onClick={dialog.close}>關閉退款視窗</button></> : <>
         <p style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
           訂單 {order.orderNumber} — 退款金額 ${Number(order.totalAmount).toFixed(0)} 元
         </p>
@@ -88,6 +94,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
             {pending ? '退款登記中...' : '確認退款'}
           </button>
         </div>
+        </>}
       </div>
     </div>, document.body
   );

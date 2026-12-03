@@ -539,6 +539,7 @@ export default function POSCheckoutPage() {
       )}
       {refundTarget && (
         <RefundModal
+          scope={checkoutScope}
           returnFocus={orderLookupButton.current}
           order={refundTarget}
           onConfirm={handleRefundConfirm}
