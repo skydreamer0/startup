@@ -20,7 +20,7 @@ describe.skipIf(!databaseUrl)('private receiving drafts with native PostgreSQL a
   const products: string[] = [];
   const payload = (title = '合成未完成收貨草稿', productId = '') => ({ title, lines: [{ id: randomUUID(), reviewed: false,
     fields: { productId, baseUnit: '', batchNumber: '', expiryDate: '', quantity: '待確認', note: '合成資料' } }] });
-  const within = <T>(actor: number, fn: () => T) => context.run({ tenantId: actors[actor].tenantId, plan: 'pro' }, fn);
+  const within = <T>(actor: number, fn: () => T) => context.run({ tenantId: actors[actor].tenantId, storeId: actors[actor].tenantId, actorId: actors[actor].id, plan: 'pro' }, fn);
   const save = (id: string, expectedRevision = 0, data = payload(), actor = 0) => within(actor, () => service.save(id, actors[actor].id, { expectedRevision, payload: data }));
   const token = (actor = 0, permissions = ['read:products', 'create:products']) => sign({ userId: actors[actor].id,
     email: actors[actor].email, tenantId: actors[actor].tenantId, plan: 'pro', permissions });

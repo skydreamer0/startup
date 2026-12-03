@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { requireRequestScope } from '../../platform/access/request-context';
 import { requireTenantId } from '../../lib/tenant.context';
 import { AppError } from '../../lib/errors';
 import { receivingPayloadSchema, saveReceivingDraftSchema } from './receiving-drafts.schema';
@@ -40,6 +41,12 @@ export class ReceivingDraftService {
       updatedAt: row.createdAt.toISOString(), payload: receivingPayloadSchema.parse(row.payload) };
   }
   static async save(id: string, ownerId: string, raw: unknown) {
+    // Until snapshots store an immutable store ID, the V1 writer is primary-store only.
+    const request = requireRequestScope();
+    if (request.actorId !== ownerId) throw new AppError(404, 'Draft not found');
+    if (request.storeId !== request.tenantId) {
+      throw new AppError(409, '原生 V1 收貨草稿只支援已驗證的主店身分', 'RECEIPT_SOURCE_SCOPE_UNKNOWN');
+    }
     const parsed = saveReceivingDraftSchema.safeParse(raw);
     if (!parsed.success) throw new AppError(400, 'Invalid draft data');
     const { expectedRevision, payload } = parsed.data, owner = scope(ownerId);

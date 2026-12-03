@@ -54,6 +54,15 @@ export class StockReconciliationService {
         const cutoff = saleExpiryCutoff(now);
         return prisma.$transaction(async (tx) => {
             const { storeId } = await applyPostingScope(tx);
+            // V1's legacy product total is tenant-wide; the lot view may be
+            // store-filtered by FORCE RLS. A count of visible stores under RLS
+            // cannot establish completeness. Do not elevate the runtime role.
+            const [coverage] = await tx.$queryRaw<{complete: boolean}[]>`
+                SELECT NOT row_security_active('stores'::regclass)
+                   AND (SELECT COUNT(*) FROM stores WHERE tenant_id=${tenantId}) = 1 AS complete`;
+            if (storeId !== tenantId || !coverage?.complete) {
+                throw new AppError(409, 'V1 總庫存與可見門店範圍無法核對；請改用本店商品庫存重播', 'RECONCILIATION_SCOPE_UNKNOWN');
+            }
             const offset = (page - 1) * limit;
             const differences = filter.data === 'true' ? await differencePage(tx, tenantId, offset, limit) : undefined;
             const total = differences?.total ?? await tx.product.count({ where: { tenantId } });

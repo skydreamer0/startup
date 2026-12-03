@@ -79,7 +79,12 @@ for (const recovery of ['query', 'retry'] as const) {
         }
       }
       const restarted = await harness.snapshot();
-      expect(restarted).toEqual(committed);
+      const openings = restarted.movements.filter(row => row.type === 'OPENING');
+      if (harness.migratedLegacyStore) {
+        expect(openings).toHaveLength(1);
+        expect(openings[0]).toMatchObject({ referenceId: fixture.batchId, productId: fixture.productId, quantity: committed.batch.quantity });
+      } else expect(openings).toHaveLength(0);
+      expect({ ...restarted, movements: restarted.movements.filter(row => row.type !== 'OPENING') }).toEqual(committed);
       await page.reload();
       await expect(panel).toContainText(posts[0].commandId as string);
       await expect(page.getByTestId('cart-checkout-button')).toBeDisabled();
@@ -102,11 +107,12 @@ for (const recovery of ['query', 'retry'] as const) {
       expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
       expect(posts).toHaveLength(recovery === 'query' ? 1 : 2); expect(browserErrors).toEqual([]);
       const final = await harness.snapshot();
-      expect(final).toEqual(committed);
+      expect(final).toEqual(restarted);
       expect(final.orders).toHaveLength(1); expect(final.orders[0]).toMatchObject({ id: original!.data.id, orderNumber: original!.data.orderNumber });
       expect(final.payments).toHaveLength(1); expect(final.payments[0]).toMatchObject({ orderId: original!.data.id, method: 'CASH', amount: '200' });
-      expect(final.movements).toHaveLength(1); expect(final.movements[0]).toMatchObject({ referenceId: original!.data.id, productId: fixture.productId, type: 'OUT', quantity: 2 });
-      expect(final.allocations).toHaveLength(1); expect(final.allocations[0]).toMatchObject({ orderId: original!.data.id, productId: fixture.productId, batchId: fixture.batchId, quantity: 2, movementId: final.movements[0].id, orderItemId: final.orders[0].items[0].id });
+      const saleMovements = final.movements.filter(row => row.type === 'OUT');
+      expect(saleMovements).toHaveLength(1); expect(saleMovements[0]).toMatchObject({ referenceId: original!.data.id, productId: fixture.productId, type: 'OUT', quantity: 2 });
+      expect(final.allocations).toHaveLength(1); expect(final.allocations[0]).toMatchObject({ orderId: original!.data.id, productId: fixture.productId, batchId: fixture.batchId, quantity: 2, movementId: saleMovements[0].id, orderItemId: final.orders[0].items[0].id });
       expect(final.commands).toHaveLength(1); expect(final.commands[0]).toMatchObject({ kind: 'POS_CHECKOUT', status: 'SUCCEEDED', commandId: posts[0].commandId, orderId: original!.data.id });
       expect(final.product.stockQuantity).toBe(3); expect(final.batch.quantity).toBe(3);
       expect(final.orders[0].items).toHaveLength(1);
@@ -114,7 +120,7 @@ for (const recovery of ['query', 'retry'] as const) {
         productDebit: before.product.stockQuantity - final.product.stockQuantity,
         lotDebit: before.batch.quantity - final.batch.quantity,
         sold: final.orders[0].items.reduce((sum, item) => sum + item.quantity, 0),
-        movementOut: final.movements.reduce((sum, row) => sum + row.quantity, 0),
+        movementOut: saleMovements.reduce((sum, row) => sum + row.quantity, 0),
         allocated: final.allocations.reduce((sum, row) => sum + row.quantity, 0),
       };
       expect(Object.values(conservation)).toEqual([2, 2, 2, 2, 2]);

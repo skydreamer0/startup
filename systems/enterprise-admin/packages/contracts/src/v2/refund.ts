@@ -33,7 +33,7 @@ export const refundOptionsResponse = z.object({
   }),
 });
 export const refundReceipt = z.object({
-  refundId: saleId, orderId: saleId, orderItemId: saleId, paymentId: saleId,
+  refundId: saleId, shiftId: saleId.optional(), orderId: saleId, orderItemId: saleId, paymentId: saleId,
   amount: refundBody.shape.amount, quantity: refundBody.shape.quantity, method: z.string(), currency: z.literal('TWD'),
   remainingAmount: balance, revision, policyVersion: z.literal(POLICY_VERSION),
   occurredAt: z.iso.datetime({ precision: 3 }), businessDate: z.iso.date(),

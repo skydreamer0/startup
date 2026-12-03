@@ -1,5 +1,6 @@
 // Test-only orchestrator. No migration, broad seed, login bypass or production endpoint.
 import assert from 'node:assert/strict';
+import { grantFixtureRole, clearFixtureRoles } from '../src/__tests__/helpers/live-role-fixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -65,6 +66,7 @@ async function main() {
     await db.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic category browser tenant', plan: 'pro' } });
     const email = `${userId}@category-browser.example.test`;
     await db.user.create({ data: { id: userId, tenantId, email, fullName: '合成分類收銀員', passwordHash: 'not-a-login-hash', status: 'active' } });
+    await grantFixtureRole(db, tenantId, userId, ['manage:pos']);
     const categories: { id: string; name: string }[] = [];
     for (const name of ['A 合成營養保健', 'B 合成日常用品', 'C 合成空分類']) {
       categories.push(await db.productCategory.create({ data: { tenantId, name }, select: { id: true, name: true } }));
@@ -79,6 +81,7 @@ async function main() {
     await db.tenant.create({ data: { id: emptyTenantId, slug: emptyTenantId, name: 'Synthetic empty category tenant', plan: 'pro' } });
     const emptyUserId = randomUUID(), emptyShiftId = randomUUID(), emptyEmail = `${emptyUserId}@category-browser.example.test`;
     await db.user.create({ data: { id: emptyUserId, tenantId: emptyTenantId, email: emptyEmail, fullName: '合成空分類收銀員', passwordHash: 'not-a-login-hash', status: 'active' } });
+    await grantFixtureRole(db, emptyTenantId, emptyUserId, ['manage:pos']);
     await db.shift.create({ data: { id: emptyShiftId, tenantId: emptyTenantId, staffId: emptyUserId, status: 'OPEN', openingCash: 0 } });
     const emptyBootstrap = { tenantId: emptyTenantId, userId: emptyUserId, shiftId: emptyShiftId, categories: [], products: [],
       accessToken: signAccessToken({ userId: emptyUserId, email: emptyEmail, tenantId: emptyTenantId, plan: 'pro', permissions: ['manage:pos'] }) };
@@ -136,6 +139,7 @@ async function main() {
           await db.productBatch.deleteMany({ where: { tenantId: id } });
           await db.product.deleteMany({ where: { tenantId: id } });
           await db.productCategory.deleteMany({ where: { tenantId: id } });
+          await clearFixtureRoles(db, [id]);
           await db.user.deleteMany({ where: { tenantId: id } });
           await db.tenant.deleteMany({ where: { id } });
         }

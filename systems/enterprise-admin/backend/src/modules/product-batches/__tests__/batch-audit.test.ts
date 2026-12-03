@@ -21,7 +21,7 @@ beforeEach(() => {
   db.batch.findFirstOrThrow.mockImplementation(async () => ({ ...current }));
   db.batch.updateMany.mockImplementation(async ({ data }) => { current = { ...current, ...data }; return { count: 1 }; });
   db.user.findFirst.mockResolvedValue({ id: 'staff' }); db.lock.mockResolvedValue([{ id: 'product' }]);
-  db.transaction.mockImplementation(async (work) => work({ productBatch: db.batch, productBatchChange: db.audit, user: db.user, $queryRaw: db.lock }));
+  db.transaction.mockImplementation(async (work) => work({ productBatch: db.batch, productBatchChange: db.audit, stockBalance: { findFirst: vi.fn() }, user: db.user, $queryRaw: db.lock }));
 });
 afterEach(() => vi.useRealTimers());
 

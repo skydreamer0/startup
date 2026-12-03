@@ -1,3 +1,8 @@
+await vi.hoisted(async () => {
+  const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
+  await ownPostingDatabase();
+});
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { createHash, randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,11 +12,9 @@ import { issueProductImportPreview } from '../lib/product-import-preview';
 import { ExcelService } from '../modules/excel/excel.service';
 import { OrderService } from '../modules/orders/order.service';
 
-const tenants: string[] = [];
 async function fixture() {
   const tenantId = randomUUID();
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Import regression', slug: tenantId } });
-  tenants.push(tenantId);
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'IMPORT-TEST' } });
   const product = await basePrisma.product.create({ data: {
     tenantId, sku: 'EXISTING', name: 'Original product', costPrice: 40, retailPrice: 100, stockQuantity: 7,
@@ -20,6 +23,7 @@ async function fixture() {
     tenantId, productId: product.id, batchNumber: 'ORIGINAL-LOT', expiryDate: new Date('2099-01-01'),
     status: 'RELEASED', quantity: 7, costPrice: 35,
   } });
+  await seedOpeningBalances(basePrisma, tenantId, product.id);
   return { tenantId, product, batch, customer };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -33,19 +37,7 @@ async function workbook(sku = 'EXISTING', name = 'Approved metadata', stock = 99
   sheet.addRow([sku, name, 40, 100, stock, 10]);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
-afterEach(async () => {
-  vi.useRealTimers();
-  for (const tenantId of tenants.splice(0)) {
-    await basePrisma.saleBatchAllocation.deleteMany({ where: { tenantId } });
-    await basePrisma.order.deleteMany({ where: { tenantId } });
-    await basePrisma.inventoryTransaction.deleteMany({ where: { tenantId } });
-    await basePrisma.interaction.deleteMany({ where: { tenantId } });
-    await basePrisma.productBatch.deleteMany({ where: { tenantId } });
-    await basePrisma.product.deleteMany({ where: { tenantId } });
-    await basePrisma.customer.deleteMany({ where: { tenantId } });
-    await basePrisma.tenant.delete({ where: { id: tenantId } });
-  }
-});
+afterEach(() => vi.useRealTimers());
 afterAll(() => basePrisma.$disconnect());
 
 describe('Reviewed master-data import (real PostgreSQL)', () => {

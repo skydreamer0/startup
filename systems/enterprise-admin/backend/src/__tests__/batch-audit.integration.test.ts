@@ -1,3 +1,4 @@
+import { grantFixtureRole } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import request from 'supertest';
@@ -51,6 +52,7 @@ async function fixture(status: 'QUARANTINE' | 'RELEASED' = 'QUARANTINE') {
   const tenantId = randomUUID();
   await basePrisma.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic batch audit' } });
   const user = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@audit.test`, fullName: 'Synthetic actor', passwordHash: 'not-a-login-hash', status: 'active' } });
+  await grantFixtureRole(basePrisma, tenantId, user.id, permissions);
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'AUDIT', name: 'Synthetic lot', stockQuantity: 4, costPrice: 20, retailPrice: 100 } });
   const batch = await basePrisma.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'LOT', quantity: 4, expiryDate: new Date('2099-01-01T00:00:00Z'), costPrice: 20, status } });
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'AUDIT' } });

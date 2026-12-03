@@ -6,13 +6,14 @@ import { currentAccess } from '../../platform/access/capabilities';
 import type { workspaceFilter } from './operations.schema';
 import { releasePolicyEnabled } from './operations.service';
 
-export async function stockWorkspace(input: z.infer<typeof workspaceFilter>) {
+export async function stockWorkspace(input: z.infer<typeof workspaceFilter>, tokenPermissions: readonly string[]) {
   const scope = requireRequestScope();
   const { tenantId, storeId, actorId } = scope;
   const store = { tenantId, storeId };
   const byProduct = { ...store, productId: input.productId };
   return withScopedTransaction(scope, async tx => {
-    const { permissions } = await currentAccess(tx, scope);
+    const access = await currentAccess(tx, scope);
+    const permissions = access.permissions.filter(p => tokenPermissions.includes(p));
     if (!permissions.includes('read:products')) throw new AppError(403, '查詢庫存需要 read:products');
     const canSeeOrders = permissions.includes('read:orders');
     const canReceive = permissions.includes('create:products');

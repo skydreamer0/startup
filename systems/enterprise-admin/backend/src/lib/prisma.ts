@@ -1,4 +1,7 @@
-import { PrismaClient } from '@prisma/client';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { applyDatabaseScope } from '../platform/access/database-settings';
+import { requireRequestScope } from '../platform/access/request-context';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { tenantContext } from './tenant.context';
 import { isTenantScopedModel } from './tenant-scoped-models';
 
@@ -19,7 +22,7 @@ export const basePrisma =
     });
 
 // Create an extended Prisma Client that auto-injects tenantId
-export const prisma = basePrisma.$extends({
+const client = basePrisma.$extends({
     query: {
         $allModels: {
             async $allOperations({ model, operation, args, query }) {
@@ -56,11 +59,66 @@ export const prisma = basePrisma.$extends({
                     argsAny.where = { ...argsAny.where, tenantId };
                 }
 
+                if (operation === 'upsert') {
+                    argsAny.create = { ...(argsAny.create as object), tenantId };
+                }
+                if (['upsert', 'update', 'updateMany'].includes(operation)) {
+                    const changes = (operation === 'upsert' ? argsAny.update : argsAny.data) as Record<string, unknown> | undefined;
+                    if (changes && 'tenantId' in changes && changes.tenantId !== tenantId) {
+                        throw new Error('Cannot move a record between tenants');
+                    }
+                }
                 return query(argsAny);
             },
         },
     },
 });
+
+// Apply scope to both standalone queries and caller-owned transactions. The nested
+// query extension must never take a second connection while the caller owns locks.
+const insideTransaction = new AsyncLocalStorage<boolean>();
+const scopedClient = client.$extends({ query: {
+    async $allOperations({ args, query }) {
+        if (insideTransaction.getStore() || !tenantContext.getStore()?.actorId) return query(args);
+        const [, result] = await basePrisma.$transaction([
+            applyDatabaseScope(basePrisma, requireRequestScope()), query(args),
+        ]);
+        return result;
+    },
+} });
+
+type TransactionOptions = { maxWait?: number; timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel };
+type ExtendedTx = Omit<typeof scopedClient, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
+function runTransaction(target: typeof scopedClient, input: ((tx: ExtendedTx) => Promise<unknown>) | Prisma.PrismaPromise<unknown>[], options?: TransactionOptions) {
+    const scope = tenantContext.getStore()?.actorId ? requireRequestScope() : undefined;
+    if (typeof input === 'function') {
+        return target.$transaction(async tx => insideTransaction.run(true, async () => {
+            if (scope) await applyDatabaseScope(tx, scope);
+            return input(tx);
+        }), options);
+    }
+    return insideTransaction.run(true, async () => {
+        if (!scope) return target.$transaction(input, options);
+        const [, ...results] = await target.$transaction([applyDatabaseScope(basePrisma, scope), ...input], options);
+        return results;
+    });
+}
+
+// Prisma returns a new client from $extends. Preserve the transaction wrapper on
+// that client so its query extensions run on the connection that owns the scope.
+function wrapScopedClient(clientToWrap: typeof scopedClient): typeof scopedClient {
+    return new Proxy(clientToWrap, {
+        get(target, property, receiver) {
+            if (property === '$transaction') return runTransaction.bind(undefined, target);
+            if (property === '$extends') {
+                return (...args: unknown[]) => wrapScopedClient(Reflect.apply(target.$extends, target, args));
+            }
+            return Reflect.get(target, property, receiver);
+        },
+    });
+}
+
+export const prisma = wrapScopedClient(scopedClient);
 
 if (process.env.NODE_ENV !== 'production') {
     globalForPrisma.prisma = basePrisma;

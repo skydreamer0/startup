@@ -1,3 +1,4 @@
+import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { createServer, type Server } from 'node:http';
@@ -42,8 +43,10 @@ describe.skipIf(!databaseUrl)('Product update errors through real HTTP and Postg
         });
         for (const tenantId of tenants) {
             await db.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic update tenant', plan: 'pro' } });
-            actors.push(await db.user.create({ data: { tenantId, email: `${tenantId}@update.example.test`,
-                fullName: 'Synthetic update actor', passwordHash: 'not-a-login-hash' } }));
+            const actor = await db.user.create({ data: { tenantId, email: `${tenantId}@update.example.test`,
+                fullName: 'Synthetic update actor', passwordHash: 'not-a-login-hash' } });
+            actors.push(actor);
+            await grantFixtureRole(db, tenantId, actor.id, ['read:products', 'update:products']);
         }
         productId = (await db.product.create({ data: { tenantId: tenants[0], sku: 'UPDATE-OWNED',
             name: 'Synthetic original product', costPrice: 1, retailPrice: 2, stockQuantity: 7 } })).id;
@@ -53,6 +56,7 @@ describe.skipIf(!databaseUrl)('Product update errors through real HTTP and Postg
         if (!db) return;
         try {
             await db.product.deleteMany({ where: { tenantId: { in: tenants } } });
+            await clearFixtureRoles(db, tenants);
             await db.user.deleteMany({ where: { tenantId: { in: tenants } } });
             await db.tenant.deleteMany({ where: { id: { in: tenants } } });
         } finally { await db.$disconnect(); }

@@ -13,6 +13,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   }
   try {
     const payload = verifyAccessToken(header.slice(7));
+    if (typeof payload.userId !== 'string' || !payload.userId) throw new AppError(401, 'Invalid user identity');
     const actor = await basePrisma.user.findFirst({
       where: { id: payload.userId, status: 'active', deletedAt: null },
       select: { id: true, tenantId: true },
@@ -23,7 +24,8 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     const tenantSelector = req.get('x-tenant-id');
     const storeSelector = req.get('x-store-id');
     // V1 enables the single primary store. A second store requires its own activation.
-    if ((tenantSelector && tenantSelector !== actor.tenantId) || (storeSelector && storeSelector !== actor.tenantId)) {
+    if (tenantSelector && tenantSelector !== actor.tenantId) throw new AppError(401, 'Invalid tenant identity');
+    if (storeSelector && storeSelector !== actor.tenantId) {
       throw new AppError(403, 'Store access denied');
     }
     const scope = { tenantId: actor.tenantId, storeId: actor.tenantId, actorId: actor.id };
