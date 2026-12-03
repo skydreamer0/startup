@@ -1,8 +1,9 @@
 import { getTodayPosOrders, getPosOrderById } from '../orders/public';
 import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
-import { getPosCategories, listPosProducts } from '../catalog/public';
+import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
 import type { Product } from '@prisma/client';
+import { requireRequestScope } from '../../platform/access/request-context';
 import { priceExactSale } from './exact-sale';
 import { testFinanceEnabled } from '../../lib/test-finance-policy';
 import { prisma } from '../../lib/prisma';
@@ -96,6 +97,17 @@ export class CheckoutService {
       const { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion } =
         (exactFinance ? priceExactSale : priceLegacySale)(dto, products, lines);
 
+      const postedItems = [];
+      for (const [index, item] of itemsData.entries()) {
+        const selected = dto.cartItems[index];
+        if (selected.packageRevisionId && selected.packageCount) {
+          const pack = await resolvePackagePostingSnapshot(tx, requireRequestScope(), {productId:item.productId,
+            packageRevisionId:selected.packageRevisionId, packageCount:selected.packageCount});
+          if (pack.quantity !== item.quantity) throw new AppError(409, '包裝換算與結帳數量不符', 'PACKAGE_QUANTITY_MISMATCH');
+          postedItems.push({...item, ...pack});
+        } else postedItems.push(item);
+      }
+
       // 5. Allocate after stock waits, using the same clock as fresh FEFO checks.
       // This runs only for a new command and shares its entire transaction.
       const businessDay = taipeiBusinessDay(clock());
@@ -118,7 +130,7 @@ export class CheckoutService {
           shiftId: dto.shiftId,
           salesStaffId,
           items: {
-            create: itemsData,
+            create: postedItems,
           },
           payments: {
             create: payments.map(p => ({ tenantId: tenant.tenantId, ...p })),

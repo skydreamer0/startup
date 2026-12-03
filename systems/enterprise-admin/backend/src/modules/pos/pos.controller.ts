@@ -55,6 +55,13 @@ export class PosController {
     } catch (err) { next(err); }
   }
 
+  static async getPackageCheckoutCommand(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await CheckoutCommandService.getPackageResult(String(req.params.commandId).toLowerCase());
+      res.json({ success: true, data });
+    } catch (err) { next(err); }
+  }
+
   static async getCheckoutCommand(req: Request, res: Response, next: NextFunction) {
     try {
       const commandId = Array.isArray(req.params.commandId) ? req.params.commandId[0] : req.params.commandId;
