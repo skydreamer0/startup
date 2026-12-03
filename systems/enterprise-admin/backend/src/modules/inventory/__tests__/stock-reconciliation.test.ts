@@ -1,24 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StockReconciliationService, reconciliationPage } from '../stock-reconciliation.service';
 
-const db = vi.hoisted(() => ({ count: vi.fn(), findMany: vi.fn(), batches: vi.fn(), movements: vi.fn(), transaction: vi.fn() }));
+const db = vi.hoisted(() => ({ raw: vi.fn(), count: vi.fn(), findMany: vi.fn(), batches: vi.fn(), movements: vi.fn(), transaction: vi.fn() }));
 vi.mock('../../../lib/prisma', () => ({ prisma: { $transaction: db.transaction } }));
-vi.mock('../../../lib/tenant.context', () => ({ requireTenantId: () => 'owner' }));
+vi.mock('../../../lib/tenant.context', () => ({ requireTenantId: () => 'owner', tenantContext:{getStore:()=>undefined} }));
 
 beforeEach(() => {
     vi.resetAllMocks();
     db.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({
-        product: { count: db.count, findMany: db.findMany },
+        $queryRaw: db.raw, product: { count: db.count, findMany: db.findMany },
         productBatch: { groupBy: db.batches }, inventoryTransaction: { groupBy: db.movements },
     }));
+    db.raw.mockResolvedValueOnce([{complete:true}]).mockResolvedValue([
+        {product_id:'p',status:'RELEASED',units:2n,eligible:1n},
+        {product_id:'p',status:'QUARANTINE',units:3n,eligible:0n},
+        {product_id:'p',status:'BLOCKED',units:1n,eligible:0n},
+    ]);
     db.count.mockResolvedValue(51);
     db.findMany.mockResolvedValue([{ id: 'p', sku: 'SYNTHETIC', name: 'Fixture', stockQuantity: 9, stockUnitLabel: null }]);
     db.batches.mockResolvedValueOnce([
         { productId: 'p', status: 'RELEASED', _sum: { quantity: 2 }, _count: { _all: 2 } },
         { productId: 'p', status: 'QUARANTINE', _sum: { quantity: 3 }, _count: { _all: 1 } },
         { productId: 'p', status: 'BLOCKED', _sum: { quantity: 1 }, _count: { _all: 1 } },
-    ]).mockResolvedValueOnce([{ productId: 'p', _sum: { quantity: 1 } }])
-      .mockResolvedValueOnce([{ productId: 'p', _sum: { quantity: 4 } }]).mockResolvedValueOnce([]);
+    ]).mockResolvedValueOnce([{ productId: 'p', _sum: { quantity: 4 } }]).mockResolvedValueOnce([]);
     db.movements.mockResolvedValue([{ productId: 'p', _count: { _all: 2 } }]);
 });
 
@@ -39,7 +43,7 @@ describe('read-only physical reconciliation', () => {
         for (const [query] of [...db.batches.mock.calls, ...db.movements.mock.calls]) {
             expect(query.where).toMatchObject({ tenantId: 'owner', productId: { in: ['p'] } });
         }
-        expect(db.batches.mock.calls[1][0].where).toMatchObject({ status: 'RELEASED', quantity: { gt: 0 }, expiryDate: { gte: expect.any(Date) } });
+        expect(db.batches.mock.calls[1][0].where).toMatchObject({ expiryDate: { lt: expect.any(Date) } });
         expect(db.movements.mock.calls[0][0].where).toMatchObject({ type: 'IN', batchId: null });
     });
     it('does not infer traceability when there are no batches or movements', async () => {
@@ -49,7 +53,7 @@ describe('read-only physical reconciliation', () => {
     });
     it('preserves negative quantities rather than silently clamping or repairing them', async () => {
         db.batches.mockReset().mockResolvedValueOnce([{ productId: 'p', status: 'BLOCKED', _sum: { quantity: -2 }, _count: { _all: 1 } }])
-            .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ productId: 'p', _count: { _all: 1 } }]);
+            .mockResolvedValueOnce([]).mockResolvedValueOnce([{ productId: 'p', _count: { _all: 1 } }]);
         const result = await StockReconciliationService.list('1');
         expect(result.data[0]).toMatchObject({ physicalBatchQuantity: -2, difference: 11, negativeBatchCount: 1 });
     });

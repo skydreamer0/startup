@@ -13,6 +13,10 @@ const mismatch = () => new AppError(409, '來源收貨行不存在、已變更�
 export async function checkReceiptSource(tx: Prisma.TransactionClient, scope: { tenantId: string; storeId: string },
   ownerId: string, productId: string, data: Approved) {
   if (!/^rd1:/i.test(data.sourceRevision)) return;
+  // Historical revisions have a tenant and owner, but no store column. V1
+  // creates them only in the canonical primary store. Never assign them to
+  // another store because the same employee also has membership there.
+  if (scope.storeId !== scope.tenantId) throw new AppError(409, '原生 V1 草稿沒有分店來源，不能在其他門店過帳', 'RECEIPT_SOURCE_SCOPE_UNKNOWN');
   const parts = data.sourceRevision.split(':');
   const [,draftId,lineId,version] = parts;
   if (parts.length !== 4 || parts[0] !== 'rd1' || !z.uuid().safeParse(draftId).success
@@ -29,8 +33,9 @@ export async function checkReceiptSource(tx: Prisma.TransactionClient, scope: { 
   if (current[0]?.revision !== Number(version)) throw mismatch();
   const revision = await tx.receivingDraftRevision.findFirst({where:{tenantId, ownerId, draftId, revision:Number(version)},select:{payload:true}});
   const parsed = receivingPayloadSchema.safeParse(revision?.payload);
-  const line = parsed.success && parsed.data.lines.find(l => l.id.toLowerCase() === lineId);
-  if (!line || !line.reviewed) throw mismatch();
+  const lines = parsed.success ? parsed.data.lines.filter(l => l.id.toLowerCase() === lineId) : [];
+  if (lines.length !== 1 || !lines[0].reviewed) throw mismatch();
+  const line = lines[0];
   const f = line.fields;
   const product = await tx.product.findFirst({where:{id:productId, tenantId},select:{stockUnitLabel:true}});
   const equals = (a: string, b: string | number | Prisma.Decimal) => new Prisma.Decimal(a).eq(b);
