@@ -2,6 +2,17 @@
 -- The named login must already exist and be distinct from the migration owner.
 \set ON_ERROR_STOP on
 BEGIN;
+\getenv recovery_generation PHARMACY_RECOVERY_GENERATION
+\getenv recovery_read_grants PHARMACY_RECOVERY_READ_GRANTS
+SELECT NOT (:{?recovery_generation} OR :{?recovery_read_grants}) AND
+  NOT COALESCE(pg_catalog.starts_with(pg_catalog.shobj_description(d.oid, 'pg_database'), 'pharmacy-recovery-hold'), false)
+  AS normal_bootstrap_allowed
+FROM pg_catalog.pg_database d WHERE d.datname=pg_catalog.current_database()
+\gset
+\if :normal_bootstrap_allowed
+\else
+DO $$ BEGIN RAISE EXCEPTION 'NORMAL_DATABASE_BOOTSTRAP_BLOCKED'; END $$;
+\endif
 SELECT set_config('pharmacy.grant_target', :'runtime_role', true);
 DO $$
 DECLARE r name := current_setting('pharmacy.grant_target');

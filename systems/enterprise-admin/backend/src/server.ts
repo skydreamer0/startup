@@ -8,12 +8,19 @@ async function start() {
             console.error('STARTUP_NOT_READY', readiness.code);
             process.exit(1);
         }
+        const { basePrisma } = await import('./lib/prisma');
         if (env.NODE_ENV === 'production') {
-            const { basePrisma } = await import('./lib/prisma');
             const { assertRuntimeRole } = await import('./platform/access/runtime-role');
             await assertRuntimeRole(basePrisma);
         }
-        const { default: app } = await import('./app');
+        const { prepareRecoveryRuntime } = await import('./platform/recovery/runtime-hold');
+        const recovery = await prepareRecoveryRuntime(basePrisma).catch(() => {
+            // Never include connection strings, external grants or database markers in startup logs.
+            console.error('STARTUP_RECOVERY_NOT_READY');
+            process.exit(1);
+        });
+        const { createApp } = await import('./app');
+        const app = createApp(recovery);
         const server = app.listen(env.PORT, () => {
             console.log(`Server running on port ${env.PORT}; liveness /health; readiness /ready`);
         });

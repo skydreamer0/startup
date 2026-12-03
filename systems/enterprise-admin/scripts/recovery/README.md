@@ -44,3 +44,71 @@ artifacts for an operational backup.
 
 PostgreSQL references: [pg_dump](https://www.postgresql.org/docs/15/app-pgdump.html),
 [pg_restore](https://www.postgresql.org/docs/15/app-pgrestore.html).
+
+## Application startup and read-only hold acceptance
+
+This increment wires the hold into the existing server and V2 receipt routes;
+it does not perform restore, promote a backup, or authorize production use.
+An operator-managed database comment `pharmacy-recovery-hold:v1:<64-hex>` and
+an independently set `PHARMACY_RECOVERY_GENERATION` must match. Neither is
+exposed to HTTP; a marked database without matching startup configuration
+cannot fall back to ordinary mode. Existing unmarked, unconfigured databases
+retain their behavior. A PostgreSQL role must be restricted and effectively
+read-only in addition to meeting the existing runtime role check. A matching
+generation alone does not permit reads or writes. For V2 reads, an independent
+`PHARMACY_RECOVERY_READ_GRANTS` authority can supply the matching generation,
+canonical short expiry (at most 15 minutes ahead), and exact tenant/store/actor
+tuple and command kinds. The existing signed auth and live database permission
+checks still apply. Without these external grants, no held receipt result can
+be read. Advancing the grant expiry or resetting the hold is not exposed as an
+API. Grants are frozen at startup and expire; immediate external revocation
+requires stopping/restarting the reader with a new grant set.
+
+From `systems/enterprise-admin`, with locked backend dependencies, generated
+Prisma client and PostgreSQL 15 available:
+
+```sh
+TSX_DISABLE_CACHE=1 node --import ./backend/node_modules/tsx/dist/loader.mjs \
+  scripts/recovery/runtime-hold-native.mjs /absolute/postgresql/bin "$(git rev-parse HEAD)"
+```
+
+This uses actual application migrations, a restricted role, generated Prisma
+client, the real Express routes, and synthetic signed credentials only. It
+creates and deletes its own Unix-socket cluster and binds HTTP only to a
+temporary loopback port. Old writers must be quiesced and the target isolated
+before any restore; the marker isn't an atomic stop/drain for already-running
+transactions. A writer transaction rechecking the marker is an additional
+defense, not a live cutover fence. Worker dispatch and any provider settlement
+or print reconciliation need their own verified gate and cannot be inferred
+from the HTTP/SQL results. A live deployment, destructive restore, and any
+activation/release remain out of scope.
+
+### Keep normal Compose bootstrap out of a held database
+
+The backend image starts only the HTTP server. Ordinary Compose starts the
+separate owner migration and runtime-grants jobs before that server. It is not
+a Recovery Hold or restore entry point, even if the final reader role is
+read-only. The normal migration service first performs a read-only marker
+check; explicit recovery variables, a held marker (including unsupported
+marker versions), an unavailable database or a failed probe stop the service
+before Prisma runs. The roles SQL also checks these conditions before creating
+or rotating a login, seeding permissions or granting writes, including when
+invoked directly or via stdin. `make migrate` uses the same guarded service.
+The normal, unmarked and unconfigured sequence is otherwise unchanged.
+
+This fail-closed startup check is for a target the owner has **already**
+isolated and marked. The preflight and migration run in different sessions
+and are **not** atomic with a concurrent database-owner marker change. Do not
+use ordinary Compose, the owner login, migration, or runtime-grants to launch
+a held reader; first retain existing writer/worker stop and reconciliation
+requirements. This code does not let an HTTP caller mark or unmark a database.
+
+The focused native test reads the actual Compose commands from YAML via Ruby,
+build prerequisites are unchanged, and it replaces only the database connection
+with a private Unix socket and the SQL mount with the checkout paths. It starts
+no Compose service. Run on an isolated workstation with the backend already
+built and its Prisma client generated:
+
+```sh
+node scripts/recovery/normal-bootstrap-native.mjs /absolute/postgresql/bin "$(git rev-parse HEAD)"
+```
