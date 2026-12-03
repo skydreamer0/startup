@@ -106,3 +106,12 @@ it('keeps unrecognized 409s and late receipts for a different stored body, clear
   expect(recordPostFailure(key, changed, true, rejection(409, 'REFUND_ALLOCATION_MISMATCH'))).toContain('已拒絕');
   expect(readPendingPost(key, [path])).toBeNull();
 });
+
+it('releases a rolled-back refund when no unique open shift exists, including a replay', () => {
+  const path = '/pos/refund-commands';
+  for (const replay of [false, true]) {
+    const sent = freezePost(key, [path], path, { amount: '20' });
+    expect(recordPostFailure(key, sent, replay, rejection(409, 'REFUND_SHIFT_REQUIRED'))).toContain('已拒絕');
+    expect(readPendingPost(key, [path])).toBeNull();
+  }
+});

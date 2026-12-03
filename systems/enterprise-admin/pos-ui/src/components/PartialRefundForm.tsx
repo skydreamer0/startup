@@ -82,7 +82,8 @@ export default function PartialRefundForm({ order, scope }: { order: PosOrderSum
       setPayment('');
       setReason('');
       setMessage(
-        '已登記退款 ' + receipt.result.amount + ' 元，可退款餘額 ' + receipt.result.remainingAmount + ' 元。',
+        '已登記退款 ' + receipt.result.amount + ' 元，可退款餘額 ' + receipt.result.remainingAmount +
+        ' 元。退款營業日 ' + receipt.result.businessDate + '，退款紀錄 ' + receipt.result.refundId + '。',
       );
       void options.refetch();
     } catch (error) {

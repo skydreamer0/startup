@@ -53,7 +53,7 @@ const failure = z.object({ response: z.object({
 }) });
 const refundRejections = new Set([
   'STALE_REVISION', 'REFUND_AMOUNT_EXCEEDED', 'REFUND_QUANTITY_EXCEEDED', 'REFUND_ALLOCATION_MISMATCH',
-  'REFUND_SOURCE_MISMATCH', 'REFUND_INELIGIBLE', 'REFUND_POLICY_UNAVAILABLE',
+  'REFUND_SOURCE_MISMATCH', 'REFUND_INELIGIBLE', 'REFUND_POLICY_UNAVAILABLE', 'REFUND_SHIFT_REQUIRED',
 ]);
 
 export function recordPostFailure(key: string, sent: PendingPost, replay: boolean, error: unknown): string {
