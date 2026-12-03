@@ -7,6 +7,7 @@ import { checkoutErrorContract } from './middleware/checkout-error.middleware';
 import { errorMiddleware } from './middleware/error.middleware';
 
 // Route imports
+import organizationRoutes from './modules/organization/organization.routes';
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
 import rolesRoutes from './modules/roles/roles.routes';
@@ -57,6 +58,7 @@ const apiRouter = express.Router();
 apiRouter.use(defaultRateLimit);
 apiRouter.use(setTenantContext);
 
+apiRouter.use('/organization', organizationRoutes);
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/users', usersRoutes);
 apiRouter.use('/roles', rolesRoutes);

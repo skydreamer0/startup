@@ -292,6 +292,8 @@ export function assertReadersNativeAcceptance(result) {
                 assert.equal(reader[key], true, `${reader.id}:${key}`);
         }
     }
+    assert.equal(result.pgNegativeControls.foreignOrderItemRejected, true);
+    assert.equal(result.pgNegativeControls.foreignMovementRejected, true);
     assert.equal(result.pgNegativeControls.oldOrderItemRevenue, 17844);
     assert.equal(result.pgNegativeControls.scopedRevenue, 67);
     assert.equal(result.pgNegativeControls.oldSupplierDenominator, 17844);
@@ -316,6 +318,37 @@ export function assertReadersNativeAcceptance(result) {
     assert.deepEqual(result.tableScroll.map(row => row.subject).sort(), ['analytics', 'margin', 'sales', 'supplier-ranking', 'suppliers']);
     for (const row of result.tableScroll) assertReaderTableJourney(row);
 }
+// Old schemas permitted these two mixed-owner rows. The upgraded schema rejects
+// both during insertion. The legal foreign sale still supplies an independent
+// counterexample to a query that drops its tenant filter.
+export async function probeReaderScopes(db, f, ranking) {
+    const item = f.orderItem.find(row => row.id === f.ids.itemForeign);
+    const receipt = f.inventoryTransaction.find(row => row.id === f.ids.receiptForeign);
+    await assert.rejects(db.orderItem.create({ data: item }), { code: 'P2003' });
+    await assert.rejects(db.inventoryTransaction.create({ data: receipt }), { code: 'P2003' });
+    assert.equal(await db.orderItem.count({ where: { id: item.id } }), 0);
+    assert.equal(await db.inventoryTransaction.count({ where: { id: receipt.id } }), 0);
+    return db.$transaction(async tx => {
+        const start = new Date('2026-01-01T00:00:00Z'), end = new Date('2026-01-31T23:59:59.999Z');
+        await tx.orderItem.create({ data: { ...item, orderId: f.ids.orderB } });
+        const unscoped = await tx.orderItem.findMany({ where: { order: { id: { in: f.order.map(row => row.id) }, status: 'completed', createdAt: { gte: start, lte: end } } }, include: { product: true } });
+        const scoped = await tx.orderItem.findMany({ where: { order: { tenantId: f.ids.tenantA, status: 'completed', createdAt: { gte: start, lte: end } }, product: { tenantId: f.ids.tenantA } }, include: { product: true } });
+        const sum = rows => rows.reduce((total, row) => total + row.quantity * Number(row.unitPrice), 0);
+        const raw = await tx.$queryRaw `SELECT p.supplier_id AS id,SUM(oi.quantity*oi.unit_price) AS revenue FROM order_items oi JOIN products p ON p.id=oi.product_id JOIN orders o ON o.id=oi.order_id WHERE o.id IN (${f.ids.orderA},${f.ids.orderA2},${f.ids.orderB}) AND o.status='completed' AND o.created_at>=${start} AND o.created_at<=${end} GROUP BY p.supplier_id`;
+        const result = {
+            oldOrderItemRevenue: sum(unscoped), scopedRevenue: sum(scoped),
+            oldSupplierDenominator: raw.reduce((total, row) => total + Number(row.revenue), 0),
+            scopedSupplierDenominator: ranking.reduce((total, row) => total + row.totalRevenue, 0),
+            sameSkuTenantRows: await tx.product.count({ where: { sku: 'READER-SAME-SKU', tenantId: { in: [f.ids.tenantA, f.ids.tenantB] } } }),
+            foreignOrderItemRejected: true, foreignMovementRejected: true,
+        };
+        assert.deepEqual([result.oldOrderItemRevenue, result.scopedRevenue, result.oldSupplierDenominator, result.scopedSupplierDenominator, result.sameSkuTenantRows],
+            [17844, 67, 17844, 62, 2]);
+        await tx.orderItem.delete({ where: { id: item.id } });
+        return result;
+    });
+}
+
 export async function runAdminReadersNative({ db, browser, adminOrigin, signAccessToken, output, nonce, expect, capture }) {
     const origin = new URL(adminOrigin);
     assert.equal(origin.protocol, 'http:');
@@ -517,15 +550,7 @@ export async function runAdminReadersNative({ db, browser, adminOrigin, signAcce
         for (const actor of ['readerA', 'readerB', 'readerEmpty'])
             expected[actor].supplierOrder = (await db.supplier.findMany({ where: { tenantId: expected[actor].tenantId }, orderBy: { name: 'asc' }, select: { id: true } })).map(row => row.id);
         stage = 'actual PG sentinel negative controls';
-        const start = new Date('2026-01-01T00:00:00Z'), end = new Date('2026-01-31T23:59:59.999Z');
-        // The old relation predicate, limited to this fixture's owned order IDs so
-        // unrelated parent journeys cannot affect the controlled counterexample.
-        const unscoped = await db.orderItem.findMany({ where: { order: { id: { in: f.order.map(row => row.id) }, status: 'completed', createdAt: { gte: start, lte: end } } }, include: { product: true } });
-        const scoped = await db.orderItem.findMany({ where: { order: { tenantId: f.ids.tenantA, status: 'completed', createdAt: { gte: start, lte: end } }, product: { tenantId: f.ids.tenantA } }, include: { product: true } });
-        const sum = rows => rows.reduce((total, row) => total + row.quantity * Number(row.unitPrice), 0);
-        const raw = await db.$queryRaw `SELECT p.supplier_id AS id,SUM(oi.quantity*oi.unit_price) AS revenue FROM order_items oi JOIN products p ON p.id=oi.product_id JOIN orders o ON o.id=oi.order_id WHERE o.id IN (${f.ids.orderA},${f.ids.orderA2},${f.ids.orderB}) AND o.status='completed' AND o.created_at>=${start} AND o.created_at<=${end} GROUP BY p.supplier_id`;
-        pgNegativeControls = { oldOrderItemRevenue: sum(unscoped), scopedRevenue: sum(scoped), oldSupplierDenominator: raw.reduce((total, row) => total + Number(row.revenue), 0), scopedSupplierDenominator: expected.readerA.ranking.reduce((total, row) => total + row.totalRevenue, 0), sameSkuTenantRows: await db.product.count({ where: { sku: 'READER-SAME-SKU', tenantId: { in: [f.ids.tenantA, f.ids.tenantB] } } }), legacyMixedOrderItemPresent: unscoped.some(row => row.id === f.ids.itemForeign) };
-        assert.deepEqual([pgNegativeControls.oldOrderItemRevenue, pgNegativeControls.scopedRevenue, pgNegativeControls.oldSupplierDenominator, pgNegativeControls.scopedSupplierDenominator, pgNegativeControls.sameSkuTenantRows, pgNegativeControls.legacyMixedOrderItemPresent], [17844, 67, 17844, 62, 2, true]);
+        pgNegativeControls = await probeReaderScopes(db, f, expected.readerA.ranking);
         write('admin-readers-pg-negative.json', pgNegativeControls);
         write('admin-readers-fixture-oracle.json', { nonce, ids: f.ids, expected });
         stage = 'full before snapshot';

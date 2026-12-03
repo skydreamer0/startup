@@ -1,3 +1,4 @@
+import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
@@ -34,6 +35,7 @@ async function fixture(quantity = 1) {
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Synthetic command test', slug: tenantId } });
   tenants.push(tenantId);
   const staff = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@command.test`, fullName: 'Synthetic cashier', passwordHash: 'not-a-login-hash' } });
+  await grantFixtureRole(basePrisma, tenantId, staff.id, ['manage:pos']);
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'WALK_IN' } });
   const shift = await basePrisma.shift.create({ data: { tenantId, staffId: staff.id } });
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'COMMAND', name: 'Synthetic product', retailPrice: 100, costPrice: 40, stockQuantity: quantity } });
@@ -110,6 +112,7 @@ afterEach(async () => {
     await basePrisma.customer.deleteMany({ where: { tenantId } });
     await basePrisma.productBatch.deleteMany({ where: { tenantId } });
     await basePrisma.product.deleteMany({ where: { tenantId } });
+    await clearFixtureRoles(basePrisma, [tenantId]);
     await basePrisma.user.deleteMany({ where: { tenantId } });
     await basePrisma.tenant.delete({ where: { id: tenantId } });
   }
@@ -143,6 +146,34 @@ describe('Checkout command recovery (real PostgreSQL)', () => {
     expect(replay).toEqual(original);
     expect(await inTenant(f, () => CheckoutCommandService.getResult(f.payload.commandId))).toMatchObject({ commandId: f.payload.commandId, status: 'SUCCEEDED', result: original });
     expect(JSON.stringify(await basePrisma.checkoutCommand.findFirst({ where: { tenantId: f.tenantId } }))).not.toContain('never-persist-this');
+  });
+
+  it('freezes v1 HTTP checkout, replay, lookup and refund receipt fields across additive migrations', async () => {
+    const f = await fixture();
+    const token = signAccessToken({ userId: f.staff.id, email: f.staff.email, tenantId: f.tenantId, plan: 'pro', permissions: ['manage:pos'] });
+    const pos = '/api/v1/admin/pos';
+    const client = request(app);
+    const postCheckout = () => client.post(pos + '/checkout').auth(token, { type: 'bearer' }).send(f.payload).expect(201);
+    const sale = (await postCheckout()).body.data;
+    const refund = (await client.post(pos + '/orders/' + sale.id + '/refund').auth(token, { type: 'bearer' }).send({}).expect(200)).body.data;
+    expect((await postCheckout()).body.data).toEqual(sale);
+    const lookup = await client.get(pos + '/checkout-commands/' + f.payload.commandId).auth(token, { type: 'bearer' }).expect(200);
+    expect(lookup.body.data.result).toEqual(sale);
+
+    const orderFields = [
+      'id', 'tenantId', 'customerId', 'status', 'totalAmount', 'paymentStatus', 'shippingAddress', 'orderNumber',
+      'businessDate', 'orderType', 'paymentMethod', 'shiftId', 'discountAmount', 'discountNote', 'salesStaffId',
+      'createdAt', 'updatedAt', 'items',
+    ];
+    const itemFields = ['id', 'orderId', 'productId', 'quantity', 'unitPrice', 'discountRate', 'finalUnitPrice'].sort();
+    expect({
+      sale: Object.keys(sale).sort(), refund: Object.keys(refund).sort(),
+      saleItem: Object.keys(sale.items[0]).sort(), refundItem: Object.keys(refund.items[0]).sort(),
+      payment: Object.keys(sale.payments[0]).sort(),
+    }).toEqual({
+      sale: [...orderFields, 'payments'].sort(), refund: orderFields.sort(),
+      saleItem: itemFields, refundItem: itemFields, payment: ['id', 'orderId', 'tenantId', 'method', 'amount'].sort(),
+    });
   });
 
   it('returns HTTP 409 for a changed committed payload with no additional writes', async () => {

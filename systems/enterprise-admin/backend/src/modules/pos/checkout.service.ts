@@ -12,6 +12,7 @@ import { CheckoutDto } from './pos.schema';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
 import { allocateOrderNumber } from './order-number';
+import { v1OrderReceiptSelect, v1PaymentReceiptSelect } from './v1-order-receipt';
 
 export class CheckoutService {
   static async checkout(dto: CheckoutDto, clock: Clock = systemClock) {
@@ -120,7 +121,7 @@ export class CheckoutService {
             })),
           },
         },
-        include: { items: true, payments: true },
+        select: { ...v1OrderReceiptSelect, payments: { select: v1PaymentReceiptSelect } },
       });
 
       // 8. Log the already-debited stock in the same transaction as the order.
@@ -167,7 +168,7 @@ export class CheckoutService {
 
       // Register the monetary refund only. Receipt of physical goods needs its
       // own validated return operation; never guess lots or release stock here.
-      return tx.order.findFirstOrThrow({ where: tenant.where({ id: orderId }), include: { items: true } });
+      return tx.order.findFirstOrThrow({ where: tenant.where({ id: orderId }), select: v1OrderReceiptSelect });
     });
   }
 }

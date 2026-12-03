@@ -15,6 +15,30 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    build: ./backend
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://admin:admin_dev_password@postgres:5432/enterprise_admin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  runtime-grants:
+    image: postgres:15-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: enterprise_admin
+      PGUSER: admin
+      PGPASSWORD: admin_dev_password
+      PHARMACY_RUNTIME_PASSWORD: ${PHARMACY_RUNTIME_PASSWORD:-local_runtime_example}
+    volumes:
+      - ./backend/prisma/roles:/roles:ro
+    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-v", "runtime_role=pharmacy_runtime", "-f", "/roles/local-compose-login.sql", "-f", "/roles/runtime-grants.sql"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   backend:
     build:
       context: ./backend
@@ -26,14 +50,14 @@ services:
       - URL=http://localhost:3000
       - FRONTEND_URL=http://localhost
       - CORS_ORIGIN=http://localhost
-      - DATABASE_URL=postgresql://admin:admin_dev_password@postgres:5432/enterprise_admin
+      - DATABASE_URL=postgresql://pharmacy_runtime:${PHARMACY_RUNTIME_PASSWORD:-local_runtime_example}@postgres:5432/enterprise_admin
       - JWT_ACCESS_SECRET=local-dev-access-secret-32-chars!
       - JWT_ACCESS_EXPIRES_IN=15m
       - JWT_REFRESH_SECRET=local-dev-refresh-secret-32-chars!
       - JWT_REFRESH_EXPIRES_IN=7d
     depends_on:
-      postgres:
-        condition: service_healthy
+      runtime-grants:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
       interval: 10s

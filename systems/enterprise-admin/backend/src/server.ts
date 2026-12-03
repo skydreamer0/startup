@@ -8,6 +8,11 @@ async function start() {
             console.error('STARTUP_NOT_READY', readiness.code);
             process.exit(1);
         }
+        if (env.NODE_ENV === 'production') {
+            const { basePrisma } = await import('./lib/prisma');
+            const { assertRuntimeRole } = await import('./platform/access/runtime-role');
+            await assertRuntimeRole(basePrisma);
+        }
         const { default: app } = await import('./app');
         const server = app.listen(env.PORT, () => {
             console.log(`Server running on port ${env.PORT}; liveness /health; readiness /ready`);

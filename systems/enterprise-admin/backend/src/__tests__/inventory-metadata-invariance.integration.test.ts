@@ -1,3 +1,4 @@
+import { grantFixtureRole } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import request from 'supertest';
@@ -36,6 +37,7 @@ async function fixture() {
   await basePrisma.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic metadata invariance' } });
   const user = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@metadata.test`,
     fullName: 'Synthetic metadata actor', passwordHash: 'not-a-login-hash', status: 'active' } });
+  await grantFixtureRole(basePrisma, tenantId, user.id, ['create:products', 'update:products']);
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'EXISTING',
     name: 'Original metadata', costPrice: 40, retailPrice: 100, stockQuantity: 0 } });
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'METADATA-TEST' } });

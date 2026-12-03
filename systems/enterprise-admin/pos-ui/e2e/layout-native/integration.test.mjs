@@ -64,4 +64,4 @@ test('new step/config and actual driver preserve finite budget and genuine point
  for(const pattern of [/force:\s*true/,/\.scrollIntoView\(/,/\.dispatchEvent\(/,/\.evaluate\([^\n]*\.click\(/,/document\.body\.style/])assert.equal(pattern.test(spec),false);
  const worker=yaml.slice(yaml.indexOf('  pos-sku-acceptance:'),yaml.indexOf('  batch-audit:'));assert.match(worker,/timeout-minutes: 30/);assert.match(worker,/id: layout_native\n        timeout-minutes: 4/);assert.ok(worker.includes('always() && steps.layout_native.outputs.evidence_dir'));assert.ok(!worker.includes('continue-on-error:'));assert.ok(!worker.includes('include-hidden-files: true'));
 });
-test('raw table inventory remains all mapped production tables',()=>{const schema=source('../../../backend/prisma/schema.prisma');assert.deepEqual([...schema.matchAll(/@@map\("([a-z_]+)"\)/g)].map(m=>m[1]).sort(),rawTables);});
+test('raw table inventory remains all mapped production tables',()=>{const schema=source('../../../backend/prisma/schema.prisma');assert.deepEqual([...schema.matchAll(/@@map\("([a-z_]+)"\)/g)].map(m=>m[1]).concat('inventory_writer_cutover').sort(),rawTables);});

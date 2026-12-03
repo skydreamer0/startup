@@ -7,8 +7,11 @@ export function goodEvidence(){
  const mapping={tenant:'tenants',user:'users',role:'roles',permission:'permissions',product:'products',productBatch:'product_batches',inventoryTransaction:'inventory_transactions'};
  for(const [model,table] of Object.entries(mapping)) before[table]=f[model].map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>[key.replace(/[A-Z]/g,c=>'_'+c.toLowerCase()),value])));
  before.users.forEach(row=>row.deleted_at=null);
- for(const actor of f.actors){before.user_roles.push({user_id:actor.userId,role_id:actor.roleId});for(const grant of actor.grants)before.role_permissions.push({role_id:actor.roleId,permission_id:f.permission.find(p=>`${p.action}:${p.resource}`===grant).id});}
- const database={beforeEmpty:true,afterEmpty:true,httpDrainedBeforeSnapshot:true,before,after:clone(before),error:null,cancelled:null,browser:{exitCode:0,signal:null},expected:{tenantA:f.ids.tenantA,actors:f.actors,products:f.product,batches:f.productBatch}};
+ for(const actor of f.actors){before.user_roles.push({tenant_id:actor.tenantId,user_id:actor.userId,role_id:actor.roleId});for(const grant of actor.grants)before.role_permissions.push({role_id:actor.roleId,permission_id:f.permission.find(p=>`${p.action}:${p.resource}`===grant).id});}
+ before.stores = before.tenants.map(t => ({ id: t.id, tenant_id: t.id, name: t.name, code: 'PRIMARY', archived_at: null }));
+  before.store_memberships = before.users.map(u => ({ id: u.id, user_id: u.id, tenant_id: u.tenant_id, store_id: u.tenant_id, revoked_at: null }));
+  for (const row of [...before.shifts, ...before.product_batches, ...before.inventory_transactions]) row.store_id = row.tenant_id;
+  const database={beforeEmpty:true,afterEmpty:true,httpDrainedBeforeSnapshot:true,before,after:clone(before),error:null,cancelled:null,browser:{exitCode:0,signal:null},expected:{tenantA:f.ids.tenantA,actors:f.actors,products:f.product,batches:f.productBatch}};
  const api={requests:[],rejected:[]},browsers=[];
  function add(browser,actor,path,page=null,fault=null){const restricted=path.endsWith('/inventory/products')||path.endsWith('/product-batches'),status=actor.key==='deniedA'&&restricted?403:200;let data={plan:'pro'};
  if(path.endsWith('/auth/me'))data={id:actor.userId,permissions:actor.grants};
