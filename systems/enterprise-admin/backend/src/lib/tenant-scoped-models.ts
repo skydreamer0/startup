@@ -6,6 +6,21 @@
  * isolation drift fails locally instead of leaking into service tests.
  */
 export const TENANT_SCOPED_MODELS = [
+    'Store',
+    'StockLocation',
+    'Terminal',
+    'StoreMembership',
+    'OrderItem',
+    'UserRole',
+    'StockEntry',
+    'StockBalance',
+    'ReceiptCostLayer',
+    'PurchaseLine',
+    'ReceiptApproval',
+    'ReceiptDelivery',
+    'PhysicalReturn',
+    'RefundFact',
+    'StoreDayClose',
     'User',
     'Role',
     'AuditLog',

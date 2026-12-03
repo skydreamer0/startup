@@ -138,6 +138,7 @@ model RolePermission {
 }
 
 model UserRole {
+  tenantId String @default(dbgenerated()) @map("tenant_id")
   userId String @map("user_id")
   roleId String @map("role_id")
 
@@ -396,6 +397,8 @@ model ProductPackageIdentifier {
 // ─── Orders & Transactions (Phase 4) ──────────────────────
 
 model Order {
+  financePolicyVersion String? @map("finance_policy_version")
+  storeId String @default(dbgenerated()) @map("store_id")
   id              String  @id @default(uuid())
   customerId      String  @map("customer_id")
   status          String  @default("pending") // pending | paid | shipped | completed | cancelled
@@ -455,6 +458,11 @@ enum CheckoutCommandStatus {
 }
 
 model CheckoutCommand {
+  actorId String? @map("actor_id")
+  payloadVersion Int? @map("payload_version")
+  resultVersion Int? @map("result_version")
+  expectedRevision Int? @map("expected_revision")
+  storeId String @default(dbgenerated()) @map("store_id")
   id          String @id @default(uuid())
   tenantId    String @map("tenant_id")
   kind        String
@@ -474,6 +482,14 @@ model CheckoutCommand {
 }
 
 model OrderItem {
+  packageRevisionId String? @map("package_revision_id")
+  packageCount Int? @map("package_count")
+  unitsPerPackage Int? @map("units_per_package")
+  stockUnitAtSale String? @map("stock_unit_at_sale")
+  netAmount Decimal? @db.Decimal(12,4) @map("net_amount")
+  discountRateExact Decimal? @db.Decimal(12,6) @map("discount_rate_exact")
+  storeId String @default(dbgenerated()) @map("store_id")
+  tenantId String @default(dbgenerated()) @map("tenant_id")
   id        String @id @default(uuid())
   orderId   String @map("order_id")
   productId String @map("product_id")
@@ -493,6 +509,7 @@ model OrderItem {
 // ─── Phase 9.7: Split Payment ─────────────────────────────
 
 model OrderPayment {
+  storeId String @default(dbgenerated()) @map("store_id")
   id       String  @id @default(uuid())
   orderId  String  @map("order_id")
   tenantId String  @map("tenant_id")
@@ -508,6 +525,15 @@ model OrderPayment {
 }
 
 model InventoryTransaction {
+  stockLocationId String? @map("stock_location_id")
+  sourceType String? @map("source_type")
+  sourceId String? @map("source_id")
+  sourceRevision String? @map("source_revision")
+  commandId String? @map("command_id")
+  actorId String? @map("actor_id")
+  reason String?
+  reversalOf String? @map("reversal_of")
+  storeId String @default(dbgenerated()) @map("store_id")
   id          String   @id @default(uuid())
   productId   String   @map("product_id")
   type        String // IN (Purchase/Restock) | OUT (Sale/Order) | ADJUSTMENT
@@ -552,6 +578,7 @@ model Expense {
 // ─── Phase 8: Sales Foundation ────────────────────────────
 
 model Shift {
+  storeId String @default(dbgenerated()) @map("store_id")
   id          String    @id @default(uuid())
   tenantId    String    @map("tenant_id")
   staffId     String    @map("staff_id")       // FK to User (值班人員)
@@ -574,6 +601,7 @@ model Shift {
 }
 
 model ProductBatch {
+  storeId String @default(dbgenerated()) @map("store_id")
   id          String   @id @default(uuid())
   productId   String   @map("product_id")
   tenantId    String   @map("tenant_id")
@@ -639,6 +667,7 @@ model ProductBatchChange {
 
 // Actual sale deductions only. Historical orders are deliberately not backfilled.
 model SaleBatchAllocation {
+  storeId String @default(dbgenerated()) @map("store_id")
   id               String @id @default(uuid())
   tenantId         String @map("tenant_id")
   orderId          String @map("order_id")
@@ -664,6 +693,7 @@ model SaleBatchAllocation {
 }
 
 model DailySettlement {
+  storeId String @default(dbgenerated()) @map("store_id")
   id            String    @id @default(uuid())
   tenantId      String    @map("tenant_id")
   shiftId       String    @map("shift_id")
@@ -757,4 +787,193 @@ model ReceivingDraftRevision {
   @@id([draftId, revision])
   @@index([tenantId, ownerId, draftId])
   @@map("receiving_draft_revisions")
+}
+
+model Store {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  code String
+  name String
+  archivedAt DateTime? @map("archived_at")
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@map("stores")
+}
+
+model StockLocation {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  code String
+  name String
+  archivedAt DateTime? @map("archived_at")
+  @@unique([id, storeId, tenantId])
+  @@unique([tenantId, storeId, code])
+  @@map("stock_locations")
+}
+
+model Terminal {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  code String
+  name String
+  archivedAt DateTime? @map("archived_at")
+  @@unique([id, storeId, tenantId])
+  @@unique([tenantId, storeId, code])
+  @@map("terminals")
+}
+
+model StoreMembership {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  userId String @map("user_id")
+  revokedAt DateTime? @map("revoked_at")
+  @@unique([tenantId, storeId, userId])
+  @@map("store_memberships")
+}
+
+model StockEntry {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  stockLocationId String? @map("stock_location_id")
+  productId String @map("product_id")
+  batchId String? @map("batch_id")
+  disposition BatchStockStatus
+  delta Int
+  movementId String @map("movement_id")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  @@map("stock_entries")
+}
+
+model StockBalance {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  stockLocationId String? @map("stock_location_id")
+  productId String @map("product_id")
+  batchId String? @map("batch_id")
+  disposition BatchStockStatus
+  quantity Int
+  reserved Int @default(0)
+  @@map("stock_balances")
+}
+
+model ReceiptCostLayer {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  stockLocationId String @map("stock_location_id")
+  productId String @map("product_id")
+  batchId String @map("batch_id")
+  movementId String @map("movement_id")
+  quantity Int
+  unitCost Decimal @db.Decimal(12,4) @map("unit_cost")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  @@map("receipt_cost_layers")
+}
+
+model PurchaseLine {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  stockLocationId String @map("stock_location_id")
+  productId String @map("product_id")
+  supplierId String? @map("supplier_id")
+  orderedQuantity Int @map("ordered_quantity")
+  deliveredQuantity Int @default(0) @map("delivered_quantity")
+  revision Int @default(1)
+  actorId String @map("actor_id")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  @@unique([id, storeId, tenantId])
+  @@unique([id, stockLocationId, storeId, tenantId])
+  @@map("purchase_lines")
+}
+
+model ReceiptApproval {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  stockLocationId String @map("stock_location_id")
+  purchaseLineId String @map("purchase_line_id")
+  lineRevision Int @map("line_revision")
+  batchNumber String @map("batch_number")
+  expiryDate DateTime @map("expiry_date")
+  unitCost Decimal @db.Decimal(12,4) @map("unit_cost")
+  delivered Int
+  released Int
+  quarantined Int
+  pending Int
+  rejected Int
+  approvedBy String @map("approved_by")
+  sourceRevision String @map("source_revision")
+  packageRevisionId String? @map("package_revision_id")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  @@unique([id, storeId, tenantId])
+  @@unique([id, purchaseLineId, stockLocationId, storeId, tenantId])
+  @@map("receipt_approvals")
+}
+
+model ReceiptDelivery {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  stockLocationId String @map("stock_location_id")
+  purchaseLineId String @map("purchase_line_id")
+  approvalId String @unique @map("approval_id")
+  movementId String? @map("movement_id")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  @@map("receipt_deliveries")
+}
+
+model PhysicalReturn {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  stockLocationId String @map("stock_location_id")
+  productId String @map("product_id")
+  allocationId String @map("allocation_id")
+  batchId String? @map("batch_id")
+  quantity Int
+  releasedQuantity Int @default(0) @map("released_quantity")
+  movementId String @map("movement_id")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  @@unique([id, storeId, tenantId])
+  @@map("physical_returns")
+}
+
+model RefundFact {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  orderId String @map("order_id")
+  orderItemId String @map("order_item_id")
+  paymentId String @map("payment_id")
+  actorId String @map("actor_id")
+  commandId String @map("command_id")
+  amount Decimal @db.Decimal(12,4)
+  quantity Int
+  method String
+  currency String
+  policyVersion String @map("policy_version")
+  reason String
+  occurredAt DateTime @default(now()) @db.Timestamptz(3) @map("occurred_at")
+  businessDate DateTime @db.Date @map("business_date")
+  @@unique([id, storeId, tenantId])
+  @@unique([tenantId, commandId])
+  @@map("refund_facts")
+}
+
+model StoreDayClose {
+  id String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  businessDate DateTime @db.Date @map("business_date")
+  actorId String @map("actor_id")
+  recordedAt DateTime @default(now()) @db.Timestamptz(3) @map("recorded_at")
+  snapshot Json
+  @@unique([tenantId, storeId, businessDate])
+  @@map("store_day_closes")
 }
