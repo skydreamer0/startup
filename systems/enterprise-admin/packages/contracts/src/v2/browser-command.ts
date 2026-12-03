@@ -73,8 +73,10 @@ export function recordPostFailure(key: string, sent: PendingPost, replay: boolea
   }
   // These domain rejections occur inside the transaction after the idempotency claim.
   // A replay of an already committed command would have returned its saved receipt first.
+  const receiptPackageRejection = ['receipt-approvals', 'deliveries'].includes(sent.path)
+    && ['RECEIPT_PACKAGE_UNKNOWN', 'RECEIPT_PACKAGE_MISMATCH', 'PACKAGE_REVISION_UNAVAILABLE'].includes(code);
   const rolledBack = status === 409 && (sent.path === '/pos/refund-commands'
-    ? refundRejections.has(code) : code === 'CONFLICT');
+    ? refundRejections.has(code) : code === 'CONFLICT' || receiptPackageRejection);
   const invalidFirstSend = !replay && (
     (status === 400 && ['BAD_REQUEST', 'VALIDATION_FAILED'].includes(code)) ||
     (status === 404 && code === 'NOT_FOUND') ||

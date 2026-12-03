@@ -7,7 +7,7 @@ import { freezePost, readPendingPost, finishPost, recordPostFailure, type Pendin
 
 const path = '/pos/refund-commands';
 const paths = [path];
-export default function PartialRefundForm({ order, scope }: { order: PosOrderSummary; scope: string }) {
+export default function PartialRefundForm({ order, scope, onPendingChange }: { order: PosOrderSummary; scope: string; onPendingChange?: (pending: boolean) => void }) {
   const key = JSON.stringify(['partial-refund-v2', scope, order.id]);
   const options = useQuery({
     queryKey: ['refund-options', scope, order.id],
@@ -33,6 +33,7 @@ export default function PartialRefundForm({ order, scope }: { order: PosOrderSum
   async function submit() {
     if (posting.current) return;
     posting.current = true;
+    onPendingChange?.(true);
     setBusy(true);
     let intent: PendingPost | null = null;
     let replay = false;
@@ -96,6 +97,7 @@ export default function PartialRefundForm({ order, scope }: { order: PosOrderSum
     } finally {
       posting.current = false;
       setBusy(false);
+      onPendingChange?.(false);
     }
   }
   if (unreadable) return <p role="alert">無法讀取已保存的退款命令，請保留本分頁供核對。</p>;

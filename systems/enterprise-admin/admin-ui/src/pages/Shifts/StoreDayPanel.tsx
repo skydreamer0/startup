@@ -1,21 +1,23 @@
 import { useState } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { storeDayLedger } from '../../../../packages/contracts/src/v2/store-day';
 import api from '../../api/client';
-import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
+import ReportReadNotice from '../../components/ReportReadNotice';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { useAuth } from '../../hooks/authContext';
 
 const labels = { PAYMENT: '收款', REFUND: '退款', UNRECONCILED_ORDER: '待核對' };
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date());
 
 export default function StoreDayPanel() {
-  const { user, hasPermission } = useAuth();
+  const { hasPermission } = useAuth();
   const [date, setDate] = useState(today);
   const [page, setPage] = useState(1);
   const path = '/daily-settlements/v2/store-days/' + encodeURIComponent(date);
-  const query = useQuery({
-    queryKey: ['store-day', user?.id, date, page],
-    enabled: Boolean(date && user),
+  const query = useGuardedRead({
+    queryKey: ['store-day', date, page],
+    enabled: Boolean(date),
+    retry: false,
     queryFn: async ({ signal }) =>
       storeDayLedger.parse((await api.get(path, { signal, params: { page } })).data.data),
   });
@@ -23,7 +25,7 @@ export default function StoreDayPanel() {
     mutationFn: (fingerprint: string) => api.post(path + '/close', { fingerprint }),
     onSuccess: () => query.refetch(),
   });
-  const day = isReportAccessDenied(query.error) ? undefined : query.data;
+  const day = query.data;
   return (
     <section className="card" style={{ padding: 20, marginBottom: 20 }} aria-label="營業日逐筆對帳">
       <h2>營業日逐筆對帳</h2>
@@ -40,8 +42,8 @@ export default function StoreDayPanel() {
         />
       </label>
       {query.isLoading && <p role="status">載入明細中…</p>}
-      <ReportReadNotice label="日結明細" isError={query.isError} error={query.error}
-        hasData={day !== undefined} isFetching={query.isFetching} onRetry={() => { void query.refetch(); }} />
+      {date && <ReportReadNotice label="日結明細" isError={query.isError} error={query.error}
+        hasData={day !== undefined} isFetching={query.isFetching} onRetry={() => { void query.refetch({ cancelRefetch: false }); }} />}
       {day && (
         <>
           <p>
