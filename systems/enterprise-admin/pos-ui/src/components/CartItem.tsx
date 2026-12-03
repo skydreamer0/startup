@@ -1,3 +1,4 @@
+import { packagedUnits } from '../services/packageCheckout';
 import { draftStockLimit } from '../lib/product-stock';
 import { useState, useEffect } from 'react';
 import { CartItem as CartItemType, useCartStore } from '../store/cartStore';
@@ -9,7 +10,7 @@ interface Props {
 const DISCOUNT_WARN_THRESHOLD = 20;
 
 export default function CartItem({ item }: Props) {
-  const { updateQuantity, removeItem, updateItemDiscount } = useCartStore();
+  const { updateQuantity, removeItem, removePackage, updateItemDiscount } = useCartStore();
   const storeItem = useCartStore((state) =>
     state.items.find((candidate) => candidate.product.id === item.product.id),
   );
@@ -25,10 +26,12 @@ export default function CartItem({ item }: Props) {
     setQtyInput(String(cur.quantity));
   }, [cur.quantity]);
 
+  const boxed = packagedUnits(cur);
+
   function commitQuantity() {
     const val = parseInt(qtyInput, 10);
     if (isNaN(val) || val <= 0) { setQtyInput(String(cur.quantity)); return; }
-    const clamped = Math.min(val, draftStockLimit(cur.product));
+    const clamped = Math.max(boxed, Math.min(val, draftStockLimit(cur.product)));
     updateQuantity(cur.product.id, clamped);
     setQtyInput(String(clamped));
   }
@@ -56,11 +59,19 @@ export default function CartItem({ item }: Props) {
         </button>
       </div>
 
+      {!!cur.packages?.length && <div>
+        {cur.packages.map(pack => <p key={pack.revisionId}>
+          {pack.label}（第 {pack.revision} 版）× {pack.count} 包（每包 {pack.unitsPerPackage} 單位）
+          <button type="button" onClick={() => removePackage(cur.product.id,pack.revisionId)}>移除一包 {pack.label}（第 {pack.revision} 版）</button>
+        </p>)}
+        <p>散裝 {cur.quantity - boxed} 單位</p>
+      </div>}
       {/* Qty controls + line total */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <button
           type="button"
           aria-label="減少數量"
+          disabled={boxed > 0 && cur.quantity === boxed}
           onClick={() => updateQuantity(cur.product.id, cur.quantity - 1)}
           style={{ width: 44, height: 44, minWidth: 44, minHeight: 44, flexShrink: 0, border: '1.5px solid var(--border)', borderRadius: 10, cursor: 'pointer', background: 'var(--bg-app)', fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
         >
@@ -69,7 +80,7 @@ export default function CartItem({ item }: Props) {
         <input
           aria-label="商品數量"
           type="number"
-          min={1}
+          min={Math.max(1,boxed)}
           max={draftStockLimit(cur.product)}
           value={qtyInput}
           onChange={(e) => setQtyInput(e.target.value)}

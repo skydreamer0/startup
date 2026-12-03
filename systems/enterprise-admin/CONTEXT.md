@@ -56,7 +56,9 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
 - **ReceivingDraft is private preparation.** `admin-ui/src/pages/Receiving/` and
   `backend/src/modules/receiving-drafts/` provide actor-private manual saves,
   revision CAS, readback recovery and read-only history. Line checks are not
-  approval to post; there is no receipt/stock side effect (ADR-025).
+  approval to post; saving a draft leaves stock unchanged (ADR-025). A saved,
+  reviewed line links to formal receiving with its owned draft ID, line ID and
+  revision. The approval and delivery commands recheck the source at write time.
 - **Evidence is not authority.** Scan/image/camera capture and future OCR proposals
   do not write quantities. Reviewed package revisions own conversion; unknown
   conversion cannot add a package. Label printing has no inventory side effect.

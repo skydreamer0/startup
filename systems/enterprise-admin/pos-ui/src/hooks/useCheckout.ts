@@ -3,14 +3,38 @@ import { posApi, type CheckoutResult } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore, type PendingCheckout } from '../store/checkoutRecoveryStore';
 import type { PosToastMessage } from '../components/PosToast';
-import type { PaymentEntry } from '@pharmasaas/types';
+import type { CheckoutPayload, PaymentEntry } from '@pharmasaas/types';
 import { buildCheckoutPayload } from '../services/checkoutIntent';
-import { classifyCheckoutFailure } from '../../../packages/contracts/src/v2/command-error';
+import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
 import { checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
 import { checkoutScopeKeyV1 } from '../../../packages/contracts/src/v1/checkout-context';
 import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
 
 const CONFLICT_RECOVERY_MESSAGE = '此意圖曾發生衝突。請保留紀錄，由管理員核對原訂單，不能自動確認或建立新意圖';
+
+type CheckoutFailureResponse = {
+  status?: number;
+  data?: { success?: boolean; error?: { code?: string; message?: string; command?: unknown } };
+};
+
+function rejectedCheckoutMessage(payload: CheckoutPayload, response?: CheckoutFailureResponse) {
+  const failure = response?.data?.error;
+  if (response?.data?.success !== false || !failure) return;
+  try {
+    const command = parseCommandErrorV2(failure.command);
+    if (command.outcomeStatus !== 'REJECTED') return;
+    if (response.status === 422 && command.code === 'VALIDATION' && (payload.payments?.length ?? 0) > 1
+        && failure.code === 'REFUND_SPLIT_TENDER_UNSUPPORTED') {
+      return '拆單付款遭拒，購物車已保留。請選擇單一付款方式重新結帳。';
+    }
+    if (payload.payloadVersion === 2 && response.status === 409 && command.code === 'CONFLICT'
+        && (failure.code === 'PACKAGE_REVISION_UNAVAILABLE' || failure.code === 'PACKAGE_QUANTITY_MISMATCH')) {
+      return '包裝版本或換算已不適用，購物車已保留。請移除原包裝後重新選取。';
+    }
+  } catch {
+    // An incomplete error envelope cannot release a frozen command.
+  }
+}
 
 interface UseCheckoutOptions {
   shiftId: string | undefined;
@@ -76,7 +100,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     showToast({ type: 'success', message: '結帳完成' });
   }
 
-  async function recover(intent: PendingCheckout, queryOnly: boolean) {
+  async function recover(intent: PendingCheckout, mode: 'submit' | 'retry' | 'query') {
     const scope = checkoutScope;
     const ownsIntent = () => {
       const current = useCheckoutRecoveryStore.getState();
@@ -84,8 +108,9 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     };
     if (!ownsIntent()) return;
     try {
-      if (queryOnly) {
-        const response = await posApi.getCheckoutCommand(intent.payload.commandId);
+      if (mode === 'query') {
+        const response = await (intent.payload.payloadVersion === 2
+          ? posApi.getPackageCheckoutCommand(intent.payload.commandId) : posApi.getCheckoutCommand(intent.payload.commandId));
         const command = checkoutResponseDataV1(response.data);
         if (!ownsIntent()) return;
         if (useCheckoutRecoveryStore.getState().pending?.status === 'conflict') {
@@ -113,7 +138,23 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       }
     } catch (err: unknown) {
       if (!ownsIntent()) return;
-      const response = (err as { response?: { status: number; data?: { error?: { message?: string } } } }).response;
+      const response = (err as { response?: CheckoutFailureResponse } | null)?.response;
+      const rejected = mode === 'submit' && useCheckoutRecoveryStore.getState().pending?.status === 'pending'
+        ? rejectedCheckoutMessage(intent.payload, response) : undefined;
+      if (rejected) {
+        // This policy is checked inside the new command transaction before any sale mutation.
+        // An earlier request with an unknown outcome still needs its original recovery path.
+        try {
+          if (!useCheckoutRecoveryStore.getState().confirm(intent.payload.commandId)) return;
+        } catch {
+          setRecoveryError('伺服器已拒絕結帳，但分頁意圖尚未清除，請保留紀錄並重新查回。');
+          return;
+        }
+        submittedDraft.current = null;
+        setRecoveryError(null);
+        showToast({ type: 'error', message: rejected });
+        return;
+      }
       useCheckoutRecoveryStore.getState().mark(classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');
       setRecoveryError(useCheckoutRecoveryStore.getState().pending?.status === 'conflict'
         ? CONFLICT_RECOVERY_MESSAGE
@@ -128,6 +169,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     try {
       const recovery = useCheckoutRecoveryStore.getState();
       if (!checkoutScope || recovery.scope !== checkoutScope || recovery.pending?.status === 'conflict') return;
+      const mode = recovery.pending ? 'retry' : 'submit';
       let intent = recovery.pending;
       if (!intent) {
         const cart = useCartStore.getState();
@@ -146,7 +188,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
         });
         submittedDraft.current = { commandId: intent.payload.commandId, revision: cart.draftRevision };
       }
-      await recover(intent, false);
+      await recover(intent, mode);
     } catch {
       setRecoveryError('無法保存結帳意圖，尚未送出。請保留購物車並檢查瀏覽器儲存空間');
     } finally {
@@ -160,7 +202,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     if (busy.current || !contextReady || !intent) return;
     busy.current = true;
     setCheckoutLoading(true);
-    try { await recover(intent, true); }
+    try { await recover(intent, 'query'); }
     finally { busy.current = false; setCheckoutLoading(false); }
   }
 

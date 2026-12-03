@@ -41,9 +41,17 @@ for (const recovery of ['query', 'retry'] as const) {
       await page.getByTestId('login-submit-button').click();
       await page.getByTestId(`product-card-${fixture.productId}`).click();
       await page.getByTestId(`product-card-${fixture.productId}`).click();
-      await page.getByTestId('cart-checkout-button').click();
-      await page.getByTestId('payment-tendered-input').fill('200');
-      await page.getByTestId('payment-confirm-button').click();
+      if (harness.legacySplit) {
+        await page.getByRole('button', {name:'拆單',exact:true}).click();
+        const split = page.getByRole('dialog', {name:'拆單付款'});
+        await split.getByLabel('第 1 筆付款金額').fill('20');
+        await split.getByRole('button', {name:'加入第二付款方式'}).click();
+        await split.getByRole('button', {name:'確認付款'}).click();
+      } else {
+        await page.getByTestId('cart-checkout-button').click();
+        await page.getByTestId('payment-tendered-input').fill('200');
+        await page.getByTestId('payment-confirm-button').click();
+      }
       const panel = page.getByTestId('checkout-recovery');
       await expect(panel).toContainText('尚未確認結帳結果');
       await expect(panel).toContainText('查詢或重送同一意圖');
@@ -116,7 +124,11 @@ for (const recovery of ['query', 'retry'] as const) {
       const final = await harness.snapshot();
       expect(final).toEqual(restarted);
       expect(final.orders).toHaveLength(1); expect(final.orders[0]).toMatchObject({ id: original!.data.id, orderNumber: original!.data.orderNumber });
-      expect(final.payments).toHaveLength(1); expect(final.payments[0]).toMatchObject({ orderId: original!.data.id, method: 'CASH', amount: '200' });
+      const tenders = harness.legacySplit ? [['CASH','20'],['CARD','40']] : [['CASH','200']];
+      expect(final.payments).toHaveLength(tenders.length);
+      for (const [method,amount] of tenders) {
+        expect(final.payments).toContainEqual(expect.objectContaining({ orderId: original!.data.id, method, amount }));
+      }
       const saleMovements = final.movements.filter(row => row.type === 'OUT');
       expect(saleMovements).toHaveLength(1); expect(saleMovements[0]).toMatchObject({ referenceId: original!.data.id, productId: fixture.productId, type: 'OUT', quantity: 2 });
       expect(final.allocations).toHaveLength(1); expect(final.allocations[0]).toMatchObject({ orderId: original!.data.id, productId: fixture.productId, batchId: fixture.batchId, quantity: 2, movementId: saleMovements[0].id, orderItemId: final.orders[0].items[0].id });

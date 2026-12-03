@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import storeDayRoutes from './store-day.routes';
 import { DailySettlementController } from './daily-settlements.controller';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
@@ -12,6 +13,7 @@ import {
 const router = Router();
 
 router.use(authMiddleware);
+router.use('/v2/store-days',storeDayRoutes);
 
 router.get(
   '/',

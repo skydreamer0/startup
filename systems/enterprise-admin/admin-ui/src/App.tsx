@@ -24,6 +24,8 @@ import PosCheckoutPrototype from './pages/POS/PosCheckoutPrototype';
 import BatchListPage from './pages/Inventory/BatchListPage';
 import ShiftListPage from './pages/Shifts/ShiftListPage';
 import AccountingSyncPage from './pages/AccountingSyncPage';
+import StockOperationsPage from './pages/Receiving/StockOperationsPage';
+import DraftStockOperationsPage from './pages/Receiving/DraftStockOperationsPage';
 import ReceivingDraftPage from './pages/Receiving/ReceivingDraftPage';
 import MarketingPage from './pages/Marketing/MarketingPage';
 
@@ -63,6 +65,8 @@ const router = createBrowserRouter(createRoutesFromElements(
                             {/* Inventory Phase 3 */}
                             <Route path="/inventory/reconciliation" element={<StockReconciliationPage />} />
                             <Route path="/inventory" element={<ProductListPage />} />
+                            <Route path="/inventory/operations" element={<StockOperationsPage />} />
+                            <Route path="/inventory/operations/receiving/:draftId/:lineId/:revision" element={<DraftStockOperationsPage />} />
                             <Route path="/receiving" element={<ReceivingDraftPage />} />
                             <Route path="/inventory/analytics" element={<PlanGate plan="pro"><InventoryAnalyticsPage /></PlanGate>} />
                             <Route path="/suppliers" element={<SupplierListPage />} />

@@ -348,6 +348,10 @@ not reconstruct earlier movements. New receipt, stock-entry, return, refund and 
 facts use the shared store keys. The SQL migrations enforce compound references across
 existing Prisma nested-create interfaces and protect immutable posting records.
 
+### 逐筆營業日對帳（#192）
+
+`modules/daily-settlements/store-day-ledger.ts` 按已驗證的 tenant/store 與 Asia/Taipei 營業日讀取原付款與實際退款。既有退款標記缺少來源或付款無法對平時列入未解決，淨現金顯示未知。隔離 TEST_ONLY 模式可用所見資料的 SHA-256 指紋確認保存不可變日結快照，重送同一快照可查回。後續事實變動透過 changedAfterClose 顯示。逐筆對帳不包含期初現金、供應商付款或完整會計總帳。
+
 ### Recover a checkout or post a partial refund
 
 The v1 POS adapter owns the original ordered payload hash and legacy receipt projection.

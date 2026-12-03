@@ -1,4 +1,5 @@
 import type { CheckoutPayload, PaymentEntry, PaymentMethod } from '@pharmasaas/types';
+import { checkoutLines } from './packageCheckout';
 import type { CartItem } from '../store/cartStore';
 
 export type CheckoutAction = 'checkout' | 'split';
@@ -87,12 +88,10 @@ export function checkoutIntentToPayload(intent: CheckoutIntent): Omit<CheckoutPa
     throw new Error('Checkout intent requires an active shift before payload submission');
   }
 
+  const cartItems = checkoutLines(intent.items);
   return {
-    cartItems: intent.items.map((item) => ({
-      productId: item.product.id,
-      quantity: item.quantity,
-      discountRate: item.discountRate,
-    })),
+    ...(cartItems.some(line => line.packageRevisionId) ? {payloadVersion: 2 as const} : {}),
+    cartItems,
     paymentMethod: intent.splitPayments?.[0]?.method ?? intent.paymentMethod,
     payments: intent.splitPayments,
     orderDiscountAmount: intent.orderDiscountAmount,

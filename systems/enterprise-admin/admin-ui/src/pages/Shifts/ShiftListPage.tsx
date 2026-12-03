@@ -1,3 +1,4 @@
+import StoreDayPanel from './StoreDayPanel';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shiftsApi, Shift } from '../../api/shifts';
@@ -314,6 +315,7 @@ export default function ShiftListPage() {
             {/* Settlements Tab */}
             {activeTab === 'settlements' && (
                 <>
+                    <StoreDayPanel />
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginBottom: '16px' }}>
                         <button className="btn btn-ghost" onClick={() => { setCalculateShiftId(''); setCalculateResult(null); setShowCalculate(true); }}>
                             試算日結

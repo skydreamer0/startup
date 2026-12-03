@@ -54,7 +54,10 @@ export const posApi = {
     api.get<ApiSuccess<ActiveShift | null>>('/pos/shift/active'),
 
   checkout: (payload: CheckoutPayload) =>
-    api.post<ApiSuccess<CheckoutResult>>('/pos/checkout', payload),
+    api.post<ApiSuccess<CheckoutResult>>(payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', payload),
+
+  getPackageCheckoutCommand: (commandId: string) =>
+    api.get<ApiSuccess<CheckoutCommandResult>>('/pos/package-checkouts/' + encodeURIComponent(commandId)),
 
   getCheckoutCommand: (commandId: string) =>
     api.get<ApiSuccess<CheckoutCommandResult>>(checkoutRecoveryPathV2({ resultVersion: 1, commandId })),
@@ -70,8 +73,8 @@ export const posApi = {
       params: shiftId ? { shiftId } : undefined,
     }),
 
-  getOrderById: (orderId: string) =>
-    api.get<ApiSuccess<PosOrderSummary>>(`/pos/orders/${orderId}`),
+  getOrderById: (orderId: string, signal?: AbortSignal) =>
+    api.get<ApiSuccess<PosOrderSummary>>(`/pos/orders/${encodeURIComponent(orderId)}`, { signal, headers: { 'Cache-Control': 'no-store' } }),
 
   refundOrder: (orderId: string, reason?: string) =>
     api.post<ApiSuccess<PosOrderSummary>>(`/pos/orders/${orderId}/refund`, { reason }),

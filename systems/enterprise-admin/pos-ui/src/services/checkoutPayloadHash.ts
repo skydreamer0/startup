@@ -4,12 +4,13 @@ import type { CheckoutPayload } from '@pharmasaas/types';
 // guard this explicit business allowlist. Keep line/payment order significant.
 export async function checkoutPayloadHash(dto: CheckoutPayload): Promise<string> {
   const normalized = {
-    version: 1,
+    version: dto.payloadVersion === 2 ? 2 : 1,
     shiftId: dto.shiftId.toLowerCase(),
     customerId: dto.customerId?.toLowerCase() ?? null,
     salesStaffId: dto.salesStaffId?.toLowerCase() ?? null,
     cartItems: dto.cartItems.map((item) => ({
       productId: item.productId.toLowerCase(), quantity: item.quantity, discountRate: item.discountRate ?? 0,
+      ...(dto.payloadVersion === 2 ? { packageRevisionId: item.packageRevisionId?.toLowerCase() ?? null, packageCount: item.packageCount ?? null } : {}),
     })),
     paymentMethod: dto.paymentMethod,
     payments: dto.payments?.length ? dto.payments.map(({ method, amount }) => ({ method, amount })) : [],

@@ -128,7 +128,8 @@ describe('package lookup POS confirmation dialog', () => {
     await waitFor(() => expect(apiMock.resolve).toHaveBeenCalledOnce());
     await waitFor(() => expect(useCartStore.getState().items).toHaveLength(1));
     expect(apiMock.resolve).toHaveBeenCalledWith({ namespace: 'MANUFACTURER', value: scan.literal }, candidate, expect.any(AbortSignal));
-    expect(useCartStore.getState().items[0]).toMatchObject({ product, quantity: 30, discountRate: 0 });
+    expect(useCartStore.getState().items[0]).toMatchObject({ product, quantity: 30, discountRate: 0,
+      packages: [{ revisionId: candidate.revisionId, revision: candidate.revision, count: 1, unitsPerPackage: 30, label: candidate.label }] });
     expect(screen.getByRole('status')).toHaveTextContent('已加入 1 個 原廠瓶：30 tablet');
   });
 
