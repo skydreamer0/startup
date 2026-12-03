@@ -24,11 +24,8 @@ node_modules/.bin/prisma migrate deploy >"$dir/migrate.log"
 if [[ "${RECEIPT_TEST_ROLE:-runtime}" = runtime ]]; then
   rpw=$(openssl rand -hex 24)
   printf "CREATE ROLE receipt_runtime LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '%s';" "$rpw" | node_modules/.bin/prisma db execute --schema prisma/schema.prisma --stdin >/dev/null
-  node - <<'JS' | node_modules/.bin/prisma db execute --schema prisma/schema.prisma --stdin >/dev/null
-const sql=require('node:fs').readFileSync('prisma/roles/runtime-grants.sql','utf8');
-process.stdout.write(sql.split('\n').filter(l=>!l.startsWith('\\set ')).join('\n')
-  .replaceAll(":'runtime_role'","'receipt_runtime'").replaceAll(':"runtime_role"','"receipt_runtime"'));
-JS
+  PGPASSWORD="$pw" "$POSTGRES_BIN/psql" -Xq -v ON_ERROR_STOP=1 -v runtime_role=receipt_runtime \
+    -h 127.0.0.1 -p "$port" -U synthetic -d postgres -f prisma/roles/runtime-grants.sql
   export RECEIPT_TEST_RUNTIME_URL="postgresql://receipt_runtime:$rpw@127.0.0.1:$port/postgres"
 elif [[ "$RECEIPT_TEST_ROLE" != owner ]]; then
   echo 'Choose runtime or owner for the disposable fixture' >&2; exit 2

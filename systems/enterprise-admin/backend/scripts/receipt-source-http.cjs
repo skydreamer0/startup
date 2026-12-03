@@ -10,7 +10,7 @@ async function post(route,body,ok=200){const res=await at(route).send(body);asse
 async function run(){
   assert.equal(process.env.NODE_ENV,'test');
   assert.match(process.env.RECEIPT_TEST_PGDATA || '', /^\/tmp\/receipt-source-[a-zA-Z0-9]+\/data$/);
-  assert.equal((await db.$queryRaw`SHOW data_directory`)[0].data_directory,process.env.RECEIPT_TEST_PGDATA);
+  assert.equal(require('node:fs').realpathSync((await db.$queryRaw`SHOW data_directory`)[0].data_directory),require('node:fs').realpathSync(process.env.RECEIPT_TEST_PGDATA));
   assert.equal(new URL(process.env.DATABASE_URL).hostname,'127.0.0.1');assert.equal(new URL(process.env.DATABASE_URL).pathname,'/postgres');assert.equal(await db.tenant.count(),0);
   const tenant=await db.tenant.create({data:{name:'合成藥局',slug:'default',plan:'pro'}});
   const role=await db.role.create({data:{tenantId:tenant.id,name:'合成驗收人員'}});
@@ -35,15 +35,14 @@ async function run(){
     const rdb=r('./dist/lib/prisma').basePrisma;
     const [proof]=await rdb.$queryRaw`SELECT current_user AS actor, row_security_active('product_batches') AS lots, row_security_active('stores') AS stores FROM pg_roles WHERE rolname=current_user AND NOT (rolsuper OR rolbypassrls)`;
     assert.deepEqual(proof,{actor:'receipt_runtime',lots:true,stores:true});
-    assert.equal(rec.status,409,JSON.stringify(rec.body));assert.equal(rec.body.error.code,'RECONCILIATION_SCOPE_UNKNOWN');
+
     const replay=await req(app).get(p+'/inventory/operations/ledger-replay/'+product.id).set('Authorization','Bearer '+token);
     assert.equal(replay.status,200);assert.equal(replay.body.data.matches,true);
     const sums={};for(const b of replay.body.data.rows) sums[b.disposition]=(sums[b.disposition]||0)+Number(b.stored);
     assert.deepEqual(sums,{RELEASED:9,QUARANTINE:3});
-  } else {
-    assert.equal(rec.status,200,JSON.stringify(rec.body));const row=rec.body.data.data[0];
-    assert.deepEqual([row.releasedQuantity,row.eligibleReleasedQuantity,row.quarantineQuantity,row.physicalBatchQuantity],[9,9,3,12]);
   }
+  assert.equal(rec.status,200,JSON.stringify(rec.body));const row=rec.body.data.data[0];
+  assert.deepEqual([row.releasedQuantity,row.eligibleReleasedQuantity,row.quarantineQuantity,row.physicalBatchQuantity],[9,9,3,12]);
   assert.equal(await db.productBatch.count(),2);assert.equal(await db.receiptCostLayer.count(),3);
   const draft=randomUUID(),lineId=randomUUID();
   const source=v=>'rd1:'+draft+':'+lineId+':'+v;

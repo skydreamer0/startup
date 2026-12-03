@@ -114,6 +114,7 @@ test('fixture supplies all required Prisma scalar inputs and retains exact full 
         ['20261203014000_inventory_writer_cutover', 'f03a82d4d11b8c4264cdebcbef9b024731a332a588bf6f5943506b2cb19338ba'],
         ['20261203015000_refund_shift', '308456a5518fb05ee4cb2b4fdf3105cf993c80d583c1ae53b0520f14157e098c'],
         ['20261203016000_pin_provisioning_schema', '26f74d3a21c76e3140b2623a05c7fa098dee48ab1ab28bb8692fe6fd8a11b5a2'],
+        ['20261203017000_single_store_inventory_scope', '9b5d423689617d60fcd92f627172865da1f3aec9883c86c2df7d87bb1ff80455'],
     ];
     inventory.push(...scopedMigrations.map(([name, sha256]) => ({ path: `/${name}/migration.sql`, sha256 })));
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../prisma/migrations');

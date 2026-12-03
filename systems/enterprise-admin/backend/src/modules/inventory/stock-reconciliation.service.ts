@@ -54,12 +54,12 @@ export class StockReconciliationService {
         const cutoff = saleExpiryCutoff(now);
         return prisma.$transaction(async (tx) => {
             const { storeId } = await applyPostingScope(tx);
-            // V1's legacy product total is tenant-wide; the lot view may be
-            // store-filtered by FORCE RLS. A count of visible stores under RLS
-            // cannot establish completeness. Do not elevate the runtime role.
+            // The database remembers the first secondary store, even after archival.
+            // Reading the tenant flag and the selected primary store needs no RLS exemption.
             const [coverage] = await tx.$queryRaw<{complete: boolean}[]>`
-                SELECT NOT row_security_active('stores'::regclass)
-                   AND (SELECT COUNT(*) FROM stores WHERE tenant_id=${tenantId}) = 1 AS complete`;
+                SELECT NOT t.has_secondary_stock_scope AND EXISTS (
+                    SELECT 1 FROM stores s WHERE s.id=t.id AND s.tenant_id=t.id
+                ) AS complete FROM tenants t WHERE t.id=${tenantId}`;
             if (storeId !== tenantId || !coverage?.complete) {
                 throw new AppError(409, 'V1 總庫存與可見門店範圍無法核對；請改用本店商品庫存重播', 'RECONCILIATION_SCOPE_UNKNOWN');
             }
