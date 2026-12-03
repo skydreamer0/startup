@@ -5,16 +5,11 @@ import { PrismaClient } from '@prisma/client';
 
 // No ambient DB fallback. The Actions harness first proves ownership and an
 // empty dedicated service. Never use this opt-in with business data.
-const enabled = await vi.hoisted(async () => {
-  const databaseUrl = process.env.ORDER_SEQUENCE_DATABASE_URL;
-  if (!databaseUrl) return false;
-  if (databaseUrl !== 'postgresql://test@127.0.0.1:55436/checkout_order_sequence_ci' || process.env.DATABASE_URL !== databaseUrl) {
-    throw new Error('Order sequence tests require the exact isolated fixture database');
-  }
-  const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
-  await ownPostingDatabase();
-  return true;
-});
+const databaseUrl = process.env.ORDER_SEQUENCE_DATABASE_URL;
+const expectedUrl = 'postgresql://test@127.0.0.1:55436/checkout_order_sequence_ci';
+if (databaseUrl && (databaseUrl !== expectedUrl || process.env.DATABASE_URL !== databaseUrl)) {
+  throw new Error('Order sequence tests require the exact isolated fixture database');
+}
 const fault = vi.hoisted(() => ({
   failAllocation: false, barrier: false, arrivals: 0,
   release: () => {}, gate: Promise.resolve(),
@@ -36,10 +31,16 @@ vi.mock('../lib/prisma', async (importOriginal) => {
     } },
   } }) };
 });
-import { basePrisma } from '../lib/prisma';
-import { tenantContext } from '../lib/tenant.context';
-import { CheckoutService } from '../modules/pos/checkout.service';
-import { CheckoutCommandService } from '../modules/pos/checkout-command.service';
+// Acquire the disposable child DB after the unchanged guard and before any
+// application module constructs its Prisma client.
+if (databaseUrl) {
+  const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
+  await ownPostingDatabase();
+}
+const { basePrisma } = await import('../lib/prisma');
+const { tenantContext } = await import('../lib/tenant.context');
+const { CheckoutService } = await import('../modules/pos/checkout.service');
+const { CheckoutCommandService } = await import('../modules/pos/checkout-command.service');
 
 async function fixture() {
   const tenantId = randomUUID();
@@ -77,7 +78,7 @@ afterEach(() => {
 });
 afterAll(async () => { await basePrisma.$disconnect(); });
 
-describe.skipIf(!enabled)('Taipei order sequence (real PostgreSQL)', () => {
+describe.skipIf(!databaseUrl)('Taipei order sequence (real PostgreSQL)', () => {
   it('allocates distinct numbers to simultaneous different commands on different stock', async () => {
     const f = await fixture(); barrier();
     const orders = await Promise.all([0, 1].map(i => inTenant(f, () => CheckoutService.checkout(f.payload(i), clock))));

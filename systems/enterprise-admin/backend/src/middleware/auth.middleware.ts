@@ -13,7 +13,12 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   }
   try {
     const payload = verifyAccessToken(header.slice(7));
-    if (typeof payload.userId !== 'string' || !payload.userId) throw new AppError(401, 'Invalid user identity');
+    if (typeof payload.userId !== 'string' || !payload.userId.trim()
+      || (payload.tenantId !== undefined && (typeof payload.tenantId !== 'string' || !payload.tenantId.trim()))
+      || (payload.permissions !== undefined && (!Array.isArray(payload.permissions)
+        || !payload.permissions.every(p => typeof p === 'string')))) {
+      throw new AppError(401, 'Invalid access claims');
+    }
     const actor = await basePrisma.user.findFirst({
       where: { id: payload.userId, status: 'active', deletedAt: null },
       select: { id: true, tenantId: true },
@@ -33,7 +38,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     // A deliberately attenuated legacy token stays attenuated. The live grant always sets the ceiling.
     const permissions = payload.permissions ? access.permissions.filter(p => payload.permissions!.includes(p)) : access.permissions;
     req.user = { userId: actor.id, email: access.email, permissions };
-    return tenantContext.run({ ...scope, plan: access.plan }, next);
+    return tenantContext.run({ ...scope, plan: access.plan, requestPermissions: Object.freeze([...permissions]) }, next);
   } catch (error) {
     const status = error instanceof AppError ? error.statusCode : 401;
     return res.status(status).json({ success: false, error: {

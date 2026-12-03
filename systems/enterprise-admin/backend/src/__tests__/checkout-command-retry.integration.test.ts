@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { basePrisma } from '../lib/prisma';
+import { seedOpeningBalances } from './helpers/stock-opening';
+import { ownPostingDatabase } from './helpers/owned-posting-database';
 import { tenantContext } from '../lib/tenant.context';
-import { CheckoutService } from '../modules/pos/checkout.service';
-import { CheckoutCommandService, checkoutPayloadHash } from '../modules/pos/checkout-command.service';
 
 // No ambient DB fallback. The unchanged native runner proves ownership first.
 const databaseUrl = process.env.CHECKOUT_RETRY_DATABASE_URL;
@@ -12,16 +11,19 @@ const expectedUrl = 'postgresql://test@127.0.0.1:55436/checkout_order_sequence_c
 if (databaseUrl && (databaseUrl !== expectedUrl || process.env.DATABASE_URL !== databaseUrl)) {
   throw new Error('Checkout retry tests require the exact isolated fixture database');
 }
-const tenants: string[] = [];
+if (databaseUrl) await ownPostingDatabase();
+const { basePrisma } = await import('../lib/prisma');
+const { CheckoutService } = await import('../modules/pos/checkout.service');
+const { CheckoutCommandService, checkoutPayloadHash } = await import('../modules/pos/checkout-command.service');
 async function fixture(quantity = 1) {
   const tenantId = randomUUID();
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Synthetic command test', slug: tenantId } });
-  tenants.push(tenantId);
   const staff = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@command.test`, fullName: 'Synthetic cashier', passwordHash: 'not-a-login-hash' } });
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'WALK_IN' } });
   const shift = await basePrisma.shift.create({ data: { tenantId, staffId: staff.id } });
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'COMMAND', name: 'Synthetic product', retailPrice: 100, costPrice: 40, stockQuantity: quantity } });
   const batch = await basePrisma.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'SYNTHETIC', expiryDate: new Date('2099-01-01'), quantity, costPrice: 40, status: 'RELEASED' } });
+  await seedOpeningBalances(basePrisma, tenantId, product.id);
   const payload = { commandId: randomUUID(), shiftId: shift.id, paymentMethod: 'CASH' as const, orderDiscountAmount: 0, cartItems: [{ productId: product.id, quantity: 1, discountRate: 0 }], payments: [{ method: 'CASH' as const, amount: 100 }] };
   return { tenantId, staff, customer, shift, product, batch, payload };
 }
@@ -85,18 +87,7 @@ async function replayOnce(f: Fixture, original: Awaited<ReturnType<typeof Checko
 afterEach(async () => {
   if (!databaseUrl) return;
   await removeFault();
-  for (const tenantId of tenants.splice(0)) {
-    await basePrisma.checkoutCommand.deleteMany({ where: { tenantId } });
-    await basePrisma.saleBatchAllocation.deleteMany({ where: { tenantId } });
-    await basePrisma.order.deleteMany({ where: { tenantId } });
-    await basePrisma.inventoryTransaction.deleteMany({ where: { tenantId } });
-    await basePrisma.shift.deleteMany({ where: { tenantId } });
-    await basePrisma.customer.deleteMany({ where: { tenantId } });
-    await basePrisma.productBatch.deleteMany({ where: { tenantId } });
-    await basePrisma.product.deleteMany({ where: { tenantId } });
-    await basePrisma.user.deleteMany({ where: { tenantId } });
-    await basePrisma.tenant.delete({ where: { id: tenantId } });
-  }
+
 });
 afterAll(() => basePrisma.$disconnect());
 

@@ -28,5 +28,6 @@ test('actual native config and workflow retain selected checks and the bounded j
  assert.ok(worker.includes('always() && steps.staff_entry_native.outputs.evidence_dir'));assert.ok(!worker.includes('continue-on-error:'));assert.ok(!worker.includes('include-hidden-files: true'));
 });
 test('raw table inventory matches all actual Prisma schema maps',()=>{
- const schema=source('../../../backend/prisma/schema.prisma');assert.deepEqual([...schema.matchAll(/@@map\("([a-z_]+)"\)/g)].map(x=>x[1]).sort(),rawTables);
+ assert.match(source('../../../backend/prisma/migrations/20261203014000_inventory_writer_cutover/migration.sql'), /CREATE TABLE inventory_writer_cutover\s*\(/);
+ const schema=source('../../../backend/prisma/schema.prisma');assert.deepEqual([...schema.matchAll(/@@map\("([a-z_]+)"\)/g)].map(x=>x[1]).concat('inventory_writer_cutover').sort(),rawTables);
 });

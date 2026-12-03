@@ -115,6 +115,15 @@ test('bounded raw SQL checks permit existing read locks and detect stock mutatio
   assert.equal(errors.filter(error => error.includes('raw SQL writes inventory')).length, 2);
 });
 
+test('new stock entries, balances and cost layers require an authorized writer', t => {
+  const mutations = project(t, { 'modules/sales/change.ts': [
+    'tx.stockEntry.createMany({});', 'tx.stockBalance.updateMany({});', 'tx.receiptCostLayer.create({});',
+    'tx.$executeRaw`UPDATE stock_balances SET quantity = 1`;',
+  ].join('\n') });
+  assert.equal(mutations.filter(error => error.includes('unreviewed inventory write')).length, 3);
+  assert.equal(mutations.filter(error => error.includes('raw SQL writes inventory')).length, 1);
+});
+
 test('foundation and module imports cannot hide a back edge through the root', t => {
   const errors = project(t, {
     'modules/sales/public.ts': "import '../../application/flow';",

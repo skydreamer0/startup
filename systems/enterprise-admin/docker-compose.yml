@@ -73,31 +73,7 @@ services:
     expose:
       - "80"
     depends_on:
-      migrate:
-    build: ./backend
-    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
-    environment:
-      DATABASE_URL: postgresql://admin:admin_dev_password@postgres:5432/enterprise_admin
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  runtime-grants:
-    image: postgres:15-alpine
-    environment:
-      PGHOST: postgres
-      PGDATABASE: enterprise_admin
-      PGUSER: admin
-      PGPASSWORD: admin_dev_password
-      PHARMACY_RUNTIME_PASSWORD: ${PHARMACY_RUNTIME_PASSWORD:-local_runtime_example}
-    volumes:
-      - ./backend/prisma/roles:/roles:ro
-    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-v", "runtime_role=pharmacy_runtime", "-f", "/roles/local-compose-login.sql", "-f", "/roles/runtime-grants.sql"]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-
-  backend:
+      backend:
         condition: service_healthy
 
   pos-ui:
@@ -109,31 +85,7 @@ services:
     expose:
       - "80"
     depends_on:
-      migrate:
-    build: ./backend
-    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
-    environment:
-      DATABASE_URL: postgresql://admin:admin_dev_password@postgres:5432/enterprise_admin
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  runtime-grants:
-    image: postgres:15-alpine
-    environment:
-      PGHOST: postgres
-      PGDATABASE: enterprise_admin
-      PGUSER: admin
-      PGPASSWORD: admin_dev_password
-      PHARMACY_RUNTIME_PASSWORD: ${PHARMACY_RUNTIME_PASSWORD:-local_runtime_example}
-    volumes:
-      - ./backend/prisma/roles:/roles:ro
-    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-v", "runtime_role=pharmacy_runtime", "-f", "/roles/local-compose-login.sql", "-f", "/roles/runtime-grants.sql"]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-
-  backend:
+      backend:
         condition: service_healthy
 
   nginx:

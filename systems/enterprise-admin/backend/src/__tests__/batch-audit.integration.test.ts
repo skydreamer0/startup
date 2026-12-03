@@ -1,3 +1,4 @@
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { grantFixtureRole } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
@@ -55,6 +56,7 @@ async function fixture(status: 'QUARANTINE' | 'RELEASED' = 'QUARANTINE') {
   await grantFixtureRole(basePrisma, tenantId, user.id, permissions);
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'AUDIT', name: 'Synthetic lot', stockQuantity: 4, costPrice: 20, retailPrice: 100 } });
   const batch = await basePrisma.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'LOT', quantity: 4, expiryDate: new Date('2099-01-01T00:00:00Z'), costPrice: 20, status } });
+  await seedOpeningBalances(basePrisma, tenantId, product.id);
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'AUDIT' } });
   const actor = { userId: user.id, permissions };
   const token = (allowed = permissions) => signAccessToken({ userId: user.id, email: user.email, tenantId, plan: 'pro', permissions: allowed });
@@ -106,6 +108,8 @@ describe.skipIf(!databaseUrl)('Batch field audit with real PostgreSQL and authen
     expect(rows[0]).toMatchObject({ actorId: f.user.id, tenantId: f.tenantId, batchId: f.batch.id, operation: 'STATUS', reason: 'Inspected', before: { status: 'QUARANTINE', costPrice: '20' }, after: { status: 'RELEASED', costPrice: '20' }, createdAt: expect.any(Date) });
     expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(4);
     expect(await basePrisma.inventoryTransaction.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    expect(await basePrisma.stockBalance.findFirst({ where: { tenantId: f.tenantId, batchId: f.batch.id, disposition: 'RELEASED' } }))
+      .toMatchObject({ quantity: 4, stockLocationId: null });
   });
 
   it('rejects cross tenant operations history and actor spoofing', async () => {
@@ -121,6 +125,12 @@ describe.skipIf(!databaseUrl)('Batch field audit with real PostgreSQL and authen
     await expect(run(f.tenantId, () => BatchAuditService.change(f.batch.id, { operation: 'COST', costPrice: 30, reason: 'Invoice' }, f.actor))).rejects.toThrow('Synthetic audit write failure');
     expect(await basePrisma.productBatch.findUniqueOrThrow({ where: { id: f.batch.id } })).toEqual(f.batch);
     expect(await basePrisma.productBatchChange.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    await expect(run(f.tenantId, () => BatchAuditService.change(f.batch.id, { operation: 'STATUS', status: 'RELEASED', reason: 'Inspected' }, f.actor)))
+      .rejects.toThrow('Synthetic audit write failure');
+    expect(await basePrisma.productBatch.findUniqueOrThrow({ where: { id: f.batch.id } })).toEqual(f.batch);
+    expect(await basePrisma.stockBalance.findMany({ where: { tenantId: f.tenantId } }))
+      .toEqual([expect.objectContaining({ disposition: 'QUARANTINE', quantity: 4 })]);
+    expect(await basePrisma.stockEntry.count({ where: { tenantId: f.tenantId } })).toBe(0);
   });
 
   it('retains append only history and rejects direct update delete and referenced lot deletion', async () => {

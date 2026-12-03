@@ -9,7 +9,7 @@ export async function ownPostingDatabase(seed = false) {
   const initial = process.env.DATABASE_URL!;
   const url = new URL(initial);
   const sequenceParent = 'postgresql://test@127.0.0.1:55436/checkout_order_sequence_ci';
-  const ownedParent = (initial === sequenceParent && process.env.ORDER_SEQUENCE_DATABASE_URL === sequenceParent)
+  const ownedParent = (initial === sequenceParent && [process.env.ORDER_SEQUENCE_DATABASE_URL, process.env.CHECKOUT_RETRY_DATABASE_URL].includes(sequenceParent))
     || (url.pathname === '/test_db' && url.username === 'test')
     || (url.pathname === '/wave2_stock_test' && url.username === 'stock_test');
   if (process.env.NODE_ENV !== 'test' || url.protocol !== 'postgresql:' || url.search || !ownedParent || !['127.0.0.1', 'localhost'].includes(url.hostname)) {

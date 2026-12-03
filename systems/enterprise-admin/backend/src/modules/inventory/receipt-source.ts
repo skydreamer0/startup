@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { taipeiBusinessDay } from '../../lib/business-day';
 import { AppError } from '../../lib/errors';
-import { receivingPayloadSchema } from '../receiving-drafts/receiving-drafts.schema';
+import { receivingPayloadSchema } from '../receiving-drafts/public';
 
 // Compatibility: unprefixed supplier/manual labels are assertions by the approver,
 // not verified external documents. rd1:<draft uuid>:<line uuid>:<positive revision>

@@ -22,7 +22,11 @@ for (const recovery of ['query', 'retry'] as const) {
     try {
     const before = await harness.snapshot();
     expect(before.orders).toHaveLength(0); expect(before.commands).toHaveLength(0);
-    expect(before.payments).toHaveLength(0); expect(before.movements).toHaveLength(0); expect(before.allocations).toHaveLength(0);
+    expect(before.payments).toHaveLength(0); expect(before.allocations).toHaveLength(0);
+    if (fixture.openingMovementId) {
+      expect(before.movements).toEqual([{ id: fixture.openingMovementId, productId: fixture.productId,
+        referenceId: fixture.batchId, type: 'OPENING', quantity: fixture.initialStock }]);
+    } else expect(before.movements).toHaveLength(0);
       let original: { success: boolean; data: { id: string; orderNumber: string } } | undefined;
       // Forward exactly one real POST and discard its successful response. All
       // other requests, including lookup, use the real HTTP API without mocks.
@@ -83,8 +87,11 @@ for (const recovery of ['query', 'retry'] as const) {
       if (harness.migratedLegacyStore) {
         expect(openings).toHaveLength(1);
         expect(openings[0]).toMatchObject({ referenceId: fixture.batchId, productId: fixture.productId, quantity: committed.batch.quantity });
-      } else expect(openings).toHaveLength(0);
-      expect({ ...restarted, movements: restarted.movements.filter(row => row.type !== 'OPENING') }).toEqual(committed);
+        expect({ ...restarted, movements: restarted.movements.filter(row => row.type !== 'OPENING') }).toEqual(committed);
+      } else {
+        expect(openings).toEqual(before.movements);
+        expect(restarted).toEqual(committed);
+      }
       await page.reload();
       await expect(panel).toContainText(posts[0].commandId as string);
       await expect(page.getByTestId('cart-checkout-button')).toBeDisabled();

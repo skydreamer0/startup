@@ -1,7 +1,7 @@
 // Paths are relative to backend/src. Public dependencies point from caller to owner.
 export const publicDependencies = {
   pos: ['analytics', 'catalog', 'crm', 'inventory', 'orders', 'shifts', 'users'],
-  inventory: ['catalog'],
+  inventory: ['catalog', 'receiving-drafts'],
   excel: ['inventory'],
 };
 
@@ -22,8 +22,10 @@ export const legacyImports = [
 // zero-stock writes are included so an undeclared writer cannot claim a metadata exemption.
 // Count each source call site once (regardless of the number of rows it can change).
 export const inventoryWriters = {
-  'lib/inventory-posting.ts': { 'product.updateMany': 1, 'productBatch.create': 1,
-    'productBatch.updateMany': 1, 'inventoryTransaction.create': 2, 'saleBatchAllocation.createMany': 1 },
+  'lib/inventory-posting.ts': { 'productBatch.create': 2, 'productBatch.updateMany': 3,
+    'saleBatchAllocation.createMany': 1, 'receiptCostLayer.create': 1 },
+  'lib/stock-ledger.ts': { 'inventoryTransaction.create': 1, 'product.updateMany': 1,
+    'stockBalance.create': 1, 'stockBalance.updateMany': 1, 'stockEntry.createMany': 1 },
   'lib/sale-stock.ts': { 'product.updateMany': 1 },
   'modules/inventory/inventory.service.ts': { 'product.create': 1, 'product.update': 1 },
   'modules/inventory/product-packages.service.ts': { 'product.updateMany': 1 },

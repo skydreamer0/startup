@@ -1,3 +1,4 @@
+import { rawTables } from './native-table-coverage.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
@@ -19,8 +20,7 @@ function fakeDb({ collision = false, failCreate = null, remaining = null, existi
     return { db, calls };
 }
 function snapshots(f) {
-    const tables = ['tenants','users','roles','permissions','role_permissions','user_roles','audit_logs','expenses',...Array.from({length:25},(_,i)=>`business_${i}`)];
-    const before = Object.fromEntries(tables.map(name => [name, []]));
+    const before = Object.fromEntries(rawTables.map(name => [name, []]));
     before.users = f.user.map(row => ({ id: row.id, tenant_id: row.tenantId, email: row.email, password_hash: authCredential(f, ['allowed','denied','suspended'].find(key => f.ids[key] === row.id)).passwordHash, totp_secret: null, status: row.status, last_login_at: null, failed_login_attempts: 0, updated_at: '2026-01-01T00:00:00.000Z' }));
     before.expenses = [{id:f.ids.expense, amount:'43', tenant_id:f.ids.tenant}];
     const after = structuredClone(before);
@@ -53,7 +53,7 @@ test('new permission is removed by its proven absent ID; nonzero cleanup fails',
     const g=await fixture(), bad=fakeDb({remaining:'user'}); await seedAuthFixture(bad.db,g); await assert.rejects(cleanupAuthFixture(bad.db,g),/cleanup is incomplete/);
 });
 test('mutation oracle accepts only auth fields and exact own LOGIN/LOGOUT rows; serialization redacts hashes and TOTP', async () => {
-    const f=await fixture(),{before,after}=snapshots(f); const receipt=assertAuthMutationScope(before,after,f); assert.equal(receipt.businessTablesUnchanged,31); assert.equal(receipt.auditAdded.length,1);
+    const f=await fixture(),{before,after}=snapshots(f); const receipt=assertAuthMutationScope(before,after,f); assert.equal(receipt.businessTablesUnchanged,45); assert.equal(receipt.auditAdded.length,1);
     const redacted=redactAuthSnapshot(after); assert.equal(redacted.users[0].password_hash,'[REDACTED]');assert.equal(redacted.users[0].totp_secret,'[REDACTED]');assert.ok(after.users[0].password_hash.startsWith('$argon2id$'));
 });
 for(const [name,change] of [

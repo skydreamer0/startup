@@ -1,5 +1,7 @@
 -- Owner-only, after all old API/worker writers have drained. Run with psql -v ON_ERROR_STOP=1.
 BEGIN;
+-- Reconciliation requires the full ledger, including every tenant and store.
+SET LOCAL row_security = off;
 LOCK TABLE products, product_batches, inventory_transactions, stock_entries, stock_balances, inventory_writer_cutover
   IN SHARE ROW EXCLUSIVE MODE;
 DO $$
