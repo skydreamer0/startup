@@ -13,6 +13,11 @@ BEGIN
     RAISE EXCEPTION 'runtime login must be unprivileged, separate from database and relation owners';
   END IF;
 END $$;
+-- These capabilities are available to a role administrator for explicit assignment.
+INSERT INTO permissions (id, action, resource, description, updated_at)
+VALUES (gen_random_uuid()::text, 'register', 'refund', 'Register a refund against an original payment', now()),
+       (gen_random_uuid()::text, 'release', 'product_batches', 'Release an inspected product batch', now())
+ON CONFLICT (action, resource) DO NOTHING;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"runtime_role";
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"runtime_role";

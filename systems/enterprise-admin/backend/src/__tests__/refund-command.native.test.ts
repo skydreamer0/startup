@@ -34,7 +34,8 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
         .toEqual([{ rolsuper: false, rolbypassrls: false }]);
     } finally { await runtime.$disconnect(); }
     const role = await db.role.findFirstOrThrow({ where: { name: 'Synthetic cashier', tenantId: fixture.tenantId } });
-    const permission = await db.permission.create({ data: { action: 'register', resource: 'refund' } });
+    const permission = await db.permission.findUniqueOrThrow({ where: { action_resource: { action: 'register', resource: 'refund' } } });
+    expect(await db.rolePermission.count({ where: { permissionId: permission.id } })).toBe(0);
     grant = { roleId: role.id, permissionId: permission.id };
     await db.rolePermission.create({ data: grant });
     for (const action of ['read','manage']) {

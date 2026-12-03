@@ -405,3 +405,5 @@ cost evidence. A store mapping never supplies a historical bin or acquisition co
 Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
 `postgres:15` image to exercise valid and ambiguous synthetic v1 copies,
 including a failed migration with rollback and an unchanged saved receipt.
+
+The role permission catalog includes `register:refund` and `release:product_batches` after seed or runtime provisioning. Role administrators must assign these capabilities explicitly.

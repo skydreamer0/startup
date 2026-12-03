@@ -72,6 +72,12 @@ async function main() {
     console.log(`  ✅ Default tenant "${tenant.name}" seeded`);
     const tenantId = tenant.id;
 
+    // Register separately approved capabilities without changing any existing role.
+    await prisma.permission.createMany({ data: [
+        { action: 'register', resource: 'refund', description: 'Register a refund against an original payment' },
+        { action: 'release', resource: 'product_batches', description: 'Release an inspected product batch' },
+    ], skipDuplicates: true });
+
     // 1. Create permissions
     const createdPermissions = [];
     for (const perm of PERMISSIONS) {
