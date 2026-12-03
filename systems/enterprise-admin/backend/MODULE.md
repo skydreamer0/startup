@@ -361,7 +361,7 @@ and redacted audit record commit atomically.
 
 For the inventory cutover, quiesce V1 writers, apply the migrations and install the
 new writer release together. Run `prisma/roles/activate-inventory-ledger.sql` as
-the owner after verifying the opening. It locks the tables, checks per-bin ledger
+the maintenance owner with full visibility of the forced-RLS tables after verifying the opening. A role subject to a row policy aborts the check. It locks the tables, checks per-bin ledger
 entries against balances, balances against lot and product quantities, and rejects
 untracked V1 movement after the baseline. Resolve differences using retained source
 records and a reviewed reconciliation before activation. Once activated, each stock
