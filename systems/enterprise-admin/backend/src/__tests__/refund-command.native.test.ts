@@ -25,7 +25,7 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(appDb.username).toBe('refund_runtime');
     expect([appDb.host, appDb.pathname]).toEqual([testDb.host, testDb.pathname]);
     expect(process.env.PHARMACY_FINANCE_PROFILE).toBe('TEST_ONLY_V1');
-    fixture = await seedRecoveryFixture(url!, 'refund');
+    fixture = await seedRecoveryFixture(url!, 'refund', PrismaClient, 6);
     const peers = await seedRecoveryScopePeers(url!, fixture);
     db = new PrismaClient({ datasources: { db: { url } } });
     const runtime = new PrismaClient();
@@ -152,5 +152,29 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
     await get(endpoint + '/' + command.commandId).expect(403);
     await post(endpoint, command).expect(403);
+  });
+
+  it('rejects a new split tender before any mutation under TEST_ONLY and replays an existing v1 split receipt', async () => {
+    const shift = await db.shift.findFirstOrThrow({ where: { staffId: fixture.staffId, status: 'OPEN' } });
+    await db.product.update({ where: { id: fixture.productId }, data: { retailPrice: '60' } });
+    const command = { commandId: randomUUID(), shiftId: shift.id, paymentMethod: 'CASH',
+      payments: [{ method: 'CASH', amount: 20 }, { method: 'CARD', amount: 40 }],
+      cartItems: [{ productId: fixture.productId, quantity: 1 }] };
+    const state = () => Promise.all([db.order.count(), db.orderPayment.count(), db.checkoutCommand.count(),
+      db.inventoryTransaction.count(), db.productBatch.findUniqueOrThrow({ where: { id: fixture.batchId }, select: { quantity: true } })]);
+    const before = await state();
+    await post('/checkout', command).expect(422);
+    expect(await state()).toEqual(before);
+    delete process.env.PHARMACY_FINANCE_PROFILE;
+    let sale;
+    try {
+      sale = (await post('/checkout', command).expect(201)).body.data;
+    } finally { process.env.PHARMACY_FINANCE_PROFILE = 'TEST_ONLY_V1'; }
+    expect(sale.payments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ method: 'CASH', amount: '20' }), expect.objectContaining({ method: 'CARD', amount: '40' })]));
+    const saved = await state();
+    expect((await post('/checkout', command).expect(201)).body.data).toEqual(sale);
+    expect((await get('/checkout-commands/' + command.commandId).expect(200)).body.data.result).toEqual(sale);
+    expect(await state()).toEqual(saved);
   });
 });

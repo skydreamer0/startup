@@ -103,7 +103,7 @@ async function main() {
     });
     console.log(`  ✅ Role "${superAdminRole.name}" seeded`);
 
-    // 3. Assign all permissions to SUPER_ADMIN
+    // 3. Assign baseline permissions to SUPER_ADMIN
     for (const perm of createdPermissions) {
         await prisma.rolePermission.upsert({
             where: { roleId_permissionId: { roleId: superAdminRole.id, permissionId: perm.id } },
@@ -111,7 +111,7 @@ async function main() {
             create: { roleId: superAdminRole.id, permissionId: perm.id },
         });
     }
-    console.log(`  ✅ All permissions assigned to SUPER_ADMIN`);
+    console.log(`  ✅ Baseline permissions assigned to SUPER_ADMIN`);
 
     // 4. Create CONTENT_EDITOR role (example non-admin role)
     const editorRole = await prisma.role.upsert({
