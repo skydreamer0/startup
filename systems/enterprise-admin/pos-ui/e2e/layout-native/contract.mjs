@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertEnvironment as staffEnvironment, origin, apiOrigin, databaseUrl, rawTables, loginPath, safeResponse, digest, allowedRequest, loginAttempt, readPaths } from '../staff-entry-native/contract.mjs';
+import { assertPrimaryStoreScope, assertEnvironment as staffEnvironment, origin, apiOrigin, databaseUrl, rawTables, loginPath, safeResponse, digest, allowedRequest, loginAttempt, readPaths } from '../staff-entry-native/contract.mjs';
 import { assertBrandEvidence } from '../dialog-acceptance/brand-assets.mjs';
 export { origin, apiOrigin, databaseUrl, rawTables, loginPath, safeResponse, digest, allowedRequest, loginAttempt, readPaths };
 export const cases = [[1440,900],[1024,768],[1180,820]].flatMap(([width,height]) => ['pointer','touch-capable'].map(mode => ({id:`layout-${width}-${mode}`,title:`existing POS reachability and payment cancellation at ${width}x${height} ${mode}`,width,height,mode})));
@@ -12,12 +12,13 @@ export function assertEvidence(db,browsers,api){
  for(const k of ['beforeEmpty','afterEmpty','httpDrainedBeforeSnapshot'])assert.equal(db[k],true);
  assert.equal(db.error,null);assert.equal(db.cancelled,null);assert.equal(db.browser.exitCode,0);assert.equal(db.browser.signal,null);assert.deepEqual(db.before,db.after);assert.deepEqual(Object.keys(db.before).sort(),rawTables);assert.deepEqual(api.rejected,[]);
  const e=db.expected,b=db.before;assert.equal(e.products.length,12);assert.equal(new Set(e.products.map(p=>p.id)).size,12);
- const counts={tenants:1,users:2,roles:1,permissions:1,role_permissions:1,user_roles:1,customers:1,products:12,product_batches:12,shifts:1};
+ assertPrimaryStoreScope(b);
+ const counts={tenants:1,stores:1,store_memberships:2,users:2,roles:1,permissions:1,role_permissions:1,user_roles:1,customers:1,products:12,product_batches:12,shifts:1};
  for(const table of rawTables)assert.equal(b[table].length,counts[table]??0,table);
  assert.equal(b.tenants[0].id,e.tenantId);assert.equal(b.tenants[0].slug,'default');
  const active=b.users.find(u=>u.id===e.userId);assert.equal(active.status,'active');assert.equal(active.tenant_id,e.tenantId);assert.equal(active.full_name,e.fullName);
  assert.equal(b.users.find(u=>u.id===e.inactiveId).status,'suspended');for(const user of b.users){assert.equal(user.tenant_id,e.tenantId);assert.equal(user.deleted_at,null);}
- assert.deepEqual(b.user_roles[0],{user_id:e.userId,role_id:e.roleId});assert.deepEqual(b.role_permissions[0],{role_id:e.roleId,permission_id:e.permissionId});assert.equal(b.roles[0].id,e.roleId);assert.equal(b.roles[0].tenant_id,e.tenantId);assert.equal(b.permissions[0].id,e.permissionId);assert.equal(b.permissions[0].action,'manage');assert.equal(b.permissions[0].resource,'pos');
+ assert.deepEqual(b.user_roles[0],{tenant_id:e.tenantId,user_id:e.userId,role_id:e.roleId});assert.deepEqual(b.role_permissions[0],{role_id:e.roleId,permission_id:e.permissionId});assert.equal(b.roles[0].id,e.roleId);assert.equal(b.roles[0].tenant_id,e.tenantId);assert.equal(b.permissions[0].id,e.permissionId);assert.equal(b.permissions[0].action,'manage');assert.equal(b.permissions[0].resource,'pos');
  for(const p of e.products){const row=b.products.find(x=>x.id===p.id),batch=b.product_batches.find(x=>x.id===p.batchId);assert.equal(row.tenant_id,e.tenantId);assert.equal(row.name,p.name);assert.equal(row.sku,p.sku);assert.equal(Number(row.retail_price),20);assert.equal(Number(row.cost_price),10);assert.equal(row.stock_quantity,5);assert.equal(batch.product_id,p.id);assert.equal(batch.tenant_id,e.tenantId);assert.equal(batch.quantity,5);assert.equal(Number(batch.cost_price),10);assert.equal(batch.status,'RELEASED');}
  assert.equal(b.shifts[0].id,e.shiftId);assert.equal(b.shifts[0].staff_id,e.userId);assert.equal(b.shifts[0].status,'OPEN');assert.equal(b.shifts[0].tenant_id,e.tenantId);assert.equal(Number(b.shifts[0].opening_cash),0);assert.equal(b.shifts[0].closing_cash,null);assert.equal(b.shifts[0].closed_at,null);
  assert.deepEqual(browsers.map(x=>x.test).sort(),[...expectedCases].sort());const sent=[];
@@ -37,5 +38,5 @@ export function assertEvidence(db,browsers,api){
   const products=rows.filter(r=>r.path.endsWith('/products'));for(const row of products){assert.equal(row.body.success,true);assert.ok([1,12].includes(row.body.data.length));assert.equal(new Set(row.body.data.map(p=>p.id)).size,row.body.data.length);for(const p of row.body.data){const expected=e.products.find(x=>x.id===p.id);assert.ok(expected);assert.equal(p.name,expected.name);assert.equal(p.sku,expected.sku);assert.equal(Number(p.retailPrice),20);assert.equal(p.stockQuantity,5);}}
   assert.ok(products.some(r=>r.body.data.length===12));assert.ok(products.some(r=>r.body.data.length===1&&r.body.data[0].id===e.products[11].id));
  }
- return{requests:sent.length,loginPosts:cases.length,financialWrites:0,rawTablesUnchanged:33,productsPerCart:12,totalPerCart:240,contexts:cases.length};
+ return{requests:sent.length,loginPosts:cases.length,financialWrites:0,rawTablesUnchanged: Object.keys(b).length,productsPerCart:12,totalPerCart:240,contexts:cases.length};
 }

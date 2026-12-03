@@ -3,7 +3,24 @@ import { createHash } from 'node:crypto';
 import { assertEnvironment as ownedEnvironment, allowedRead, origin, apiOrigin, databaseUrl, readPaths } from '../category-native/contract.mjs';
 import { assertBrandEvidence } from '../dialog-acceptance/brand-assets.mjs';
 export { origin, apiOrigin, databaseUrl, readPaths };
-export const rawTables = ["accounting_sync_logs", "audit_logs", "checkout_commands", "customer_tags", "customers", "daily_settlements", "expenses", "interactions", "inventory_transactions", "message_broadcasts", "order_items", "order_number_counters", "order_payments", "orders", "permissions", "product_batch_changes", "product_batches", "product_categories", "product_package_identifiers", "product_package_revisions", "product_packages", "products", "receiving_draft_revisions", "receiving_drafts", "role_permissions", "roles", "sale_batch_allocations", "shifts", "suppliers", "tags", "tenants", "user_roles", "users"];
+import { rawTables } from '../../../backend/scripts/native-table-coverage.mjs';
+export { rawTables };
+
+export function assertPrimaryStoreScope(before) {
+  for (const tenant of before.tenants) {
+    const store = before.stores.find(row => row.id === tenant.id);
+    assert.deepEqual(store, { id: tenant.id, tenant_id: tenant.id, code: 'PRIMARY', name: tenant.name, archived_at: null });
+  }
+  for (const user of before.users) {
+    const member = before.store_memberships.find(row => row.user_id === user.id);
+    assert.deepEqual(member, { id: user.id, tenant_id: user.tenant_id, store_id: user.tenant_id, user_id: user.id, revoked_at: null });
+  }
+  for (const table of ['shifts', 'product_batches', 'inventory_transactions']) {
+    for (const row of before[table]) {
+      assert.ok(before.stores.some(store => store.id === row.store_id && store.tenant_id === row.tenant_id), table);
+    }
+  }
+}
 export const loginPath = '/api/v1/admin/pos/staff-login';
 export const cases = [1366, 1024, 390].map(width => ({ id: `staff-${width}`, title: `existing employee-code login and read-only POS entry at ${width}px`, width, height: width === 390 ? 844 : 768 }));
 export const stages = ['login-ready', 'inactive-rejected', 'unknown-rejected', 'active-pending', 'pos-entered', 'pos-reloaded'];
@@ -40,7 +57,7 @@ export function assertEvidence(database, browsers, api) {
   assert.deepEqual(database.after, database.before, 'All raw business, identity and permission rows must remain unchanged');
   assert.deepEqual(Object.keys(database.before).sort(), rawTables); assert.deepEqual(api.rejected, []);
   const expected = database.expected, before = database.before;
-  const counts = { tenants: 1, users: 2, roles: 1, permissions: 1, role_permissions: 1, user_roles: 1, customers: 1, products: 1, product_batches: 1, shifts: 1 };
+  const counts = { tenants: 1, stores: 1, store_memberships: 2, users: 2, roles: 1, permissions: 1, role_permissions: 1, user_roles: 1, customers: 1, products: 1, product_batches: 1, shifts: 1 };
   for (const table of rawTables) assert.equal(before[table].length, counts[table] ?? 0, `Exact owned seed rows: ${table}`);
   assert.equal(before.tenants[0].id, expected.tenantId); assert.equal(before.tenants[0].slug, 'default');
   const active = before.users.find(row => row.id === expected.userId), inactive = before.users.find(row => row.id === expected.inactiveId);
@@ -49,7 +66,8 @@ export function assertEvidence(database, browsers, api) {
   assert.equal(before.roles[0].id, expected.roleId); assert.equal(before.roles[0].tenant_id, expected.tenantId);
   assert.equal(before.permissions[0].id, expected.permissionId); assert.equal(before.permissions[0].action, 'manage'); assert.equal(before.permissions[0].resource, 'pos');
   assert.deepEqual(before.role_permissions[0], { role_id: expected.roleId, permission_id: expected.permissionId });
-  assert.deepEqual(before.user_roles[0], { user_id: expected.userId, role_id: expected.roleId });
+  assertPrimaryStoreScope(before);
+  assert.deepEqual(before.user_roles[0], { tenant_id: expected.tenantId, user_id: expected.userId, role_id: expected.roleId });
   assert.equal(before.products[0].id, expected.productId); assert.equal(before.products[0].stock_quantity, 5);
   assert.equal(before.product_batches[0].id, expected.batchId); assert.equal(before.product_batches[0].product_id, expected.productId); assert.equal(before.product_batches[0].quantity, 5);
   assert.equal(before.shifts[0].id, expected.shiftId); assert.equal(before.shifts[0].staff_id, expected.userId); assert.equal(before.shifts[0].status, 'OPEN');

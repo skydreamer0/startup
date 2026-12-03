@@ -375,7 +375,7 @@ and redacted audit record commit atomically.
 
 For the inventory cutover, quiesce V1 writers, apply the migrations and install the
 new writer release together. Run `prisma/roles/activate-inventory-ledger.sql` as
-the owner after verifying the opening. It locks the tables, checks per-bin ledger
+the maintenance owner with full visibility of the forced-RLS tables after verifying the opening. A role subject to a row policy aborts the check. It locks the tables, checks per-bin ledger
 entries against balances, balances against lot and product quantities, and rejects
 untracked V1 movement after the baseline. Resolve differences using retained source
 records and a reviewed reconciliation before activation. Once activated, each stock
@@ -387,6 +387,8 @@ Reference for RLS, role privileges and transaction-local settings is the Postgre
 15.20 manual source at [REL_15_20](https://github.com/postgres/postgres/tree/6a84c5137e820f46f0123276f546eec5b9a56e70/doc/src/sgml).
 The source carries the [PostgreSQL License](https://github.com/postgres/postgres/blob/6a84c5137e820f46f0123276f546eec5b9a56e70/COPYRIGHT).
 The implementation uses the existing PostgreSQL and Prisma dependencies and copies no upstream code.
+
+The local Compose grants step synchronizes its dedicated runtime password after checking the role. The provisioning triggers resolve names in the installed application schema.
 
 ### Inspect v1 history before the primary-store upgrade (#183)
 

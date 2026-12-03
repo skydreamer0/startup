@@ -6,7 +6,7 @@ SELECT set_config('pharmacy.grant_target', :'runtime_role', true);
 DO $$
 DECLARE r name := current_setting('pharmacy.grant_target');
 BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=r AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb))
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=r AND rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication))
     OR EXISTS (SELECT FROM pg_auth_members WHERE member = r::regrole)
     OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relowner=r::regrole)
     OR EXISTS (SELECT FROM pg_database WHERE datname=current_database() AND datdba=r::regrole) THEN
@@ -24,4 +24,9 @@ GRANT INSERT, UPDATE ON product_batches, product_packages, product_package_revis
 GRANT INSERT ON inventory_transactions, sale_batch_allocations, product_batch_changes, audit_logs,
   product_package_identifiers, receiving_draft_revisions, stock_entries, receipt_cost_layers, receipt_approvals,
   receipt_deliveries, refund_facts, store_day_closes TO :"runtime_role";
+-- Only the local Compose bootstrap supplies this psql variable. Rotate after
+-- verifying the named login, in the same transaction as its checked grants.
+\if :{?local_runtime_password}
+SELECT format('ALTER ROLE %I PASSWORD %L', :'runtime_role', :'local_runtime_password') \gexec
+\endif
 COMMIT;
