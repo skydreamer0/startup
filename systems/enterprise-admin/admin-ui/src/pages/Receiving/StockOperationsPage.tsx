@@ -14,6 +14,7 @@ import ReceiptPackageFields from './ReceiptPackageFields';
 import { inventoryApi } from '../../api/inventory';
 import api from '../../api/client';
 import './StockOperations.css';
+import StockLedgerReplay from './StockLedgerReplay';
 import { useAuth } from '../../hooks/authContext';
 
 const actions = ['purchase-lines', 'receipt-approvals', 'deliveries', 'returns', 'return-releases'] as const;
@@ -438,7 +439,7 @@ export default function StockOperationsPage() {
           </button>
         </p>
       )}
-      {ws && (
+      {ws && !workspace.isError && (
         <>
           <OperationForm
             key={JSON.stringify([ws.scope, product])}
@@ -446,6 +447,7 @@ export default function StockOperationsPage() {
             productId={product}
             reload={() => workspace.refetch()}
           />
+          <StockLedgerReplay key={JSON.stringify([ws.scope, product, workspace.dataUpdatedAt])} ws={ws} productId={product} />
           <section className="card stock-operations">
             <h2>批次庫位餘額</h2>
             <table>

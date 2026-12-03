@@ -1,4 +1,5 @@
 import './StockReconciliationPage.css';
+import type { AxiosError } from 'axios';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getStockReconciliation } from '../../api/stock-reconciliation';
@@ -19,7 +20,9 @@ export default function StockReconciliationPage() {
         enabled: permitted,
         retry: false,
     });
-    const data = permitted && !isReportAccessDenied(query.error) ? query.data : undefined;
+    const response = (query.error as AxiosError<{ error?: { code?: string } }> | null)?.response;
+    const scopeUnknown = response?.status === 409 && response.data?.error?.code === 'RECONCILIATION_SCOPE_UNKNOWN';
+    const data = !scopeUnknown && permitted && !isReportAccessDenied(query.error) ? query.data : undefined;
     const setPage = (next: number, filtered = differenceOnly) => {
         const updated = new URLSearchParams(params);
         updated.set('page', String(next));
@@ -40,8 +43,12 @@ export default function StockReconciliationPage() {
                 <input type="checkbox" checked={differenceOnly} onChange={event => setPage(1, event.target.checked)} />
                 只顯示數量有差異的商品
             </label>
-            <ReportReadNotice label="庫存對帳" isError={query.isError} error={query.error}
-                hasData={data !== undefined} isFetching={query.isFetching} onRetry={() => { void query.refetch({ cancelRefetch: false }); }} />
+            {scopeUnknown ? <section aria-label="跨店對帳範圍">
+                <p role="alert">UNKNOWN：商品總量與目前可見門店的範圍不同，請逐商品核對本店流水。</p>
+                <Link to="/inventory/operations">前往本店商品流水比對</Link>
+                <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>重新查詢對帳範圍</button>
+            </section> : <ReportReadNotice label="庫存對帳" isError={query.isError} error={query.error}
+                hasData={data !== undefined} isFetching={query.isFetching} onRetry={() => { void query.refetch({ cancelRefetch: false }); }} />}
             {query.isPending && <p role="status">庫存對帳載入中…</p>}
             {data && <>
                 <p role="status">本頁快照時間：{data.observedAt}；共 {data.total} 個商品。跨頁非同一快照。</p>

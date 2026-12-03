@@ -191,6 +191,7 @@ async function run() {
   assert.equal(closed.snapshot.events.length,2);await admin.reload();await admin.getByRole('button',{name:'日結報表',exact:true}).click();await expect(day).toContainText('確認日結。');
   const movements = await db.inventoryTransaction.findMany({where:{productId:f.product.id},select:{writerGeneration:true}});
   assert.ok(movements.length > 0 && movements.every(row => row.writerGeneration === 2));
+  await require('./stock-ledger-replay-browser.cjs')({admin,adminOrigin,db,f,expect});
   console.log(JSON.stringify({status:'PASS',runtimeRole:'pharmacy_runtime',writerGeneration:2,stockStates,costs:layers.map(l=>l.unitCost.toString()),netCash:closed.snapshot.netCash,events:closed.snapshot.events.length}));
 }
 run().catch(async e=>{ for(const context of browser?.contexts() ?? [])for(const page of context.pages())console.error(page.url(), (await page.locator('body').innerText().catch(()=> '')).slice(-2100)); console.error(e.stack,traces);process.exitCode=1;}).finally(async()=>{
