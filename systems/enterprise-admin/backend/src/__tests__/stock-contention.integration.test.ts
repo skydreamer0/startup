@@ -1,3 +1,8 @@
+await vi.hoisted(async () => {
+  const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
+  await ownPostingDatabase();
+});
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -75,12 +80,10 @@ import { ProductBatchService } from '../modules/product-batches/product-batches.
 import { saleExpiryCutoff } from '../lib/batch-expiry';
 import { createProductBatchSchema } from '../modules/product-batches/product-batches.schema';
 
-const tenants: string[] = [];
 
 async function fixture(quantity: number) {
   const tenantId = randomUUID();
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Stock regression', slug: tenantId } });
-  tenants.push(tenantId);
   const staff = await basePrisma.user.create({ data: {
     tenantId, email: `${tenantId}@stock.test`, fullName: 'Test cashier', passwordHash: 'not-a-login-hash',
   } });
@@ -94,6 +97,7 @@ async function fixture(quantity: number) {
     quantity, costPrice: 40,
     status: 'RELEASED',
   } });
+  await seedOpeningBalances(basePrisma, tenantId, product.id);
   return { tenantId, customer, shift, product, batch };
 }
 
@@ -127,18 +131,7 @@ afterEach(async () => {
   race.allocationWrites = 0;
   race.refundOrderId = '';
   vi.useRealTimers();
-  for (const tenantId of tenants.splice(0)) {
-    await basePrisma.checkoutCommand.deleteMany({ where: { tenantId } });
-    await basePrisma.saleBatchAllocation.deleteMany({ where: { tenantId } });
-    await basePrisma.order.deleteMany({ where: { tenantId } });
-    await basePrisma.inventoryTransaction.deleteMany({ where: { tenantId } });
-    await basePrisma.shift.deleteMany({ where: { tenantId } });
-    await basePrisma.customer.deleteMany({ where: { tenantId } });
-    await basePrisma.productBatch.deleteMany({ where: { tenantId } });
-    await basePrisma.product.deleteMany({ where: { tenantId } });
-    await basePrisma.user.deleteMany({ where: { tenantId } });
-    await basePrisma.tenant.delete({ where: { id: tenantId } });
-  }
+
 });
 
 describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
@@ -149,6 +142,7 @@ describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
       tenantId: f.tenantId, productId: f.product.id, batchNumber: 'LOT-2',
       expiryDate: new Date('2099-02-01'), status: 'RELEASED', quantity: 2, costPrice: 40,
     } });
+    await seedOpeningBalances(basePrisma, f.tenantId, f.product.id);
     const sale = await (writer === 'POS' ? checkout(f, [3]) : order(f, [3]));
     const freshClient = new PrismaClient();
     try {
@@ -181,6 +175,7 @@ describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
       { batchNumber: 'ISOLATED', expiryDate: new Date('2026-10-07T00:00:00Z'), status: 'QUARANTINE' as const },
       { batchNumber: 'BLOCKED', expiryDate: new Date('2026-10-08T00:00:00Z'), status: 'BLOCKED' as const },
     ].map((lot) => ({ ...lot, tenantId: f.tenantId, productId: f.product.id, quantity: 1, costPrice: 40 })) });
+    await seedOpeningBalances(basePrisma, f.tenantId, f.product.id);
     const sale = await (writer === 'POS' ? checkout(f) : order(f));
     expect(await basePrisma.saleBatchAllocation.findMany({ where: { orderId: sale.id } })).toMatchObject([{ batchId: f.batch.id, quantity: 1 }]);
     expect((await basePrisma.productBatch.aggregate({ where: { productId: f.product.id }, _sum: { quantity: true } }))._sum.quantity).toBe(4);
@@ -384,6 +379,7 @@ describe('Sales stock safety (real PostgreSQL)', () => {
       expiryDate: new Date('2099-02-01'), quantity: 2, costPrice: 40,
       status: 'RELEASED',
     } });
+    await seedOpeningBalances(basePrisma, f.tenantId, f.product.id);
     const result = await inTenant(f, () => CheckoutService.checkout({
     commandId: randomUUID(),
       shiftId: f.shift.id, paymentMethod: 'CASH', orderDiscountAmount: 0,
@@ -478,6 +474,7 @@ describe('Sales stock safety (real PostgreSQL)', () => {
       expiryDate: new Date('2099-01-01'), quantity: 2, costPrice: 20,
       status: 'RELEASED',
     } });
+    await seedOpeningBalances(basePrisma, f.tenantId, second.id);
     race.productId = [f.product.id, second.id].sort()[0];
     race.arrivals = 0;
     race.gate = new Promise<void>((resolve) => { race.release = resolve; });

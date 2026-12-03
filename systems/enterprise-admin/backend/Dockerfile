@@ -40,5 +40,5 @@ COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 
 EXPOSE 3000
 
-# Run migrations and start server
-CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/server.js"]
+# Migrations use a separate owner process. The HTTP process accepts only the runtime login.
+CMD ["node", "dist/server.js"]

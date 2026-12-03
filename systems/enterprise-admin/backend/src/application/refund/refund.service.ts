@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { addExactDecimals } from '../../kernel/common/exact-decimal.generated';
 import { allocateAmount, remainingAfterRefund } from '../../kernel/money/amounts';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
@@ -7,7 +6,7 @@ import { allocationPolicy, CURRENCY, POLICY_VERSION, testFinanceEnabled } from '
 import { requireCapability } from '../../platform/access/capabilities';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { executeScopedCommand, readScopedCommand, type CommandScope, type CommandTransaction } from '../../platform/commands/unit-of-work';
-import { refundBody, type RefundRequest } from './refund.schema.generated';
+import { refundBody, refundReceipt, type RefundRequest } from './refund.schema.generated';
 
 const kind = 'SALE_REFUND';
 const capability = ['manage:pos', 'register:refund'] as const;
@@ -28,8 +27,8 @@ function remaining(original: string, refunded: string, requested = '0') {
 async function balances(tx: CommandTransaction, scope: CommandScope, orderId: string) {
   const { tenantId, storeId } = scope;
   // All refunds of an order serialize, including those on different lines/payments.
-  const locked = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM orders
-    WHERE id = ${orderId} AND tenant_id = ${tenantId} AND store_id = ${storeId} FOR UPDATE`);
+  const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM orders
+    WHERE id = ${orderId} AND tenant_id = ${tenantId} AND store_id = ${storeId} FOR UPDATE`;
   if (!locked.length) throw new AppError(404, '找不到訂單');
   const where = { tenantId, storeId };
   const order = await tx.order.findFirstOrThrow({ where: { ...where, id: orderId }, select: {
@@ -98,15 +97,21 @@ export function postRefund(scope: CommandScope, input: RefundRequest, clock: Clo
     if (shares.lines[0].amount !== amount) throw new AppError(409, '退款金額與所選數量的分攤不符', 'REFUND_ALLOCATION_MISMATCH');
     remaining(payment.remainingAmount, '0', amount);
     const remainingAmount = remaining(options.remainingAmount, '0', amount);
+    // A closed or ambiguous cashier shift cannot identify the drawer for this local refund.
+    const shifts = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM shifts
+      WHERE tenant_id = ${scope.tenantId} AND store_id = ${scope.storeId}
+        AND staff_id = ${scope.actorId} AND status = 'OPEN' ORDER BY id LIMIT 2 FOR SHARE`;
+    if (shifts.length !== 1) throw new AppError(409, '收銀員需有唯一的當班紀錄', 'REFUND_SHIFT_REQUIRED');
+    const shiftId = shifts[0].id;
     const occurredAt = clock();
     const businessDate = taipeiBusinessDay(occurredAt).date;
     const fact = await tx.refundFact.create({ data: {
-      ...scope, orderId, orderItemId, paymentId, commandId, amount, quantity: Number(quantity), method: payment.method,
+      ...scope, shiftId, orderId, orderItemId, paymentId, commandId, amount, quantity: Number(quantity), method: payment.method,
       policyVersion, currency: CURRENCY, reason, occurredAt, businessDate: new Date(businessDate + 'T00:00:00.000Z'),
     } });
     await tx.order.updateMany({ where: { id: orderId, tenantId: scope.tenantId, storeId: scope.storeId },
       data: { paymentStatus: remainingAmount === '0' ? 'refunded' : 'partially_refunded' } });
-    return { refundId: fact.id, orderId, orderItemId, paymentId, amount, quantity, method: payment.method, currency: CURRENCY,
-      remainingAmount, revision: expectedRevision + 1, policyVersion, occurredAt: occurredAt.toISOString(), businessDate };
+    return refundReceipt.parse({ refundId: fact.id, shiftId, orderId, orderItemId, paymentId, amount, quantity, method: payment.method, currency: CURRENCY,
+      remainingAmount, revision: expectedRevision + 1, policyVersion, occurredAt: occurredAt.toISOString(), businessDate });
   });
 }

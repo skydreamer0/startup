@@ -317,3 +317,32 @@ The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://git
 `GET /api/v1/admin/daily-settlements/v2/store-days/:day?page=1` 需要 read:shifts，從已驗證的門店 scope 選取付款與退款。day 是台北 YYYY-MM-DD；每頁 50 筆，依交易時間、事實種類及識別碼排序。金額為十進位字串，無法對帳的淨現金為 null。日期與篩選同時適用於統計及明細。已結算的查詢固定回傳原快照，changedAfterClose 指示後續差異。
 
 `POST /api/v1/admin/daily-settlements/v2/store-days/:day/close` 接受 `{fingerprint}`，需要 manage:shifts。只有明確啟用 TEST_ONLY_V1 的隔離測試環境可以過帳。資料已改變、先前確認的版本不同或待核對時回 409；相同指紋重送回原快照。庫存異動與日結為不同來源紀錄。
+
+### Version 2 POS partial refunds
+
+The three endpoints under `/api/v1/admin/pos` use the published
+[`@pharmasaas/contracts/v2/refund` schema](../../packages/contracts/src/v2/refund.ts).
+Each requires live store membership and both `manage:pos` and `register:refund`.
+
+| Method and path | Behavior |
+| --- | --- |
+| GET `/orders/:orderId/refund-options` | Returns the posted currency and policy, order revision, remaining amount, original line IDs with remaining quantities and net amounts, and original payment IDs, methods and balances. |
+| POST `/refund-commands` | Accepts a UUID commandId, payloadVersion 2, expectedRevision, orderId, orderItemId, paymentId, amount, quantity, reason and policyVersion. A 201 carries the original command identity, payload hash, resultVersion 2 and stored receipt. |
+| GET `/refund-commands/:commandId` | Recovers that store and actor's original receipt or returns UNKNOWN. Query after an interrupted response and reuse the same frozen ID and payload. |
+
+New posts require `NODE_ENV=test` and `PHARMACY_FINANCE_PROFILE=TEST_ONLY_V1`. A new
+checkout in this profile allocates the exact order net in cart order, persists each
+line's share at four decimal places, and checks split tenders against the total.
+Inputs that exceed the persisted precision are rejected. The v1 sale response
+and hash retain their published shape. The refund policy accepts one original
+line and one original tender per command, for an entire number of stock units.
+The amount must match the selected quantity's share of that line's remaining net
+at the same precision and fit the tender's remaining balance. Each success raises
+the order revision by one. The posting actor must have exactly one open shift at
+the store. The refund records that shift in its fact and receipt. Stale revisions, changed payloads and mismatched
+allocations return 409. The financial event records its actual Taipei calendar
+date. A refund updates the payment status and leaves stock entries and original
+payments intact. A missing policy snapshot requires review. The legacy full-refund
+endpoint rejects versioned sales, including after a policy change. These endpoints
+record local financial facts. Production policy approval and provider transactions
+remain separate gates.

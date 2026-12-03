@@ -344,3 +344,82 @@ existing Prisma nested-create interfaces and protect immutable posting records.
 ### 逐筆營業日對帳（#192）
 
 `modules/daily-settlements/store-day-ledger.ts` 按已驗證的 tenant/store 與 Asia/Taipei 營業日讀取原付款與實際退款。既有退款標記缺少來源或付款無法對平時列入未解決，淨現金顯示未知。隔離 TEST_ONLY 模式可用所見資料的 SHA-256 指紋確認保存不可變日結快照，重送同一快照可查回。後續事實變動透過 changedAfterClose 顯示。逐筆對帳不包含期初現金、供應商付款或完整會計總帳。
+
+### Recover a checkout or post a partial refund
+
+The v1 POS adapter owns the original ordered payload hash and legacy receipt projection.
+Both versions claim the unique tenant/kind/command key before posting in the caller's
+transaction. Scoped v2 commands additionally bind the store, actor, versions and
+expected revision. See `src/platform/commands/unit-of-work.ts` for the transaction
+and replay API and `src/application/refund/` for the refund adapter.
+The explicit TEST_ONLY financial profile stores the checkout policy and each line's
+allocated net amount. Refunds reference those frozen amounts and original local
+payment records. Run `scripts/refund-command-native.sh` to exercise Express and an
+isolated PostgreSQL instance with a restricted runtime role, replay, concurrent
+requests and rollback at command completion. The v1 Chrome upgrade runner in
+`../pos-ui/e2e/` also checks the migration's cutover opening separately from sale OUT.
+
+### Authenticated store access and writer cutover
+
+Protected routes resolve the signed user, current tenant, primary-store membership, plan
+and active role grants. JWT claims can narrow the resulting permissions. Only login,
+refresh, employee-code login and the signed default-workspace LINE webhook use bootstrap
+selectors. New services and workers use `withScopedTransaction` and `requireCapability`
+from `src/platform/access`. PostgreSQL settings are transaction-local, including single
+Prisma operations and caller-owned interactive/batch transactions. Locations are listed
+at `GET /api/v1/admin/organization/stock-locations`. V1 enables the primary store only.
+
+The container starts the HTTP server under a restricted login. Apply migrations as
+their owner and then run `prisma/roles/runtime-grants.sql` with the provisioned runtime
+role. Local Compose separates these jobs. The HTTP server checks its production login
+before listening. New facts and existing store-scoped transaction tables have RLS.
+Organization provisioning happens when tenants/users are inserted. The public bootstrap
+and existing tenant catalog use application predicates. The role permission replacement
+and redacted audit record commit atomically.
+
+For the inventory cutover, quiesce V1 writers, apply the migrations and install the
+new writer release together. Run `prisma/roles/activate-inventory-ledger.sql` as
+the owner after verifying the opening. It locks the tables, checks per-bin ledger
+entries against balances, balances against lot and product quantities, and rejects
+untracked V1 movement after the baseline. Resolve differences using retained source
+records and a reviewed reconciliation before activation. Once activated, each stock
+transaction must call `markLedgerWriter(tx)`. To roll back use the pre-cutover backup
+and matching application version during the quiesced window. A prior binary cannot
+safely resume after V2 business facts have been committed.
+
+Reference for RLS, role privileges and transaction-local settings is the PostgreSQL
+15.20 manual source at [REL_15_20](https://github.com/postgres/postgres/tree/6a84c5137e820f46f0123276f546eec5b9a56e70/doc/src/sgml).
+The source carries the [PostgreSQL License](https://github.com/postgres/postgres/blob/6a84c5137e820f46f0123276f546eec5b9a56e70/COPYRIGHT).
+The implementation uses the existing PostgreSQL and Prisma dependencies and copies no upstream code.
+
+### Inspect v1 history before the primary-store upgrade (#183)
+
+On an **isolated v1 copy**, before `20261203010000_store_identity`, run
+`prisma/diagnostics/preflight-store-upgrade.sql` in a read-only transaction with
+visibility of all synthetic tenants. It reports each primary-store mapping,
+tenant-only role binding, and historical audit with unknown store. A `BLOCKED`
+row gives its original key and the failing relationship, and omits the target
+store. Retain the source and resolve the ambiguity from independent evidence
+before upgrading the copy. The report assumes the v1 foreign keys are intact.
+Use the existing inventory provenance diagnostic separately for quantity and
+cost evidence. A store mapping never supplies a historical bin or acquisition cost.
+
+Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
+`postgres:15` image to exercise valid and ambiguous synthetic v1 copies,
+including a failed migration with rollback and an unchanged saved receipt.
+
+
+### Reconcile posted stock for one product (#187)
+
+The authenticated inventory route `GET /inventory/operations/ledger-replay/:productId`
+requires live `read:products` access. Its scoped PostgreSQL query compares immutable
+entry deltas with materialized quantities for each location, batch and disposition,
+including unknown locations, and returns the difference in base units. Read it
+alongside the existing current-quantity and v1 provenance diagnostics. Rebuilding
+these physical totals does not establish the cost of a historical unit.
+
+`src/__tests__/stock-posting-native.test.ts` exercises the operations routes, split
+cost layers, separate refund and physical return, and replay through Express and
+PostgreSQL. Use its opt-in synthetic fixture. The receipt, contention, numbering
+and command regression suites create and drop their own synthetic databases so
+posted history remains immutable during cleanup.

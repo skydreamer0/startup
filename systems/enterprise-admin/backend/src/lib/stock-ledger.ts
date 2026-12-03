@@ -17,6 +17,7 @@ export interface StockTransaction {
     updateMany(args: Prisma.ProductBatchUpdateManyArgs): Promise<Prisma.BatchPayload>;
   };
   stockBalance: {
+    aggregate(args: { where: Prisma.StockBalanceWhereInput; _sum: { quantity: true } }): Promise<{ _sum: { quantity: number | null } }>;
     findFirst(args: { where: Prisma.StockBalanceWhereInput }): Promise<StockBalance | null>;
     findMany(args: { where: Prisma.StockBalanceWhereInput; orderBy: Prisma.StockBalanceOrderByWithRelationInput[] }): Promise<StockBalance[]>;
     create(args: Prisma.StockBalanceCreateArgs): Promise<unknown>;
@@ -77,5 +78,10 @@ export async function incrementPhysical(tx: StockTransaction, tenantId: string, 
     where: { id: productId, tenantId, stockQuantity: { gte: 0, lte: 2_147_483_647 - quantity } },
     data: { stockQuantity: { increment: quantity } },
   });
-  if (result.count !== 1) throw new AppError(409, '商品庫存帳量異常或超出數量上限，請先核對');
+  if (result.count !== 1) throw new AppError(400, '商品庫存帳量異常或超出數量上限，請先核對');
+}
+
+export async function checkLotProjection(tx: StockTransaction, scope: StockScope, productId: string, batchId: string, physical: number) {
+  const sum = await tx.stockBalance.aggregate({ where: { tenantId: scope.tenantId, storeId: scope.storeId, productId, batchId }, _sum: { quantity: true } });
+  if ((sum._sum.quantity ?? 0) !== physical) throw new AppError(409, '批次與庫位實物量不符，請先核對', 'STOCK_PROJECTION_MISMATCH');
 }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
+import { grantFixtureRole } from './helpers/live-role-fixture';
 
 // This exact HTTP → Prisma → PostgreSQL acceptance is opt-in and never falls
 // back to an ambient DATABASE_URL. The owner supplies a fresh loopback database.
@@ -177,7 +178,10 @@ describe.skipIf(!databaseUrl)('inventory FEFO and batch trace over owned HTTP/Po
       fullName: 'Synthetic acceptance actor',
       passwordHash: 'not-a-login-hash',
     } })));
-    const token = (index: 0 | 1, permissions = ['read:products', 'create:products', 'release:product_batches', 'manage:pos', 'create:orders', 'read:orders']) => {
+    const rights = ['read:products', 'create:products', 'release:product_batches', 'manage:pos', 'create:orders', 'read:orders'];
+    await grantFixtureRole(db, tenantA.id, userA.id, rights);
+    await grantFixtureRole(db, tenantB.id, userB.id, ['read:products']);
+    const token = (index: 0 | 1, permissions = rights) => {
       const user = index === 0 ? userA : userB;
       const tenant = index === 0 ? tenantA : tenantB;
       return signAccessToken({ userId: user.id, email: user.email, tenantId: tenant.id, plan: 'pro', permissions });
