@@ -91,7 +91,49 @@ expect "$(report_rows postgres "SELECT mapping_status FROM rows WHERE source_tab
 expect "$(report_rows postgres "SELECT mapping_status FROM rows WHERE source_table='user_roles' AND target_store_id IS NULL")" TENANT_ONLY
 expect "$(report_rows postgres "SELECT target_store_id FROM rows WHERE source_table='checkout_commands' AND mapping_status='PRIMARY_STORE'")" a
 receipt=$(sql postgres <<<"SELECT to_jsonb(c) FROM checkout_commands c")
-for migration in prisma/migrations/20261203*/migration.sql; do sql postgres < "$migration"; done
+scope_migration=prisma/migrations/20261203017000_single_store_inventory_scope/migration.sql
+for migration in prisma/migrations/20261203*/migration.sql; do
+  if [[ "$migration" != "$scope_migration" ]]; then
+    sql postgres < "$migration"
+    continue
+  fi
+  sql postgres <<<"INSERT INTO stores(id,tenant_id,code,name,archived_at) VALUES ('b2','b','SECOND','B2',now())"
+  # Make the ordinary tenant -> primary store write overlap the actual DDL.
+  # The older store -> tenant lock order deadlocks under this same schedule.
+  sql postgres <<'SQL' &
+SET application_name='provisioning_fixture';
+SET statement_timeout='15s';
+BEGIN;
+UPDATE tenants SET name='TEST A updated' WHERE id='a';
+DO $$
+BEGIN
+    LOOP
+        PERFORM pg_stat_clear_snapshot();
+        EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE application_name='scope_upgrade'
+            AND (wait_event_type='Lock' OR wait_event='PgSleep'));
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+END $$;
+INSERT INTO tenants(id,name,slug) VALUES ('c','TEST C','c');
+INSERT INTO stores(id,tenant_id,code,name) VALUES ('c2','c','SECOND','C2');
+COMMIT;
+SQL
+  writer_pid=$!
+  ready=f
+  for ((i=0; i<80; i++)); do
+    ready=$(sql postgres <<<"SELECT EXISTS (SELECT FROM pg_stat_activity a JOIN pg_locks l USING(pid)
+      WHERE a.application_name='provisioning_fixture' AND l.relation='tenants'::regclass AND l.mode='RowExclusiveLock' AND l.granted)")
+    [[ "$ready" == t ]] && break
+    sleep 0.05
+  done
+  expect "$ready" t
+  { echo "SET application_name='scope_upgrade';"; cat "$migration"; } | sql postgres
+  wait "$writer_pid"
+  expect "$(sql postgres <<<"SELECT string_agg(id || '=' || has_secondary_stock_scope, ',' ORDER BY id) FROM tenants")" 'a=false,b=true,c=true'
+  sql postgres <<<"BEGIN; INSERT INTO stores(id,tenant_id,code,name) VALUES ('a2','a','SECOND','A2'); ROLLBACK;
+    UPDATE stores SET archived_at=now() WHERE id='c2'; DELETE FROM stores WHERE id='c2';"
+  expect "$(sql postgres <<<"SELECT string_agg(id || '=' || has_secondary_stock_scope, ',' ORDER BY id) FROM tenants")" 'a=false,b=true,c=true'
+done
 expect "$(sql postgres <<<"SELECT to_jsonb(c)-ARRAY['store_id','actor_id','payload_version','result_version','expected_revision'] FROM checkout_commands c")" "$receipt"
 expect "$(sql postgres <<<"SELECT (SELECT store_id FROM checkout_commands)='a' AND
   (SELECT quantity FROM stock_balances WHERE batch_id='ba' AND stock_location_id IS NULL)=5 AND
