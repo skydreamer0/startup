@@ -1,7 +1,7 @@
 // Paths are relative to backend/src. Public dependencies point from caller to owner.
 export const publicDependencies = {
   pos: ['analytics', 'catalog', 'crm', 'inventory', 'orders', 'shifts', 'users'],
-  inventory: ['catalog'],
+  inventory: ['catalog', 'receiving-drafts'],
   excel: ['inventory'],
 };
 

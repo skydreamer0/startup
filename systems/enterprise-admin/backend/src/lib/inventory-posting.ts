@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type BatchStockStatus } from '@prisma/client';
+import { Prisma, type BatchStockStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from './errors';
 import { markLedgerWriter } from '../platform/access/ledger-cutover';
@@ -36,7 +36,8 @@ export class InventoryPostingService {
       throw new AppError(400, '進貨數量必須為有效正整數');
     }
     if (!z.string().datetime().safeParse(data.expiryDate).success) throw new AppError(400, '請提供完整且有效的批次效期');
-    if (!Number.isFinite(data.costPrice) || data.costPrice <= 0) throw new AppError(400, '進貨成本必須大於零');
+    if (!Number.isFinite(data.costPrice) || data.costPrice <= 0 || data.costPrice >= 100_000_000
+        || new Prisma.Decimal(data.costPrice).decimalPlaces() > 4) throw new AppError(400, '進貨成本須大於零、小於一億且最多四位小數');
     const scope = await applyPostingScope(tx);
     await markLedgerWriter(tx);
     if (!await tx.product.findFirst({ where: { id: data.productId, tenantId: scope.tenantId } })) throw new AppError(404, 'Product not found');
