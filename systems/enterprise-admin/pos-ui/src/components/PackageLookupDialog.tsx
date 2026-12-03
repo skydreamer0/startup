@@ -128,7 +128,7 @@ export default function PackageLookupDialog({ onClose, scan, returnFocus }: { on
     try {
       const fresh = await productPackagesApi.resolve({ namespace, value: literal }, selected, controller.signal);
       if (current !== request.current || invalid.current) return;
-      if (fresh.unitsPerPackage === null || !useCartStore.getState().addPackage(fresh.product, fresh.unitsPerPackage)) {
+      if (fresh.unitsPerPackage === null || !useCartStore.getState().addPackage(fresh.product, fresh.unitsPerPackage, { revisionId: fresh.revisionId, revision: fresh.revision, label: fresh.label })) {
         setRows(null); setMessage('目前庫存不足或結帳已鎖定，未加入任何數量。請重新查找。'); return;
       }
       // Consume the choice before publishing success: repeat confirmation has

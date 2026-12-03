@@ -1,3 +1,4 @@
+import { packagedUnits, type SelectedPackage } from '../services/packageCheckout';
 import { draftStockLimit } from '../lib/product-stock';
 import { create } from 'zustand';
 import { useCheckoutRecoveryStore } from './checkoutRecoveryStore';
@@ -7,6 +8,7 @@ export interface CartItem {
   product: PosProduct;
   quantity: number;
   discountRate: number; // 0-100
+  packages?: SelectedPackage[];
 }
 
 // Ordinary editable drafts stay in memory. Only customerId enters checkout recovery.
@@ -34,7 +36,8 @@ interface CartState extends EditableDraft {
   heldCarts: HeldCart[];
 
   addItem: (product: PosProduct) => boolean;
-  addPackage: (product: PosProduct, quantity: number) => boolean;
+  addPackage: (product: PosProduct, quantity: number, selected?: Pick<SelectedPackage, 'revisionId' | 'revision' | 'label'>) => boolean;
+  removePackage: (productId: string, revisionId: string) => void;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   updateItemDiscount: (productId: string, discountRate: number) => void;
@@ -98,28 +101,49 @@ export const useCartStore = create<CartState>((set, get) => {
     return true;
   },
 
-  addPackage: (product, quantity) => {
+  addPackage: (product, quantity, selected) => {
     if (useCheckoutRecoveryStore.getState().pending || !Number.isSafeInteger(quantity) || quantity < 1) return false;
     const state = get();
     const existing = state.items.find(item => item.product.id === product.id);
     const total = (existing?.quantity ?? 0) + quantity;
     if (!Number.isSafeInteger(total) || total > draftStockLimit(product, existing?.product)) return false;
-    set({ items: existing ? state.items.map(item => item.product.id === product.id
-      ? { ...item, product: { ...product, eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? item.product.eligibleReleasedQuantity }, quantity: total } : item)
-      : [...state.items, { product, quantity, discountRate: 0 }] });
+    let packages = existing?.packages;
+    if (selected) {
+      const previous = packages?.find(pack => pack.revisionId === selected.revisionId);
+      if (!selected.revisionId.trim() || !selected.label.trim() || !Number.isSafeInteger(selected.revision) || selected.revision < 1) return false;
+      if (previous && (previous.unitsPerPackage !== quantity || previous.revision !== selected.revision)) return false;
+      packages = previous ? packages!.map(pack => pack === previous ? {...pack, count: pack.count + 1} : pack)
+        : [...(packages ?? []), {...selected, unitsPerPackage: quantity, count: 1}];
+    }
+    const updated = {
+      product: existing ? {...product, eligibleReleasedQuantity: product.eligibleReleasedQuantity ?? existing.product.eligibleReleasedQuantity} : product,
+      quantity: total, discountRate: existing?.discountRate ?? 0, ...(packages ? {packages} : {}),
+    };
+    set({ items: existing ? state.items.map(item => item === existing ? updated : item) : [...state.items, updated] });
     return true;
   },
+
+  removePackage: (productId, revisionId) => mutate(state => ({
+    items: state.items.flatMap(item => {
+      const selected = item.product.id === productId && item.packages?.find(pack => pack.revisionId === revisionId);
+      if (!selected) return [item];
+      const quantity = item.quantity - selected.unitsPerPackage;
+      if (!quantity) return [];
+      const packages = item.packages!.map(pack => pack === selected ? {...pack, count:pack.count - 1} : pack).filter(pack => pack.count > 0);
+      return [{...item, quantity, packages}];
+    }),
+  })),
 
   removeItem: (productId) => mutate((state) => ({
     items: state.items.filter((item) => item.product.id !== productId),
   })),
 
-  updateQuantity: (productId, quantity) => mutate((state) => ({
-    items: quantity <= 0
-      ? state.items.filter((item) => item.product.id !== productId)
-      : state.items.map((item) =>
-          item.product.id === productId ? { ...item, quantity } : item,
-        ),
+  updateQuantity: (productId, quantity) => mutate(state => ({
+    items: state.items.flatMap(item => {
+      const boxed = packagedUnits(item);
+      if (item.product.id !== productId || !Number.isSafeInteger(quantity) || (boxed > 0 && quantity < boxed)) return [item];
+      return quantity <= 0 ? [] : [{...item, quantity}];
+    }),
   })),
 
   updateItemDiscount: (productId, discountRate) => mutate((state) => ({

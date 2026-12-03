@@ -57,7 +57,11 @@ total. The sale and tender remain on the cashier screen. The two-cashier regress
 
 Read ADR-024 and `../infrastructure/api/product-packages.md`. The explicit
 `components/PackageLookupDialog.tsx` reuses BarcodeCandidateButton and re-resolves
-the chosen revision before cartStore.addPackage applies reviewed base units.
+the chosen revision before cartStore.addPackage records its count and reviewed conversion.
+The cart displays package counts and loose units. Manual quantity changes adjust the loose portion;
+explicit removal changes a package count. Mixed carts submit one v2 line per selected revision
+and a separate loose line through `/pos/package-checkouts`. Unknown outcomes keep their frozen
+v2 body, route and fingerprint after reload. Loose-only checkout continues to use the v1 path.
 Unknown conversion cannot add; editing, scope/draft/pending transitions and
 unmount invalidate choices. Manual/image evidence handoff is explicit, and
 `services/gs1Proposal.ts` only reads observed GS1 boundaries as read-only proposals.

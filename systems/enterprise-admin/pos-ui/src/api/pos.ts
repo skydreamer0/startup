@@ -54,7 +54,10 @@ export const posApi = {
     api.get<ApiSuccess<ActiveShift | null>>('/pos/shift/active'),
 
   checkout: (payload: CheckoutPayload) =>
-    api.post<ApiSuccess<CheckoutResult>>('/pos/checkout', payload),
+    api.post<ApiSuccess<CheckoutResult>>(payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', payload),
+
+  getPackageCheckoutCommand: (commandId: string) =>
+    api.get<ApiSuccess<CheckoutCommandResult>>('/pos/package-checkouts/' + encodeURIComponent(commandId)),
 
   getCheckoutCommand: (commandId: string) =>
     api.get<ApiSuccess<CheckoutCommandResult>>(checkoutRecoveryPathV2({ resultVersion: 1, commandId })),

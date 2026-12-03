@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "target": "ES2022", "lib": ["ES2022", "DOM", "DOM.Iterable"] },
-  "include": ["e2e/checkout-http-recovery.spec.ts", "e2e/http-recovery.vite.config.mts", "playwright.http-recovery.config.ts"]
+  "include": ["e2e/checkout-http-recovery.spec.ts", "e2e/package-checkout.spec.ts", "e2e/http-recovery.vite.config.mts", "playwright.http-recovery.config.ts"]
 }

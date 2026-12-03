@@ -8,7 +8,7 @@ import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
 import { posApi } from '../api/pos';
 
-vi.mock('../api/pos', () => ({ posApi: { checkout: vi.fn(), getCheckoutCommand: vi.fn(), getCheckoutContext: vi.fn() } }));
+vi.mock('../api/pos', () => ({ posApi: { checkout: vi.fn(), getCheckoutCommand: vi.fn(), getPackageCheckoutCommand: vi.fn(), getCheckoutContext: vi.fn() } }));
 const product = { id: 'product-1', name: 'Synthetic product', sku: 'SYNTHETIC', retailPrice: 100, stockQuantity: 3 };
 const result = { id: 'original-order', orderNumber: 'SYNTHETIC-1', totalAmount: '100', paymentMethod: 'CASH', items: [{ productId: product.id, quantity: 1, unitPrice: '100', finalUnitPrice: '100' }] };
 const success = vi.fn(); const toast = vi.fn();
@@ -24,6 +24,53 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe('Frozen POS checkout recovery (synthetic API)', () => {
+  it.each(['PACKAGE_REVISION_UNAVAILABLE','PACKAGE_QUANTITY_MISMATCH'])('releases only a confirmed first package rejection: %s', async code => {
+    const reply = {response:{status:409,data:{success:false,error:{code,
+      command:{code:'CONFLICT',retryability:'NONE',outcomeStatus:'REJECTED',requestId:'test-package'}}}}};
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    act(() => { useCartStore.getState().addPackage(product,2,{revisionId:'rev-a',revision:1,label:'盒'}); });
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(reply);
+    await act(() => h.result.current.handleCheckout());
+    expect(h.result.current.pending).toBeNull();
+    expect(useCartStore.getState().items[0].quantity).toBe(3);
+    expect(useCartStore.getState().items[0].packages?.[0].count).toBe(1);
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('lost')).mockRejectedValueOnce(reply);
+    await act(() => h.result.current.handleCheckout());
+    const unknown = h.result.current.pending;
+    await act(() => h.result.current.handleCheckout());
+    expect(h.result.current.pending?.payload).toEqual(unknown?.payload);
+    expect(h.result.current.pending?.status).toBe('conflict');
+  });
+
+  it('restores a lost mixed package sale and verifies the v2 lookup hash', async () => {
+    const cashier = hook(); await waitFor(() => expect(cashier.result.current.contextReady).toBe(true));
+    const pack = {revisionId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',revision:1,label:'盒'};
+    act(() => { expect(useCartStore.getState().addPackage(product,2,pack)).toBe(true); });
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('response lost'));
+    await act(() => cashier.result.current.handleCheckout());
+    const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
+    expect(payload.payloadVersion).toBe(2);
+    expect(payload.cartItems).toEqual([
+      {productId:product.id,quantity:2,discountRate:0,packageRevisionId:pack.revisionId,packageCount:1},
+      {productId:product.id,quantity:1,discountRate:0},
+    ]);
+    cashier.unmount();
+    const restored = hook(); await waitFor(() => expect(restored.result.current.pending?.status).toBe('unknown'));
+    expect(restored.result.current.pending?.payload).toEqual(payload);
+    expect(useCartStore.getState().items[0].packages?.[0]).toMatchObject({...pack,unitsPerPackage:2,count:1});
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('retry response lost'));
+    await act(() => restored.result.current.handleCheckout());
+    expect(vi.mocked(posApi.checkout).mock.calls[1][0]).toEqual(payload);
+    vi.mocked(posApi.getPackageCheckoutCommand).mockResolvedValue({ data: { success:true,data:{
+      commandId:payload.commandId, status:'SUCCEEDED',payloadHash:await checkoutPayloadHash(payload),result,
+    } } } as Awaited<ReturnType<typeof posApi.getPackageCheckoutCommand>>);
+    await act(() => restored.result.current.queryCheckout());
+    expect(posApi.getPackageCheckoutCommand).toHaveBeenCalledWith(payload.commandId);
+    expect(posApi.getCheckoutCommand).not.toHaveBeenCalled();
+    expect(restored.result.current.checkoutResult?.id).toBe(result.id);
+    expect(useCheckoutRecoveryStore.getState().pending).toBeNull();
+  });
+
   it('keeps an ambiguous split after replay, even if the new server rejects split tender', async () => {
     const response = {status:422,data:{success:false,error:{code:'REFUND_SPLIT_TENDER_UNSUPPORTED',
       command:{code:'VALIDATION',requestId:'trace',retryability:'NONE',outcomeStatus:'REJECTED'}}}};

@@ -3,7 +3,7 @@ import { posApi, type CheckoutResult } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore, type PendingCheckout } from '../store/checkoutRecoveryStore';
 import type { PosToastMessage } from '../components/PosToast';
-import type { PaymentEntry } from '@pharmasaas/types';
+import type { CheckoutPayload, PaymentEntry } from '@pharmasaas/types';
 import { buildCheckoutPayload } from '../services/checkoutIntent';
 import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
 import { checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
@@ -17,12 +17,22 @@ type CheckoutFailureResponse = {
   data?: { success?: boolean; error?: { code?: string; message?: string; command?: unknown } };
 };
 
-function splitTenderRejection(response?: CheckoutFailureResponse) {
-  if (response?.status !== 422 || response.data?.success !== false || response.data.error?.code !== 'REFUND_SPLIT_TENDER_UNSUPPORTED') return false;
+function rejectedCheckoutMessage(payload: CheckoutPayload, response?: CheckoutFailureResponse) {
+  const failure = response?.data?.error;
+  if (response?.data?.success !== false || !failure) return;
   try {
-    return parseCommandErrorV2(response.data.error.command).code === 'VALIDATION';
+    const command = parseCommandErrorV2(failure.command);
+    if (command.outcomeStatus !== 'REJECTED') return;
+    if (response.status === 422 && command.code === 'VALIDATION' && (payload.payments?.length ?? 0) > 1
+        && failure.code === 'REFUND_SPLIT_TENDER_UNSUPPORTED') {
+      return '拆單付款遭拒，購物車已保留。請選擇單一付款方式重新結帳。';
+    }
+    if (payload.payloadVersion === 2 && response.status === 409 && command.code === 'CONFLICT'
+        && (failure.code === 'PACKAGE_REVISION_UNAVAILABLE' || failure.code === 'PACKAGE_QUANTITY_MISMATCH')) {
+      return '包裝版本或換算已不適用，購物車已保留。請移除原包裝後重新選取。';
+    }
   } catch {
-    return false;
+    // An incomplete error envelope cannot release a frozen command.
   }
 }
 
@@ -99,7 +109,8 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     if (!ownsIntent()) return;
     try {
       if (mode === 'query') {
-        const response = await posApi.getCheckoutCommand(intent.payload.commandId);
+        const response = await (intent.payload.payloadVersion === 2
+          ? posApi.getPackageCheckoutCommand(intent.payload.commandId) : posApi.getCheckoutCommand(intent.payload.commandId));
         const command = checkoutResponseDataV1(response.data);
         if (!ownsIntent()) return;
         if (useCheckoutRecoveryStore.getState().pending?.status === 'conflict') {
@@ -128,19 +139,20 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     } catch (err: unknown) {
       if (!ownsIntent()) return;
       const response = (err as { response?: CheckoutFailureResponse } | null)?.response;
-      if (mode === 'submit' && useCheckoutRecoveryStore.getState().pending?.status === 'pending'
-          && (intent.payload.payments?.length ?? 0) > 1 && splitTenderRejection(response)) {
+      const rejected = mode === 'submit' && useCheckoutRecoveryStore.getState().pending?.status === 'pending'
+        ? rejectedCheckoutMessage(intent.payload, response) : undefined;
+      if (rejected) {
         // This policy is checked inside the new command transaction before any sale mutation.
         // An earlier request with an unknown outcome still needs its original recovery path.
         try {
           if (!useCheckoutRecoveryStore.getState().confirm(intent.payload.commandId)) return;
         } catch {
-          setRecoveryError('伺服器已拒絕拆單付款，但分頁意圖尚未清除，請保留紀錄並重新查回。');
+          setRecoveryError('伺服器已拒絕結帳，但分頁意圖尚未清除，請保留紀錄並重新查回。');
           return;
         }
         submittedDraft.current = null;
         setRecoveryError(null);
-        showToast({ type: 'error', message: '拆單付款遭拒，購物車已保留。請選擇單一付款方式重新結帳。' });
+        showToast({ type: 'error', message: rejected });
         return;
       }
       useCheckoutRecoveryStore.getState().mark(classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');

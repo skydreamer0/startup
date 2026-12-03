@@ -19,7 +19,7 @@ async function freePort() {
   return port;
 }
 
-export async function checkoutHttpHarness(scenario: string, output: (name: string) => string) {
+export async function checkoutHttpHarness(scenario: string, output: (name: string) => string, usePrevious = true) {
   const source = process.env.POS_HTTP_RECOVERY_DATABASE_URL;
   if (!source) throw new Error('Set POS_HTTP_RECOVERY_DATABASE_URL to an isolated checkout_http_recovery_* loopback database');
   syntheticDatabaseUrl(source);
@@ -27,8 +27,8 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
   const pos = resolve('.');
   // Optional upgrade mode. The first API and SPA come from an explicitly
   // pinned, clean local checkout; the restarted pair uses this candidate.
-  const previousRoot = process.env.POS_HTTP_RECOVERY_PREVIOUS_ROOT;
-  const previousSha = process.env.POS_HTTP_RECOVERY_PREVIOUS_SHA;
+  const previousRoot = usePrevious ? process.env.POS_HTTP_RECOVERY_PREVIOUS_ROOT : undefined;
+  const previousSha = usePrevious ? process.env.POS_HTTP_RECOVERY_PREVIOUS_SHA : undefined;
   let oldBackend = backend, oldPos = pos;
   if (previousRoot || previousSha) {
     if (!previousRoot || !isAbsolute(previousRoot) || !previousSha || !/^[a-f0-9]{40}$/.test(previousSha))
