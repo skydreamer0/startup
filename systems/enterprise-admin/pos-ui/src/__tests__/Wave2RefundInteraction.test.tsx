@@ -123,3 +123,161 @@ it('reopens the unknown original refund, never switches to a new refund and post
   expect(sessionStorage.getItem(key)).toBe(frozen);
   expect(confirm).not.toHaveBeenCalled();
 });
+
+const optionsKey = ['refund-options', scope, orderId] as const;
+const getStatus = (status: number) => ({ response: { status } });
+const openPartial = () => fireEvent.click(screen.getByRole('button', { name: '部分退款' }));
+const freshSubmit = () => screen.getByRole('button', { name: '登記部分退款' });
+async function preparePartial() {
+  await screen.findByRole('combobox', { name: '商品明細' });
+  for (const [label, value] of [
+    ['商品明細', itemId], ['原付款', paymentId], ['退款數量', '1'], ['退款金額', '20'], ['部分退款原因', '合成原因'],
+  ]) fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
+}
+function expectOptionsHidden() {
+  expect(screen.queryByText('可退款餘額 60 TWD')).not.toBeInTheDocument();
+  expect(screen.queryByText('CASH · 60')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: '原付款' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('退款金額')).not.toBeInTheDocument();
+}
+
+it.each([403, 401])('evicts refund options after %s and restores only a fresh authorized response', async status => {
+  get.mockResolvedValue(options);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const show = () => render(<QueryClientProvider client={client}>
+    <RefundModal order={order} scope={scope} onClose={() => {}} onConfirm={vi.fn()} loading={false}/>
+  </QueryClientProvider>);
+  const view = show();
+  openPartial();
+  await preparePartial();
+  expect(freshSubmit()).toBeEnabled();
+  expect(screen.getByText('可退款餘額 60 TWD')).toBeVisible();
+  get.mockRejectedValue(getStatus(status));
+  await act(async () => { await client.invalidateQueries({ queryKey: optionsKey }); });
+  await screen.findByRole('alert');
+  expectOptionsHidden();
+  expect(freshSubmit()).toBeDisabled();
+  expect(client.getQueryData(optionsKey)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+
+  get.mockRejectedValue(getStatus(500));
+  const retry = () => screen.getByRole('button', { name: '重試讀取退款資料' });
+  fireEvent.click(retry());
+  await waitFor(() => expect(client.getQueryState(optionsKey)?.error).toEqual(getStatus(500)));
+  expectOptionsHidden();
+  view.unmount();
+  let release!: () => void;
+  get.mockImplementationOnce(() => new Promise((_, reject) => {
+    release = () => reject(getStatus(500));
+  }));
+  show();
+  openPartial();
+  await waitFor(() => expect(retry()).toBeDisabled());
+  expectOptionsHidden();
+  await act(async () => { release(); });
+  await waitFor(() => expect(retry()).toBeEnabled());
+  expectOptionsHidden();
+
+  const old = options.data.data;
+  get.mockResolvedValue({ data: { success: true, data: { ...old, orderId: refundId } } });
+  fireEvent.click(retry());
+  await waitFor(() => expect(client.getQueryState(optionsKey)?.error).toHaveProperty('message', '退款選項與原訂單不符'));
+  expectOptionsHidden();
+  const restored = { ...old, revision: 1, remainingAmount: '40', payments: [{ ...old.payments[0], remainingAmount: '40' }] };
+  get.mockResolvedValue({ data: { success: true, data: restored } });
+  await waitFor(() => expect(retry()).toBeEnabled());
+  fireEvent.click(retry());
+  expect(await screen.findByText('可退款餘額 40 TWD')).toBeVisible();
+  expect(screen.queryByText('CASH · 60')).not.toBeInTheDocument();
+  expect(screen.getByText('CASH · 40')).toBeInTheDocument();
+  expect(client.getQueryData(optionsKey)).toEqual(restored);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('keeps an in-flight refund and its frozen UNKNOWN command when the options read is denied', async () => {
+  get.mockResolvedValue(options);
+  let rejectPost!: (reason: Error) => void;
+  post.mockImplementationOnce(() => new Promise((_, reject) => { rejectPost = reject; }));
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const confirm = vi.fn();
+  function Harness() {
+    const [open, setOpen] = useState(true);
+    return open ? <RefundModal order={order} scope={scope} onClose={() => setOpen(false)} onConfirm={confirm} loading={false}/>
+      : <button onClick={() => setOpen(true)}>重新開啟退款</button>;
+  }
+  render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>);
+  openPartial();
+  await preparePartial();
+  fireEvent.click(freshSubmit());
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  const original = post.mock.calls[0], saved = sessionStorage.getItem(key);
+  expect(saved).not.toBeNull();
+  get.mockRejectedValue(getStatus(403));
+  await act(async () => { await client.invalidateQueries({ queryKey: optionsKey }); });
+  await screen.findByRole('alert');
+  expectOptionsHidden();
+  expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'true');
+  expect(screen.getByRole('button', { name: '關閉退款視窗' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '重送原退款命令' })).toBeDisabled();
+  expect(sessionStorage.getItem(key)).toBe(saved);
+
+  get.mockRejectedValue(getStatus(500));
+  await act(async () => { rejectPost(new Error('synthetic lost response')); });
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('UNKNOWN'));
+  expectOptionsHidden();
+  fireEvent.click(screen.getByRole('button', { name: '關閉退款視窗' }));
+  fireEvent.click(screen.getByRole('button', { name: '重新開啟退款' }));
+  expectOptionsHidden();
+  expect(sessionStorage.getItem(key)).toBe(saved);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: '返回整單退款' })).toBeDisabled();
+  const reauthorized = { ...options.data.data, remainingAmount: '40' };
+  get.mockResolvedValue({ data: { success: true, data: reauthorized } });
+  const retry = await screen.findByRole('button', { name: '重試讀取退款資料' });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  await screen.findByText('可退款餘額 40 TWD');
+  expect(screen.getByRole('combobox', { name: '原付款' })).toBeDisabled();
+  post.mockRejectedValueOnce(new Error('synthetic replay still unknown'));
+  fireEvent.click(screen.getByRole('button', { name: '重送原退款命令' }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('UNKNOWN'));
+  expect(post.mock.calls).toEqual([original, original]);
+  expect(sessionStorage.getItem(key)).toBe(saved);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+
+it('cannot restore pre-denial options with a late success while a denied POST is being reconciled', async () => {
+  get.mockResolvedValue(options);
+  let denyPost!: () => void;
+  post.mockImplementationOnce(() => new Promise((_, reject) => {
+    denyPost = () => reject({ response: { status: 403, data: {
+      success: false, error: { code: 'FORBIDDEN', message: 'synthetic denial' },
+    } } });
+  }));
+  mount();
+  openPartial();
+  await preparePartial();
+  fireEvent.click(freshSubmit());
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+
+  let lateSuccess!: () => void;
+  let signal!: AbortSignal;
+  get.mockImplementationOnce((_url, { signal: requestSignal }) => new Promise(resolve => {
+    signal = requestSignal;
+    lateSuccess = () => resolve(options);
+  }));
+  const previous = client.invalidateQueries({ queryKey: optionsKey });
+  await waitFor(() => expect(signal?.aborted).toBe(false));
+  get.mockRejectedValue(getStatus(500));
+  await act(async () => { denyPost(); });
+  await screen.findByText(/存取被拒絕/);
+  expect(signal.aborted).toBe(true);
+  await act(async () => { lateSuccess(); await previous; });
+  await waitFor(() => expect(client.getQueryState(optionsKey)?.error).toEqual(getStatus(500)));
+  expectOptionsHidden();
+  expect(client.getQueryData(optionsKey)).toBeNull();
+  expect(freshSubmit()).toBeDisabled();
+  expect(sessionStorage.getItem(key)).toBeNull();
+  expect(post).toHaveBeenCalledTimes(1);
+});

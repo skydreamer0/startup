@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../api/client';
 import type { PosOrderSummary } from '../api/pos';
 import { refundOptionsResponse, refundCommandResponse } from '../../../packages/contracts/src/v2/refund';
@@ -7,22 +7,53 @@ import { freezePost, readPendingPost, finishPost, recordPostFailure, type Pendin
 
 import { refundKey, refundPath as path, refundPaths as paths } from './partialRefundIntent';
 
+type RefundOptions = ReturnType<typeof refundOptionsResponse.parse>['data'];
+
+function isAccessDenied(error: unknown): boolean {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+  return status === 401 || status === 403;
+}
+
 export default function PartialRefundForm({ order, scope, onPendingChange }: { order: PosOrderSummary; scope: string; onPendingChange?: (pending: boolean) => void }) {
   const key = refundKey(scope, order.id);
-  const options = useQuery({
-    queryKey: ['refund-options', scope, order.id],
+  const client = useQueryClient();
+  const queryKey = ['refund-options', scope, order.id] as const;
+  const options = useQuery<RefundOptions | null>({
+    queryKey,
     retry: false,
-    queryFn: async ({ signal }) =>
-      refundOptionsResponse.parse((await api.get('/pos/orders/' + encodeURIComponent(order.id) + '/refund-options', { signal })).data).data,
+    queryFn: async ({ signal }) => {
+      try {
+        const data = refundOptionsResponse.parse(
+          (await api.get('/pos/orders/' + encodeURIComponent(order.id) + '/refund-options', { signal })).data,
+        ).data;
+        if (data.orderId !== order.id) throw new Error('退款選項與原訂單不符');
+        return data;
+      } catch (error) {
+        if (!signal.aborted && isAccessDenied(error)) {
+          // Evict private options with a marker that survives failed retries and remount.
+          // Only a matching successful read can replace it.
+          client.setQueryData(queryKey, null);
+        }
+        throw error;
+      }
+    },
   });
+  const denied = options.data === null || isAccessDenied(options.error);
+  const available = denied ? undefined : options.data;
   const [line, setLine] = useState(''),
     [payment, setPayment] = useState(''),
     [amount, setAmount] = useState(''),
     [qty, setQty] = useState(''),
     [reason, setReason] = useState('');
   const [message, setMessage] = useState(''),
+    [receiptMessage, setReceiptMessage] = useState(''),
     [busy, setBusy] = useState(false);
   const posting = useRef(false);
+  const canPrepare = (data?: RefundOptions | null) => Boolean(
+    data?.lines.some(item => item.orderItemId === line) &&
+    data.payments.some(item => item.paymentId === payment) &&
+    amount && qty && reason.trim(),
+  );
   let saved: ReturnType<typeof readPendingPost> = null,
     unreadable = false;
   try {
@@ -35,6 +66,7 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
     posting.current = true;
     onPendingChange?.(true);
     setBusy(true);
+    setReceiptMessage('');
     let intent: PendingPost | null = null;
     let replay = false;
     try {
@@ -42,26 +74,25 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
       if (intent?.conflict) return;
       replay = !!intent;
       if (!intent) {
+        const current = client.getQueryState<RefundOptions | null>(queryKey);
+        const verified = current?.data;
         if (
-          !options.data ||
-          options.data.orderId !== order.id ||
-          !line ||
-          !payment ||
-          !amount ||
-          !qty ||
-          !reason.trim()
+          !verified ||
+          current.status !== 'success' ||
+          current.fetchStatus !== 'idle' ||
+          !canPrepare(verified)
         )
           throw new Error('請完成退款資料');
         intent = freezePost(key, paths, path, {
           payloadVersion: 2,
-          expectedRevision: options.data.revision,
+          expectedRevision: verified.revision,
           orderId: order.id,
           orderItemId: line,
           paymentId: payment,
           amount,
           quantity: qty,
           reason: reason.trim(),
-          policyVersion: options.data.policyVersion,
+          policyVersion: verified.policyVersion,
         });
       }
       const receipt = refundCommandResponse.parse((await api.post(path, intent.body)).data).data;
@@ -82,13 +113,19 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
       setLine('');
       setPayment('');
       setReason('');
-      setMessage(
+      setMessage('');
+      setReceiptMessage(
         '已登記退款 ' + receipt.result.amount + ' 元，可退款餘額 ' + receipt.result.remainingAmount +
         ' 元。退款營業日 ' + receipt.result.businessDate + '，退款紀錄 ' + receipt.result.refundId + '。',
       );
       void options.refetch();
     } catch (error) {
       if (intent) {
+        if (isAccessDenied(error)) {
+          // A pre-denial options request may finish late: cancel it before clearing its data.
+          void client.cancelQueries({ queryKey, exact: true });
+          client.setQueryData(queryKey, null);
+        }
         setMessage(recordPostFailure(key, intent, replay, error));
         void options.refetch();
       } else {
@@ -104,17 +141,24 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
   const locked = busy || Boolean(saved);
   return (
     <section aria-label="部分退款">
-      {options.isError && <p role="alert">這筆訂單目前無法載入可退款資料。</p>}
-      {options.data && (
+      {(options.isError || denied) && (
+        <>
+          <p role="alert">{denied ? '退款資料存取被拒絕，不顯示先前資料。' : '這筆訂單目前無法載入可退款資料。'}</p>
+          <button type="button" disabled={busy || options.isFetching} onClick={() => void options.refetch({ cancelRefetch: false })}>
+            重試讀取退款資料
+          </button>
+        </>
+      )}
+      {available && (
         <fieldset disabled={locked}>
           <p>
-            可退款餘額 {options.data.remainingAmount} {options.data.currency}
+            可退款餘額 {available.remainingAmount} {available.currency}
           </p>
           <label>
             商品明細{' '}
             <select aria-label="商品明細" value={line} onChange={(e) => setLine(e.target.value)}>
               <option value="">選擇明細</option>
-              {options.data.lines.map((l) => (
+              {available.lines.map((l) => (
                 <option key={l.orderItemId} value={l.orderItemId}>
                   {order.items.find((i) => i.id === l.orderItemId)?.product.name ?? l.productId}（可退{' '}
                   {l.remainingQuantity}）
@@ -126,7 +170,7 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
             原付款{' '}
             <select aria-label="原付款" value={payment} onChange={(e) => setPayment(e.target.value)}>
               <option value="">選擇付款</option>
-              {options.data.payments.map((p) => (
+              {available.payments.map((p) => (
                 <option key={p.paymentId} value={p.paymentId}>
                   {p.method} · {p.remainingAmount}
                 </option>
@@ -149,10 +193,10 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
           {saved.conflict ? '命令衝突（CONFLICT），請保留供核對。' : '退款結果未知（UNKNOWN），可重送原命令核對。'} {String(saved.body.amount)} 元。命令 {saved.body.commandId}
         </p>
       )}
-      {message && <p role="status">{message}</p>}
+      {(message || (receiptMessage && !denied)) && <p role="status">{message || receiptMessage}</p>}
       <button
         type="button"
-        disabled={busy || saved?.conflict || (!saved && !(line && payment && amount && qty && reason.trim()))}
+        disabled={busy || saved?.conflict || (!saved && (options.isError || options.isFetching || !canPrepare(available)))}
         onClick={() => void submit()}
       >
         {saved ? '重送原退款命令' : '登記部分退款'}
