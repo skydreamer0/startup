@@ -2,6 +2,9 @@ import { BatchStockStatus, Prisma, ProductBatch } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
+import { markLedgerWriter } from '../../platform/access/ledger-cutover';
+import { applyPostingScope, postingScope } from '../../lib/stock-scope';
+import { InventoryPostingService } from '../../lib/inventory-posting';
 import { AppError } from '../../lib/errors';
 import { changeBatchStatusSchema, correctBatchCostSchema, correctBatchExpirySchema } from './product-batches.schema';
 
@@ -13,7 +16,8 @@ const snapshot = (batch: Pick<ProductBatch, 'status' | 'expiryDate' | 'costPrice
   status: batch.status, expiryDate: batch.expiryDate.toISOString(), costPrice: batch.costPrice.toString(),
 });
 
-/** Only field corrections: never posts stock or rewrites order/movement snapshots. */
+/** Field corrections keep physical quantity and historical cost unchanged. After
+ * ledger cutover, a legacy lot status change records the paired disposition entries. */
 export class BatchAuditService {
   static async change(id: string, change: Change, actor: Actor | undefined) {
     const tenantId = requireTenantId();
@@ -33,7 +37,8 @@ export class BatchAuditService {
       throw new AppError(400, '批次成本最多四位小數');
     }
     return prisma.$transaction(async (tx) => {
-      const initial = await tx.productBatch.findFirst({ where: { id, tenantId } });
+      const { storeId } = await applyPostingScope(tx);
+      const initial = await tx.productBatch.findFirst({ where: { id, tenantId, storeId } });
       if (!initial) throw new AppError(404, 'Product batch not found');
       // Same lock order as sale/receipt posting. Do not touch stock to lock it.
       const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -67,8 +72,15 @@ export class BatchAuditService {
         if (costPrice.equals(batch.costPrice)) throw new AppError(400, '成本未變更');
         data.costPrice = costPrice;
       }
+      if (change.operation === 'STATUS') await markLedgerWriter(tx);
       const updated = await tx.productBatch.updateMany({ where: { id, tenantId, productId: batch.productId }, data });
       if (updated.count !== 1) throw new AppError(409, '批次已變更，請重新整理');
+      if (change.operation === 'STATUS') {
+        await InventoryPostingService.changeLegacyLotDisposition(tx, { ...postingScope(), stockLocationId: null,
+          productId: batch.productId, batchId: id, sourceType: 'LOT_STATUS_CHANGE', sourceId: id,
+          sourceRevision: batch.status + '>' + change.status, commandId: null, actorId: actor.userId, reason: change.reason },
+        batch.status, change.status);
+      }
       const after = await tx.productBatch.findFirstOrThrow({ where: { id, tenantId }, include: { product: { select: { id: true, name: true, sku: true } } } });
       await tx.productBatchChange.create({ data: {
         tenantId, batchId: id, productId: batch.productId, actorId: actor.userId,

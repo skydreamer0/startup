@@ -8,7 +8,7 @@ const id='11111111-1111-4111-8111-111111111111';
 const fields={productId:'',baseUnit:'',batchNumber:'',expiryDate:'',quantity:'',note:''};
 const payload={title:'Synthetic draft',lines:[{id,fields,reviewed:false}]};
 const row={id,tenantId:'tenant-a',ownerId:'actor-a',revision:1,payload,updatedAt:new Date('2026-10-18')};
-const run=<T>(fn:()=>T)=>tenantContext.run({tenantId:'tenant-a',plan:'test'},fn);
+const run=<T>(fn:()=>T)=>tenantContext.run({tenantId:'tenant-a',storeId:'tenant-a',actorId:'actor-a',plan:'test'},fn);
 beforeEach(()=>{vi.resetAllMocks();db.$transaction.mockImplementation((fn:(tx:typeof db)=>unknown)=>fn(db));db.product.count.mockResolvedValue(0);db.receivingDraft.findFirst.mockResolvedValue(row);db.receivingDraft.findFirstOrThrow.mockResolvedValue(row);db.receivingDraft.updateMany.mockResolvedValue({count:1});db.receivingDraft.findMany.mockResolvedValue([]);db.receivingDraft.count.mockResolvedValue(0);});
 it('requires backend tenant context',async()=>{await expect(Service.get(id,'actor-a')).rejects.toThrow('Tenant context missing');expect(db.receivingDraft.findFirst).not.toHaveBeenCalled();});
 it('requires an authenticated actor even with a tenant',async()=>{await expect(run(()=>Service.get(id,''))).rejects.toMatchObject({statusCode:401});});

@@ -1,7 +1,8 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
-import { eligibleSaleBatch } from '../../lib/batch-expiry';
+import { applyPostingScope } from '../../lib/stock-scope';
+import { saleExpiryCutoff } from '../../lib/batch-expiry';
 import { AppError } from '../../lib/errors';
 
 import { pageParameter, differenceParameter, reconciliationPageLimit } from './stock-reconciliation.generated';
@@ -38,8 +39,8 @@ async function differencePage(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, t
 }
 
 /** Diagnostic snapshot only. Never repairs projections or invents opening lots.
- * All quantities use the existing base stock unit. No reservation model exists;
- * eligible released quantity must not be labelled available-to-promise.
+ * V1 reports gross eligible units, not ATP. Never infer a missing balance from
+ * the physical lot projection; historical quantities may be unclassified.
  */
 export class StockReconciliationService {
     static async list(rawPage: unknown, now = new Date(), rawDifferenceOnly?: unknown) {
@@ -50,9 +51,18 @@ export class StockReconciliationService {
         const page = reconciliationPage(rawPage);
         const tenantId = requireTenantId();
         const limit = reconciliationPageLimit;
-        const saleEligibility = eligibleSaleBatch(now);
-        const cutoff = saleEligibility.expiryDate.gte;
+        const cutoff = saleExpiryCutoff(now);
         return prisma.$transaction(async (tx) => {
+            const { storeId } = await applyPostingScope(tx);
+            // The database remembers the first secondary store, even after archival.
+            // Reading the tenant flag and the selected primary store needs no RLS exemption.
+            const [coverage] = await tx.$queryRaw<{complete: boolean}[]>`
+                SELECT NOT t.has_secondary_stock_scope AND EXISTS (
+                    SELECT 1 FROM stores s WHERE s.id=t.id AND s.tenant_id=t.id
+                ) AS complete FROM tenants t WHERE t.id=${tenantId}`;
+            if (storeId !== tenantId || !coverage?.complete) {
+                throw new AppError(409, 'V1 總庫存與可見門店範圍無法核對；請改用本店商品庫存重播', 'RECONCILIATION_SCOPE_UNKNOWN');
+            }
             const offset = (page - 1) * limit;
             const differences = filter.data === 'true' ? await differencePage(tx, tenantId, offset, limit) : undefined;
             const total = differences?.total ?? await tx.product.count({ where: { tenantId } });
@@ -67,10 +77,25 @@ export class StockReconciliationService {
                 by: ['productId', 'status'], where,
                 _sum: { quantity: true }, _count: { _all: true },
             });
-            const eligible = await tx.productBatch.groupBy({
-                by: ['productId'], where: { ...where, ...saleEligibility },
-                _sum: { quantity: true },
-            });
+            // Whole-lot status is a gate, not the disposition of every unit.
+            // E.g. a released lot can contain separately quarantined returns.
+            const quantities = !products.length ? [] : await tx.$queryRaw<{
+                product_id: string; status: string; units: bigint; eligible: bigint;
+            }[]>`
+                WITH scoped AS (
+                    SELECT s.product_id, s.quantity, b.expiry_date,
+                      CASE WHEN s.disposition = 'BLOCKED' OR b.status = 'BLOCKED' THEN 'BLOCKED'
+                           WHEN s.disposition = 'RELEASED' AND b.status = 'RELEASED' THEN 'RELEASED'
+                           ELSE 'QUARANTINE' END AS status
+                    FROM stock_balances s LEFT JOIN product_batches b
+                      ON (s.batch_id,s.product_id,s.tenant_id,s.store_id)=(b.id,b.product_id,b.tenant_id,b.store_id)
+                    WHERE s.tenant_id=${tenantId} AND s.store_id=${storeId}
+                      AND s.product_id IN (${Prisma.join(products.map(p => p.id))})
+                )
+                SELECT product_id, status, SUM(quantity) AS units,
+                    COALESCE(SUM(quantity) FILTER (WHERE status='RELEASED' AND expiry_date >= ${cutoff}),0) AS eligible
+                FROM scoped GROUP BY product_id,status
+            `;
             const expired = await tx.productBatch.groupBy({
                 by: ['productId'], where: { ...where, expiryDate: { lt: cutoff } }, _sum: { quantity: true },
             });
@@ -84,7 +109,7 @@ export class StockReconciliationService {
             // than publishing rounded quantities; the existing administrative
             // SQL diagnostic retains arbitrary-size numeric strings.
             exactInteger(total);
-            for (const row of [...groups, ...eligible, ...expired]) exactInteger(row._sum.quantity ?? 0);
+            for (const row of [...groups, ...expired]) exactInteger(row._sum.quantity ?? 0);
             for (const row of [...groups, ...negative, ...untraced]) exactInteger(row._count._all);
             return {
                 total, page, limit, observedAt: now.toISOString(), expiryCutoff: cutoff.toISOString(),
@@ -92,14 +117,16 @@ export class StockReconciliationService {
                     const rows = groups.filter(row => row.productId === product.id);
                     const physicalBatchQuantity = rows.reduce((sum, row) => exactInteger(sum + (row._sum.quantity ?? 0)), 0);
                     const batchCount = rows.reduce((sum, row) => exactInteger(sum + row._count._all), 0);
+                    const states = quantities.filter(row => row.product_id === product.id);
+                    const amount = (state: string) => exactInteger(Number(states.find(row => row.status === state)?.units ?? 0));
                     return {
                         ...product, physicalBatchQuantity, batchCount,
                         difference: exactInteger(product.stockQuantity - physicalBatchQuantity),
-                        releasedQuantity: rows.find(row => row.status === 'RELEASED')?._sum.quantity ?? 0,
-                        quarantineQuantity: rows.find(row => row.status === 'QUARANTINE')?._sum.quantity ?? 0,
-                        blockedQuantity: rows.find(row => row.status === 'BLOCKED')?._sum.quantity ?? 0,
+                        releasedQuantity: amount('RELEASED'),
+                        quarantineQuantity: amount('QUARANTINE'),
+                        blockedQuantity: amount('BLOCKED'),
                         expiredQuantity: expired.find(row => row.productId === product.id)?._sum.quantity ?? 0,
-                        eligibleReleasedQuantity: eligible.find(row => row.productId === product.id)?._sum.quantity ?? 0,
+                        eligibleReleasedQuantity: exactInteger(Number(states.find(row => row.status === 'RELEASED')?.eligible ?? 0)),
                         negativeBatchCount: negative.find(row => row.productId === product.id)?._count._all ?? 0,
                         untracedReceiptCount: untraced.find(row => row.productId === product.id)?._count._all ?? 0,
                         reservedQuantity: null,

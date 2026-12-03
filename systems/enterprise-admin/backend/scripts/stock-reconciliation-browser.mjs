@@ -71,6 +71,18 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
       ['RECON-NEGATIVE', 'BLOCKED', -2, '2099-01-01'],
       ['RECON-ZERO', 'RELEASED', 0, '2099-01-01'],
     ]) await db.productBatch.create({ data: { productId, tenantId, batchNumber, status, quantity, expiryDate: new Date(expiryDate), costPrice: 1 } });
+    // These lots were seeded after the schema migration. Mirror only its positive
+    // legacy opening observations; the negative/zero batches stay visible as
+    // diagnostic evidence and must not become invented sellable balances.
+    const openingLots = await db.productBatch.findMany({
+      where: { tenantId, productId, quantity: { gt: 0 } },
+      select: { id: true, status: true, quantity: true },
+    });
+    assert.equal(openingLots.length, 3);
+    await db.stockBalance.createMany({ data: openingLots.map(lot => ({
+      tenantId, storeId: tenantId, productId, batchId: lot.id,
+      disposition: lot.status, quantity: lot.quantity, reserved: 0,
+    })) });
     await db.inventoryTransaction.create({ data: { tenantId, productId, type: 'IN', quantity: 9, notes: 'Synthetic untraced receipt for readonly acceptance' } });
     // Persisted synthetic actor/role with no grants. The JWT permissions=[]
     // fast path enforces this HTTP denial; this is not a role-grant lookup test.
@@ -259,13 +271,22 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
   finally {
     // Exact generated fixture identities only; no updates to existing products,
     // packages, permissions or main runner fixtures.
-    await db.inventoryTransaction.deleteMany({ where: { tenantId, productId } });
-    await db.productBatch.deleteMany({ where: { tenantId, productId } });
-    await db.product.deleteMany({ where: { tenantId, id: productId } });
-    await db.userRole.deleteMany({ where: { userId: deniedUserId, roleId: deniedRoleId } });
-    await db.role.deleteMany({ where: { tenantId, id: deniedRoleId } });
-    await db.user.deleteMany({ where: { tenantId, id: deniedUserId } });
-    fixtureCleaned = true;
+    // Keep cleanup failures separate from the browser/setup error. Attempt the
+    // independent actor cleanup even when a stock fixture FK blocks deletion.
+    const cleanupFailedModels = [];
+    for (const [model, where] of [
+      ['stockBalance', { tenantId, storeId: tenantId, productId }],
+      ['inventoryTransaction', { tenantId, productId }],
+      ['productBatch', { tenantId, productId }],
+      ['product', { tenantId, id: productId }],
+      ['userRole', { userId: deniedUserId, roleId: deniedRoleId }],
+      ['role', { tenantId, id: deniedRoleId }],
+      ['user', { tenantId, id: deniedUserId }],
+    ]) {
+      try { await db[model].deleteMany({ where }); }
+      catch (error) { cleanupFailedModels.push(model); failure ??= error; }
+    }
+    fixtureCleaned = cleanupFailedModels.length === 0;
     // Never serialize tokens, request headers, browser storage, traces or HTML.
     const evidence = JSON.stringify({ status: failure ? 'failed' : 'passed', cases, network, forbidden,
       beforeHash: before ? hash(before) : null, afterHash: after ? hash(after) : null,
@@ -273,7 +294,7 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
       failure: failure ? { name: failure.name, message: failure.message } : null });
     for (const secret of [token, deniedToken].filter(Boolean)) assert.equal(evidence.includes(secret), false);
     fs.writeFileSync(path.join(output, 'stock-reconciliation.json'), evidence + '\n', { flag: 'wx' });
-    fs.writeFileSync(path.join(output, 'stock-reconciliation-cleanup.json'), JSON.stringify({ fixtureCleaned, status: failure ? 'failed' : 'passed', cases,
+    fs.writeFileSync(path.join(output, 'stock-reconciliation-cleanup.json'), JSON.stringify({ fixtureCleaned, cleanupFailedModels, status: failure ? 'failed' : 'passed', cases,
       failure: failure ? { name: failure.name, message: failure.message } : null }) + '\n', { flag: 'wx' });
   }
   if (failure) throw failure;

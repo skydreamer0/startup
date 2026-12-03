@@ -1,3 +1,4 @@
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
@@ -49,6 +50,7 @@ describe.skipIf(!databaseUrl)('Stock reconciliation through real HTTP and Postgr
             ['released', 'RELEASED', 1, '2099-01-01'], ['expired', 'RELEASED', 1, '2000-01-01'],
             ['quarantine', 'QUARANTINE', 1, '2099-01-01'], ['blocked', 'BLOCKED', 1, '2099-01-01'],
         ] as const) await db.productBatch.create({ data: { tenantId: tenants[0], productId, batchNumber, status, quantity, expiryDate: new Date(expiry), costPrice: 1 } });
+        await seedOpeningBalances(db, tenants[0], productId);
         await db.inventoryTransaction.create({ data: { tenantId: tenants[0], productId, type: 'IN', quantity: 9, notes: 'Synthetic legacy receipt without batch' } });
         for (let i = 0; i < 50; i++) await db.product.create({ data: { tenantId: tenants[0], sku: `RECON-${i}`, name: 'B same name', costPrice: 1, retailPrice: 2 } });
         const last = await db.product.create({ data: { tenantId: tenants[0], sku: 'RECON-50', name: 'Z surplus batch', costPrice: 1, retailPrice: 2 } });
@@ -61,6 +63,7 @@ describe.skipIf(!databaseUrl)('Stock reconciliation through real HTTP and Postgr
         if (!db) return;
         try {
             await db.inventoryTransaction.deleteMany({ where: { tenantId: { in: tenants } } });
+            await db.stockBalance.deleteMany({where:{tenantId:{in:tenants}}});
             await db.productBatch.deleteMany({ where: { tenantId: { in: tenants } } });
             await db.product.deleteMany({ where: { tenantId: { in: tenants } } });
             await clearFixtureRoles(db, tenants);

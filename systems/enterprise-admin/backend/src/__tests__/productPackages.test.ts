@@ -12,7 +12,7 @@ import { ProductPackagesService } from '../modules/inventory/product-packages.se
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     $transaction: vi.fn(),
-    productBatch: { groupBy: vi.fn() },
+    $queryRaw: vi.fn(),
     product: { findFirst: vi.fn(), updateMany: vi.fn() },
     productPackage: { findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
     productPackageRevision: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
@@ -28,6 +28,8 @@ vi.mock('../lib/tenant-persistence', () => ({
     many: (data) => data.map((item) => ({ ...item, tenantId: 'tenant-a' })),
   }),
 }));
+
+vi.mock('../lib/stock-scope', () => ({ applyPostingScope: async () => ({ tenantId: 'tenant-a', storeId: 'tenant-a' }) }));
 
 const validFrom = '2026-10-01T00:00:00.000Z';
 const validUntil = '2026-11-01T00:00:00.000Z';
@@ -60,7 +62,7 @@ const revisionCandidate = (overrides = {}) => ({
 beforeEach(() => {
   vi.resetAllMocks();
   prismaMock.$transaction.mockImplementation((work) => work(prismaMock));
-  prismaMock.productBatch.groupBy.mockResolvedValue([{ productId: 'product-a', _sum: { quantity: 7 } }]);
+  prismaMock.$queryRaw.mockResolvedValue([{ product_id: 'product-a', units: 7n }]);
   prismaMock.productPackageRevision.findFirst.mockResolvedValue({ retiredAt: null });
 });
 

@@ -1,0 +1,33 @@
+import { z } from 'zod';
+import { replayProduct } from './ledger-replay';
+import { Router } from 'express';
+import { requirePermission } from '../../middleware/rbac.middleware';
+import { validate } from '../../middleware/validate.middleware';
+import * as schemas from './operations.schema';
+import { createPurchaseLine, approveReceipt, postDelivery, postPhysicalReturn, releaseReturn } from './operations.service';
+import { stockWorkspace } from './operations.workspace';
+
+const router = Router();
+router.get('/ledger-replay/:productId', requirePermission('read:products'), validate({ params: z.object({ productId: z.uuid() }) }), async (req, res) => {
+  res.json({ success: true, data: await replayProduct(req.params.productId as string) });
+});
+router.get('/workspace', requirePermission('read:products'), validate({ query: schemas.workspaceFilter }), async (req, res) => {
+  const data = await stockWorkspace(schemas.workspaceFilter.parse(req.query), req.user!.permissions);
+  res.json({ success: true, data });
+});
+router.post('/purchase-lines', requirePermission('create:products'), validate({ body: schemas.purchaseLine }), async (req, res) => {
+  res.json({ success: true, data: await createPurchaseLine(req.body) });
+});
+router.post('/receipt-approvals', requirePermission('update:products'), validate({ body: schemas.receiptApproval }), (req, res, next) => req.body.released > 0 ? requirePermission('release:product_batches')(req, res, next) : next(), async (req, res) => {
+  res.json({ success: true, data: await approveReceipt(req.body) });
+});
+router.post('/deliveries', requirePermission('create:products'), validate({ body: schemas.delivery }), async (req, res) => {
+  res.json({ success: true, data: await postDelivery(req.body) });
+});
+router.post('/returns', requirePermission('read:orders'), requirePermission('create:products'), validate({ body: schemas.physicalReturn }), async (req, res) => {
+  res.json({ success: true, data: await postPhysicalReturn(req.body) });
+});
+router.post('/return-releases', requirePermission('update:products'), requirePermission('release:product_batches'), validate({ body: schemas.returnRelease }), async (req, res) => {
+  res.json({ success: true, data: await releaseReturn(req.body) });
+});
+export default router;

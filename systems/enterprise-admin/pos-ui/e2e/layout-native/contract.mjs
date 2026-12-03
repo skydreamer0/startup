@@ -13,7 +13,7 @@ export function assertEvidence(db,browsers,api){
  assert.equal(db.error,null);assert.equal(db.cancelled,null);assert.equal(db.browser.exitCode,0);assert.equal(db.browser.signal,null);assert.deepEqual(db.before,db.after);assert.deepEqual(Object.keys(db.before).sort(),rawTables);assert.deepEqual(api.rejected,[]);
  const e=db.expected,b=db.before;assert.equal(e.products.length,12);assert.equal(new Set(e.products.map(p=>p.id)).size,12);
  assertPrimaryStoreScope(b);
- const counts={tenants:1,stores:1,store_memberships:2,users:2,roles:1,permissions:1,role_permissions:1,user_roles:1,customers:1,products:12,product_batches:12,shifts:1};
+ const counts={tenants:1,stores:1,store_memberships:2,users:2,roles:1,permissions:1,role_permissions:1,user_roles:1,customers:1,products:12,product_batches:12,stock_balances:12,shifts:1};
  for(const table of rawTables)assert.equal(b[table].length,counts[table]??0,table);
  assert.equal(b.tenants[0].id,e.tenantId);assert.equal(b.tenants[0].slug,'default');
  const active=b.users.find(u=>u.id===e.userId);assert.equal(active.status,'active');assert.equal(active.tenant_id,e.tenantId);assert.equal(active.full_name,e.fullName);

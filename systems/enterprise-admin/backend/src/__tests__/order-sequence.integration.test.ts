@@ -1,3 +1,4 @@
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -30,16 +31,20 @@ vi.mock('../lib/prisma', async (importOriginal) => {
     } },
   } }) };
 });
-import { basePrisma } from '../lib/prisma';
-import { tenantContext } from '../lib/tenant.context';
-import { CheckoutService } from '../modules/pos/checkout.service';
-import { CheckoutCommandService } from '../modules/pos/checkout-command.service';
+// Acquire the disposable child DB after the unchanged guard and before any
+// application module constructs its Prisma client.
+if (databaseUrl) {
+  const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
+  await ownPostingDatabase();
+}
+const { basePrisma } = await import('../lib/prisma');
+const { tenantContext } = await import('../lib/tenant.context');
+const { CheckoutService } = await import('../modules/pos/checkout.service');
+const { CheckoutCommandService } = await import('../modules/pos/checkout-command.service');
 
-const tenants: string[] = [];
 async function fixture() {
   const tenantId = randomUUID();
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Synthetic number test', slug: tenantId } });
-  tenants.push(tenantId);
   const staff = await basePrisma.user.create({ data: {
     tenantId, email: `${tenantId}@sequence.test`, fullName: 'Synthetic cashier', passwordHash: 'not-a-login-hash',
   } });
@@ -54,6 +59,7 @@ async function fixture() {
       tenantId, productId: product.id, batchNumber: `SYNTHETIC-${i}`, expiryDate: new Date('2099-01-01'),
       quantity: 10, costPrice: 40, status: 'RELEASED',
     } });
+    await seedOpeningBalances(basePrisma, tenantId, product.id);
     products.push(product);
   }
   const payload = (index = 0) => ({
@@ -67,22 +73,8 @@ function inTenant<T>(f: Fixture, run: () => T) { return tenantContext.run({ tena
 const clock = () => new Date('2026-10-08T16:00:00.000Z');
 function barrier() { fault.barrier = true; fault.arrivals = 0; fault.gate = new Promise<void>(resolve => { fault.release = resolve; }); }
 
-// Only rows belonging to synthetic tenants created in this suite are removed.
-// Tenant cascade also removes counters; final harness independently checks zero.
-afterEach(async () => {
+afterEach(() => {
   fault.release(); fault.barrier = false; fault.failAllocation = false;
-  for (const tenantId of tenants.splice(0)) {
-    await basePrisma.checkoutCommand.deleteMany({ where: { tenantId } });
-    await basePrisma.saleBatchAllocation.deleteMany({ where: { tenantId } });
-    await basePrisma.order.deleteMany({ where: { tenantId } });
-    await basePrisma.inventoryTransaction.deleteMany({ where: { tenantId } });
-    await basePrisma.shift.deleteMany({ where: { tenantId } });
-    await basePrisma.customer.deleteMany({ where: { tenantId } });
-    await basePrisma.productBatch.deleteMany({ where: { tenantId } });
-    await basePrisma.product.deleteMany({ where: { tenantId } });
-    await basePrisma.user.deleteMany({ where: { tenantId } });
-    await basePrisma.tenant.delete({ where: { id: tenantId } });
-  }
 });
 afterAll(async () => { await basePrisma.$disconnect(); });
 
@@ -119,7 +111,7 @@ describe.skipIf(!databaseUrl)('Taipei order sequence (real PostgreSQL)', () => {
     const replay = await inTenant(f, () => CheckoutService.checkout(dto, () => { throw new Error('Replay must not read the clock'); }));
     expect(replay).toEqual(original);
     expect((await inTenant(f, () => CheckoutCommandService.getResult(dto.commandId))).result).toEqual(original);
-    const fresh = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    const fresh = new PrismaClient();
     try {
       expect(await fresh.orderNumberCounter.findMany({ where: { tenantId: f.tenantId } })).toHaveLength(1);
       expect((await fresh.orderNumberCounter.findFirstOrThrow({ where: { tenantId: f.tenantId } })).lastSequence).toBe(1);

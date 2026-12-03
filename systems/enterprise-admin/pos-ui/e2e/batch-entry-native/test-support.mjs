@@ -4,7 +4,7 @@ import {rawTables,cases,digest} from './contract.mjs';
 export const clone = value=>structuredClone(value);
 export function goodEvidence(){
  const f=buildFixture(randomUUID()),before=Object.fromEntries(rawTables.map(table=>[table,[]]));
- const mapping={tenant:'tenants',user:'users',role:'roles',permission:'permissions',product:'products',productBatch:'product_batches',inventoryTransaction:'inventory_transactions'};
+ const mapping={tenant:'tenants',user:'users',role:'roles',permission:'permissions',product:'products',productBatch:'product_batches',stockBalance:'stock_balances',inventoryTransaction:'inventory_transactions'};
  for(const [model,table] of Object.entries(mapping)) before[table]=f[model].map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>[key.replace(/[A-Z]/g,c=>'_'+c.toLowerCase()),value])));
  before.users.forEach(row=>row.deleted_at=null);
  for(const actor of f.actors){before.user_roles.push({tenant_id:actor.tenantId,user_id:actor.userId,role_id:actor.roleId});for(const grant of actor.grants)before.role_permissions.push({role_id:actor.roleId,permission_id:f.permission.find(p=>`${p.action}:${p.resource}`===grant).id});}

@@ -414,7 +414,32 @@ Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
 `postgres:15` image to exercise valid and ambiguous synthetic v1 copies,
 including a failed migration with rollback and an unchanged saved receipt.
 
+
+
+### Reconcile posted stock for one product (#187)
+
+The authenticated inventory route `GET /inventory/operations/ledger-replay/:productId`
+requires live `read:products` access. Its scoped PostgreSQL query compares immutable
+entry deltas with materialized quantities for each location, batch and disposition,
+including unknown locations, and returns the difference in base units. Read it
+alongside the existing current-quantity and v1 provenance diagnostics. Rebuilding
+these physical totals does not establish the cost of a historical unit.
+
+`src/__tests__/stock-posting-native.test.ts` exercises the operations routes, split
+cost layers, separate refund and physical return, and replay through Express and
+PostgreSQL. Use its opt-in synthetic fixture. The receipt, contention, numbering
+and command regression suites create and drop their own synthetic databases so
+posted history remains immutable during cleanup.
+
+
+A v1 batch status edit before writer cutover keeps its audited status history and
+updates the unknown-bin projection without appending a movement. A projection
+that differs from its opening and posted entries blocks cutover until reconciled.
+After generation 2, the same edit records paired disposition entries in the
+caller's transaction. Identified bins keep their own inspection dispositions.
+
 The role permission catalog includes `register:refund` and `release:product_batches` after seed or runtime provisioning. Role administrators must assign these capabilities explicitly.
+
 ### Wave 2 A follow-up: posting a reviewed pack and preserving V1 evidence
 
 Under a restricted runtime login, an authenticated HTTP command calls
@@ -456,3 +481,5 @@ change or dependency addition. Source comparison at pinned revisions:
 
 Only synthetic records are used. Production cutover, rollback from a real
 backup, and operational decisions D01–D09 are not accepted by this change.
+
+Receipt approvals with a selected package use the catalog resolver in the approval and delivery transactions. Supply the revision, pack count and delivered base-unit quantity. The recorded conversion remains on the immutable approval across catalog changes. The restricted-runtime regression and separate owner control are in `scripts/receipt-source-native.sh`. Per-store replay serves tenants whose historical product total includes multiple stores.

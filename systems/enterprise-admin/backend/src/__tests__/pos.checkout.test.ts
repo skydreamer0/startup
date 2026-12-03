@@ -14,7 +14,7 @@ vi.mock('../lib/prisma', () => ({
 }));
 
 vi.mock('../lib/tenant.context', () => ({
-  requireTenantId: vi.fn(() => 'tenant-1'),
+  requireTenantId: vi.fn(() => 'tenant-1'), tenantContext: { getStore: () => ({ tenantId: 'tenant-1' }) },
 }));
 
 import { prisma } from '../lib/prisma';
@@ -22,6 +22,7 @@ import { CheckoutService } from '../modules/pos/checkout.service';
 import { CheckoutDto } from '../modules/pos/pos.schema';
 
 const mockTx = {
+  $queryRaw: vi.fn(),
   orderNumberCounter: { createMany: vi.fn(), updateMany: vi.fn(), findFirstOrThrow: vi.fn() },
   checkoutCommand: { createMany: vi.fn(), updateMany: vi.fn() },
   shift: { findFirst: vi.fn() },
@@ -30,6 +31,8 @@ const mockTx = {
   customer: { findFirst: vi.fn() },
   order: { findFirst: vi.fn(), create: vi.fn() },
   inventoryTransaction: { create: vi.fn() },
+  stockBalance: { findMany: vi.fn(), aggregate: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
+  stockEntry: { createMany: vi.fn() },
   saleBatchAllocation: { createMany: vi.fn() },
 };
 
@@ -40,6 +43,11 @@ beforeEach(() => {
   mockTx.orderNumberCounter.findFirstOrThrow.mockResolvedValue({ lastSequence: 1 });
   mockTx.checkoutCommand.createMany.mockResolvedValue({ count: 1 });
   mockTx.checkoutCommand.updateMany.mockResolvedValue({ count: 1 });
+  const balance = (id: string) => ({ id, quantity: 10, reserved: 0, stockLocationId: null });
+  mockTx.stockBalance.findMany.mockImplementation(({ where }) => [balance(where.batchId)]);
+  mockTx.stockBalance.findFirst.mockImplementation(({ where }) => balance(where.batchId));
+  mockTx.stockBalance.updateMany.mockResolvedValue({count: 1});
+  mockTx.stockBalance.aggregate.mockImplementation(async () => ({ _sum: { quantity: (await mockTx.productBatch.findMany())[0]?.quantity } }));
   mockTx.product.updateMany.mockResolvedValue({ count: 1 });
   mockTx.productBatch.updateMany.mockResolvedValue({ count: 1 });
   vi.mocked(prisma.$transaction).mockImplementation(async (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx));

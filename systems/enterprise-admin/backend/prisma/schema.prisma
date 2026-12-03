@@ -18,6 +18,8 @@ model Tenant {
   slug     String  @unique
   plan     String  @default("free") // free | starter | pro
   settings String? // JSON string for tenant-specific configs
+  // Database-maintained coverage for legacy tenant-wide stock comparisons.
+  hasSecondaryStockScope Boolean @default(false) @map("has_secondary_stock_scope") @ignore
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -914,6 +916,9 @@ model ReceiptApproval {
   approvedBy String @map("approved_by")
   sourceRevision String @map("source_revision")
   packageRevisionId String? @map("package_revision_id")
+  packageCount Int? @map("package_count")
+  unitsPerPackage Int? @map("units_per_package")
+  stockUnitAtReceipt String? @map("stock_unit_at_receipt")
   createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
   @@unique([id, storeId, tenantId])
   @@unique([id, purchaseLineId, stockLocationId, storeId, tenantId])

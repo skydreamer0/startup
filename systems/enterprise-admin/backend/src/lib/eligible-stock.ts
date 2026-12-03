@@ -1,20 +1,22 @@
-import type { prisma } from './prisma';
-import { eligibleSaleBatch } from './batch-expiry';
+import { Prisma } from '@prisma/client';
 import { AppError } from './errors';
-import { tenantPersistence } from './tenant-persistence';
+import { applyPostingScope } from './stock-scope';
+import { saleExpiryCutoff } from './batch-expiry';
 
-/** Read inside the same snapshot as the product or package being displayed. */
-export async function eligibleStockByProduct(tx: Pick<typeof prisma, 'productBatch'>, productIds: string[], at = new Date()) {
-  if (productIds.length === 0) return new Map<string, number>();
-  const tenant = tenantPersistence();
-  const batches = await tx.productBatch.groupBy({
-    by: ['productId'],
-    where: tenant.where({ productId: { in: productIds }, ...eligibleSaleBatch(at) }),
-    _sum: { quantity: true },
-  });
-  return new Map(batches.map(batch => {
-    const units = batch._sum.quantity ?? 0;
+/** Net of reservations in the actor's store, after whole-lot eligibility. */
+export async function eligibleStockByProduct(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, productIds: string[], at = new Date()) {
+  if (!productIds.length) return new Map<string, number>();
+  const { tenantId, storeId } = await applyPostingScope(tx);
+  const rows = await tx.$queryRaw<{ product_id: string; units: bigint }[]>`
+    SELECT s.product_id, SUM(s.quantity - s.reserved) AS units
+    FROM stock_balances s
+    JOIN product_batches b ON (b.id,b.product_id,b.store_id,b.tenant_id) = (s.batch_id,s.product_id,s.store_id,s.tenant_id)
+    WHERE s.tenant_id = ${tenantId} AND s.store_id = ${storeId} AND s.product_id IN (${Prisma.join(productIds)})
+      AND s.disposition = 'RELEASED' AND b.status = 'RELEASED' AND b.expiry_date >= ${saleExpiryCutoff(at)}
+    GROUP BY s.product_id`;
+  return new Map(rows.map(row => {
+    const units = Number(row.units);
     if (!Number.isSafeInteger(units)) throw new AppError(422, '批次合計超出可顯示的數量範圍');
-    return [batch.productId, units];
+    return [row.product_id, units];
   }));
 }

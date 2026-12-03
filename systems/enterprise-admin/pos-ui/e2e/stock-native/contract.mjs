@@ -64,10 +64,23 @@ export function assertEvidence(database, browser, api) {
       assert.equal(snapshot.orders.length, 1); assert.equal(snapshot.payments.length, 1);
       assert.equal(snapshot.items.length, 1); assert.equal(snapshot.items[0].quantity, 1);
       assert.equal(snapshot.movements.length, 1); assert.equal(snapshot.movements[0].type, 'OUT'); assert.equal(snapshot.movements[0].quantity, 1);
+      assert.equal(snapshot.stock_balances.length, 1);
+      assert.equal(snapshot.stock_entries.length, 1);
+      const balance = snapshot.stock_balances[0], entry = snapshot.stock_entries[0];
+      for (const row of [balance, entry]) {
+        assert.equal(row.tenant_id, snapshot.product.tenantId);
+        assert.equal(row.store_id, snapshot.product.tenantId);
+        assert.equal(row.product_id, snapshot.product.id);
+        assert.equal(row.batch_id, snapshot.batch.id);
+        assert.equal(row.stock_location_id, null);
+        assert.equal(row.disposition, 'RELEASED');
+      }
+      assert.equal(balance.quantity, 4); assert.equal(balance.reserved, 0);
+      assert.equal(entry.delta, -1); assert.equal(entry.movement_id, snapshot.movements[0].id);
       assert.equal(snapshot.allocations.length, 1); assert.equal(snapshot.allocations[0].quantity, 1);
       assert.equal(snapshot.commands.length, 1); assert.equal(snapshot.commands[0].status, 'SUCCEEDED');
     }
-    for (const key of ['product', 'batch', 'items', 'payments', 'movements', 'allocations', 'commands', 'counters']) assert.deepEqual(refund[key], sale[key], `Refund must preserve ${key}`);
+    for (const key of ['product', 'batch', 'items', 'payments', 'movements', 'allocations', 'commands', 'counters', 'stock_balances', 'stock_entries']) assert.deepEqual(refund[key], sale[key], `Refund must preserve ${key}`);
     const { status: saleStatus, discountNote: saleNote, updatedAt: saleUpdated, ...saleOrder } = sale.orders[0];
     const { status: refundStatus, discountNote: refundNote, updatedAt: refundUpdated, ...refundOrder } = refund.orders[0];
     assert.deepEqual(refundOrder, saleOrder); assert.ok(refundNote.includes('[退款] 合成驗收退款'));
@@ -79,11 +92,20 @@ export function assertEvidence(database, browser, api) {
     }
     assert.deepEqual(database.finalSnapshots[width], refund, 'Reads and retries after refund must not mutate business state');
   }
-  const changedTables = ['products', 'product_batches', 'orders', 'order_items', 'order_payments', 'inventory_transactions', 'sale_batch_allocations', 'checkout_commands', 'order_number_counters'];
+  const changedTables = ['products', 'product_batches', 'orders', 'order_items', 'stock_balances', 'stock_entries', 'order_payments', 'inventory_transactions', 'sale_batch_allocations', 'checkout_commands', 'order_number_counters'];
   assert.deepEqual(Object.keys(database.before), Object.keys(database.after));
   for (const table of Object.keys(database.before)) if (!changedTables.includes(table)) assert.deepEqual(database.after[table], database.before[table], `Unrelated table ${table} must be unchanged`);
   assert.deepEqual(database.before.order_items, []);
   const items = widths.flatMap(width => database.finalSnapshots[width].items).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   assert.deepEqual(database.after.order_items, items, 'Full database rows must match the final sold-item snapshots');
+  assert.deepEqual(database.before.stock_entries, []);
+  const openings = widths.map(width => ({ ...database.finalSnapshots[width].stock_balances[0], quantity: 5 }))
+    .sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  assert.deepEqual(database.before.stock_balances, openings, 'All opening lots must match the five observed sellable units');
+
+  for (const table of ['stock_balances', 'stock_entries']) {
+    const rows = widths.flatMap(w => database.finalSnapshots[w][table]).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    assert.deepEqual(database.after[table], rows, `All ${table} rows must match the final sold-stock snapshots`);
+  }
   return { requests: responses.length, checkouts: widths.length, refunds: widths.length, refundPhysicalStockUnchanged: true, noWriteRetries: true };
 }

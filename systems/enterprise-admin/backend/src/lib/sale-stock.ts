@@ -1,5 +1,5 @@
 import type { Product } from '@prisma/client';
-import type { prisma } from './prisma';
+import type { StockTransaction } from './stock-ledger';
 import { AppError } from './errors';
 import { requireTenantId } from './tenant.context';
 
@@ -11,7 +11,7 @@ interface SaleQuantity {
 /** Internal aggregate projection debit used by InventoryPostingService.
  * Command dedupe and other writers remain separate work in #29/#30.
  */
-export async function deductSaleStock(tx: Pick<typeof prisma, 'product'>, items: readonly SaleQuantity[]) {
+export async function deductSaleStock(tx: Pick<StockTransaction, 'product'>, items: readonly SaleQuantity[]) {
   const tenantId = requireTenantId();
   if (items.length === 0) throw new AppError(400, 'Order must have at least one item');
 

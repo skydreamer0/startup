@@ -29,11 +29,17 @@ test('omitted skipped retried or failed cases cannot pass', () => {
 });
 function evidence() {
   const database = { error: null, cancelled: null, beforeEmpty: true, afterEmpty: true, browser: { exitCode: 0, signal: null },
-    finalSnapshots: {}, before: { users: ['unchanged'], order_items: [] }, after: { users: ['unchanged'], order_items: [] } };
+    finalSnapshots: {}, before: { users: ['unchanged'], order_items: [], stock_balances: [], stock_entries: [] }, after: { users: ['unchanged'], order_items: [], stock_balances: [], stock_entries: [] } };
   const api = { rejected: [], requests: [] }, browser = [];
   for (const [index, width] of widths.entries()) {
     const sale = { product: { stockQuantity: 4 }, batch: { quantity: 4 }, orders: [{ id: String(index), status: 'completed', discountNote: null, updatedAt: 'before' }],
       items: [{ quantity: 1, finalUnitPrice: '20' }], payments: [{ id: 'payment' }], movements: [{ type: 'OUT', quantity: 1 }], allocations: [{ quantity: 1 }], commands: [{ status: 'SUCCEEDED' }], counters: [{ lastSequence: 1 }] };
+    const identity={tenant_id:'t'+index,store_id:'t'+index,product_id:'p'+index,batch_id:'b'+index,stock_location_id:null,disposition:'RELEASED'};
+    Object.assign(sale.product,{id:identity.product_id,tenantId:identity.tenant_id}); sale.batch.id=identity.batch_id;
+    sale.movements[0].id='m'+index;
+    sale.stock_balances=[{...identity,quantity:4,reserved:0}];
+    sale.stock_entries=[{...identity,delta:-1,movement_id:sale.movements[0].id}];
+    database.before.stock_balances.push({...identity,quantity:5,reserved:0});
     const refund = structuredClone(sale); Object.assign(refund.orders[0], { status: 'refunded', discountNote: '[退款] 合成驗收退款', updatedAt: 'after' });
     const rows = [
       { method: 'POST', path: `${prefix}/checkout`, phase: 'checkout-failure', body: { data: { id: String(index) } }, snapshot: sale },
@@ -48,9 +54,10 @@ function evidence() {
     sale.orders[0].id = id; refund.orders[0].id = id; rows[0].body.data.id = id; rows[3].body.data.id = id; rows[3].path = `${prefix}/orders/${id}/refund`;
     api.requests.push(...rows); database.finalSnapshots[width] = refund;
     database.after.order_items.push(...refund.items);
+    for (const table of ['stock_entries','stock_balances']) database.after[table].push(...structuredClone(refund[table]));
     browser.push({ test: expectedCases[index], contextClosed: true, unexpected: [], pageErrors: [], verifiedBrand: brandAssets.map(asset => ({ method: 'GET', ...asset })), requests: rows.map(row => ({ id: row.id })), responses: rows.map(({ id, method, path, status, sha256 }) => ({ id, method, path, status, sha256 })) });
   }
-  database.after.order_items.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  for (const table of ['order_items','stock_balances','stock_entries']) database.after[table].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return { database, api, browser };
 }
 test('native receipt rejects stock restoration write retry false recovery and failed cleanup', () => {
@@ -60,6 +67,8 @@ test('native receipt rejects stock restoration write retry false recovery and fa
     v => { v.api.requests[3].snapshot.product.stockQuantity = 5; },
     v => { v.api.requests[3].snapshot.items[0].finalUnitPrice = '999'; },
     v => { v.database.after.order_items[0].quantity = 99; },
+    v => { v.api.requests[0].snapshot.stock_entries[0].delta = 1; },
+    v => { v.database.after.stock_balances[0].store_id = 'other'; },
     v => { v.api.requests[2].body.data[0].stockQuantity = 5; },
     v => { v.api.requests[2].sha256 = 'b'.repeat(64); },
     v => { v.api.requests[1].injected = false; },

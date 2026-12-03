@@ -18,8 +18,9 @@ beforeEach(() => {
   db.product.updateMany.mockResolvedValue({ count: 1 });
   db.batch.create.mockImplementation(async ({ data }) => ({ ...data, id: 'batch', expiryDate: new Date(data.expiryDate), costPrice: new Prisma.Decimal(data.costPrice) }));
   db.user.findFirst.mockResolvedValue({ id: actor.userId });
-  db.transaction.mockImplementation(work => work({ product: db.product, productBatch: db.batch,
-    inventoryTransaction: db.movement, productBatchChange: db.audit, user: db.user }));
+  db.transaction.mockImplementation(work => work({ $queryRaw: vi.fn(), product: db.product, productBatch: db.batch,
+    inventoryTransaction: db.movement, productBatchChange: db.audit, user: db.user, stockEntry: { createMany: vi.fn() },
+    stockBalance: { findFirst: vi.fn(), create: vi.fn() }, receiptCostLayer: { create: vi.fn() } }));
 });
 afterEach(() => vi.useRealTimers());
 describe('initial receipt release authority (mock persistence)', () => {

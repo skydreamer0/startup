@@ -1,91 +1,134 @@
 import { randomUUID } from 'node:crypto';
-import type { BatchStockStatus } from '@prisma/client';
+import { Prisma, type BatchStockStatus } from '@prisma/client';
 import { z } from 'zod';
-import type { prisma } from './prisma';
 import { AppError } from './errors';
-import { requireTenantId } from './tenant.context';
+import { markLedgerWriter } from '../platform/access/ledger-cutover';
+import { applyPostingScope, postingScope } from './stock-scope';
 import { deductSaleStock } from './sale-stock';
 import { eligibleSaleBatch, saleExpiryCutoff } from './batch-expiry';
 import { systemClock, type Clock } from './business-day';
+import {
+  changeBalance, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
+  type MovementSource, type StockKey, type StockTransaction,
+} from './stock-ledger';
 
-interface SaleLine {
-  productId: string;
-  quantity: number;
-}
-
+interface SaleLine { productId: string; quantity: number }
 interface DebitedLine extends SaleLine {
   id: string;
   allocations: { batchId: string; quantity: number; expiryDateAtSale: Date }[];
+  entries: { batchId: string; stockLocationId: string | null; disposition: 'RELEASED'; delta: number }[];
 }
 
-/** Sale posting boundary. The caller owns the transaction and creates the
- * order between debitSale and recordSale; neither method commits separately.
- * Receipts use the same product-row lock before lot and movement writes.
- * Physical returns, adjustments and reconciliation remain follow-up work.
+type Receipt = {
+  productId: string; batchNumber: string; expiryDate: Date; cost: string;
+  released: number; quarantined: number; pending: number;
+};
+type Source = Omit<MovementSource, 'productId' | 'batchId'>;
+
+/** All inventory quantities change in the caller-owned transaction. The product
+ * lock serializes lot identity, physical projection and scoped balance changes.
  */
 export class InventoryPostingService {
-  static async receiveBatch(
-    tx: Pick<typeof prisma, 'product' | 'productBatch' | 'inventoryTransaction'>,
+  static async receiveBatch(tx: StockTransaction,
     data: { productId: string; batchNumber: string; expiryDate: string; quantity: number; costPrice: number; status?: BatchStockStatus },
-  ) {
-    const tenantId = requireTenantId();
+    actorId?: string, reason?: string) {
     if (!Number.isSafeInteger(data.quantity) || data.quantity <= 0 || data.quantity > 2_147_483_647) {
       throw new AppError(400, '進貨數量必須為有效正整數');
     }
+    if (!z.string().datetime().safeParse(data.expiryDate).success) throw new AppError(400, '請提供完整且有效的批次效期');
+    if (!Number.isFinite(data.costPrice) || data.costPrice <= 0 || data.costPrice >= 100_000_000
+        || new Prisma.Decimal(data.costPrice).decimalPlaces() > 4) throw new AppError(400, '進貨成本須大於零、小於一億且最多四位小數');
+    const scope = await applyPostingScope(tx);
+    await markLedgerWriter(tx);
+    if (!await tx.product.findFirst({ where: { id: data.productId, tenantId: scope.tenantId } })) throw new AppError(404, 'Product not found');
+    const lotId = randomUUID();
+    const status = data.status ?? 'QUARANTINE';
     const expiryDate = new Date(data.expiryDate);
-    if (!z.string().datetime().safeParse(data.expiryDate).success || !Number.isFinite(expiryDate.getTime())) throw new AppError(400, '請提供完整且有效的批次效期');
-    if (!Number.isFinite(data.costPrice) || data.costPrice <= 0) throw new AppError(400, '進貨成本必須大於零');
-    const product = await tx.product.findFirst({ where: { id: data.productId, tenantId } });
-    if (!product) throw new AppError(404, 'Product not found');
-    const claimed = await tx.product.updateMany({
-      where: { id: data.productId, tenantId, stockQuantity: { gte: 0, lte: 2_147_483_647 - data.quantity } },
-      data: { stockQuantity: { increment: data.quantity } },
-    });
-    if (claimed.count !== 1) throw new AppError(400, '商品庫存帳量異常或超出數量上限，請先核對');
-    // A receipt can wait on a competing sale/receipt through store midnight.
-    if (data.status === 'RELEASED' && expiryDate < saleExpiryCutoff()) throw new AppError(400, '到期當日或過期批次不可驗收為可售');
+    await incrementPhysical(tx, scope.tenantId, data.productId, data.quantity);
+    if (status === 'RELEASED' && expiryDate < saleExpiryCutoff()) throw new AppError(400, '到期當日或過期批次不可驗收為可售');
     const batch = await tx.productBatch.create({
-      data: { tenantId, productId: data.productId, batchNumber: data.batchNumber,
-        quantity: data.quantity, costPrice: data.costPrice, expiryDate, status: data.status ?? 'QUARANTINE' },
+      data: { tenantId: scope.tenantId, storeId: scope.storeId, id: lotId, productId: data.productId, batchNumber: data.batchNumber,
+        quantity: data.quantity, costPrice: data.costPrice, expiryDate, status },
       include: { product: { select: { id: true, name: true, sku: true } } },
     });
-    await tx.inventoryTransaction.create({ data: {
-      tenantId, productId: data.productId, batchId: batch.id, referenceId: batch.id,
-      type: 'IN', quantity: data.quantity, costPriceAtReceipt: batch.costPrice, notes: `批次進貨 ${batch.batchNumber}`,
-    } });
+    await this.receiptEntries(tx, { ...scope, actorId: actorId ?? scope.actorId, stockLocationId: null,
+      productId: data.productId, batchId: batch.id, sourceType: 'INITIAL_RECEIPT', sourceId: batch.id,
+      sourceRevision: '1', commandId: null, reason: reason ?? `批次進貨 ${batch.batchNumber}` },
+    [{ disposition: status, quantity: data.quantity }], batch.costPrice.toString());
     return batch;
   }
 
-  static async debitSale(tx: Pick<typeof prisma, 'product' | 'productBatch'>, items: readonly SaleLine[], clock: Clock = systemClock) {
-    const tenantId = requireTenantId();
+  private static async receiptEntries(tx: StockTransaction, source: MovementSource & { batchId: string },
+    portions: { disposition: BatchStockStatus; quantity: number }[], cost: string) {
+    const entries = portions.filter(p => p.quantity > 0).map(p => ({
+      batchId: source.batchId, stockLocationId: source.stockLocationId, disposition: p.disposition, delta: p.quantity,
+    }));
+    for (const entry of entries) {
+      await changeBalance(tx, { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId,
+        batchId: source.batchId, stockLocationId: source.stockLocationId, disposition: entry.disposition }, entry.delta);
+    }
+    const quantity = entries.reduce((sum, entry) => sum + entry.delta, 0);
+    const movementId = await writeMovement(tx, source, 'IN', quantity, entries, cost);
+    await tx.receiptCostLayer.create({ data: { tenantId: source.tenantId, storeId: source.storeId, stockLocationId: source.stockLocationId,
+      productId: source.productId, batchId: source.batchId, movementId, quantity, unitCost: cost } });
+    return movementId;
+  }
+
+  static async receiveDelivery(tx: StockTransaction, source: Source, receipt: Receipt) {
+    await markLedgerWriter(tx);
+    const { tenantId, stockLocationId } = source;
+    if (!stockLocationId) throw new AppError(400, '正式收貨需要庫位');
+    const quantity = receipt.released + receipt.quarantined + receipt.pending;
+    if (quantity === 0) return null; // Entire delivery rejected, no inventory or cost posting.
+    await incrementPhysical(tx, tenantId, receipt.productId, quantity);
+    if (receipt.released && receipt.expiryDate < saleExpiryCutoff()) throw new AppError(409, '效期不允許收為可售');
+    const where = { tenantId, storeId: source.storeId, productId: receipt.productId, batchNumber: receipt.batchNumber };
+    const existing = await tx.productBatch.findFirst({ where });
+    if (existing && (existing.expiryDate.getTime() !== receipt.expiryDate.getTime()
+        || (receipt.released > 0 && existing.status !== 'RELEASED'))) throw new AppError(409, '既有批號效期或整批狀態不符');
+    if (existing) await checkLotProjection(tx, source, receipt.productId, existing.id, existing.quantity);
+    const batch = existing ?? await tx.productBatch.create({ data: { ...where, expiryDate: receipt.expiryDate,
+      quantity: 0, costPrice: receipt.cost, status: receipt.released > 0 ? 'RELEASED' : 'QUARANTINE' } });
+    await tx.productBatch.updateMany({ where: { ...where, id: batch.id }, data: { quantity: { increment: quantity } } });
+    return this.receiptEntries(tx, { ...source, productId: receipt.productId, batchId: batch.id }, [
+      { disposition: 'RELEASED', quantity: receipt.released },
+      { disposition: 'QUARANTINE', quantity: receipt.quarantined + receipt.pending },
+    ], receipt.cost);
+  }
+
+  static async debitSale(tx: StockTransaction, items: readonly SaleLine[], clock: Clock = systemClock) {
+    const { tenantId, storeId } = await applyPostingScope(tx);
+    await markLedgerWriter(tx);
     const products = await deductSaleStock(tx, items);
     const lines: DebitedLine[] = [];
     for (const item of items) {
       const product = products.get(item.productId)!;
-      const batches = await tx.productBatch.findMany({
-        where: {
-          tenantId, productId: item.productId, ...eligibleSaleBatch(clock()),
-        },
-        orderBy: [{ expiryDate: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }],
-      });
-      const line: DebitedLine = { ...item, id: randomUUID(), allocations: [] };
+      const batches = await tx.productBatch.findMany({ where: { tenantId, storeId, productId: item.productId, ...eligibleSaleBatch(clock()) },
+        orderBy: [{ expiryDate: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }] });
+      const line: DebitedLine = { ...item, id: randomUUID(), allocations: [], entries: [] };
       let remaining = item.quantity;
       for (const batch of batches) {
-        if (remaining === 0) break;
-        const quantity = Math.min(batch.quantity, remaining);
-        // Recheck both balance and eligibility after any concurrent change,
-        // including a midnight boundary or a quarantine applied after selection.
-        const result = await tx.productBatch.updateMany({
-          where: {
-            id: batch.id, tenantId, productId: item.productId,
-            quantity: { gte: quantity }, status: 'RELEASED',
-            expiryDate: { equals: batch.expiryDate, gte: saleExpiryCutoff(clock()) },
-          },
-          data: { quantity: { decrement: quantity } },
-        });
-        if (result.count !== 1) throw new AppError(400, `商品「${product.name}」批次庫存或效期狀態已變更，請重新確認`);
-        line.allocations.push({ batchId: batch.id, quantity, expiryDateAtSale: batch.expiryDate });
-        remaining -= quantity;
+        if (!remaining) break;
+        await checkLotProjection(tx, { tenantId, storeId }, item.productId, batch.id, batch.quantity);
+        const key = { tenantId, storeId, productId: item.productId, batchId: batch.id, disposition: 'RELEASED' as const };
+        const balances = await tx.stockBalance.findMany({ where: { ...key, quantity: { gt: 0 } },
+          orderBy: [{ stockLocationId: 'asc' }, { id: 'asc' }] });
+        let allocated = 0;
+        for (const balance of balances) {
+          const take = Math.min(remaining, balance.quantity - balance.reserved);
+          if (take <= 0) continue;
+          await changeBalance(tx, { ...key, stockLocationId: balance.stockLocationId }, -take);
+          line.entries.push({ stockLocationId: balance.stockLocationId, batchId: batch.id, disposition: 'RELEASED', delta: -take });
+          remaining -= take;
+          allocated += take;
+          if (!remaining) break;
+        }
+        if (!allocated) continue;
+        const changed = await tx.productBatch.updateMany({ where: { id: batch.id, tenantId, productId: item.productId,
+          quantity: { gte: allocated }, status: 'RELEASED', expiryDate: { equals: batch.expiryDate, gte: saleExpiryCutoff(clock()) } },
+        data: { quantity: { decrement: allocated } } });
+        if (changed.count !== 1) throw new AppError(400, `商品「${product.name}」批次庫存或效期狀態已變更，請重新確認`);
+        line.allocations.push({ batchId: batch.id, quantity: allocated, expiryDateAtSale: batch.expiryDate });
       }
       if (remaining > 0) throw new AppError(400, `商品「${product.name}」無足夠可出庫批次（到期當日、過期、隔離或封鎖批次不可出庫）`);
       lines.push(line);
@@ -93,21 +136,64 @@ export class InventoryPostingService {
     return { products, lines };
   }
 
-  static async recordSale(
-    tx: Pick<typeof prisma, 'inventoryTransaction' | 'saleBatchAllocation'>,
-    orderId: string, lines: readonly DebitedLine[], notes: string,
-  ) {
-    const tenantId = requireTenantId();
+  static async recordSale(tx: StockTransaction, orderId: string, lines: readonly DebitedLine[], notes: string, commandId?: string) {
+    const scope = postingScope();
     for (const line of lines) {
-      const movementId = randomUUID();
-      await tx.inventoryTransaction.create({
-        data: { id: movementId, tenantId, productId: line.productId, type: 'OUT', quantity: line.quantity, referenceId: orderId, notes },
-      });
-      await tx.saleBatchAllocation.createMany({
-        data: line.allocations.map((allocation) => ({
-          tenantId, orderId, orderItemId: line.id, productId: line.productId, movementId, ...allocation,
-        })),
-      });
+      const movementId = await writeMovement(tx, { ...scope, stockLocationId: null, productId: line.productId, batchId: null,
+        sourceType: 'SALE', sourceId: line.id, sourceRevision: '1', commandId: commandId ?? null, reason: notes },
+      'OUT', line.quantity, line.entries, undefined, orderId);
+      await tx.saleBatchAllocation.createMany({ data: line.allocations.map(allocation => ({
+        tenantId: scope.tenantId, storeId: scope.storeId, orderId, orderItemId: line.id, productId: line.productId, movementId, ...allocation,
+      })) });
     }
   }
+
+  static async receiveReturn(tx: StockTransaction, source: MovementSource, quantity: number) {
+    await markLedgerWriter(tx);
+    await incrementPhysical(tx, source.tenantId, source.productId, quantity);
+    if (source.batchId) {
+      const batch = await tx.productBatch.findFirst({ where: { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, id: source.batchId } });
+      if (!batch) throw new AppError(409, '退回批號不符');
+      await checkLotProjection(tx, source, source.productId, source.batchId, batch.quantity);
+      const changed = await tx.productBatch.updateMany({ where: { tenantId: source.tenantId, productId: source.productId, id: source.batchId },
+        data: { quantity: { increment: quantity } } });
+      if (!changed.count) throw new AppError(409, '退回批號不符');
+    }
+    const entry = { batchId: source.batchId, stockLocationId: source.stockLocationId, disposition: 'QUARANTINE' as const, delta: quantity };
+    await changeBalance(tx, { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId,
+      stockLocationId: source.stockLocationId, batchId: source.batchId, disposition: entry.disposition }, quantity);
+    return writeMovement(tx, source, 'PHYSICAL_RETURN', quantity, [entry]);
+  }
+
+  static async transferDisposition(tx: StockTransaction, source: MovementSource,
+    from: BatchStockStatus, to: BatchStockStatus, quantity: number) {
+    await markLedgerWriter(tx);
+    const key = { tenantId: source.tenantId, storeId: source.storeId, stockLocationId: source.stockLocationId,
+      productId: source.productId, batchId: source.batchId };
+    const entries = [{ disposition: from, delta: -quantity }, { disposition: to, delta: quantity }];
+    for (const entry of entries) await changeBalance(tx, { ...key, disposition: entry.disposition }, entry.delta);
+    return writeMovement(tx, source, 'DISPOSITION_TRANSFER', quantity, entries.map(entry => ({ ...entry,
+      stockLocationId: key.stockLocationId, batchId: key.batchId })));
+  }
+
+  static async changeLegacyLotDisposition(tx: StockTransaction, source: MovementSource, from: BatchStockStatus, to: BatchStockStatus) {
+    const key: StockKey = { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, batchId: source.batchId,
+      stockLocationId: null, disposition: from };
+    const balance = await tx.stockBalance.findFirst({ where: key });
+    if (!balance?.quantity) return;
+    // The caller has already updated the lot in this transaction. The cutover
+    // locks product_batches against concurrent writers before publishing generation 2.
+    const [cutover] = await tx.$queryRaw<{ active: boolean }[]>`
+      SELECT EXISTS (SELECT FROM inventory_writer_cutover WHERE generation = 2) AS active`;
+    if (cutover.active) {
+      await this.transferDisposition(tx, source, from, to, balance.quantity);
+    } else {
+      // V1 records the authorized status change in product_batch_changes. Keep
+      // its observed balance sellable/held accordingly without posting an event.
+      await changeBalance(tx, key, -balance.quantity);
+      await changeBalance(tx, { ...key, disposition: to }, balance.quantity);
+    }
+  }
+
+  static lockProduct = lockProduct;
 }

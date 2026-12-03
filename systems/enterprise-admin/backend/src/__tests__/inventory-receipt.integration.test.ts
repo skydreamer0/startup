@@ -1,4 +1,9 @@
-import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
+await vi.hoisted(async () => {
+  const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
+  await ownPostingDatabase(true);
+});
+import { grantFixtureRole } from './helpers/live-role-fixture';
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -31,7 +36,6 @@ import { ProductBatchService } from '../modules/product-batches/product-batches.
 import { OrderService } from '../modules/orders/order.service';
 import { signAccessToken } from '../lib/jwt';
 
-const tenants: string[] = [];
 let token: string;
 beforeAll(async () => {
   const login = await request(app).post('/api/v1/admin/auth/login').send({ email: 'admin@system.local', password: 'Admin@123!' });
@@ -41,12 +45,12 @@ beforeAll(async () => {
 async function fixture(quantity = 0) {
   const tenantId = randomUUID();
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Receipt regression', slug: tenantId } });
-  tenants.push(tenantId);
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'RECEIPT', name: 'Receipt product', costPrice: 40, retailPrice: 100, stockQuantity: quantity } });
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'RECEIPT-TEST' } });
   const staff = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@receipt.test`, fullName: 'Receipt staff', passwordHash: 'not-a-login-hash' } });
   await grantFixtureRole(basePrisma, tenantId, staff.id, ['read:products', 'create:products', 'update:products']);
   if (quantity) await basePrisma.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'OLD', expiryDate: new Date('2099-01-01'), quantity, costPrice: 40, status: 'RELEASED' } });
+  await seedOpeningBalances(basePrisma, tenantId, product.id);
   return { tenantId, product, customer, staff };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -59,17 +63,7 @@ afterEach(async () => {
   failure.productId = '';
   failure.receiptTenant = '';
   vi.useRealTimers();
-  for (const tenantId of tenants.splice(0)) {
-    await basePrisma.saleBatchAllocation.deleteMany({ where: { tenantId } });
-    await basePrisma.order.deleteMany({ where: { tenantId } });
-    await basePrisma.inventoryTransaction.deleteMany({ where: { tenantId } });
-    await basePrisma.productBatch.deleteMany({ where: { tenantId } });
-    await basePrisma.product.deleteMany({ where: { tenantId } });
-    await basePrisma.customer.deleteMany({ where: { tenantId } });
-    await clearFixtureRoles(basePrisma, [tenantId]);
-    await basePrisma.user.deleteMany({ where: { tenantId } });
-    await basePrisma.tenant.delete({ where: { id: tenantId } });
-  }
+
 });
 afterAll(() => basePrisma.$disconnect());
 
@@ -139,6 +133,9 @@ describe('Receipt authority and closed quantity bypasses (real PostgreSQL)', () 
     expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(0);
     expect(await basePrisma.productBatch.count({ where: { tenantId: f.tenantId } })).toBe(0);
     expect(await basePrisma.inventoryTransaction.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    expect(await basePrisma.stockBalance.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    expect(await basePrisma.stockEntry.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    expect(await basePrisma.receiptCostLayer.count({ where: { tenantId: f.tenantId } })).toBe(0);
   });
   it('reads receipt provenance with a new client and rejects an unaudited cost correction', async () => {
     const f = await fixture();

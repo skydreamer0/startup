@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertEnvironment, assertReport, assertEvidence, expectedCases, cases, prefix, databaseUrl, digest, safePayload } from './contract.mjs';
 const uuid=n=>`${n}`.padStart(8,'0')+'-1111-4111-8111-111111111111';
-const tables=['products','product_batches','orders','order_items','order_payments','inventory_transactions','sale_batch_allocations','checkout_commands','order_number_counters'];
+const tables=['products','product_batches','stock_balances','stock_entries','orders','order_items','order_payments','inventory_transactions','sale_batch_allocations','checkout_commands','order_number_counters'];
 function wireOrder(snapshot, payments = true) {
- const result={...structuredClone(snapshot.orders[0]),items:snapshot.items.map(row=>({id:row.id,orderId:row.order_id,productId:row.product_id,quantity:row.quantity,unitPrice:String(row.unit_price),discountRate:Number(row.discount_rate),finalUnitPrice:row.final_unit_price===null?null:String(row.final_unit_price)}))};
- if(payments)result.payments=structuredClone(snapshot.payments);return result;
+ const {storeId,financePolicyVersion,...legacyOrder}=snapshot.orders[0];
+ const result={...structuredClone(legacyOrder),items:snapshot.items.map(row=>({id:row.id,orderId:row.order_id,productId:row.product_id,quantity:row.quantity,unitPrice:String(row.unit_price),discountRate:Number(row.discount_rate),finalUnitPrice:row.final_unit_price===null?null:String(row.final_unit_price)}))};
+ if(payments)result.payments=snapshot.payments.map(({storeId,...legacyPayment})=>structuredClone(legacyPayment));return result;
 }
 function sample(){
  const database={error:null,cancelled:null,beforeEmpty:true,afterEmpty:true,httpDrainedBeforeSnapshot:true,browser:{exitCode:0,signal:null},expected:{},finalSnapshots:{},before:{users:['fixed'],...Object.fromEntries(tables.map(table=>[table,[]]))},after:{users:['fixed'],...Object.fromEntries(tables.map(table=>[table,[]]))}};
@@ -20,6 +21,11 @@ function sample(){
   Object.assign(snapshot.payments[0],{id:'payment-'+index,method:'CASH',orderId:id,amount:String(quantity*20)});Object.assign(snapshot.items[0],{id:'item-'+index,unit_price:'20',final_unit_price:'20',discount_rate:'0'});
   Object.assign(snapshot.movements[0],{id:'movement-'+index,productId:own.productId,referenceId:id});
   Object.assign(snapshot.allocations[0],{productId:own.productId,batchId:own.batchId,orderId:id,orderItemId:'item-'+index,movementId:'movement-'+index});
+  Object.assign(snapshot.orders[0],{storeId:own.tenantId,financePolicyVersion:null});
+  snapshot.payments[0].storeId=own.tenantId;
+  const stockIdentity={store_id:own.tenantId,product_id:own.productId,batch_id:own.batchId,stock_location_id:null,disposition:'RELEASED'};
+  Object.assign(snapshot.raw.stock_balances[0], stockIdentity, {quantity:5-quantity,reserved:0});
+  Object.assign(snapshot.raw.stock_entries[0], stockIdentity, {delta:-quantity,movement_id:snapshot.movements[0].id});
   snapshot.raw.orders[0]={id,tenant_id:scenario.id,status:'completed',discount_note:null,updated_at:'before'};
   const payload=safePayload({commandId,shiftId:uuid(20+index),cartItems:[{productId:uuid(30+index),quantity,discountRate:0}],paymentMethod:'CASH'});
   snapshot.commands[0].result=wireOrder(snapshot);snapshot.raw.checkout_commands[0].result=structuredClone(snapshot.commands[0].result);
@@ -41,6 +47,7 @@ function sample(){
 }
 test('complete evidence matches all real-dispatch identities, mutation counts and raw tables',()=>{const v=sample();assert.equal(assertEvidence(v.database,v.browsers,v.api).committedOrders,3);});
 for(const[key,mutate]of Object.entries({
+ 'wrong ledger delta':v=>{v.api.requests[0].snapshot.raw.stock_entries[0].delta=0;},'wrong balance store':v=>{v.api.requests[0].snapshot.raw.stock_balances[0].store_id='another';},
  'wrong-sequence':v=>{v.api.requests[0].snapshot.counters[0].lastSequence=2;},'wrong-payment-method':v=>{v.api.requests[0].snapshot.payments[0].method='CARD';},'wrong-line-price':v=>{v.api.requests[0].snapshot.items[0].final_unit_price='19';},'wrong-allocation-movement':v=>{v.api.requests[0].snapshot.allocations[0].movementId='other';},'wrong-tenant':v=>{v.api.requests[0].snapshot.product.tenantId='other';},'wrong-cashier':v=>{v.api.requests[0].snapshot.orders[0].salesStaffId='other';},'wrong-command-result':v=>{v.api.requests[0].snapshot.commands[0].result.id='other';},'failed-cleanup':v=>{v.database.afterEmpty=false;},'no-http-drain':v=>{v.database.httpDrainedBeforeSnapshot=false;},'failed-browser':v=>{v.database.browser.exitCode=1;},'extra-unrelated-write':v=>{v.database.after.users.push('leaked');},'missing-case':v=>{v.browsers.pop();},'false-network-success':v=>{v.browsers[0].errors.push('request failed');},'missing-actual-request':v=>{v.api.requests.pop();},'forged-response-hash':v=>{v.api.requests[0].sha256='fake';},'refund-stock-restored':v=>{v.api.requests[1].snapshot.product.stockQuantity=5;},'refund-hidden-row-change':v=>{v.api.requests[1].snapshot.raw.products[0].extra='changed';},'duplicate-payment':v=>{v.api.requests[0].snapshot.payments.push({amount:20});},'duplicate-order':v=>{v.api.requests[0].snapshot.orders.push({id:'other'});},'duplicate-movement':v=>{v.api.requests[0].snapshot.movements.push({type:'OUT',quantity:1});},'duplicate-allocation':v=>{v.api.requests[0].snapshot.allocations.push({quantity:1});},'extra-final-raw-row':v=>{v.database.after.order_items.push({id:'unobserved'});},'missing-lost-response-proof':v=>{delete v.browsers[0].requests[0].droppedAfterCommit;},'conflict-auto-cleared':v=>{v.browsers[2].journey.conflictFrozenAfterRealQuery=false;},'replacement-command':v=>{v.browsers[1].journey.noReplacementCommand=false;},'cancel-submitted':v=>{v.browsers[0].journey.cancelSubmitCount=1;},'pending-dismissed':v=>{v.browsers[0].journey.pendingDismissCount=1;},'wrong-refund-viewport':v=>{v.browsers[0].journey.refundViewport=1366;},'lost-new-draft':v=>{v.browsers[0].journey.draftAfterRefund.quantity=0;},
 }))test(`oracle rejects ${key}`,()=>{const v=sample();mutate(v);assert.throws(()=>assertEvidence(v.database,v.browsers,v.api));});
 test('native inventory rejects omitted, skipped, retried and expected-failure cases',()=>{const make=()=>({errors:[],suites:[{specs:expectedCases.map(title=>({title,ok:true,tests:[{expectedStatus:'passed',status:'expected',results:[{status:'passed',errors:[],duration:1}]}]}))}]});assert.equal(assertReport(make()).length,3);for(const mutate of [r=>r.suites[0].specs.pop(),r=>{r.suites[0].specs[0].tests[0].results[0].status='skipped';},r=>r.suites[0].specs[0].tests[0].results.push({status:'passed',errors:[]}),r=>{r.suites[0].specs[0].tests[0].expectedStatus='failed';}]){const r=make();mutate(r);assert.throws(()=>assertReport(r));}});
