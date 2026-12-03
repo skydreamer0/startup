@@ -1,6 +1,20 @@
 BEGIN;
--- Serialize the initial coverage observation with every future store insertion.
-LOCK TABLE stores IN SHARE ROW EXCLUSIVE MODE;
+-- A tenant insert also writes its primary store. Never wait for one table
+-- while holding the other against a live provisioning transaction.
+DO $$
+BEGIN
+    FOR attempt IN 1..120 LOOP
+        BEGIN
+            LOCK TABLE tenants IN ACCESS EXCLUSIVE MODE NOWAIT;
+            LOCK TABLE stores IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+            RETURN;
+        EXCEPTION WHEN lock_not_available THEN
+            -- This subtransaction has released any first lock it acquired.
+            IF attempt = 120 THEN RAISE; END IF;
+        END;
+        PERFORM pg_sleep(0.25);
+    END LOOP;
+END $$;
 SET LOCAL row_security = off;
 ALTER TABLE tenants ADD COLUMN has_secondary_stock_scope boolean NOT NULL DEFAULT false;
 UPDATE tenants t SET has_secondary_stock_scope = true
