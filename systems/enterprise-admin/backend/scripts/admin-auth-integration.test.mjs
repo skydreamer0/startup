@@ -1,3 +1,4 @@
+import { rawTables } from './native-table-coverage.mjs';
 // Driver/writer integration only. In-memory DB/HTTP/DOM and PNG-header adapters
 // are explicit; this does not simulate Argon2 verification or certify Chrome.
 import test from 'node:test';
@@ -27,7 +28,7 @@ function modelDb() {
         const insert=row=>{const copy=structuredClone(row);if(model==='user')Object.assign(copy,{failedLoginAttempts:0,lastLoginAt:null,updatedAt:'2026-01-01T00:00:00.000Z',totpSecret:null});data[model].push(copy);return structuredClone(copy);};
         db[model]={count:async({where})=>data[model].filter(row=>matches(row,where)).length,createMany:async({data:rows})=>{rows.forEach(insert);return{count:rows.length};},create:async({data:row})=>insert(row),findFirst:async({where})=>structuredClone(data[model].find(row=>matches(row,where))??null),findUnique:async({where})=>structuredClone(data[model].find(row=>matches(row,where))??null),deleteMany:async({where})=>{events.push('delete:'+model);const before=data[model].length;data[model]=data[model].filter(row=>!matches(row,where));return{count:before-data[model].length};}};
     }
-    const names=[...Object.values(tables),...Array.from({length:25},(_,i)=>`business_${String.fromCharCode(97+i)}`)].sort();
+    const names=rawTables;
     db.$queryRaw=async()=>{events.push('snapshot');return names.map(tablename=>({tablename}));};
     db.$queryRawUnsafe=async query=>{const table=query.match(/public\."([a-z_]+)"/)[1],model=Object.keys(tables).find(k=>tables[k]===table);const rows=(model?data[model]:[]).map(row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[snake(k),v]))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));return[{rows:structuredClone(rows)}];};
     function audit(user,action){data.auditLog.push({id:randomUUID(),tenantId:user.tenantId,userId:user.id,action,resourceType:'users',resourceId:user.id,oldValue:null,newValue:null});}
