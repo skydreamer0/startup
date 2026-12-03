@@ -1,3 +1,4 @@
+import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import request from 'supertest';
@@ -63,9 +64,11 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
     app.use(errorMiddleware);
     for (const [index, tenantId] of tenantIds.entries()) {
       await db.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic category tenant', plan: 'pro' } });
-      users.push(await db.user.create({ data: {
+      const actor = await db.user.create({ data: {
         tenantId, email: `${tenantId}@category.example.test`, fullName: 'Synthetic cashier', passwordHash: 'not-a-login-hash',
-      }, select: { id: true, email: true, tenantId: true } }));
+      }, select: { id: true, email: true, tenantId: true } });
+      users.push(actor);
+      await grantFixtureRole(db, tenantId, actor.id, ['manage:pos']);
       const rows: Array<{ id: string; name: string }> = [];
       if (index < 2) {
         // Insert backwards to prove database ordering, and repeat names across tenants.
@@ -114,6 +117,7 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
       await db.productBatch.deleteMany({ where });
       await db.product.deleteMany({ where });
       await db.productCategory.deleteMany({ where });
+      await clearFixtureRoles(db, tenantIds);
       await db.user.deleteMany({ where });
       await db.tenant.deleteMany({ where: { id: { in: tenantIds } } });
     } finally { await db.$disconnect(); }

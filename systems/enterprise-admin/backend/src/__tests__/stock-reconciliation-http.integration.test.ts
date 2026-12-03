@@ -1,3 +1,4 @@
+import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { createServer, type Server } from 'node:http';
@@ -39,7 +40,9 @@ describe.skipIf(!databaseUrl)('Stock reconciliation through real HTTP and Postgr
         await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve(); }); });
         for (const tenantId of tenants) {
             await db.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic reconciliation tenant', plan: 'pro' } });
-            actors.push(await db.user.create({ data: { tenantId, email: `${tenantId}@reconciliation.example.test`, fullName: 'Synthetic actor', passwordHash: 'not-a-login-hash' } }));
+            const actor = await db.user.create({ data: { tenantId, email: `${tenantId}@reconciliation.example.test`, fullName: 'Synthetic actor', passwordHash: 'not-a-login-hash' } });
+            actors.push(actor);
+            await grantFixtureRole(db, tenantId, actor.id, ['read:products']);
         }
         productId = (await db.product.create({ data: { tenantId: tenants[0], sku: 'RECON-LEGACY', name: 'A discrepancy', costPrice: 1, retailPrice: 2, stockQuantity: 9 } })).id;
         for (const [batchNumber, status, quantity, expiry] of [
@@ -60,6 +63,7 @@ describe.skipIf(!databaseUrl)('Stock reconciliation through real HTTP and Postgr
             await db.inventoryTransaction.deleteMany({ where: { tenantId: { in: tenants } } });
             await db.productBatch.deleteMany({ where: { tenantId: { in: tenants } } });
             await db.product.deleteMany({ where: { tenantId: { in: tenants } } });
+            await clearFixtureRoles(db, tenants);
             await db.user.deleteMany({ where: { tenantId: { in: tenants } } });
             await db.tenant.deleteMany({ where: { id: { in: tenants } } });
         } finally { await db.$disconnect(); }
