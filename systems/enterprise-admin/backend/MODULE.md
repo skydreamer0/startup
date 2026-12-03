@@ -374,6 +374,8 @@ Reference for RLS, role privileges and transaction-local settings is the Postgre
 The source carries the [PostgreSQL License](https://github.com/postgres/postgres/blob/6a84c5137e820f46f0123276f546eec5b9a56e70/COPYRIGHT).
 The implementation uses the existing PostgreSQL and Prisma dependencies and copies no upstream code.
 
+The local Compose grants step synchronizes its dedicated runtime password after checking the role. The provisioning triggers resolve names in the installed application schema.
+
 ### Inspect v1 history before the primary-store upgrade (#183)
 
 On an **isolated v1 copy**, before `20261203010000_store_identity`, run
