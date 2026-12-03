@@ -120,10 +120,11 @@ test('fixture failure cleanup remains exact, ordered, and refuses unknown HTTP o
 function proof() {
   const expected={...fixture,inactiveId:'inactive',roleId:'role',permissionId:'permission',batchId:'batch',shiftId:'shift'};
   const before=Object.fromEntries(rawTables.map(name=>[name,[]]));
-  Object.assign(before,{tenants:[{id:'tenant',slug:'default',name:'Synthetic store'}],users:[{id:'user',status:'active',full_name:'合成員工',tenant_id:'tenant',deleted_at:null},{id:'inactive',status:'suspended',tenant_id:'tenant',deleted_at:null}],roles:[{id:'role',tenant_id:'tenant'}],permissions:[{id:'permission',action:'manage',resource:'pos'}],role_permissions:[{role_id:'role',permission_id:'permission'}],user_roles:[{tenant_id:'tenant',user_id:'user',role_id:'role'}],customers:[{}],products:[{id:'product',stock_quantity:5}],product_batches:[{id:'batch',tenant_id:'tenant',product_id:'product',quantity:5}],shifts:[{id:'shift',tenant_id:'tenant',staff_id:'user',status:'OPEN'}]});
+  Object.assign(before,{tenants:[{id:'tenant',slug:'default',name:'Synthetic store'}],users:[{id:'user',status:'active',full_name:'合成員工',tenant_id:'tenant',deleted_at:null},{id:'inactive',status:'suspended',tenant_id:'tenant',deleted_at:null}],roles:[{id:'role',tenant_id:'tenant'}],permissions:[{id:'permission',action:'manage',resource:'pos'}],role_permissions:[{role_id:'role',permission_id:'permission'}],user_roles:[{tenant_id:'tenant',user_id:'user',role_id:'role'}],customers:[{}],products:[{id:'product',stock_quantity:5}],product_batches:[{id:'batch',tenant_id:'tenant',product_id:'product',quantity:5,status:'RELEASED'}],shifts:[{id:'shift',tenant_id:'tenant',staff_id:'user',status:'OPEN'}]});
   before.stores = before.tenants.map(t => ({ id: t.id, tenant_id: t.id, name: t.name, code: 'PRIMARY', archived_at: null }));
   before.store_memberships = before.users.map(u => ({ id: u.id, user_id: u.id, tenant_id: u.tenant_id, store_id: u.tenant_id, revoked_at: null }));
   for (const row of [...before.shifts, ...before.product_batches, ...before.inventory_transactions]) row.store_id = row.tenant_id;
+  before.stock_balances = before.product_batches.map(b => ({ tenant_id: b.tenant_id, store_id: b.store_id, product_id: b.product_id, batch_id: b.id, stock_location_id: null, quantity: b.quantity, reserved: 0, disposition: b.status }));
   const database={beforeEmpty:true,afterEmpty:true,httpDrainedBeforeSnapshot:true,error:null,cancelled:null,browser:{exitCode:0,signal:null},expected,before,after:structuredClone(before)};
   const api={requests:[],rejected:[]},browsers=[];
   for(const scenario of cases){
@@ -144,6 +145,8 @@ for(const[name,mutate]of Object.entries({
  'raw write occurred':p=>p.database.after.products[0].stock_quantity=4,
  'inactive fixture is active':p=>{p.database.before.users[1].status='active';p.database.after.users[1].status='active'},
  'revoked membership in unchanged snapshots':p=>{for(const snapshot of [p.database.before,p.database.after]) snapshot.store_memberships[0].revoked_at='2026-12-03T00:00:00Z'},
+ 'foreign store on the balance':p=>{for(const snapshot of [p.database.before,p.database.after]) snapshot.stock_balances[0].store_id='foreign'},
+ 'wrong opening disposition':p=>{for(const snapshot of [p.database.before,p.database.after]) snapshot.stock_balances[0].disposition='QUARANTINE'},
  'foreign store on a batch':p=>{for(const snapshot of [p.database.before,p.database.after]) snapshot.product_batches[0].store_id='foreign'},
  'writer cutover already active':p=>{for(const snapshot of [p.database.before,p.database.after]) snapshot.inventory_writer_cutover.push({generation:2})},
  'role points elsewhere':p=>{p.database.before.user_roles[0].user_id='inactive';p.database.after.user_roles[0].user_id='inactive'},

@@ -1,3 +1,4 @@
+import { seedOpeningBalances } from '../src/__tests__/helpers/stock-opening';
 // Isolated synthetic acceptance of the unchanged public employee-code endpoint.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -53,6 +54,7 @@ async function main() {
     stage = 'initial-empty-snapshot'; const initial = await snapshot(); beforeEmpty = empty(initial);
     write('initial-counts.json', Object.fromEntries(Object.entries(initial).map(([table, rows]) => [table, rows.length]))); assert.equal(beforeEmpty, true); assert.equal(cancelled, null);
     seeded = true; fixture = await seedFixture(db, ids, (part: string) => { stage = `seed-${part}`; });
+    for (const product of fixture.products) await seedOpeningBalances(db, ids.tenantId, product.id);
     stage = 'fixture-before-snapshot'; before = await snapshot();
     fs.writeFileSync(bootstrap, JSON.stringify({ ...fixture, nonce: process.env.CATEGORY_UI_NONCE }), { flag: 'wx', mode: 0o600 });
     const outer = express(); outer.use(express.json({ limit: '10kb' }));
@@ -70,7 +72,11 @@ async function main() {
       'owned-http-drain': async () => { httpDrainedBeforeSnapshot = await drainHttp(server, pending); },
       'after-snapshot': async () => { assert.equal(httpDrainedBeforeSnapshot, true); after = await snapshot(); assert.deepEqual(after, before); assert.deepEqual(rejected, []); },
       'exact-fixture-cleanup': async () => {
-        assert.equal(httpDrainedBeforeSnapshot, true); if (seeded) await cleanupFixture(db, ids, httpDrainedBeforeSnapshot);
+        assert.equal(httpDrainedBeforeSnapshot, true);
+        if (seeded) {
+          await db.stockBalance.deleteMany({ where: { tenantId: ids.tenantId } });
+          await cleanupFixture(db, ids, httpDrainedBeforeSnapshot);
+        }
         const final = await snapshot(); afterEmpty = empty(final); write('final-counts.json', Object.fromEntries(Object.entries(final).map(([table, rows]) => [table, rows.length]))); assert.equal(afterEmpty, true);
       },
       'database-disconnect': () => db.$disconnect(),

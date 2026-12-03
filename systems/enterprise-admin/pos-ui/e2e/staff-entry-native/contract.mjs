@@ -15,6 +15,18 @@ export function assertPrimaryStoreScope(before) {
     const member = before.store_memberships.find(row => row.user_id === user.id);
     assert.deepEqual(member, { id: user.id, tenant_id: user.tenant_id, store_id: user.tenant_id, user_id: user.id, revoked_at: null });
   }
+  assert.equal(before.stock_balances.length, before.product_batches.length);
+  for (const batch of before.product_batches) {
+    const balance = before.stock_balances.find(row => row.batch_id === batch.id);
+    assert.ok(balance, 'Each observed fixture lot needs its own scoped balance');
+    assert.equal(balance.tenant_id, batch.tenant_id);
+    assert.equal(balance.store_id, batch.store_id);
+    assert.equal(balance.product_id, batch.product_id);
+    assert.equal(balance.stock_location_id, null);
+    assert.equal(balance.disposition, batch.status);
+    assert.equal(balance.quantity, batch.quantity);
+    assert.equal(balance.reserved, 0);
+  }
   for (const table of ['shifts', 'product_batches', 'inventory_transactions']) {
     for (const row of before[table]) {
       assert.ok(before.stores.some(store => store.id === row.store_id && store.tenant_id === row.tenant_id), table);
@@ -57,7 +69,7 @@ export function assertEvidence(database, browsers, api) {
   assert.deepEqual(database.after, database.before, 'All raw business, identity and permission rows must remain unchanged');
   assert.deepEqual(Object.keys(database.before).sort(), rawTables); assert.deepEqual(api.rejected, []);
   const expected = database.expected, before = database.before;
-  const counts = { tenants: 1, stores: 1, store_memberships: 2, users: 2, roles: 1, permissions: 1, role_permissions: 1, user_roles: 1, customers: 1, products: 1, product_batches: 1, shifts: 1 };
+  const counts = { tenants: 1, stores: 1, store_memberships: 2, users: 2, roles: 1, permissions: 1, role_permissions: 1, user_roles: 1, customers: 1, products: 1, product_batches: 1, stock_balances: 1, shifts: 1 };
   for (const table of rawTables) assert.equal(before[table].length, counts[table] ?? 0, `Exact owned seed rows: ${table}`);
   assert.equal(before.tenants[0].id, expected.tenantId); assert.equal(before.tenants[0].slug, 'default');
   const active = before.users.find(row => row.id === expected.userId), inactive = before.users.find(row => row.id === expected.inactiveId);

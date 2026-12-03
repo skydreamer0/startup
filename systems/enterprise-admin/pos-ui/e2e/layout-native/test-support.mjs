@@ -11,6 +11,7 @@ export function proof(){
  before.stores = before.tenants.map(t => ({ id: t.id, tenant_id: t.id, name: t.name, code: 'PRIMARY', archived_at: null }));
   before.store_memberships = before.users.map(u => ({ id: u.id, user_id: u.id, tenant_id: u.tenant_id, store_id: u.tenant_id, revoked_at: null }));
   for (const row of [...before.shifts, ...before.product_batches, ...before.inventory_transactions]) row.store_id = row.tenant_id;
+  before.stock_balances = before.product_batches.map(b => ({ tenant_id: b.tenant_id, store_id: b.store_id, product_id: b.product_id, batch_id: b.id, stock_location_id: null, quantity: b.quantity, reserved: 0, disposition: b.status }));
   const database={expected,before,after:structuredClone(before),beforeEmpty:true,afterEmpty:true,httpDrainedBeforeSnapshot:true,error:null,cancelled:null,browser:{exitCode:0,signal:null}};
  const api={requests:[],rejected:[]},browsers=[];
  for(const c of cases){

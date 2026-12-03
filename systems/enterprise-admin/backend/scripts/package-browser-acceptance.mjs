@@ -1,3 +1,4 @@
+import { seedOpeningBalances } from '../src/__tests__/helpers/stock-opening.ts';
 import { ownPackageDatabase } from '../src/__tests__/helpers/owned-package-database.ts';
 // GitHub-hosted, synthetic-only built Admin/POS -> production HTTP API -> PG15.
 import assert from 'node:assert/strict';
@@ -130,6 +131,7 @@ try {
     { ...lot, batchNumber: 'PACKAGE-RELEASED', quantity: 30, status: 'RELEASED' },
     { ...lot, batchNumber: 'PACKAGE-QUARANTINE', quantity: 270, status: 'QUARANTINE' },
   ] });
+  await seedOpeningBalances(db, syntheticTenant, product.id);
   await db.product.createMany({ data: Array.from({ length: 110 }, (_, index) => ({ tenantId: syntheticTenant, sku: `FUZZY-${index}`, name: `A 合成清單商品 ${index}`, costPrice: 1, retailPrice: 2 })) });
   const baseline = await business();
   const token = signAccessToken({ userId: user.id, email: user.email, tenantId: syntheticTenant, plan: 'pro', permissions });
