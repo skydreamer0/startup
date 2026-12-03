@@ -212,7 +212,8 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect((await get('/checkout-commands/'+command.commandId).expect(200)).body.data.status).toBe('UNKNOWN');
     expect((await get(endpoint+'/'+command.commandId,peer).expect(200)).body.data.status).toBe('UNKNOWN');
     await post(endpoint,{...command,cartItems:[{...command.cartItems[0],packageCount:2}]}).expect(409);
-    await post(endpoint,{...command,commandId:randomUUID()}).expect(409);
+    const retired = await post(endpoint,{...command,commandId:randomUUID()}).expect(409);
+    expect(retired.body.error).toMatchObject({code:'PACKAGE_REVISION_UNAVAILABLE',command:{outcomeStatus:'REJECTED'}});
     expect(await gross()).toBe(before-3);
   });
 });
