@@ -13,12 +13,12 @@ const realFonts = [{familyName:'Noto Sans CJK TC',postScriptName:'NotoSansCJKtc-
 const realSources = readInstalledFontSources(realFonts, '登記批次進貨');
 const good = () => ({ selector: '#receipt-title', text: '登記批次進貨', family: 'Outfit, sans-serif', width: 140, height: 30, visible: true, fonts: structuredClone(realFonts), fontSources: structuredClone(realSources) });
 function timing() { let now = 0; return { clock: () => now, sleep: async ms => { now += ms; }, advance: ms => { now += ms; } }; }
-function pageAdapter(values, {queryNode=7, sendError=null, detachError=null, onSend=()=>{}, onDetach=()=>{}}={}) {
+function pageAdapter(values, {queryNode=7, sendError=null, detachError=null, onAttach=()=>{}, onSend=()=>{}, onDetach=()=>{}}={}) {
  let i=0, detached=0; const calls=[];
  const page = { viewportSize:()=>({width:1440,height:900}),screenshot:async options=>{calls.push(['screenshot',options]);return Buffer.from('synthetic PNG adapter');},
   evaluate:async fn=>{calls.push(['readiness',String(fn)]);},
   locator:selector=>({evaluate:async fn=>{calls.push(['target',selector,String(fn)]);const {selector:s,fonts,...target}=good();return target;}}),
-  context:()=>({newCDPSession:async()=>({send:async(method,args)=>{calls.push([method,args]);onSend(method);if(sendError)throw sendError;if(method==='DOM.getDocument')return{root:{nodeId:1}};if(method==='DOM.querySelector')return{nodeId:queryNode};if(method==='CSS.getPlatformFontsForNode')return{fonts:values[Math.min(i++,values.length-1)]};return{};},detach:async()=>{detached++;onDetach();if(detachError)throw detachError;}})})};
+  context:()=>({newCDPSession:async()=>{onAttach();return {send:async(method,args)=>{calls.push([method,args]);onSend(method);if(sendError)throw sendError;if(method==='DOM.getDocument')return{root:{nodeId:1}};if(method==='DOM.querySelector')return{nodeId:queryNode};if(method==='CSS.getPlatformFontsForNode')return{fonts:values[Math.min(i++,values.length-1)]};return{};},detach:async()=>{detached++;onDetach();if(detachError)throw detachError;}};}})};
  return {page,calls,get detached(){return detached;}};
 }
 test('actual CDP reader returns target and actual platform-font response then detaches',async()=>{const p=pageAdapter([good().fonts]);assert.deepEqual(await readFontSnapshot(p.page,'#receipt-title'),good());assert.equal(p.detached,1);assert.deepEqual(p.calls.find(x=>x[0]==='CSS.getPlatformFontsForNode')[1],{nodeId:7});});
@@ -32,26 +32,48 @@ test('one CDP setup serves distinct live node, glyph and source reads for stabil
   };
   const proof = await withFontReader(p.page, '#receipt-title', sourceReader, read => observeFonts(read, timingOptions));
   assertFontObservation(proof, proof.final.fonts);
-  for (const method of ['DOM.enable', 'CSS.enable']) assert.equal(p.calls.filter(([name]) => name === method).length, 1);
-  for (const method of ['DOM.querySelector', 'CSS.getPlatformFontsForNode']) assert.equal(p.calls.filter(([name]) => name === method).length, 2);
+  assert.equal(p.calls.filter(([name]) => name === 'DOM.enable').length, 0);
+  assert.equal(p.calls.filter(([name]) => name === 'CSS.enable').length, 1);
+  for (const method of ['DOM.getDocument', 'DOM.querySelector', 'CSS.getPlatformFontsForNode']) assert.equal(p.calls.filter(([name]) => name === method).length, 2);
+  assert.deepEqual(p.calls.filter(([name]) => name === 'DOM.getDocument').map(([, args]) => args), [{ depth: 0 }, { depth: 0 }]);
+  assert.ok(p.calls.findIndex(([name]) => name === 'DOM.getDocument') < p.calls.findIndex(([name]) => name === 'CSS.enable'));
   assert.equal(scans, 2);
   assert.equal(p.detached, 1);
 });
+test('slow redundant DOM activation cannot consume the capture budget', async () => {
+  const t = timing();
+  const p = pageAdapter([good().fonts], { onSend: method => {
+    if (method === 'DOM.enable') t.advance(2364);
+  } });
+  const proof = await observePageFonts(p.page, '#receipt-title', () => structuredClone(realSources), t);
+  assertFontObservation(proof, proof.final.fonts);
+  assert.equal(proof.elapsedMs, 50);
+  assert.equal(p.detached, 1);
+});
 test('CDP setup and disposal consume the original capture budget', async () => {
-  for (const slowStep of ['setup', 'detach']) {
+  for (const slowStep of ['attach', 'setup', 'detach']) {
     const t = timing();
     const p = pageAdapter([good().fonts], {
+      onAttach: () => { if (slowStep === 'attach') t.advance(2010); },
       onSend: method => {
-        if (method === 'DOM.enable' && slowStep === 'setup') t.advance(1900);
+        if (method === 'CSS.enable' && slowStep === 'setup') t.advance(1900);
         if (method === 'CSS.getPlatformFontsForNode') t.advance(30);
       },
       onDetach: () => { if (slowStep === 'detach') t.advance(1900); },
     });
     const result = await observePageFonts(p.page, '#receipt-title', () => structuredClone(realSources), t);
     assert.equal(result.ok, false);
-    assert.equal(result.reason, slowStep === 'setup' ? 'late-read' : 'late-detach');
+    assert.equal(result.reason, { attach: 'late-attach', setup: 'late-read', detach: 'late-detach' }[slowStep]);
     assert.equal(result.elapsedMs, 2010);
+    assert.equal(result.phases.attachMs, slowStep === 'attach' ? 2010 : 0);
+    assert.equal(result.phases.cssEnableMs, { attach: undefined, setup: 1900, detach: 0 }[slowStep]);
+    assert.equal(result.phases.detachMs, slowStep === 'detach' ? 1900 : 0);
+    assert.equal(result.phases.samplingMs, { attach: 0, setup: 2010, detach: 110 }[slowStep]);
     assert.equal(p.detached, 1);
+    if (slowStep === 'attach') {
+      assert.equal(result.samples.length, 0);
+      assert.equal(p.calls.some(([name]) => name === 'CSS.getPlatformFontsForNode'), false);
+    }
   }
 });
 test('missing actual target rejects and detaches',async()=>{const p=pageAdapter([good().fonts],{queryNode:0});await assert.rejects(readFontSnapshot(p.page,'#receipt-title'),/text node must exist/);assert.equal(p.detached,1);});

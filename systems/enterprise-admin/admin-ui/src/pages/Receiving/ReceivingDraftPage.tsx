@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useBlocker, useSearchParams } from 'react-router-dom';
+import { Link, useBlocker, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/authContext';
 import type { User } from '../../hooks/authContext';
 import api from '../../api/client';
-import { receivingDraftsApi, draftPayload, restoreDraft, payloadKey } from '../../api/receivingDrafts';
+import { receivingDraftsApi, isDraftId, draftPayload, restoreDraft, payloadKey } from '../../api/receivingDrafts';
 import type { SavedReceivingDraft, ReceivingDraftList } from '../../api/receivingDrafts';
 import { createDraft } from '../../domain/receiptDraft';
 import { createReceiptWorkspace } from '../../domain/receiptDraftWorkspace';
@@ -29,10 +29,10 @@ export default function ReceivingDraftPage() {
   if (loading) return <p role="status">確認登入中…</p>;
   if (!user || !hasPermission('read:products')) return <p role="alert">無權限讀取收貨草稿。</p>;
   // A new authenticated profile is a new owner generation, including same-user re-login.
-  return <ReceivingSession key={sessionKey(user)} ownerId={user.id} editable={hasPermission('create:products')} />;
+  return <ReceivingSession key={sessionKey(user)} ownerId={user.id} canOperate={hasPermission('update:products') || hasPermission('create:products')} editable={hasPermission('create:products')} />;
 }
 
-function ReceivingSession({ ownerId, editable }: { ownerId: string; editable: boolean }) {
+function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; editable: boolean; canOperate: boolean }) {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('draft');
   const [page, setPage] = useState(1);
@@ -114,7 +114,7 @@ function ReceivingSession({ ownerId, editable }: { ownerId: string; editable: bo
     workspace.current.close(workspace.current.getSnapshot());
     if (!selectedId || !list || blocked) return;
     const rawId = selectedId.startsWith('new-') ? selectedId.slice(4) : selectedId;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(rawId)) { setMessage('草稿連結格式無效，請回到清單重新選取。'); return; }
+    if (!isDraftId(rawId)) { setMessage('草稿連結格式無效，請回到清單重新選取。'); return; }
     if (selectedId.startsWith('new-')) {
       // A restored tab may still have its pre-save URL after the server committed.
       // Only the current session's explicit New action can initialize a blank draft.
@@ -232,6 +232,15 @@ function ReceivingSession({ ownerId, editable }: { ownerId: string; editable: bo
       <button type="button" disabled={productPage * 50 >= productTotal || pending} onClick={() => setProductPage(p => p + 1)}>商品下一頁</button>
       <ReceiptDraftEditor draft={view.draft} products={products} productsState={productState} disabled={!editable || pending || uncertain}
         dispatch={dispatch} onProductsRetry={() => setRetry(n => n + 1)} />
+      {canOperate && serverRevision > 0 && selectedId === view.draft.id && !dirty && !pending && !uncertain && !remote &&
+        view.draft.lines.some(line => line.review) && <section aria-label="已核對行的正式收貨">
+          <h2>正式收貨</h2>
+          <ul>{view.draft.lines.map((line, i) => line.review && <li key={line.id}>
+            <Link to={`/inventory/operations/receiving/${view.draft.id}/${line.id}/${serverRevision}`}>
+              辦理第 {i + 1} 行收貨 · {line.fields.batchNumber}
+            </Link>
+          </li>)}</ul>
+        </section>}
       {remote && <section aria-label="伺服器版本比較">
         <h2>伺服器版本 {remote.revision}：{remote.payload.title}</h2>
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(remote.payload, null, 2)}</pre>

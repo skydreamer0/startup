@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
 import { PosOrderSummary } from '../api/pos';
+import PendingRefundRecovery from './PendingRefundRecovery';
 import { useTodayOrders } from '../hooks/useTodayOrders';
 import { PAYMENT_LABELS, PaymentMethod } from '../constants';
 
 interface Props {
   checkoutScope: string;
   shiftId?: string;
-  onRefund: (order: PosOrderSummary) => void;
+  onRefund: (order: PosOrderSummary, recoveryIntentSnapshot?: string) => void;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
 }
@@ -51,6 +52,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
             <h3 id={titleId} style={{ margin: 0, fontSize: 16 }}>今日訂單</h3>
             <button type="button" aria-label="關閉今日訂單" onClick={dialog.close} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--text-muted)', lineHeight: 1 }}>×</button>
           </div>
+          <PendingRefundRecovery key={checkoutScope} scope={checkoutScope} onOpen={onRefund} />
           <input
             aria-label="搜尋今日訂單"
             value={search}

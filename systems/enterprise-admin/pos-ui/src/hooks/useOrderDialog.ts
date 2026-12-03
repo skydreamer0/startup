@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from '
 const locks = new WeakMap<HTMLElement, { owners: number; inert: string | null; hidden: string | null }>();
 let scrollOwners = 0;
 let originalOverflow = '';
+const enabledControls = 'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)';
 
 export function useOrderDialog(onClose: () => void, loading = false, returnFocus?: HTMLElement | null) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -13,7 +14,7 @@ export function useOrderDialog(onClose: () => void, loading = false, returnFocus
   const loadingRef = useRef(loading);
   const returnRef = useRef(returnFocus);
   useLayoutEffect(() => { closeRef.current = onClose; loadingRef.current = loading; }, [onClose, loading]);
-  const controls = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? []);
+  const controls = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(enabledControls) ?? []);
   const ownsFocus = () => dialogRef.current?.contains(document.activeElement) || document.activeElement === document.body;
   const focusEntry = () => (loadingRef.current ? dialogRef.current : dialogRef.current?.querySelector<HTMLElement>('input:not(:disabled)') ?? controls()[0] ?? dialogRef.current)?.focus();
 
@@ -56,7 +57,7 @@ export function useOrderDialog(onClose: () => void, loading = false, returnFocus
     const alreadyHandled = event.defaultPrevented;
     event.stopPropagation();
     if (/^F[2-8]$/.test(event.key)) event.preventDefault();
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing && !(event.target instanceof HTMLElement && event.target.closest('button'))) event.preventDefault();
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing && !(event.target instanceof HTMLElement && event.target.closest('button, select, textarea'))) event.preventDefault();
     if (event.key === 'Escape') {
       if (alreadyHandled || event.nativeEvent.isComposing) return;
       event.preventDefault();
@@ -69,7 +70,11 @@ export function useOrderDialog(onClose: () => void, loading = false, returnFocus
     }
   }
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (event.target instanceof Element && event.target.closest('input:not(:disabled), button:not(:disabled)')) return;
+    if (event.target instanceof Element) {
+      if (event.target.closest(enabledControls)) return;
+      const label = event.target.closest('label');
+      if (label instanceof HTMLLabelElement && label.control && !label.control.matches(':disabled')) return;
+    }
     event.preventDefault();
     if (ownsFocus()) focusEntry();
   }

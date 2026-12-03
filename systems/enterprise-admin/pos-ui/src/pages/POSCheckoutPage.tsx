@@ -67,7 +67,7 @@ export default function POSCheckoutPage() {
   const [showOrderLookup, setShowOrderLookup] = useState(false);
   const [showShiftReport, setShowShiftReport] = useState(false);
   const orderLookupButton = useRef<HTMLButtonElement>(null);
-  const [refundTarget, setRefundTarget] = useState<PosOrderSummary | null>(null);
+  const [refundTarget, setRefundTarget] = useState<{ order: PosOrderSummary; scope: string; recoveryIntentSnapshot?: string } | null>(null);
   const [refundLoading, setRefundLoading] = useState(false);
   const [toast, setToast] = useState<PosToastMessage | null>(null);
   const [adminPinPending, setAdminPinPending] = useState<null | { action: 'checkout' | 'split'; splitPayments?: PaymentEntry[] }>(null);
@@ -115,6 +115,7 @@ export default function POSCheckoutPage() {
     // Observe every transition, including an ABA change batched into one render.
     const recovery = useCheckoutRecoveryStore.subscribe((next, previous) => {
       if (next.scope !== previous.scope || next.pending !== previous.pending) setCameraScope(null);
+      if (next.scope !== previous.scope) { setRefundTarget(null); setShowOrderLookup(false); }
     });
     const cart = useCartStore.subscribe((next, previous) => {
       if (next.draftScope !== previous.draftScope || next.draftRevision !== previous.draftRevision
@@ -533,14 +534,20 @@ export default function POSCheckoutPage() {
           returnFocus={orderLookupButton.current}
           checkoutScope={checkoutScope}
           shiftId={shift.activeShift?.id}
-          onRefund={(order) => { setRefundTarget(order); setShowOrderLookup(false); }}
+          onRefund={(order, recoveryIntentSnapshot) => {
+            setRefundTarget({ order, scope: checkoutScope, recoveryIntentSnapshot });
+            setShowOrderLookup(false);
+          }}
           onClose={() => setShowOrderLookup(false)}
         />
       )}
-      {refundTarget && (
+      {refundTarget && refundTarget.scope === checkoutScope && refundTarget.scope === cameraRecoveryScope && (
         <RefundModal
+          key={JSON.stringify([refundTarget.scope, refundTarget.order.id])}
+          scope={checkoutScope}
           returnFocus={orderLookupButton.current}
-          order={refundTarget}
+          order={refundTarget.order}
+          recoveryIntentSnapshot={refundTarget.recoveryIntentSnapshot}
           onConfirm={handleRefundConfirm}
           onClose={() => setRefundTarget(null)}
           loading={refundLoading}

@@ -19,7 +19,7 @@ async function freePort() {
   return port;
 }
 
-export async function checkoutHttpHarness(scenario: string, output: (name: string) => string) {
+export async function checkoutHttpHarness(scenario: string, output: (name: string) => string, usePrevious = true) {
   const source = process.env.POS_HTTP_RECOVERY_DATABASE_URL;
   if (!source) throw new Error('Set POS_HTTP_RECOVERY_DATABASE_URL to an isolated checkout_http_recovery_* loopback database');
   syntheticDatabaseUrl(source);
@@ -27,8 +27,8 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
   const pos = resolve('.');
   // Optional upgrade mode. The first API and SPA come from an explicitly
   // pinned, clean local checkout; the restarted pair uses this candidate.
-  const previousRoot = process.env.POS_HTTP_RECOVERY_PREVIOUS_ROOT;
-  const previousSha = process.env.POS_HTTP_RECOVERY_PREVIOUS_SHA;
+  const previousRoot = usePrevious ? process.env.POS_HTTP_RECOVERY_PREVIOUS_ROOT : undefined;
+  const previousSha = usePrevious ? process.env.POS_HTTP_RECOVERY_PREVIOUS_SHA : undefined;
   let oldBackend = backend, oldPos = pos;
   if (previousRoot || previousSha) {
     if (!previousRoot || !isAbsolute(previousRoot) || !previousSha || !/^[a-f0-9]{40}$/.test(previousSha))
@@ -107,6 +107,13 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
     await migrate(oldBackend, 'migrations');
     const sourceClient = createRequire(join(oldBackend, 'package.json'))('@prisma/client').PrismaClient;
     const fixture = await seedRecoveryFixture(databaseUrl, scenario, sourceClient);
+    const migratedLegacyStore = !!previousRoot && !existsSync(join(oldBackend, 'prisma/migrations/20261203012000_scoped_access'));
+    const legacySplit = migratedLegacyStore && scenario === 'retry';
+    if (legacySplit) {
+      const db = new sourceClient({ datasources: { db: { url: databaseUrl } } });
+      try { await db.product.update({where:{id:fixture.productId},data:{retailPrice:30}}); }
+      finally { await db.$disconnect(); }
+    }
     const peers = previousRoot && scenario === 'query' ? await seedRecoveryScopePeers(databaseUrl, fixture, sourceClient) : [];
     let api = await start('api-first', [join(oldBackend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`);
     const startPos = (subject: string, label: string) => start(label, [join(subject, 'node_modules/vite/bin/vite.js'), '--config', join(subject, 'e2e/http-recovery.vite.config.mts'), '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], uiOrigin, uiOrigin,
@@ -115,7 +122,7 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
     return {
       fixture, peers, apiOrigin, uiOrigin, databaseName,
       snapshot: () => recoverySnapshot(databaseUrl, fixture, sourceClient),
-      migratedLegacyStore: !!previousRoot && !existsSync(join(oldBackend, 'prisma/migrations/20261203012000_scoped_access')),
+      migratedLegacyStore, legacySplit,
       restartApi: async () => {
         const oldPid = api.pid;
         if (api.exitCode !== null || api.signalCode !== null) throw new Error('API exited before the controlled restart');
@@ -130,7 +137,8 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
           await stop(ui, 'SIGTERM');
           await migrate(backend, 'upgrade-migrations');
         }
-        api = await start('api-restarted', [join(backend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`);
+        api = await start('api-restarted', [join(backend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`,
+          legacySplit ? {...env, PHARMACY_FINANCE_PROFILE:'TEST_ONLY_V1'} : env);
         if (previousRoot) {
           await startPos(pos, 'pos-upgraded');
           events.push({ event: 'upgrade', previousSha, at: new Date().toISOString() });

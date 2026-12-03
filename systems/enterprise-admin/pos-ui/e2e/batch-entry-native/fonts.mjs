@@ -5,14 +5,15 @@ import { assertFontSources, readInstalledFontSources } from './font-sources.mjs'
 const targets = { '#receipt-title': '登記批次進貨', '.batch-list-page .page-title': '批號效期管理' };
 // Set up one debugging session per capture. Each sample still resolves the live
 // node and records new CDP glyphs and independently scanned system font bytes.
-export async function withFontReader(page, selector, sourceReader, observe) {
+export async function withFontReader(page, selector, sourceReader, observe, { clock = () => performance.now(), phases = {} } = {}) {
   assert.ok(Object.hasOwn(targets, selector));
+  const attaching = clock();
   const session = await page.context().newCDPSession(page);
-  let primary = null;
+  phases.attachMs = clock() - attaching;
+  let primary = null, cssEnabled = false;
   try {
-    await session.send('DOM.enable');
-    await session.send('CSS.enable');
-    return await observe(async () => {
+    const sampling = clock();
+    const result = await observe(async () => {
       const target = await page.locator(selector).evaluate(node => {
         const rect = node.getBoundingClientRect(), css = getComputedStyle(node);
         return {
@@ -20,7 +21,15 @@ export async function withFontReader(page, selector, sourceReader, observe) {
           visible: css.display !== 'none' && css.visibility === 'visible' && Number(css.opacity) > 0,
         };
       });
-      const { root } = await session.send('DOM.getDocument');
+      // getDocument implicitly enables DOM. Reuse the first live lookup as
+      // initialization rather than making a separate DOM.enable round trip.
+      const { root } = await session.send('DOM.getDocument', { depth: 0 });
+      if (!cssEnabled) {
+        const enabling = clock();
+        await session.send('CSS.enable');
+        phases.cssEnableMs = clock() - enabling;
+        cssEnabled = true;
+      }
       const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
       assert.ok(nodeId > 0, 'Actual capture text node must exist');
       const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
@@ -28,8 +37,14 @@ export async function withFontReader(page, selector, sourceReader, observe) {
       try { fontSources = sourceReader(fonts, target.text); } catch { /* Keep the CDP diagnostic when source proof fails. */ }
       return { selector, ...target, fonts, fontSources };
     });
+    phases.samplingMs = clock() - sampling;
+    return result;
   } catch (error) { primary = error; throw error; }
-  finally { try { await session.detach(); } catch (error) { if (!primary) throw error; } }
+  finally {
+    const detaching = clock();
+    try { await session.detach(); } catch (error) { if (!primary) throw error; }
+    finally { phases.detachMs = clock() - detaching; }
+  }
 }
 export function assertFontSnapshot(value) {
   assert.ok(Object.hasOwn(targets, value.selector)); assert.equal(value.text, targets[value.selector]);
@@ -52,14 +67,17 @@ export async function observeFonts(read, { timeoutMs = 2000, intervalMs = 50, cl
 }
 export async function observePageFonts(page, selector, sourceReader, timing = {}) {
   const { clock = () => performance.now(), timeoutMs = 2000 } = timing;
-  const started = clock();
+  const started = clock(), phases = {};
   const observation = await withFontReader(page, selector, sourceReader, read =>
-    observeFonts(read, { ...timing, clock, timeoutMs, started }));
+    observeFonts(read, { ...timing, clock, timeoutMs, started }), { clock, phases });
   const elapsedMs = clock() - started;
   if (observation.ok && elapsedMs >= timeoutMs) {
-    return { ok: false, reason: 'late-detach', samples: observation.samples, elapsedMs };
+    return { ok: false, reason: 'late-detach', samples: observation.samples, elapsedMs, phases };
   }
-  return { ...observation, elapsedMs };
+  if (!observation.ok && observation.reason === 'deadline' && phases.attachMs >= timeoutMs) {
+    return { ...observation, reason: 'late-attach', elapsedMs, phases };
+  }
+  return { ...observation, elapsedMs, phases };
 }
 export function assertFontObservation(proof, fonts) {
   assert.equal(proof.ok, true); assert.ok(proof.samples.length >= 2); assert.ok(proof.elapsedMs >= 0 && proof.elapsedMs < 2000);
