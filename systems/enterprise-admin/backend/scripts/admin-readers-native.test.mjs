@@ -238,7 +238,9 @@ function tableDriverIo({ mode = 'normal', collision = null, missingDirectory = f
     const write = new Function('fs', 'path', 'output', `${source.slice(writeStart, source.indexOf('\n', writeStart))};return write;`)(fs, path, output);
     const captureStart = parent.indexOf('async function capture(page, name, viewport) {');
     const captures = [];
-    const capture = new Function('fs', 'path', 'output', 'assert', 'captures', 'createHash', `${parent.slice(captureStart, parent.indexOf('\nasync function counts()', captureStart))};return capture;`)(fs, path, output, assert, captures, createHash);
+    const captureEnd = parent.indexOf('\nasync function counts(', captureStart);
+    assert.ok(captureStart >= 0 && captureEnd > captureStart, 'Production screenshot capture must be identified');
+    const capture = new Function('fs', 'path', 'output', 'assert', 'captures', 'createHash', `${parent.slice(captureStart, captureEnd)};return capture;`)(fs, path, output, assert, captures, createHash);
     const start = source.indexOf('    async function keyboardCapture(page, subject, width, target, name) {');
     const end = source.indexOf('\n    try {\n        await seedReaderFixture', start);
     const accepted = [], keys = [], writes = [];
