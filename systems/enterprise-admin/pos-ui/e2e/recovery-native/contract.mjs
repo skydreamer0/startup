@@ -58,13 +58,20 @@ export function assertReport(report) {
 function assertWireOrder(body, snapshot, includePayments) {
   assert.equal(body.success, true, 'Real order response must report success');
   const { items, payments, ...order } = body.data;
-  const { storeId, financePolicyVersion, ...legacyOrder } = snapshot.orders[0];
-  assert.equal(storeId, snapshot.product.tenantId);
-  assert.equal(financePolicyVersion, null);
-  assert.deepEqual(order, legacyOrder, 'Every returned order scalar must match persisted v1 identity, status and money');
+  // Compare the original v1 wire fields with full independently captured DB rows.
+  const project = (row, fields) => Object.fromEntries(fields.map(field => [field, row[field]]));
+  assert.equal(snapshot.orders[0].storeId, snapshot.product.tenantId);
+  assert.equal(snapshot.orders[0].financePolicyVersion, null);
+  for (const payment of snapshot.payments) assert.equal(payment.storeId, snapshot.product.tenantId);
+  const expectedOrder = project(snapshot.orders[0], [
+    'id', 'tenantId', 'customerId', 'status', 'totalAmount', 'paymentStatus', 'shippingAddress', 'orderNumber',
+    'businessDate', 'orderType', 'paymentMethod', 'shiftId', 'discountAmount', 'discountNote', 'salesStaffId',
+    'createdAt', 'updatedAt',
+  ]);
+  assert.deepEqual(order, expectedOrder, 'Every returned order scalar must match persisted identity, status and money');
   const sort = rows => [...rows].sort((a, b) => a.id.localeCompare(b.id));
   // Prisma Decimal JSON is a string; raw row_to_json decimals are numbers.
-  // This fixed projection mirrors the unchanged OrderItem schema, not wire input.
+  // Build the seven v1 item fields directly from the raw database evidence.
   const expectedItems = snapshot.items.map(row => ({
     id: row.id, orderId: row.order_id, productId: row.product_id, quantity: row.quantity,
     unitPrice: String(row.unit_price), discountRate: Number(row.discount_rate),
@@ -72,13 +79,9 @@ function assertWireOrder(body, snapshot, includePayments) {
   }));
   assert.deepEqual(sort(items), sort(expectedItems), 'Every returned line must match the actual persisted line');
   if (includePayments) {
-    const legacyPayments = snapshot.payments.map(({ storeId, ...payment }) => {
-      assert.equal(storeId, snapshot.product.tenantId);
-      return payment;
-    });
-    assert.deepEqual(sort(payments), sort(legacyPayments), 'Returned payments must match persisted payments');
-  }
-  else assert.equal(payments, undefined, 'Refund uses the unchanged order-with-items response');
+    const expectedPayments = snapshot.payments.map(row => project(row, ['id', 'orderId', 'tenantId', 'method', 'amount']));
+    assert.deepEqual(sort(payments), sort(expectedPayments), 'Returned payments must match persisted payments');
+  } else assert.equal(payments, undefined, 'Refund uses the unchanged order-with-items response');
 }
 function assertSale(snapshot, quantity, own) {
   assert.ok(own); assert.equal(snapshot.product.id, own.productId); assert.equal(snapshot.product.tenantId, own.tenantId);
