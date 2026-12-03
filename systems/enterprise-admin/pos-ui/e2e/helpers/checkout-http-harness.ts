@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { cp, mkdtemp, writeFile } from 'node:fs/promises';
@@ -103,15 +105,17 @@ export async function checkoutHttpHarness(scenario: string, output: (name: strin
       await command(label, [join(subject, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy', '--schema', join(schemaDir, 'schema.prisma')]);
     };
     await migrate(oldBackend, 'migrations');
-    const fixture = await seedRecoveryFixture(databaseUrl, scenario);
-    const peers = previousRoot && scenario === 'query' ? await seedRecoveryScopePeers(databaseUrl, fixture) : [];
+    const sourceClient = createRequire(join(oldBackend, 'package.json'))('@prisma/client').PrismaClient;
+    const fixture = await seedRecoveryFixture(databaseUrl, scenario, sourceClient);
+    const peers = previousRoot && scenario === 'query' ? await seedRecoveryScopePeers(databaseUrl, fixture, sourceClient) : [];
     let api = await start('api-first', [join(oldBackend, 'dist/server.js')], apiOrigin, `Server running on port ${apiPort}`);
     const startPos = (subject: string, label: string) => start(label, [join(subject, 'node_modules/vite/bin/vite.js'), '--config', join(subject, 'e2e/http-recovery.vite.config.mts'), '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], uiOrigin, uiOrigin,
       { ...env, POS_HTTP_RECOVERY_API_ORIGIN: apiOrigin });
     const ui = await startPos(oldPos, 'pos');
     return {
       fixture, peers, apiOrigin, uiOrigin, databaseName,
-      snapshot: () => recoverySnapshot(databaseUrl, fixture),
+      snapshot: () => recoverySnapshot(databaseUrl, fixture, sourceClient),
+      migratedLegacyStore: !!previousRoot && !existsSync(join(oldBackend, 'prisma/migrations/20261203012000_scoped_access')),
       restartApi: async () => {
         const oldPid = api.pid;
         if (api.exitCode !== null || api.signalCode !== null) throw new Error('API exited before the controlled restart');

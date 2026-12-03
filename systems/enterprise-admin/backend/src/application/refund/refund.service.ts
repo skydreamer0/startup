@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { addExactDecimals } from '../../kernel/common/exact-decimal.generated';
 import { allocateAmount, remainingAfterRefund } from '../../kernel/money/amounts';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
@@ -7,7 +6,7 @@ import { allocationPolicy, CURRENCY, POLICY_VERSION, testFinanceEnabled } from '
 import { requireCapability } from '../../platform/access/capabilities';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { executeScopedCommand, readScopedCommand, type CommandScope, type CommandTransaction } from '../../platform/commands/unit-of-work';
-import { refundBody, type RefundRequest } from './refund.schema.generated';
+import { refundBody, refundReceipt, type RefundRequest } from './refund.schema.generated';
 
 const kind = 'SALE_REFUND';
 const capability = ['manage:pos', 'register:refund'] as const;
@@ -28,8 +27,8 @@ function remaining(original: string, refunded: string, requested = '0') {
 async function balances(tx: CommandTransaction, scope: CommandScope, orderId: string) {
   const { tenantId, storeId } = scope;
   // All refunds of an order serialize, including those on different lines/payments.
-  const locked = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM orders
-    WHERE id = ${orderId} AND tenant_id = ${tenantId} AND store_id = ${storeId} FOR UPDATE`);
+  const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM orders
+    WHERE id = ${orderId} AND tenant_id = ${tenantId} AND store_id = ${storeId} FOR UPDATE`;
   if (!locked.length) throw new AppError(404, '找不到訂單');
   const where = { tenantId, storeId };
   const order = await tx.order.findFirstOrThrow({ where: { ...where, id: orderId }, select: {
@@ -106,7 +105,7 @@ export function postRefund(scope: CommandScope, input: RefundRequest, clock: Clo
     } });
     await tx.order.updateMany({ where: { id: orderId, tenantId: scope.tenantId, storeId: scope.storeId },
       data: { paymentStatus: remainingAmount === '0' ? 'refunded' : 'partially_refunded' } });
-    return { refundId: fact.id, orderId, orderItemId, paymentId, amount, quantity, method: payment.method, currency: CURRENCY,
-      remainingAmount, revision: expectedRevision + 1, policyVersion, occurredAt: occurredAt.toISOString(), businessDate };
+    return refundReceipt.parse({ refundId: fact.id, orderId, orderItemId, paymentId, amount, quantity, method: payment.method, currency: CURRENCY,
+      remainingAmount, revision: expectedRevision + 1, policyVersion, occurredAt: occurredAt.toISOString(), businessDate });
   });
 }

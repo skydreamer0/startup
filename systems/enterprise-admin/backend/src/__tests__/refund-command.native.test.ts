@@ -21,11 +21,18 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
   beforeAll(async () => {
     const testDb = syntheticDatabaseUrl(url!);
     expect(testDb.pathname).toBe('/checkout_http_recovery_refund');
-    expect(url).toBe(process.env.DATABASE_URL);
+    const appDb = new URL(process.env.DATABASE_URL!);
+    expect(appDb.username).toBe('refund_runtime');
+    expect([appDb.host, appDb.pathname]).toEqual([testDb.host, testDb.pathname]);
     expect(process.env.PHARMACY_FINANCE_PROFILE).toBe('TEST_ONLY_V1');
     fixture = await seedRecoveryFixture(url!, 'refund');
     const peers = await seedRecoveryScopePeers(url!, fixture);
     db = new PrismaClient({ datasources: { db: { url } } });
+    const runtime = new PrismaClient();
+    try {
+      expect(await runtime.$queryRaw`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user`)
+        .toEqual([{ rolsuper: false, rolbypassrls: false }]);
+    } finally { await runtime.$disconnect(); }
     const role = await db.role.findFirstOrThrow({ where: { name: 'Synthetic cashier', tenantId: fixture.tenantId } });
     const permission = await db.permission.create({ data: { action: 'register', resource: 'refund' } });
     grant = { roleId: role.id, permissionId: permission.id };
@@ -64,6 +71,7 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     await post(endpoint, command, peer).expect(403);
     await post(endpoint, { ...command, payloadVersion: 3 }).expect(400);
     await post(endpoint, { ...command, quantity: 'x' }).expect(400);
+    await post(endpoint, { ...command, quantity: '4' }).expect(409);
     await post(endpoint, { ...command, amount: '60' }).expect(409);
     await post(endpoint, { ...command, paymentId: randomUUID() }).expect(409);
     await post('/orders/' + sale.id + '/refund', { reason: 'legacy' }).expect(409);
@@ -93,6 +101,12 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect((await get(optionsPath).expect(200)).body.data).toMatchObject({ remainingAmount: '40', revision: 1,
       lines: [{ remainingQuantity: '2' }], payments: [{ remainingAmount: '40' }] });
     expect(await stock()).toBe(initialStock);
+    // A profile switch disables new financial writes, while a prior success stays recoverable.
+    delete process.env.PHARMACY_FINANCE_PROFILE;
+    try {
+      expect((await post(endpoint, command).expect(201)).body).toEqual(first.body);
+      await post(endpoint, { ...command, expectedRevision: 1, commandId: randomUUID() }).expect(403);
+    } finally { process.env.PHARMACY_FINANCE_PROFILE = 'TEST_ONLY_V1'; }
 
     const last = { ...command, expectedRevision: 1, amount: '40', quantity: '2' };
     const raced = await Promise.all([post(endpoint, { ...last, commandId: randomUUID() }), post(endpoint, { ...last, commandId: randomUUID() })]);

@@ -340,3 +340,17 @@ source receipt, cost or package conversion stays unknown. The per-lot observatio
 not reconstruct earlier movements. New receipt, stock-entry, return, refund and close
 facts use the shared store keys. The SQL migrations enforce compound references across
 existing Prisma nested-create interfaces and protect immutable posting records.
+
+### Recover a checkout or post a partial refund
+
+The v1 POS adapter owns the original ordered payload hash and legacy receipt projection.
+Both versions claim the unique tenant/kind/command key before posting in the caller's
+transaction. Scoped v2 commands additionally bind the store, actor, versions and
+expected revision. See `src/platform/commands/unit-of-work.ts` for the transaction
+and replay API and `src/application/refund/` for the refund adapter.
+The explicit TEST_ONLY financial profile stores the checkout policy and each line's
+allocated net amount. Refunds reference those frozen amounts and original local
+payment records. Run `scripts/refund-command-native.sh` to exercise Express and an
+isolated PostgreSQL instance with a restricted runtime role, replay, concurrent
+requests and rollback at command completion. The v1 Chrome upgrade runner in
+`../pos-ui/e2e/` also checks the migration's cutover opening separately from sale OUT.
