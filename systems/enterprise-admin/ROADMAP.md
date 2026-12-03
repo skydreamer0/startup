@@ -5,6 +5,10 @@
 
 ## Current Status
 
+### Store-scoped integration
+
+The scope and migration slice preserves v1 identities and receipts, validates primary-store mapping, and checks membership and isolation with a restricted PostgreSQL login. Unknown historical bins and costs remain explicit. The integration order and same-version verification are tracked on [Roadmap #37](https://github.com/skydreamer0/startup/issues/37) and [PR #258](https://github.com/skydreamer0/startup/pull/258). Operational activation and D01–D09 approval remain open.
+
 ### V1 Phase 1 integration
 
 Work started from master `671fedf7`. [#180](https://github.com/skydreamer0/startup/issues/180)
