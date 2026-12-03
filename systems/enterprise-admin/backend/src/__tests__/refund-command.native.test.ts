@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { seedRecoveryFixture, seedRecoveryScopePeers, syntheticDatabaseUrl } from './helpers/checkout-http-fixture';
@@ -38,8 +38,8 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(await db.rolePermission.count({ where: { permissionId: permission.id } })).toBe(0);
     grant = { roleId: role.id, permissionId: permission.id };
     await db.rolePermission.create({ data: grant });
-    for (const action of ['read','manage']) {
-      const p = await db.permission.create({ data: { action, resource: 'shifts' } });
+    for (const [action, resource] of [['read','shifts'], ['manage','shifts'], ['read','reports']]) {
+      const p = await db.permission.create({ data: { action, resource } });
       await db.rolePermission.create({ data: { roleId: role.id, permissionId: p.id } });
     }
     await db.product.update({ where: { id: fixture.productId }, data: { retailPrice: '20' } });
@@ -49,10 +49,13 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
-    if (app) await (await import('../lib/prisma')).basePrisma.$disconnect();
+    if (typeof app !== 'undefined') await (await import('../lib/prisma')).basePrisma.$disconnect();
   });
 
   it('keeps the v1 receipt frozen; rolls back faults and bounds concurrent monetary refunds without stock effects', async () => {
+    // Control only the business clock (not auth expiry, HTTP, Prisma or DB time).
+    const clock = vi.spyOn(await import('../lib/business-day'), 'systemClock');
+    clock.mockReturnValue(new Date('2026-01-31T15:59:59.999Z'));
     const checkout = { commandId: randomUUID(), shiftId: fixture.shiftId, paymentMethod: 'CASH',
       cartItems: [{ productId: fixture.productId, quantity: 3 }] };
     const sale = (await post('/checkout', checkout).expect(201)).body.data;
@@ -95,6 +98,7 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(await db.checkoutCommand.count({ where: { kind: 'SALE_REFUND' } })).toBe(0);
     expect((await db.order.findUniqueOrThrow({ where: { id: sale.id } })).paymentStatus).toBe('paid');
 
+    clock.mockReturnValue(new Date('2026-01-31T16:00:00.000Z'));
     const [first, replay] = await Promise.all([post(endpoint, command).expect(201), post(endpoint, command).expect(201)]);
     const receipt = refundCommandResponse.parse(first.body).data;
     expect(receipt).toMatchObject({ commandId: command.commandId, resultVersion: 2, status: 'SUCCEEDED',
@@ -115,6 +119,24 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(await settle(fixture.shiftId)).toMatchObject({ totalOrders: 1, totalSales: 60, cashAmount: 60 });
     expect(await report(refundShift.id)).toMatchObject({ grossSales: 0, refundCount: 1, refundTotal: 20, netTotal: -20, cashBalance: -20 });
     expect(await settle(refundShift.id)).toMatchObject({ totalOrders: 0, totalSales: -20, cashAmount: -20 });
+    const admin = '/api/v1/admin';
+    const auth = 'Bearer ' + token;
+    const persistAndRead = async (id: string, day: string, expected: object) => {
+      const calculation = await settle(id);
+      const saved = (await request(app).post(admin + '/daily-settlements').set('Authorization', auth)
+        .send({ ...calculation, date: day + 'T00:00:00.000Z' }).expect(201)).body.data;
+      expect(saved).toMatchObject(expected);
+      const fetched = (await request(app).get(admin + '/daily-settlements/' + saved.id)
+        .set('Authorization', auth).expect(200)).body.data;
+      expect(fetched).toMatchObject({ id: saved.id, ...expected });
+    };
+    const cashflow = async (period: string) => (await request(app).get(admin + '/reports/cashflow?period=' + period)
+      .set('Authorization', auth).expect(200)).body.data;
+    await persistAndRead(fixture.shiftId, '2026-01-31', { totalOrders: 1, totalSales: '60', cashAmount: '60' });
+    await persistAndRead(refundShift.id, '2026-02-01', { totalOrders: 0, totalSales: '-20', cashAmount: '-20', cardAmount: '0' });
+    expect(await report(refundShift.id)).toMatchObject({ paymentBreakdown: { CASH: -20 } });
+    expect(await cashflow('2026-01')).toMatchObject({ operatingInflows: 60, operatingOutflows: 0, netCashFlow: 60 });
+    expect(await cashflow('2026-02')).toMatchObject({ operatingInflows: 0, operatingOutflows: 20, netCashFlow: -20 });
     const row = await db.refundFact.findFirstOrThrow();
     expect(row).toMatchObject({ orderId: sale.id, orderItemId: sale.items[0].id, paymentId: sale.payments[0].id,
       shiftId: refundShift.id, actorId: fixture.staffId, storeId: fixture.tenantId, method: 'CASH', policyVersion: 'TEST_ONLY_V1' });
@@ -134,6 +156,8 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect((await get(optionsPath).expect(200)).body.data.remainingAmount).toBe('0');
     expect(await db.refundFact.count()).toBe(2);
     expect(await stock()).toBe(initialStock);
+    expect((await cashflow('2026-01')).netCashFlow + (await cashflow('2026-02')).netCashFlow).toBe(0);
+    expect((await report(fixture.shiftId)).netTotal + (await report(refundShift.id)).netTotal).toBe(0);
     const cardSale = (await post('/checkout', { ...checkout, commandId: randomUUID(), shiftId: refundShift.id,
       paymentMethod: 'CARD', cartItems: [{ productId: fixture.productId, quantity: 2 }] }).expect(201)).body.data;
     const cardOptions = refundOptionsResponse.parse((await get('/orders/' + cardSale.id + '/refund-options').expect(200)).body).data;
@@ -142,6 +166,26 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     // A same-shift card refund reduces net sales/card tender, not cash in the drawer.
     expect(await report(refundShift.id)).toMatchObject({ grossSales: 40, refundCount: 3, refundTotal: 80, netTotal: -40, cashBalance: -60 });
     expect(await settle(refundShift.id)).toMatchObject({ totalOrders: 1, totalSales: -40, cashAmount: -60, cardAmount: 20 });
+
+    expect(await cashflow('2026-02')).toMatchObject({ operatingInflows: 40, operatingOutflows: 80, netCashFlow: -40 });
+    expect(await report(refundShift.id)).toMatchObject({ paymentBreakdown: { CARD: 20, CASH: -60 } });
+    clock.mockReturnValue(new Date('2026-02-01T16:00:00.000Z'));
+    const cardFinal = await post(endpoint, { ...command, commandId: randomUUID(), expectedRevision: 1, orderId: cardSale.id,
+      orderItemId: cardOptions.lines[0].orderItemId, paymentId: cardOptions.payments[0].paymentId }).expect(201);
+    expect(cardFinal.body.data.result).toMatchObject({ businessDate: '2026-02-02', remainingAmount: '0' });
+    expect(await settle(refundShift.id)).toMatchObject({ totalSales: -60, cashAmount: -60, cardAmount: 0 });
+    expect(await report(refundShift.id)).toMatchObject({ paymentBreakdown: { CASH: -60, CARD: 0 }, cashBalance: -60 });
+    expect(await cashflow('2026-02')).toMatchObject({ operatingInflows: 40, operatingOutflows: 100, netCashFlow: -60 });
+    expect((await cashflow('2026-01')).netCashFlow + (await cashflow('2026-02')).netCashFlow).toBe(0);
+    const orphan = await db.order.create({ data: { tenantId: fixture.tenantId, shiftId: refundShift.id, status: 'completed',
+      paymentStatus: 'paid', paymentMethod: 'CASH', totalAmount: 60,
+      customerId: (await db.order.findUniqueOrThrow({ where: { id: sale.id } })).customerId } });
+    for (const res of [await request(app).get(admin + '/shifts/' + refundShift.id + '/report').set('Authorization', auth),
+      await request(app).post(admin + '/daily-settlements/calculate').set('Authorization', auth).send({ shiftId: refundShift.id })]) {
+      expect([res.status, res.body.error.code]).toEqual([409, 'UNRECONCILED_PAYMENT']);
+    }
+    await db.order.delete({ where: { id: orphan.id } });
+    clock.mockRestore();
 
     // The old writer recorded only the order flag. Do not manufacture a tender or drawer.
     await db.order.update({ where: { id: cardSale.id }, data: { status: 'refunded' } });

@@ -88,6 +88,13 @@ async function main() {
       assert.deepEqual(await snapshot(), before, 'Settlement calculation and report must not write any persisted row');
       return { daily, report };
     };
+    const expectUnreconciled = async (id: string, code: string) => {
+      const before = await snapshot();
+      const daily = await http(`${prefix}/daily-settlements/calculate`, 409, token(0), { shiftId: id });
+      const report = await http(`${prefix}/shifts/${id}/report`, 409, token(0));
+      for (const result of [daily, report]) assert.equal((result as unknown as { error: { code: string } }).error.code, code);
+      assert.deepEqual(await snapshot(), before);
+    };
     const sale = async (id: string, payments: { method: string; amount: number }[], primary = payments[0].method) => {
       const body = { commandId: randomUUID(), shiftId: id, cartItems: [{ productId: product.id, quantity: 1 }], paymentMethod: primary, payments };
       const response = await http(`${prefix}/pos/checkout`, 201, token(0), body);
@@ -145,27 +152,21 @@ async function main() {
       ]);
       assertTotals(await readPair(ownShift.id), { CASH: 10, CARD: 20, LINE_PAY: 30, TRANSFER: 15, OTHER: 25 });
     });
-    await check('legacy completed order without payment rows retains primary-method fallback', async () => {
+    await check('legacy completed order without payment rows never fabricates a tender', async () => {
       const ownShift = await shift();
       const legacy = await db.order.create({ data: { tenantId: tenants[0].id, customerId: customer.id, shiftId: ownShift.id,
         status: 'completed', paymentStatus: 'paid', paymentMethod: 'CARD', totalAmount: 100 } });
       assert.equal(await db.orderPayment.count({ where: { orderId: legacy.id } }), 0);
-      assertTotals(await readPair(ownShift.id), { CARD: 100 });
+      await expectUnreconciled(ownShift.id, 'UNRECONCILED_PAYMENT');
     });
-    await check('refund and non-completed cohorts preserve pre-patch output; this is NOT accepted refund policy', async () => {
+    await check('a legacy refund flag is not evidence of an amount, method or payout day', async () => {
       const ownShift = await shift();
       const { response } = await sale(ownShift.id, [{ method: 'CASH', amount: 60 }, { method: 'CARD', amount: 40 }]);
       await http(`${prefix}/pos/orders/${response.data.id as string}/refund`, 200, token(0), { reason: 'Synthetic compatibility check' });
       await db.order.create({ data: { tenantId: tenants[0].id, customerId: customer.id, shiftId: ownShift.id,
         status: 'pending', paymentStatus: 'paid', paymentMethod: 'LINE_PAY', totalAmount: 30,
         payments: { create: [{ tenantId: tenants[0].id, method: 'CARD', amount: 30 }] } } });
-      const pair = await readPair(ownShift.id);
-      assert.deepEqual(pair.daily, { shiftId: ownShift.id, totalOrders: 2, totalSales: 130, cashAmount: 100, cardAmount: 0, linePayAmount: 30, otherAmount: 0 });
-      assert.equal(pair.report.orderCount, 0); assert.equal(pair.report.refundCount, 1);
-      assert.equal(pair.report.grossSales, 0); assert.equal(pair.report.refundTotal, 100);
-      assert.equal(pair.report.netTotal, -100); assert.equal(pair.report.cashBalance, 100);
-      assert.deepEqual(pair.report.paymentBreakdown, {});
-      save('unchanged-refund-limit.json', pair);
+      await expectUnreconciled(ownShift.id, 'UNRECONCILED_LEGACY_REFUND');
     });
     await check('tenant-scoped payment rows exclude a synthetic foreign relation without reader writes', async () => {
       // The current schema permits mismatched child tenant IDs; readers must not leak them.

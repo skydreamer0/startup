@@ -4,7 +4,7 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { aggregateOrderPayments } from '../../lib/order-payment-totals';
 
-import { rejectLegacyRefunds, shiftRefundTotals } from '../../lib/shift-refund-totals';
+import { netTenders, paidShiftOrders, rejectLegacyRefunds, shiftRefundTotals } from '../../lib/shift-refund-totals';
 
 export interface CreateDailySettlementDto {
   shiftId: string;
@@ -81,11 +81,10 @@ export class DailySettlementService {
         where: {
           tenantId,
           shiftId,
-          OR: [{ status: 'refunded' }, { paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }],
+          ...paidShiftOrders,
         },
         select: {
           totalAmount: true,
-          paymentMethod: true,
           status: true,
           payments: { where: { tenantId }, select: { method: true, amount: true } },
         },
@@ -96,10 +95,9 @@ export class DailySettlementService {
       const group = (method: string) => ['CASH', 'CARD', 'LINE_PAY'].includes(method) ? method : 'OTHER';
       const { totalSales: paid, paymentBreakdown } = aggregateOrderPayments(orders, group);
       const refunds = await shiftRefundTotals(tx, tenantId, shift, group);
-      const net = (method: string) => new Prisma.Decimal(paymentBreakdown[method] ?? 0)
-        .minus(refunds.byMethod.get(method) ?? 0).toNumber();
+      const net = netTenders(paymentBreakdown, refunds.byMethod);
       const totalSales = new Prisma.Decimal(paid).minus(refunds.total).toNumber();
-      const [cashAmount, cardAmount, linePayAmount, otherAmount] = ['CASH', 'CARD', 'LINE_PAY', 'OTHER'].map(net);
+      const [cashAmount, cardAmount, linePayAmount, otherAmount] = ['CASH', 'CARD', 'LINE_PAY', 'OTHER'].map(method => net[method] ?? 0);
 
       return {
         shiftId,
