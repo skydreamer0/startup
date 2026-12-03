@@ -10,7 +10,7 @@ import { PAYMENT_LABELS, PaymentMethod } from '../constants';
 interface Props {
   checkoutScope: string;
   shiftId?: string;
-  onRefund: (order: PosOrderSummary, recoveryCommandId?: string) => void;
+  onRefund: (order: PosOrderSummary, recoveryIntentSnapshot?: string) => void;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
 }

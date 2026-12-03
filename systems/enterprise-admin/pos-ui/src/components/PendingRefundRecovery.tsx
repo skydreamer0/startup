@@ -5,7 +5,7 @@ import { readScopedRefunds } from './partialRefundIntent';
 
 export default function PendingRefundRecovery({ scope, onOpen }: {
   scope: string;
-  onOpen: (order: PosOrderSummary, commandId: string) => void;
+  onOpen: (order: PosOrderSummary, recoveryIntentSnapshot: string) => void;
 }) {
   const active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,17 +29,18 @@ export default function PendingRefundRecovery({ scope, onOpen }: {
     try {
       // The order-detail permission/tenant boundary is server-owned. Never
       // infer access from a local record or cache the returned order.
+      const snapshot = JSON.stringify(entry.intent);
       const token = localStorage.getItem('pos_accessToken');
       const response = await posApi.getOrderById(entry.orderId, controller.signal);
       if (controller.signal.aborted || useCheckoutRecoveryStore.getState().scope !== scope ||
           token !== localStorage.getItem('pos_accessToken')) return;
       const fresh = readScopedRefunds(scope).intents.find(item => item.orderId === entry.orderId);
-      if (!fresh || JSON.stringify(fresh.intent) !== JSON.stringify(entry.intent)) {
+      if (!fresh || JSON.stringify(fresh.intent) !== snapshot) {
         setMessage('原退款命令已變更。請重新核對待處理退款。');
         return;
       }
       if (response.data.success !== true || response.data.data?.id !== entry.orderId) throw new Error();
-      onOpen(response.data.data, entry.intent.body.commandId);
+      onOpen(response.data.data, snapshot);
     } catch {
       if (!controller.signal.aborted && useCheckoutRecoveryStore.getState().scope === scope)
         setMessage('無法讀取原訂單。原退款命令已保留，請確認權限後再核對。');

@@ -5,7 +5,7 @@ import type { PosOrderSummary } from '../api/pos';
 import { refundOptionsResponse, refundCommandResponse } from '../../../packages/contracts/src/v2/refund';
 import { freezePost, readPendingPost, finishPost, recordPostFailure, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
 
-import { refundKey, refundPath as path, refundPaths as paths } from './partialRefundIntent';
+import { readRefundSnapshot, refundKey, refundPath as path, refundPaths as paths } from './partialRefundIntent';
 
 type RefundOptions = ReturnType<typeof refundOptionsResponse.parse>['data'];
 
@@ -14,7 +14,14 @@ function isAccessDenied(error: unknown): boolean {
   return status === 401 || status === 403;
 }
 
-export default function PartialRefundForm({ order, scope, recoveryCommandId, onPendingChange }: { order: PosOrderSummary; scope: string; recoveryCommandId?: string; onPendingChange?: (pending: boolean) => void }) {
+export default function PartialRefundForm({ order, scope, intentSnapshot, recoveryOnly, onSnapshotChange, onPendingChange }: {
+  order: PosOrderSummary;
+  scope: string;
+  intentSnapshot: string | null | undefined;
+  recoveryOnly: boolean;
+  onSnapshotChange: (snapshot: string | null) => void;
+  onPendingChange?: (pending: boolean) => void;
+}) {
   const key = refundKey(scope, order.id);
   const client = useQueryClient();
   const queryKey = ['refund-options', scope, order.id] as const;
@@ -61,6 +68,12 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
   } catch {
     unreadable = true;
   }
+  // Both checks run before any POST or mutation of sessionStorage. An
+  // authorized recovery pins the entire parsed envelope, not just its ID.
+  function matchesSelectedIntent(intent: PendingPost | null): boolean {
+    if (intent && intent.body.orderId !== order.id) return false;
+    return (intent ? JSON.stringify(intent) : null) === intentSnapshot;
+  }
   async function submit() {
     if (posting.current) return;
     posting.current = true;
@@ -71,11 +84,11 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
     let replay = false;
     try {
       intent = readPendingPost(key, paths);
-      if (intent?.conflict) return;
-      if (recoveryCommandId && (intent?.body.commandId !== recoveryCommandId || intent.body.orderId !== order.id)) {
+      if (!matchesSelectedIntent(intent)) {
         intent = null;
         throw new Error('原退款命令已變更，無法從核對視窗另開退款。');
       }
+      if (intent?.conflict) return;
       replay = !!intent;
       if (!intent) {
         const current = client.getQueryState<RefundOptions | null>(queryKey);
@@ -98,6 +111,7 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
           reason: reason.trim(),
           policyVersion: verified.policyVersion,
         });
+        onSnapshotChange(JSON.stringify(intent));
       }
       const receipt = refundCommandResponse.parse((await api.post(path, intent.body)).data).data;
       if (
@@ -112,6 +126,7 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
       )
         throw new Error('退款收據不一致');
       finishPost(key, intent);
+      if (!recoveryOnly) onSnapshotChange(null);
       setAmount('');
       setQty('');
       setLine('');
@@ -130,7 +145,15 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
           void client.cancelQueries({ queryKey, exact: true });
           client.setQueryData(queryKey, null);
         }
+        const original = JSON.stringify(intent);
+        const before = readRefundSnapshot(scope, order.id);
         setMessage(recordPostFailure(key, intent, replay, error));
+        // Only learn a transition performed on the same frozen envelope by
+        // recordPostFailure, never a removal or edit made before this handler.
+        if (!recoveryOnly && before === original) {
+          const after = readRefundSnapshot(scope, order.id);
+          if (after === null || after === JSON.stringify({ ...intent, conflict: true })) onSnapshotChange(after);
+        }
         void options.refetch();
       } else {
         setMessage(error instanceof Error ? error.message : '無法保存退款命令。');
@@ -142,9 +165,9 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
     }
   }
   if (unreadable) return <p role="alert">無法讀取已保存的退款命令，請保留本分頁供核對。</p>;
-  const mismatched = !!recoveryCommandId && (saved?.body.commandId !== recoveryCommandId || saved.body.orderId !== order.id);
+  const mismatched = !matchesSelectedIntent(saved);
   if (mismatched && !receiptMessage && !message) return <p role="alert">原退款命令已變更，無法從核對視窗另開退款。</p>;
-  const locked = busy || Boolean(saved) || !!recoveryCommandId;
+  const locked = busy || intentSnapshot !== null;
   return (
     <section aria-label="部分退款">
       {(options.isError || denied) && (
@@ -194,7 +217,7 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
           </label>
         </fieldset>
       )}
-      {saved && (
+      {saved && !mismatched && (
         <p>
           {saved.conflict ? '命令衝突（CONFLICT），請保留供核對。' : '退款結果未知（UNKNOWN），可重送原命令核對。'} {String(saved.body.amount)} 元。命令 {saved.body.commandId}
         </p>
@@ -202,10 +225,10 @@ export default function PartialRefundForm({ order, scope, recoveryCommandId, onP
       {(message || (receiptMessage && !denied)) && <p role="status">{message || receiptMessage}</p>}
       <button
         type="button"
-        disabled={busy || mismatched || (recoveryCommandId && (denied || options.isFetching || options.isError)) || saved?.conflict || (!saved && (options.isError || options.isFetching || !canPrepare(available)))}
+        disabled={busy || mismatched || (recoveryOnly && (denied || options.isFetching || options.isError)) || saved?.conflict || (!saved && (options.isError || options.isFetching || !canPrepare(available)))}
         onClick={() => void submit()}
       >
-        {saved ? '重送原退款命令' : recoveryCommandId ? '核對已結束' : '登記部分退款'}
+        {mismatched && !receiptMessage ? '無法重送' : saved ? '重送原退款命令' : recoveryOnly ? '核對已結束' : '登記部分退款'}
       </button>
     </section>
   );

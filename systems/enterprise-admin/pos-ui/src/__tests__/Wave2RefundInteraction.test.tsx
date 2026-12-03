@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import RefundModal from '../components/RefundModal';
+import { readPendingPost } from '../../../packages/contracts/src/v2/browser-command';
 import type { PosOrderSummary } from '../api/pos';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -291,7 +292,7 @@ it('cannot create another refund when the command selected by the recovery entry
   get.mockResolvedValue(options);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const confirm = vi.fn();
-  render(<QueryClientProvider client={client}><RefundModal order={order} scope={scope} recoveryCommandId={commandId}
+  render(<QueryClientProvider client={client}><RefundModal order={order} scope={scope} recoveryIntentSnapshot={JSON.stringify(readPendingPost(key, ['/pos/refund-commands']))}
     onClose={vi.fn()} onConfirm={confirm} loading={false}/></QueryClientProvider>);
   const retry = screen.getByRole('button', { name: '重送原退款命令' });
   await waitFor(() => expect(retry).toBeEnabled());
@@ -300,5 +301,92 @@ it('cannot create another refund when the command selected by the recovery entry
   expect(await screen.findByText(/原退款命令已變更/)).toBeVisible();
   expect(screen.queryByRole('button', { name: '登記部分退款' })).not.toBeInTheDocument();
   expect(post).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it('never posts an altered amount under the same saved order and command identity', async () => {
+  const commandId = crypto.randomUUID();
+  const original = { path: '/pos/refund-commands', body: { commandId, payloadVersion: 2, orderId, amount: '20', paymentId } };
+  sessionStorage.setItem(key, JSON.stringify(original));
+  get.mockResolvedValue(options);
+  post.mockRejectedValue(new Error('no backend: should never reach this mock'));
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const confirm = vi.fn();
+  render(<QueryClientProvider client={client}><RefundModal order={order} scope={scope} recoveryIntentSnapshot={JSON.stringify(readPendingPost(key, ['/pos/refund-commands']))}
+    onClose={vi.fn()} onConfirm={confirm} loading={false}/></QueryClientProvider>);
+  const retry = screen.getByRole('button', { name: '重送原退款命令' });
+  await waitFor(() => expect(retry).toBeEnabled());
+  const drift = JSON.stringify({ ...original, body: { ...original.body, amount: '40', paymentId: productId } });
+  sessionStorage.setItem(key, drift);
+  await act(async () => fireEvent.click(retry));
+  expect(post).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.getByText(/原退款命令已變更/)).toBeVisible();
+  expect(sessionStorage.getItem(key)).toBe(drift);
+});
+
+it('does not post a saved body for another order under the regular refund entry', async () => {
+  const commandId = crypto.randomUUID();
+  const saved = (id: string) => JSON.stringify({ path: '/pos/refund-commands', body: {
+    commandId, payloadVersion: 2, orderId: id, amount: '20',
+  } });
+  sessionStorage.setItem(key, saved(orderId));
+  get.mockResolvedValue(options);
+  post.mockRejectedValue(new Error('no backend: should never reach this mock'));
+  mount();
+  const retry = await screen.findByRole('button', { name: '重送原退款命令' });
+  const drift = saved(paymentId);
+  sessionStorage.setItem(key, drift);
+  await act(async () => fireEvent.click(retry));
+  expect(post).not.toHaveBeenCalled();
+  expect(screen.getByText(/原退款命令已變更/)).toBeVisible();
+  expect(sessionStorage.getItem(key)).toBe(drift);
+});
+
+it.each(['modified', 'missing'] as const)(
+  'does not switch a regular-order replay to a %s saved refund',
+  async (change) => {
+    const commandId = crypto.randomUUID();
+    const original = { path: '/pos/refund-commands', body: { commandId, payloadVersion: 2, orderId, amount: '20', paymentId } };
+    sessionStorage.setItem(key, JSON.stringify(original));
+    get.mockResolvedValue(options);
+    post.mockRejectedValue(new Error('no backend: should never reach this mock'));
+    const { confirm } = mount();
+    // This is the ordinary today-orders entry: no selected-recovery prop.
+    const retry = await screen.findByRole('button', { name: '重送原退款命令' });
+    await waitFor(() => expect(screen.getByText(/20 元。命令/)).toBeVisible());
+    const drift = change === 'modified'
+      ? JSON.stringify({ ...original, body: { ...original.body, amount: '40', paymentId: productId } })
+      : null;
+    if (drift === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, drift);
+    await act(async () => fireEvent.click(retry));
+    expect(post).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByText(/原退款命令已變更/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '登記部分退款' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '返回整單退款' })).toBeDisabled();
+    expect(sessionStorage.getItem(key)).toBe(drift);
+  },
+);
+
+it('keeps the same modal bound after its legitimate first partial refund has an unknown result', async () => {
+  get.mockResolvedValue(options);
+  post.mockRejectedValue(new Error('synthetic lost response'));
+  const { confirm } = mount();
+  openPartial();
+  await preparePartial();
+  fireEvent.click(freshSubmit());
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('UNKNOWN'));
+  const original = post.mock.calls[0];
+  const retry = screen.getByRole('button', { name: '重送原退款命令' });
+  await act(async () => fireEvent.click(retry));
+  expect(post.mock.calls).toEqual([original, original]);
+
+  sessionStorage.removeItem(key);
+  await act(async () => fireEvent.click(retry));
+  expect(post.mock.calls).toEqual([original, original]);
+  expect(screen.getByText(/原退款命令已變更/)).toBeVisible();
+  expect(screen.getByRole('button', { name: '返回整單退款' })).toBeDisabled();
   expect(confirm).not.toHaveBeenCalled();
 });

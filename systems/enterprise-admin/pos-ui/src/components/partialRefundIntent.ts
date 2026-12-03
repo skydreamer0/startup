@@ -4,14 +4,18 @@ export const refundPath = '/pos/refund-commands';
 export const refundPaths = [refundPath];
 export const refundKey = (scope: string, orderId: string) => JSON.stringify(['partial-refund-v2', scope, orderId]);
 
-export function needsRefundRecovery(scope: string | null | undefined, orderId: string) {
-  if (!scope) return false;
+// null is a verified empty slot; undefined is unreadable and must remain held.
+export function readRefundSnapshot(scope: string, orderId: string): string | null | undefined {
   try {
-    return readPendingPost(refundKey(scope, orderId), refundPaths) !== null;
+    const intent = readPendingPost(refundKey(scope, orderId), refundPaths);
+    return intent ? JSON.stringify(intent) : null;
   } catch {
-    // Unreadable storage must not unlock the independent whole-order refund.
-    return true;
+    return undefined;
   }
+}
+
+export function needsRefundRecovery(scope: string | null | undefined, orderId: string) {
+  return !!scope && readRefundSnapshot(scope, orderId) !== null;
 }
 
 const orderIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;

@@ -194,7 +194,8 @@ it('finds the exact pending refund after Taipei midnight and a new shift without
   await flush();
   expect(posApi.getOrderById).toHaveBeenCalledWith(previousOrderId, expect.any(AbortSignal));
   expect(view.onRefund).toHaveBeenCalledOnce();
-  expect(view.onRefund).toHaveBeenCalledWith(orderDetail.data.data, previousCommandId);
+  expect(view.onRefund).toHaveBeenCalledWith(orderDetail.data.data, expect.any(String));
+  expect(JSON.parse(view.onRefund.mock.calls[0][1])).toEqual(JSON.parse(saved.raw));
   expect(sessionStorage.getItem(saved.key)).toBe(saved.raw);
 });
 
