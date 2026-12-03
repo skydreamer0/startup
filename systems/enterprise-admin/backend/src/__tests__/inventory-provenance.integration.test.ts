@@ -370,11 +370,21 @@ describe.skipIf(!databaseUrl && !embeddedPath)(`Inventory provenance exact SQL: 
   });
 
   it.skipIf(!databaseUrl)('native only: reports actual receipt, two-lot checkout and money-only refund service writes', async () => {
-    const { basePrisma, prisma } = await import('../lib/prisma');
-    const { tenantContext } = await import('../lib/tenant.context');
-    const { InventoryPostingService } = await import('../lib/inventory-posting');
-    const { CheckoutService } = await import('../modules/pos/checkout.service');
+    const { ownPackageDatabase } = await import('./helpers/owned-package-database');
+    const parent = native!;
+    const owned = await ownPackageDatabase(databaseUrl!, path.resolve(__dirname, '../..'), 'provenance');
+    process.env.DATABASE_URL = owned.url;
+    let appClient: PrismaClient | undefined;
     try {
+      native = new PrismaClient({ datasourceUrl: owned.url });
+      const { basePrisma, prisma } = await import('../lib/prisma');
+      appClient = basePrisma;
+      const { tenantContext } = await import('../lib/tenant.context');
+      const { InventoryPostingService } = await import('../lib/inventory-posting');
+      const { CheckoutService } = await import('../modules/pos/checkout.service');
+      // The parent retains its independently verified empty-table cleanup. Only
+      // this case creates committed immutable facts in a newly migrated database.
+      await native.tenant.create({ data: { id: tenant, slug: tenant, name: 'Synthetic provenance postings' } });
       const p = await product();
       const staff = await basePrisma.user.create({ data: { tenantId: tenant, email: `${tenant}@synthetic.test`, fullName: 'Synthetic', passwordHash: 'not-a-login-hash' } });
       const shift = await basePrisma.shift.create({ data: { tenantId: tenant, staffId: staff.id } });
@@ -403,6 +413,15 @@ describe.skipIf(!databaseUrl && !embeddedPath)(`Inventory provenance exact SQL: 
         expect(after.filter(r => r.section === 'allocation').map(r => r.details.quantity).sort()).toEqual(['1', '3']);
         expect(after.filter(r => r.section === 'movement' && r.details.type === 'IN')).toHaveLength(2);
       });
-    } finally { await basePrisma.$disconnect(); }
+    } finally {
+      try {
+        await appClient?.$disconnect();
+        await native?.$disconnect();
+      } finally {
+        native = parent;
+        process.env.DATABASE_URL = databaseUrl!;
+        await owned.cleanup();
+      }
+    }
   });
 });
