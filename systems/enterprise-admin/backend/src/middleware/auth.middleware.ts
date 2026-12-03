@@ -1,86 +1,41 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken } from '../lib/jwt';
-import { prisma } from '../lib/prisma';
+import { basePrisma } from '../lib/prisma';
+import { tenantContext } from '../lib/tenant.context';
+import { currentAccess } from '../platform/access/capabilities';
+import { withScopedTransaction } from '../platform/access/scoped-db';
+import { AppError } from '../lib/errors';
 
-/**
- * JWT Authentication Middleware
- * Extracts Bearer token, verifies it, and injects user + permissions into req.user
- */
 export async function authMiddleware(req: Request, res: Response, next: NextFunction) {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader?.startsWith('Bearer ')) {
-            return res.status(401).json({
-                success: false,
-                error: { code: 'UNAUTHORIZED', message: 'Missing or invalid authorization header' },
-            });
-        }
-
-        const token = authHeader.split(' ')[1];
-        const payload = verifyAccessToken(token);
-
-        if (payload.permissions) {
-            // 新 JWT：僅做輕量用戶狀態驗證，無 join
-            const user = await prisma.user.findUnique({
-                where: { id: payload.userId, deletedAt: null },
-                select: { id: true, email: true, status: true },
-            });
-
-            if (!user || user.status !== 'active') {
-                return res.status(401).json({
-                    success: false,
-                    error: { code: 'UNAUTHORIZED', message: 'User not found or inactive' },
-                });
-            }
-
-            req.user = {
-                userId: payload.userId,
-                email: payload.email,
-                permissions: payload.permissions,
-            };
-        } else {
-            // 舊 JWT 向後相容：完整查詢含 join
-            const user = await prisma.user.findUnique({
-                where: { id: payload.userId, deletedAt: null },
-                include: {
-                    userRoles: {
-                        include: {
-                            role: {
-                                include: {
-                                    rolePermissions: {
-                                        include: { permission: true },
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            });
-
-            if (!user || user.status !== 'active') {
-                return res.status(401).json({
-                    success: false,
-                    error: { code: 'UNAUTHORIZED', message: 'User not found or inactive' },
-                });
-            }
-
-            // Flatten permissions: "action:resource" format
-            const permissions = user.userRoles.flatMap((ur) =>
-                ur.role.rolePermissions.map((rp) => `${rp.permission.action}:${rp.permission.resource}`),
-            );
-
-            req.user = {
-                userId: user.id,
-                email: user.email,
-                permissions: [...new Set(permissions)],
-            };
-        }
-
-        next();
-    } catch {
-        return res.status(401).json({
-            success: false,
-            error: { code: 'TOKEN_INVALID', message: 'Invalid or expired token' },
-        });
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) {
+    return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
+  }
+  try {
+    const payload = verifyAccessToken(header.slice(7));
+    const actor = await basePrisma.user.findFirst({
+      where: { id: payload.userId, status: 'active', deletedAt: null },
+      select: { id: true, tenantId: true },
+    });
+    if (!actor || (payload.tenantId && payload.tenantId !== actor.tenantId)) {
+      throw new AppError(401, 'User not found or inactive');
     }
+    const tenantSelector = req.get('x-tenant-id');
+    const storeSelector = req.get('x-store-id');
+    // V1 enables the single primary store. A second store requires its own activation.
+    if ((tenantSelector && tenantSelector !== actor.tenantId) || (storeSelector && storeSelector !== actor.tenantId)) {
+      throw new AppError(403, 'Store access denied');
+    }
+    const scope = { tenantId: actor.tenantId, storeId: actor.tenantId, actorId: actor.id };
+    const access = await withScopedTransaction(scope, tx => currentAccess(tx, scope));
+    // A deliberately attenuated legacy token stays attenuated. The live grant always sets the ceiling.
+    const permissions = payload.permissions ? access.permissions.filter(p => payload.permissions!.includes(p)) : access.permissions;
+    req.user = { userId: actor.id, email: access.email, permissions };
+    return tenantContext.run({ ...scope, plan: access.plan }, next);
+  } catch (error) {
+    const status = error instanceof AppError ? error.statusCode : 401;
+    return res.status(status).json({ success: false, error: {
+      code: status === 403 ? 'FORBIDDEN' : 'TOKEN_INVALID', message: 'Authentication or store access denied',
+    } });
+  }
 }

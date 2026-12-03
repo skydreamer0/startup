@@ -3,6 +3,8 @@ import { AsyncLocalStorage } from 'async_hooks';
 export interface TenantContextData {
     tenantId: string;
     plan: string;
+    storeId?: string;
+    actorId?: string;
 }
 
 // Global context to hold tenant information for the current async execution context

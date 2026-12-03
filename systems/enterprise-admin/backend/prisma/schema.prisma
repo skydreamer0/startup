@@ -865,7 +865,7 @@ model ReceiptCostLayer {
   id String @id @default(uuid())
   tenantId String @map("tenant_id")
   storeId String @map("store_id")
-  stockLocationId String @map("stock_location_id")
+  stockLocationId String? @map("stock_location_id")
   productId String @map("product_id")
   batchId String @map("batch_id")
   movementId String @map("movement_id")
