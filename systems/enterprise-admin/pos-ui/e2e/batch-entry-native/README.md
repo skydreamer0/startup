@@ -64,3 +64,14 @@ setup within the same two-second window, which includes session disposal. Every 
 queries the face and hashes the file before and after the query. Session disposal
 must succeed before a PNG can be accepted. The controls exercise two live
 lookups and two source scans within a single session.
+
+At `ecbda8a` (run 47129163882, artifact 15738070595), the first loading
+capture spent 2364 ms without a single collected glyph sample. The checksum-
+verified font was installed; the artifact does not show a missing/fallback font
+or distinguish the individual pre-sample CDP steps. The first shallow live
+`DOM.getDocument` now initializes DOM for the one-time CSS setup, avoiding a
+separate `DOM.enable` call and a full document walk per observation. Evidence
+also separates attachment, CSS enable, sampling (including CSS enable), and
+detachment wall time. The same two seconds still include CDP attach and
+successful detach, two fresh live glyph/source snapshots are required, and a
+late capture is still rejected. No retry or font substitution was added.
