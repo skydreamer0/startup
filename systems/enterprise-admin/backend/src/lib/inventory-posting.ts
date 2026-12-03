@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type BatchStockStatus } from '@prisma/client';
+import { Prisma, type BatchStockStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from './errors';
 import { markLedgerWriter } from '../platform/access/ledger-cutover';
@@ -36,7 +36,8 @@ export class InventoryPostingService {
       throw new AppError(400, '進貨數量必須為有效正整數');
     }
     if (!z.string().datetime().safeParse(data.expiryDate).success) throw new AppError(400, '請提供完整且有效的批次效期');
-    if (!Number.isFinite(data.costPrice) || data.costPrice <= 0) throw new AppError(400, '進貨成本必須大於零');
+    if (!Number.isFinite(data.costPrice) || data.costPrice <= 0 || data.costPrice >= 100_000_000
+        || new Prisma.Decimal(data.costPrice).decimalPlaces() > 4) throw new AppError(400, '進貨成本須大於零、小於一億且最多四位小數');
     const scope = await applyPostingScope(tx);
     await markLedgerWriter(tx);
     if (!await tx.product.findFirst({ where: { id: data.productId, tenantId: scope.tenantId } })) throw new AppError(404, 'Product not found');
@@ -179,7 +180,19 @@ export class InventoryPostingService {
     const key: StockKey = { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, batchId: source.batchId,
       stockLocationId: null, disposition: from };
     const balance = await tx.stockBalance.findFirst({ where: key });
-    if (balance?.quantity) await this.transferDisposition(tx, source, from, to, balance.quantity);
+    if (!balance?.quantity) return;
+    // The caller has already updated the lot in this transaction. The cutover
+    // locks product_batches against concurrent writers before publishing generation 2.
+    const [cutover] = await tx.$queryRaw<{ active: boolean }[]>`
+      SELECT EXISTS (SELECT FROM inventory_writer_cutover WHERE generation = 2) AS active`;
+    if (cutover.active) {
+      await this.transferDisposition(tx, source, from, to, balance.quantity);
+    } else {
+      // V1 records the authorized status change in product_batch_changes. Keep
+      // its observed balance sellable/held accordingly without posting an event.
+      await changeBalance(tx, key, -balance.quantity);
+      await changeBalance(tx, { ...key, disposition: to }, balance.quantity);
+    }
   }
 
   static lockProduct = lockProduct;

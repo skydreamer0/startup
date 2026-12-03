@@ -16,7 +16,8 @@ const snapshot = (batch: Pick<ProductBatch, 'status' | 'expiryDate' | 'costPrice
   status: batch.status, expiryDate: batch.expiryDate.toISOString(), costPrice: batch.costPrice.toString(),
 });
 
-/** Only field corrections: never posts stock or rewrites order/movement snapshots. */
+/** Field corrections keep physical quantity and historical cost unchanged. After
+ * ledger cutover, a legacy lot status change records the paired disposition entries. */
 export class BatchAuditService {
   static async change(id: string, change: Change, actor: Actor | undefined) {
     const tenantId = requireTenantId();

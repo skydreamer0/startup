@@ -6,6 +6,7 @@ import { InventoryPostingService } from '../../lib/inventory-posting';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { executeScopedCommand, type CommandTransaction, type CommandScope } from '../../platform/commands/unit-of-work';
+import { checkReceiptSource } from './receipt-source';
 import * as schemas from './operations.schema';
 
 export const releasePolicyEnabled = () => process.env.NODE_ENV === 'test'
@@ -64,6 +65,7 @@ export function approveReceipt(input: z.infer<typeof schemas.receiptApproval>) {
     if (current.revision !== input.lineRevision || input.delivered > current.orderedQuantity - current.deliveredQuantity) {
       throw new AppError(409, '採購行版本或待收數量已變更');
     }
+    await checkReceiptSource(tx, scope, scope.actorId, current.productId, input);
     const { commandId: _command, ...data } = input;
     void _command;
     const row = await tx.receiptApproval.create({ data: { ...keys(scope), ...data, stockLocationId: line.stockLocationId,
@@ -81,6 +83,7 @@ export function postDelivery(input: z.infer<typeof schemas.delivery>) {
     await InventoryPostingService.lockProduct(tx, scope.tenantId, line.productId);
     await requireLocation(ctx, line.stockLocationId);
     await requirePackage(ctx, line.productId, approval.packageRevisionId);
+    await checkReceiptSource(tx, scope, approval.approvedBy, line.productId, approval);
     const changed = await tx.purchaseLine.updateMany({ where: { ...keys(scope), id: line.id, stockLocationId: approval.stockLocationId,
       revision: approval.lineRevision, deliveredQuantity: { lte: line.orderedQuantity - approval.delivered } },
     data: { deliveredQuantity: { increment: approval.delivered }, revision: { increment: 1 } } });

@@ -423,3 +423,10 @@ cost layers, separate refund and physical return, and replay through Express and
 PostgreSQL. Use its opt-in synthetic fixture. The receipt, contention, numbering
 and command regression suites create and drop their own synthetic databases so
 posted history remains immutable during cleanup.
+
+
+A v1 batch status edit before writer cutover keeps its audited status history and
+updates the unknown-bin projection without appending a movement. A projection
+that differs from its opening and posted entries blocks cutover until reconciled.
+After generation 2, the same edit records paired disposition entries in the
+caller's transaction. Identified bins keep their own inspection dispositions.

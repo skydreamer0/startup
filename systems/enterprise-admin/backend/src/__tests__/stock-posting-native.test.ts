@@ -51,6 +51,44 @@ describe.skipIf(!enabled)('scoped stock posting via real HTTP and PostgreSQL', (
     await db.customer.create({ data: { tenantId, phone: 'WALK_IN', name: 'Synthetic shopper' } });
     shiftId = (await db.shift.create({ data: { tenantId, staffId: user.id } })).id;
   });
+  it('preserves physical units and stock history on an audited legacy lot release after cutover', async () => {
+    const [gate] = await db.$queryRaw<{ active: boolean }[]>`
+      SELECT EXISTS (SELECT FROM inventory_writer_cutover WHERE generation = 2) AS active`;
+    expect(gate.active).toBe(true);
+    const product = await db.product.create({ data: { tenantId, sku: randomUUID(), name: 'Synthetic legacy receipt', retailPrice: 20, costPrice: 10 } });
+    const receipt = await post(prefix + '/product-batches', { productId: product.id, batchNumber: 'LEGACY',
+      expiryDate: '2099-01-01T00:00:00.000Z', quantity: 4, costPrice: 10 });
+    expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+    const batchId = receipt.body.data.id;
+    const historyBefore = await db.receiptCostLayer.findMany({ where: { tenantId, batchId } });
+    const reason = 'Inspected legacy lot';
+    const { InventoryPostingService } = await import('../lib/inventory-posting');
+    // Interrupt after writing real balance deltas and their immutable source,
+    // before commit. A fresh query must see the original receipt unaltered.
+    await expect(db.$transaction(async tx => {
+      await InventoryPostingService.lockProduct(tx, tenantId, product.id);
+      await InventoryPostingService.changeLegacyLotDisposition(tx, {
+        tenantId, storeId: tenantId, productId: product.id, batchId, stockLocationId: null,
+        actorId: null, sourceType: 'LOT_STATUS_CHANGE', sourceId: batchId,
+        sourceRevision: 'QUARANTINE>RELEASED', reason, commandId: null,
+      }, 'QUARANTINE', 'RELEASED');
+      expect(await tx.inventoryTransaction.count({ where: { tenantId, batchId, type: 'DISPOSITION_TRANSFER' } })).toBe(1);
+      throw new Error('Synthetic abort after disposition transfer');
+    })).rejects.toThrow('Synthetic abort after disposition transfer');
+    expect(await db.stockBalance.findMany({ where: { tenantId, batchId } }))
+      .toEqual([expect.objectContaining({ disposition: 'QUARANTINE', quantity: 4 })]);
+    expect(await db.inventoryTransaction.count({ where: { tenantId, batchId, type: 'DISPOSITION_TRANSFER' } })).toBe(0);
+    expect(await db.stockEntry.count({ where: { tenantId, batchId } })).toBe(1);
+    const released = await post(prefix + '/product-batches/' + batchId + '/status', { status: 'RELEASED', reason });
+    expect(released.status, JSON.stringify(released.body)).toBe(200);
+    const movement = await db.inventoryTransaction.findFirstOrThrow({ where: { tenantId, batchId, type: 'DISPOSITION_TRANSFER' } });
+    expect(movement).toMatchObject({ quantity: 4, reason, writerGeneration: 2 });
+    const entries = await db.stockEntry.findMany({ where: { tenantId, movementId: movement.id } });
+    expect(entries.map(row => [row.disposition, row.delta]).sort()).toEqual([['QUARANTINE', -4], ['RELEASED', 4]]);
+    expect((await db.product.findUniqueOrThrow({ where: { id: product.id } })).stockQuantity).toBe(4);
+    expect(await db.receiptCostLayer.findMany({ where: { tenantId, batchId } })).toEqual(historyBefore);
+    expect((await get(operations + '/ledger-replay/' + product.id)).body.data.matches).toBe(true);
+  });
   it('replays split receipts, reconciles sale and refund, quarantines and releases only the inspected unit', async () => {
     const line = await command('/purchase-lines', { productId, stockLocationId: bin, orderedQuantity: 10 });
     const draft = { purchaseLineId: line.id, lineRevision: 1, batchNumber: 'SYNTH-LOT', expiryDate: '2099-01-01T00:00:00.000Z',
