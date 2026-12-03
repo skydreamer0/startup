@@ -124,7 +124,7 @@ export class CheckoutService {
       });
 
       // 8. Log the already-debited stock in the same transaction as the order.
-      await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`);
+      await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
 
       return order;
     });

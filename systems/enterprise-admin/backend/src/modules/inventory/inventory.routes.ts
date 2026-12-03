@@ -1,3 +1,4 @@
+import operations from './operations.routes';
 import { StockReconciliationController } from './stock-reconciliation.controller';
 import { Router } from 'express';
 import multer from 'multer';
@@ -24,6 +25,7 @@ const router = Router();
 
 // Protect all inventory routes
 router.use(authMiddleware);
+router.use('/operations', operations);
 
 // --- Suppliers ---
 router.get('/suppliers', requirePermission('read:suppliers'), InventoryController.getSuppliers);

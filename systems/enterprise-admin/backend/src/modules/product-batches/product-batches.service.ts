@@ -84,7 +84,7 @@ export class ProductBatchService {
           if (!user) throw new AppError(403, '操作者不屬於此租戶或已停用');
         }
         // receiveBatch obtains the product lock and rechecks today's expiry.
-        const batch = await InventoryPostingService.receiveBatch(tx, data);
+        const batch = await InventoryPostingService.receiveBatch(tx, data, actor?.userId, reason);
         if (released) await tx.productBatchChange.create({ data: {
           tenantId, batchId: batch.id, productId: batch.productId, actorId: actor!.userId,
           operation: 'INITIAL_RELEASE', before: { exists: false },
