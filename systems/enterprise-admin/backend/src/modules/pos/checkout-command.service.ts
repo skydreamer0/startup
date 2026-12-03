@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { runCommandTransaction } from '../../platform/commands/command-executor';
+import { runCommandTransaction, isConfirmedTransactionAbort } from '../../platform/commands/command-executor';
+import { claimAndPost } from '../../platform/commands/result-repository';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { tenantPersistence } from '../../lib/tenant-persistence';
@@ -33,20 +34,6 @@ type JsonResult<T> = T extends Date | Prisma.Decimal ? string
 
 type CheckoutTransaction = Omit<typeof prisma, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
 
-function isConfirmedTransactionAbort(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientUnknownRequestError && error.clientVersion === '6.19.3') {
-    // This engine version does not map ORM PostgreSQL deadlocks to P2034.
-    // Accept only its complete server diagnostic with SQLSTATE 40P01, never
-    // a free-text "deadlock" mention or a generic unknown request failure.
-    return /(?:^|\n)ConnectorError\(ConnectorError \{ user_facing_error: None, kind: QueryError\(PostgresError \{ code: "40P01", message: "(?:[^"\\]|\\.)*", severity: "ERROR", detail: [^\n]*, column: [^\n]*, hint: [^\n]* \}\), transient: false \}\)$/.test(error.message);
-  }
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  // Prisma's write-conflict/deadlock error, or PostgreSQL SQLSTATE from raw SQL.
-  // Connection loss, timeouts and generic transaction errors have unknown outcomes.
-  return error.code === 'P2034' || (error.code === 'P2010'
-    && (error.meta?.code === '40001' || error.meta?.code === '40P01'));
-}
-
 export class CheckoutCommandService {
   // post must use only the supplied tx: no provider transfers, printing or notifications.
   static async execute<T extends { id: string }>(input: CheckoutDto, post: (tx: CheckoutTransaction, dto: CheckoutDto) => Promise<T>): Promise<JsonResult<T>> {
@@ -57,28 +44,11 @@ export class CheckoutCommandService {
     const payloadHash = checkoutPayloadHash(dto);
     const key = tenant.where({ kind: CHECKOUT_COMMAND_KIND, commandId: dto.commandId });
 
-    const attempt = () => prisma.$transaction(async (tx) => {
-      // INSERT ON CONFLICT DO NOTHING waits for an in-flight owner of this key.
-      // A subsequent Read Committed read sees its committed result; no unique
-      // violation is caught inside an already-aborted PostgreSQL transaction.
-      const claim = await tx.checkoutCommand.createMany({
-        data: tenant.data({ kind: CHECKOUT_COMMAND_KIND, commandId: dto.commandId, payloadHash }),
-        skipDuplicates: true,
+    const attempt = () => prisma.$transaction(async tx => {
+      const result = await claimAndPost(tx, { ...key, payloadHash }, async () => {
+        const order = await post(tx, dto);
+        return { result: JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject, orderId: order.id };
       });
-      if (claim.count === 0) {
-        const existing = await tx.checkoutCommand.findFirstOrThrow({ where: key });
-        if (existing.payloadHash !== payloadHash) throw new AppError(409, 'commandId already belongs to a different checkout payload', 'COMMAND_PAYLOAD_CONFLICT');
-        if (existing.status !== 'SUCCEEDED' || !existing.result) throw new AppError(503, 'Checkout result is unknown; query or resend the same command', 'COMMAND_UNKNOWN');
-        return existing.result as JsonResult<T>;
-      }
-
-      const order = await post(tx, dto);
-      // The first response and every replay use the same JSON wire snapshot.
-      const result = JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject;
-      const completed = await tx.checkoutCommand.updateMany({ where: { ...key, status: 'PENDING' }, data: {
-        status: 'SUCCEEDED', orderId: order.id, result, completedAt: new Date(),
-      } });
-      if (completed.count !== 1) throw new AppError(500, 'Checkout command completion failed');
       return result as JsonResult<T>;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 

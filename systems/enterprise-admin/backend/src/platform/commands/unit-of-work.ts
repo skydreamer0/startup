@@ -1,0 +1,63 @@
+import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { AppError } from '../../lib/errors';
+import { parseCommandId, parseRevision } from '../../kernel/common/command-metadata.generated';
+import { withScopedTransaction } from '../access/scoped-db';
+import { requireCapability } from '../access/capabilities';
+import type { requireRequestScope } from '../access/request-context';
+import { runCommandTransaction, isConfirmedTransactionAbort } from './command-executor';
+import { claimAndPost } from './result-repository';
+
+export type CommandTransaction = Prisma.TransactionClient;
+export type CommandScope = ReturnType<typeof requireRequestScope>;
+
+interface CommandOptions {
+  scope: CommandScope;
+  kind: string;
+  capability: string;
+  commandId: string;
+  expectedRevision: number;
+  payloadVersion: 2;
+  resultVersion: 2;
+  payload: Prisma.InputJsonObject;
+}
+
+function canonicalJson(value: Prisma.InputJsonValue | null): string {
+  if (Array.isArray(value)) return '[' + value.map(v => canonicalJson(v)).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    return '{' + Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([k, v]) => JSON.stringify(k) + ':' + canonicalJson(v)).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
+  options: CommandOptions,
+  post: (tx: CommandTransaction) => Promise<R>,
+) {
+  const { scope, kind, commandId, capability, expectedRevision, payloadVersion, resultVersion, payload } = options;
+  parseCommandId(commandId);
+  parseRevision(expectedRevision);
+  if (payloadVersion !== 2 || resultVersion !== 2) throw new AppError(400, 'Unsupported command version');
+  const { tenantId, storeId, actorId } = scope;
+  const identity = { tenantId, storeId, actorId, kind, commandId, payloadVersion, resultVersion, expectedRevision };
+  const payloadHash = createHash('sha256').update(canonicalJson({ ...identity, payload })).digest('hex');
+  return runCommandTransaction(() => withScopedTransaction(scope, async tx => {
+    await requireCapability(tx, scope, capability);
+    const result = await claimAndPost(tx, { ...identity, payloadHash }, async () => ({ result: await post(tx) }));
+    return { commandId, status: 'SUCCEEDED' as const, payloadHash, resultVersion, result: result as R };
+  }), isConfirmedTransactionAbort);
+}
+
+export async function readScopedCommand(scope: CommandScope, kind: string, commandId: string, capability: string) {
+  parseCommandId(commandId);
+  return withScopedTransaction(scope, async tx => {
+    await requireCapability(tx, scope, capability);
+    const { tenantId, storeId, actorId } = scope;
+    const row = await tx.checkoutCommand.findFirst({ where: { tenantId, storeId, actorId, kind, commandId } });
+    if (row?.status !== 'SUCCEEDED' || row.payloadVersion !== 2 || row.resultVersion !== 2 || !row.result) {
+      return { commandId, status: 'UNKNOWN' as const };
+    }
+    return { commandId, status: 'SUCCEEDED' as const, payloadHash: row.payloadHash, resultVersion: 2 as const, result: row.result };
+  });
+}
