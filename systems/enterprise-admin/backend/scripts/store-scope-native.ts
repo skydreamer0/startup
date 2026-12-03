@@ -58,9 +58,13 @@ async function main() {
     INSERT INTO roles(id,tenant_id,name,updated_at) VALUES ('${ra}','${a}','CASHIER',now()),('${rb}','${b}','CASHIER',now());
     INSERT INTO user_roles VALUES ('${ua}','${ra}'),('${ub}','${rb}');
     INSERT INTO role_permissions VALUES ('${ra}','${permission}'),('${rb}','${permission}');`);
-  const [emptyBatch, referencedBatch, originalReceipt] = Array.from({ length: 3 }, () => randomUUID());
-  sql(`INSERT INTO product_batches(id,tenant_id,product_id,batch_number,expiry_date,quantity,cost_price)
-    VALUES ('${emptyBatch}','${a}','${pa}','empty','2099-12-31',0,2),
+  const [emptyBatch, referencedBatch, originalReceipt, observedProduct, observedBatch, auditOnlyBatch] = Array.from({ length: 6 }, () => randomUUID());
+  sql(`INSERT INTO products(id,tenant_id,name,sku,cost_price,retail_price,stock_quantity,updated_at)
+    VALUES ('${observedProduct}','${a}','Observed only','OBS-ONLY',1,2,2,now());
+    INSERT INTO product_batches(id,tenant_id,product_id,batch_number,expiry_date,quantity,cost_price)
+    VALUES ('${observedBatch}','${a}','${observedProduct}','observed-only','2099-12-31',2,2),
+           ('${auditOnlyBatch}','${a}','${pa}','audit-only','2099-12-31',0,2),
+           ('${emptyBatch}','${a}','${pa}','empty','2099-12-31',0,2),
            ('${referencedBatch}','${a}','${pa}','depleted','2099-12-31',0,2);
     INSERT INTO inventory_transactions(id,tenant_id,product_id,batch_id,type,quantity,cost_price_at_receipt)
     VALUES ('${originalReceipt}','${a}','${pa}','${lot}','IN',7,2),
@@ -132,6 +136,18 @@ async function main() {
   const {signAccessToken} = await import('../src/lib/jwt');
   const batchToken = (permissions:string[]) => signAccessToken({userId:clerk.id,tenantId:a,email:clerk.email,permissions});
   const batchApi = '/api/v1/admin/product-batches/';
+  // A pre-cutover lot with an observed remainder but no historical receipt.
+  const observedFacts = () => owner!.inventoryTransaction.findMany({where:{batchId:observedBatch}});
+  const beforeObserved = await observedFacts();
+  assert.deepEqual(beforeObserved.map(row=>[row.type,row.sourceType,row.quantity]),[['OPENING','LEGACY_OPENING',2]]);
+  const observed = await request(app).get(batchApi+observedBatch).auth(batchToken(['read:products']),{type:'bearer'}).expect(200);
+  assert.deepEqual(observed.body.data.receiptMovements,[]);
+  assert.deepEqual(observed.body.data.saleAllocations,[]);
+  assert.equal(observed.body.data._count.saleAllocations,0);
+  assert.deepEqual(await observedFacts(),beforeObserved);
+  const auditSnapshot = {status:'QUARANTINE',expiryDate:'2099-12-31T00:00:00.000Z',costPrice:'2'};
+  const audit = await owner.productBatchChange.create({data:{tenantId:a,productId:pa,batchId:auditOnlyBatch,actorId:clerk.id,
+    operation:'COST',before:{...auditSnapshot,costPrice:'1'},after:auditSnapshot,reason:'Synthetic prior cost correction'}});
   const stockSource = await owner.inventoryTransaction.create({data:{tenantId:a,productId:pa,batchId:lot,
     type:'OUT',quantity:1,sourceType:'TEST_ONLY',sourceId:randomUUID()}});
   const allocation = await owner.saleBatchAllocation.create({data:{
@@ -151,6 +167,7 @@ async function main() {
   assert.deepEqual(await facts(),beforeTrace);
   await request(app).delete(batchApi+emptyBatch).auth(batchToken(['read:products']),{type:'bearer'}).expect(403);
   const remove = (id:string) => request(app).delete(batchApi+id).auth(batchToken(batchGrants),{type:'bearer'});
+  await remove(auditOnlyBatch).expect(400);
   await remove(referencedBatch).expect(400);
   await remove(lot).expect(400);
   await remove(emptyBatch).expect(200);
@@ -161,6 +178,9 @@ async function main() {
     has_table_privilege(current_user,'product_batches','TRUNCATE') AS "truncateBatches"`;
   assert.deepEqual(rights,{deleteFacts:false,truncateBatches:false});
   assert.equal(await owner.productBatch.count({where:{id:emptyBatch}}),0);
+  assert.equal(await owner.productBatch.count({where:{id:auditOnlyBatch,quantity:0}}),1);
+  assert.deepEqual(await owner.productBatchChange.findUniqueOrThrow({where:{id:audit.id}}),audit);
+  console.log('PASS migration-only observation returns no invented receipt; zero-stock audit-only lot and original audit preserved after restricted HTTP delete refusal');
   assert.equal(await owner.productBatch.count({where:{id:referencedBatch,quantity:0}}),1);
   assert.equal(await owner.inventoryTransaction.count({where:{id:stockSource.id}}),1);
   assert.deepEqual(await facts(),beforeTrace);
