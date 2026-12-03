@@ -32,7 +32,15 @@ async function fixture() {
   const product=await db.product.create({data:{tenantId:tenant.id,sku:'WAVE2-TEST',name:'合成商品',stockUnitLabel:'片',retailPrice:20,costPrice:9}});
   const location=await db.stockLocation.create({data:{tenantId:tenant.id,storeId:tenant.id,name:'驗收庫位',code:'QA'}});
   await db.shift.create({data:{tenantId:tenant.id,staffId:actor.id}});
-  return {actor,password,product,location};
+  const revision=await db.$transaction(async tx=>{
+    const pack=await tx.productPackage.create({data:{tenantId:tenant.id,productId:product.id}});
+    const row=await tx.productPackageRevision.create({data:{tenantId:tenant.id,packageId:pack.id,
+      revision:1,label:'雙片盒',contents:'二片',unitsPerPackage:2,identifierCount:1,source:'TEST_ONLY',reason:'TEST_ONLY',
+      validFrom:new Date('2020-01-01'),actorId:actor.id}});
+    await tx.productPackageIdentifier.create({data:{tenantId:tenant.id,revisionId:row.id,namespace:'MANUFACTURER',value:'00002'}});
+    return row.id;
+  });
+  return {actor,password,product,location,revision};
 }
 async function serve(surface) {
   const express=require('express');
@@ -119,7 +127,12 @@ async function run() {
   async function receive(n,released,hold,cost,revision) {
     await choose('核准到貨分配');await admin.getByLabel('訂購行',{exact:true}).selectOption(line);
     for(const [label,value] of Object.entries({'來源單號與版本':revision,'批號':'WAVE2-LOT','有效期限':'2099-01-01','本次實收單位成本':cost,'本次到貨':n,'合格放行':released,'驗收隔離':hold}))await admin.getByLabel(label,{exact:true}).fill(String(value));
+    await admin.getByLabel('按已核對包裝收貨').check();
+    await admin.getByLabel('包裝版本',{exact:true}).selectOption(f.revision);
+    await admin.getByLabel('實到包數').fill('1');
     const approval=await post('核准到貨分配','receipt-approvals');
+    assert.deepEqual(await db.receiptApproval.findUniqueOrThrow({where:{id:approval},select:{packageRevisionId:true,packageCount:true,unitsPerPackage:true,stockUnitAtReceipt:true}}),
+      {packageRevisionId:f.revision,packageCount:1,unitsPerPackage:2,stockUnitAtReceipt:'片'});
     await choose('收貨過帳');await admin.getByLabel('已核准到貨').selectOption(approval);await post('收貨過帳','deliveries');
   }
   await require('./receiving-draft-stock-browser.cjs')({admin,adminOrigin,expect,post,f,line});

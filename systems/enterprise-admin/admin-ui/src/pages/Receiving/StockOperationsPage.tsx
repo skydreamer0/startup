@@ -10,6 +10,7 @@ import {
   type PendingPost,
 } from '../../../../packages/contracts/src/v2/browser-command';
 import type { ReceiptFields } from '../../domain/receiptDraft';
+import ReceiptPackageFields from './ReceiptPackageFields';
 import { inventoryApi } from '../../api/inventory';
 import api from '../../api/client';
 import './StockOperations.css';
@@ -51,6 +52,7 @@ function commandBody(action: Action, data: FormData, ws: StockWorkspace, product
         expiryDate: new Date(value('expiryDate') + 'T00:00:00Z').toISOString(),
         sourceRevision: value('sourceRevision'),
         unitCost: value('unitCost'),
+        ...(value('packageRevisionId') ? {packageRevisionId: value('packageRevisionId'), packageCount: numberField(data, 'packageCount')} : {}),
         delivered: numberField(data, 'delivered'),
         released: numberField(data, 'released'),
         quarantined: numberField(data, 'quarantined'),
@@ -253,6 +255,7 @@ export function OperationForm({
                 <label>
                   本次實收單位成本 <input name="unitCost" inputMode="decimal" required defaultValue={fields?.unitCost} readOnly={!!fields?.unitCost} />
                 </label>
+                <ReceiptPackageFields productId={productId} actorId={ws.scope.actorId} />
                 <Qty name="delivered" label="本次到貨" source={fields?.quantity} />
                 <Qty name="released" label="合格放行" min={0} />
                 <Qty name="quarantined" label="驗收隔離" min={0} source={fields?.quarantineQuantity} />
