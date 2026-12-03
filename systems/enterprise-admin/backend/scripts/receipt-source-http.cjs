@@ -108,6 +108,30 @@ async function run(){
     assert.equal(r.status,409);assert.equal(r.body.error.code,'RECONCILIATION_SCOPE_UNKNOWN');
   }
   assert.deepEqual(await counts(),withTwoStores);
+  // An explicitly counted pack is a separate source datum from delivered base units.
+  const revisionId = randomUUID();
+  await db.$transaction(async tx => {
+    const pack = await tx.productPackage.create({data:{tenantId:tenant.id,productId:product.id}});
+    await tx.productPackageRevision.create({data:{id:revisionId,tenantId:tenant.id,packageId:pack.id,revision:1,
+      label:'盒',contents:'二片',unitsPerPackage:2,identifierCount:1,source:'TEST_ONLY',reason:'TEST_ONLY',
+      validFrom:new Date('2020-01-01'),actorId:actor.id}});
+    await tx.productPackageIdentifier.create({data:{tenantId:tenant.id,revisionId,namespace:'MANUFACTURER',value:'000020'}});
+  });
+  const packArgs = {...args, purchaseLineId:(await po()).id, sourceRevision:'SUPPLIER-PACK-01', packageRevisionId:revisionId};
+  const priorPack = await counts();
+  await op('receipt-approvals',packArgs,409);
+  await op('receipt-approvals',{...packArgs,packageCount:2},409);
+  assert.deepEqual(await counts(),priorPack);
+  const approved = await op('receipt-approvals',{...packArgs,packageCount:1});
+  const delivery = {commandId:randomUUID(),approvalId:approved.id};
+  const firstPack = await op('deliveries',delivery);
+  await db.productPackageRevision.update({where:{id:revisionId},data:{retiredAt:new Date(),retiredById:actor.id,retirementReason:'TEST_ONLY'}});
+  assert.equal((await op('deliveries',delivery)).id,firstPack.id);
+  assert.deepEqual(await db.receiptApproval.findUniqueOrThrow({where:{id:approved.id},select:{
+    packageRevisionId:true,packageCount:true,unitsPerPackage:true,stockUnitAtReceipt:true,delivered:true
+  }}),{packageRevisionId:revisionId,packageCount:1,unitsPerPackage:2,stockUnitAtReceipt:'片',delivered:2});
+  await op('receipt-approvals',{...packArgs,purchaseLineId:(await po()).id,packageCount:1},409);
+  console.log('PASS explicit receipt pack count, base-unit validation, immutable conversion and replay after retirement');
   console.log('role:',restricted?'limited runtime (RLS proved)':'fixture owner (NOT RLS evidence)');
   console.log('PASS immutable revision, private scope, same-command replay, one posting per source line, mixed stock and cost boundary');
 

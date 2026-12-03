@@ -6,6 +6,7 @@ import { InventoryPostingService } from '../../lib/inventory-posting';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { executeScopedCommand, type CommandTransaction, type CommandScope } from '../../platform/commands/unit-of-work';
+import { resolvePackagePostingSnapshot } from '../catalog/public';
 import { checkReceiptSource } from './receipt-source';
 import * as schemas from './operations.schema';
 
@@ -28,13 +29,13 @@ async function requireLocation({ tx, scope }: Context, stockLocationId: string) 
   if (!location) throw new AppError(404, '找不到此門店的有效庫位');
 }
 
-async function requirePackage({ tx, scope }: Context, productId: string, id: string | null | undefined) {
-  if (!id) return;
-  const at = new Date();
-  const revision = await tx.productPackageRevision.findFirst({ where: { id, tenantId: scope.tenantId,
-    package: { productId, tenantId: scope.tenantId }, retiredAt: null, validFrom: { lte: at },
-    OR: [{ validUntil: null }, { validUntil: { gt: at } }], unitsPerPackage: { gt: 0 } } });
-  if (!revision) throw new AppError(409, '包裝版本已失效或換算不明');
+async function receiptPackage({ tx, scope }: Context, productId: string, delivered: number,
+  revisionId?: string | null, count?: number | null) {
+  if (!revisionId && count == null) return;
+  if (!revisionId || count == null) throw new AppError(409, '請確認收貨包裝版本及包數', 'RECEIPT_PACKAGE_UNKNOWN');
+  const snapshot = await resolvePackagePostingSnapshot(tx, scope, { productId, packageRevisionId: revisionId, packageCount: count });
+  if (snapshot.quantity !== delivered) throw new AppError(409, '包數換算與實到基本單位數不符', 'RECEIPT_PACKAGE_MISMATCH');
+  return { packageCount: count, unitsPerPackage: snapshot.unitsPerPackage, stockUnitAtReceipt: snapshot.stockUnitAtSale };
 }
 
 export function createPurchaseLine(input: z.infer<typeof schemas.purchaseLine>) {
@@ -59,7 +60,7 @@ export function approveReceipt(input: z.infer<typeof schemas.receiptApproval>) {
     if (!line) throw new AppError(404, '找不到採購行');
     await InventoryPostingService.lockProduct(tx, scope.tenantId, line.productId);
     await requireLocation(ctx, line.stockLocationId);
-    await requirePackage(ctx, line.productId, input.packageRevisionId);
+    const pack = await receiptPackage(ctx, line.productId, input.delivered, input.packageRevisionId, input.packageCount);
     if (input.released && new Date(input.expiryDate) < saleExpiryCutoff()) throw new AppError(409, '批號效期不允許放行');
     const current = await tx.purchaseLine.findFirstOrThrow({ where: { ...keys(scope), id: line.id } });
     if (current.revision !== input.lineRevision || input.delivered > current.orderedQuantity - current.deliveredQuantity) {
@@ -68,7 +69,7 @@ export function approveReceipt(input: z.infer<typeof schemas.receiptApproval>) {
     await checkReceiptSource(tx, scope, scope.actorId, current.productId, input);
     const { commandId: _command, ...data } = input;
     void _command;
-    const row = await tx.receiptApproval.create({ data: { ...keys(scope), ...data, stockLocationId: line.stockLocationId,
+    const row = await tx.receiptApproval.create({ data: { ...keys(scope), ...data, ...pack, stockLocationId: line.stockLocationId,
       expiryDate: new Date(input.expiryDate), approvedBy: scope.actorId } });
     return { id: row.id, purchaseLineId: line.id, lineRevision: current.revision };
   }, input.lineRevision);
@@ -82,7 +83,10 @@ export function postDelivery(input: z.infer<typeof schemas.delivery>) {
     const line = await tx.purchaseLine.findFirstOrThrow({ where: { id: approval.purchaseLineId, ...keys(scope) } });
     await InventoryPostingService.lockProduct(tx, scope.tenantId, line.productId);
     await requireLocation(ctx, line.stockLocationId);
-    await requirePackage(ctx, line.productId, approval.packageRevisionId);
+    const pack = await receiptPackage(ctx, line.productId, approval.delivered, approval.packageRevisionId, approval.packageCount);
+    if (pack && (pack.unitsPerPackage !== approval.unitsPerPackage || pack.stockUnitAtReceipt !== approval.stockUnitAtReceipt)) {
+      throw new AppError(409, '已核准的包裝換算資料已變更', 'RECEIPT_PACKAGE_MISMATCH');
+    }
     await checkReceiptSource(tx, scope, approval.approvedBy, line.productId, approval);
     const changed = await tx.purchaseLine.updateMany({ where: { ...keys(scope), id: line.id, stockLocationId: approval.stockLocationId,
       revision: approval.lineRevision, deliveredQuantity: { lte: line.orderedQuantity - approval.delivered } },
