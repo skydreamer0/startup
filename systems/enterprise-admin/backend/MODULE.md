@@ -406,7 +406,8 @@ Within that transaction, the local checkout/receiving owner may call
 with an explicit revision and a positive, whole number of **packages** (not
 already-converted stock units). Persist the returned revision, package count,
 units-per-pack, stock-unit label and quantity in that same transaction. This
-adapter uses the existing exact-decimal kernel and PostgreSQL row locks. It
+adapter uses the existing exact-decimal kernel and PostgreSQL row locks.
+Validity is checked against one database instant **after** both source locks are acquired. It
 does not change inventory, make a v1 receipt versioned, or backfill unknown
 historic units. It is not yet called by the existing checkout/receiving
 writers: wiring belongs to the local integrator, without changing the v1 payload.

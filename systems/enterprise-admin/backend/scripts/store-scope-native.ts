@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } fro
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
-import { legacyFixture, checkMigratedSale } from './wave2-a-migration-fixture';
+import { legacyFixture, checkMigratedSale, checkExpiryWhileLocked } from './wave2-a-migration-fixture';
 import { PrismaClient } from '@prisma/client';
 
 const backend = path.resolve(__dirname, '..');
@@ -90,6 +90,8 @@ async function main() {
     return {snapshot,savedLine};
   });
   assert.deepEqual(snapshot,{packageRevisionId:legacy.rev, packageCount:2, unitsPerPackage:3, stockUnitAtSale:'錠', quantity:6});
+  await checkExpiryWhileLocked(owner, a, pa, ua, rev =>
+    withScopedTransaction(scopes[0],tx=>resolvePackagePostingSnapshot(tx,scopes[0],{...selected,packageRevisionId:rev})));
   // A mismatched supplied scope cannot change the database transaction identity.
   await assert.rejects(withScopedTransaction(scopes[1],tx => resolvePackagePostingSnapshot(tx,scopes[0],selected)),{statusCode:409});
   await assert.rejects(withScopedTransaction(scopes[1],tx => resolvePackagePostingSnapshot(tx,scopes[1],selected)),{statusCode:409});
