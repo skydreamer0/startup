@@ -6,8 +6,8 @@ import { PrismaClient } from '@prisma/client';
 
 // Call only after the SKU runner has verified its container, pristine parent,
 // exact source and run receipt. Immutable sale and package history share FKs.
-export async function ownPackageDatabase(parentUrl: string, backend: string, suite: 'package' | 'recovery' | 'provenance' = 'package') {
-  assert.ok(['package', 'recovery', 'provenance'].includes(suite));
+export async function ownPackageDatabase(parentUrl: string, backend: string, suite: 'package' | 'recovery' | 'stock' | 'provenance' = 'package') {
+  assert.ok(['package', 'recovery', 'stock', 'provenance'].includes(suite));
   const skuParent = 'postgresql://test@127.0.0.1:55435/checkout_http_recovery_pos_lookup_ci';
   if (suite === 'provenance') {
     assert.equal(process.env.INVENTORY_PROVENANCE_DATABASE_URL, parentUrl);

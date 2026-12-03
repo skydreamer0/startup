@@ -39,6 +39,8 @@ app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
 app.post('/api/v1/admin/pos/checkout', checkoutErrorContract);
 app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
+app.post('/api/v1/admin/pos/package-checkouts', checkoutErrorContract);
+app.get('/api/v1/admin/pos/package-checkouts/:commandId', checkoutErrorContract);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
