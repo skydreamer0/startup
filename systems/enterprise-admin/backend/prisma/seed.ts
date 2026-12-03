@@ -72,6 +72,12 @@ async function main() {
     console.log(`  ✅ Default tenant "${tenant.name}" seeded`);
     const tenantId = tenant.id;
 
+    // Register separately approved capabilities without changing any existing role.
+    await prisma.permission.createMany({ data: [
+        { action: 'register', resource: 'refund', description: 'Register a refund against an original payment' },
+        { action: 'release', resource: 'product_batches', description: 'Release an inspected product batch' },
+    ], skipDuplicates: true });
+
     // 1. Create permissions
     const createdPermissions = [];
     for (const perm of PERMISSIONS) {
@@ -97,7 +103,7 @@ async function main() {
     });
     console.log(`  ✅ Role "${superAdminRole.name}" seeded`);
 
-    // 3. Assign all permissions to SUPER_ADMIN
+    // 3. Assign baseline permissions to SUPER_ADMIN
     for (const perm of createdPermissions) {
         await prisma.rolePermission.upsert({
             where: { roleId_permissionId: { roleId: superAdminRole.id, permissionId: perm.id } },
@@ -105,7 +111,7 @@ async function main() {
             create: { roleId: superAdminRole.id, permissionId: perm.id },
         });
     }
-    console.log(`  ✅ All permissions assigned to SUPER_ADMIN`);
+    console.log(`  ✅ Baseline permissions assigned to SUPER_ADMIN`);
 
     // 4. Create CONTENT_EDITOR role (example non-admin role)
     const editorRole = await prisma.role.upsert({

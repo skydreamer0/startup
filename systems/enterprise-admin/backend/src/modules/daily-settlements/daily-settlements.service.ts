@@ -4,6 +4,8 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { aggregateOrderPayments } from '../../lib/order-payment-totals';
 
+import { netTenders, paidShiftOrders, rejectLegacyRefunds, shiftRefundTotals } from '../../lib/shift-refund-totals';
+
 export interface CreateDailySettlementDto {
   shiftId: string;
   date: string;
@@ -69,44 +71,44 @@ export class DailySettlementService {
   static async calculate(shiftId: string) {
     const tenantId = requireTenantId();
 
-    // Verify shift belongs to tenant
-    const shift = await prisma.shift.findFirst({ where: { id: shiftId, tenantId } });
-    if (!shift) throw new AppError(404, 'Shift not found');
+    return prisma.$transaction(async tx => {
+      // Verify shift belongs to tenant
+      const shift = await tx.shift.findFirst({ where: { id: shiftId, tenantId } });
+      if (!shift) throw new AppError(404, 'Shift not found');
 
-    // Aggregate orders for this shift (only paid orders)
-    const orders = await prisma.order.findMany({
-      where: {
-        tenantId,
+      // Keep the original paid cohort; completed sales with posted refunds still had a gross tender.
+      const orders = await tx.order.findMany({
+        where: {
+          tenantId,
+          shiftId,
+          ...paidShiftOrders,
+        },
+        select: {
+          totalAmount: true,
+          status: true,
+          payments: { where: { tenantId }, select: { method: true, amount: true } },
+        },
+      });
+
+      rejectLegacyRefunds(orders);
+      const totalOrders = orders.length;
+      const group = (method: string) => ['CASH', 'CARD', 'LINE_PAY'].includes(method) ? method : 'OTHER';
+      const { totalSales: paid, paymentBreakdown } = aggregateOrderPayments(orders, group);
+      const refunds = await shiftRefundTotals(tx, tenantId, shift, group);
+      const net = netTenders(paymentBreakdown, refunds.byMethod);
+      const totalSales = new Prisma.Decimal(paid).minus(refunds.total).toNumber();
+      const [cashAmount, cardAmount, linePayAmount, otherAmount] = ['CASH', 'CARD', 'LINE_PAY', 'OTHER'].map(method => net[method] ?? 0);
+
+      return {
         shiftId,
-        paymentStatus: 'paid',
-      },
-      select: {
-        totalAmount: true,
-        paymentMethod: true,
-        status: true,
-        payments: { where: { tenantId }, select: { method: true, amount: true } },
-      },
-    });
-
-    const totalOrders = orders.length;
-    const { totalSales, paymentBreakdown } = aggregateOrderPayments(
-      orders,
-      (method) => ['CASH', 'CARD', 'LINE_PAY'].includes(method) ? method : 'OTHER',
-    );
-    const cashAmount = paymentBreakdown.CASH ?? 0;
-    const cardAmount = paymentBreakdown.CARD ?? 0;
-    const linePayAmount = paymentBreakdown.LINE_PAY ?? 0;
-    const otherAmount = paymentBreakdown.OTHER ?? 0;
-
-    return {
-      shiftId,
-      totalOrders,
-      totalSales,
-      cashAmount,
-      cardAmount,
-      linePayAmount,
-      otherAmount,
-    };
+        totalOrders,
+        totalSales,
+        cashAmount,
+        cardAmount,
+        linePayAmount,
+        otherAmount,
+      };
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
   static async create(data: CreateDailySettlementDto) {

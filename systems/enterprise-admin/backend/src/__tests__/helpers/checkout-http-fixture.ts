@@ -24,8 +24,8 @@ export async function createRecoveryDatabase(source: string, name: string) {
   return url.href;
 }
 
-export async function seedRecoveryFixture(connection: string, scenario: string) {
-  const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
+export async function seedRecoveryFixture(connection: string, scenario: string, Client = PrismaClient, initialStock = 5) {
+  const db = new Client({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   try {
     assert.equal(await db.tenant.count(), 0, 'The new database must be empty');
     return await db.$transaction(async (tx) => {
@@ -39,14 +39,14 @@ export async function seedRecoveryFixture(connection: string, scenario: string) 
       } });
       await tx.customer.create({ data: { tenantId: tenant.id, phone: 'WALK_IN' } });
       const product = await tx.product.create({ data: {
-        tenantId: tenant.id, sku: 'SYNTHETIC-HTTP', name: '合成 HTTP 恢復商品', retailPrice: 100, costPrice: 40, stockQuantity: 5,
+        tenantId: tenant.id, sku: 'SYNTHETIC-HTTP', name: '合成 HTTP 恢復商品', retailPrice: 100, costPrice: 40, stockQuantity: initialStock,
       } });
       const batch = await tx.productBatch.create({ data: {
         tenantId: tenant.id, productId: product.id, batchNumber: 'SYNTHETIC-HTTP-LOT',
-        quantity: 5, costPrice: 40, status: 'RELEASED', expiryDate: new Date('2099-01-01'),
+        quantity: initialStock, costPrice: 40, status: 'RELEASED', expiryDate: new Date('2099-01-01'),
       } });
       const shift = await tx.shift.create({ data: { tenantId: tenant.id, staffId: staff.id } });
-      return { tenantId: tenant.id, staffId: staff.id, employeeCode: staff.employeeCode!, productId: product.id, batchId: batch.id, shiftId: shift.id, initialStock: 5, saleQuantity: 2 };
+      return { tenantId: tenant.id, staffId: staff.id, employeeCode: staff.employeeCode!, productId: product.id, batchId: batch.id, shiftId: shift.id, initialStock, saleQuantity: 2 };
     });
   } finally { await db.$disconnect(); }
 }
@@ -54,8 +54,8 @@ export async function seedRecoveryFixture(connection: string, scenario: string) 
 export type RecoveryFixture = Awaited<ReturnType<typeof seedRecoveryFixture>>;
 
 /** Add only isolated synthetic users; no real credentials or business writes. */
-export async function seedRecoveryScopePeers(connection: string, fixture: RecoveryFixture) {
-  const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
+export async function seedRecoveryScopePeers(connection: string, fixture: RecoveryFixture, Client = PrismaClient) {
+  const db = new Client({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   try {
     return await db.$transaction(async tx => {
       const permission = await tx.permission.findFirstOrThrow({ where: { action: 'manage', resource: 'pos' } });
@@ -78,8 +78,8 @@ export async function seedRecoveryScopePeers(connection: string, fixture: Recove
   } finally { await db.$disconnect(); }
 }
 
-export async function recoverySnapshot(connection: string, fixture: RecoveryFixture) {
-  const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
+export async function recoverySnapshot(connection: string, fixture: RecoveryFixture, Client = PrismaClient) {
+  const db = new Client({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   const tenantId = fixture.tenantId;
   try {
     const [database, product, batch, orders, payments, movements, allocations, commands] = await db.$transaction([

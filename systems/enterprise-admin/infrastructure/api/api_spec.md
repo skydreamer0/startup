@@ -265,6 +265,11 @@ mocked 邊界測試及隔離 HTTP/PostgreSQL 測試分別為
 `settlement-transition.test.ts` 為 mocked persistence 回歸；真 HTTP／PostgreSQL
 競爭與付款對帳須另行驗收，不能由此測試宣稱完成。
 
+### Wave 2：交易退款與舊版日結相容（TEST_ONLY）
+- 舊版建立日結的總額與支付方式金額接受負值（例如本班無銷售、僅支付前班交易的退款）。單數仍須為非負整數；供應商批次、退貨入庫或退款分攤政策不因這項修正而改變。
+- 班別報表的支付方式金額為本班淨額。原班保留實收，退款歸至實際過帳班別與台北營業日；只有現金退款影響實體錢櫃。欠缺或無法核對原始支付事實時須回到核對流程，不依訂單的主要付款方式推猜。
+- 月現金流仍是全付款方式的估算：已過帳退款納入過帳月份的營業流出，不另算成原月份退款，也不能當作實體錢櫃金額。無可信退款事實的歷史退款標為待核對。
+
 ## Private receiving drafts (candidate, no posting)
 All routes below use the existing `/api/v1/admin` mount, authenticated active actor and backend tenant context. No client actor/tenant parameter can choose an owner. Reads require `read:products`; PUT also requires `create:products`. Responses use `{success:true,data:...}` and `Cache-Control: no-store`.
 
@@ -311,3 +316,36 @@ Run `node scripts/architecture/generate-stock-reconciliation.mjs --write` from t
 
 For #182 this route directly uses Zod 4.6.7 (MIT), already used in the backend, for runtime validation and its JSON Schema export.
 The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://github.com/colinhacks/zod/blob/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src/v4/classic/schemas.ts).
+
+### Version 2 POS partial refunds
+
+The three endpoints under `/api/v1/admin/pos` use the published
+[`@pharmasaas/contracts/v2/refund` schema](../../packages/contracts/src/v2/refund.ts).
+Each requires live store membership and both `manage:pos` and `register:refund`.
+
+| Method and path | Behavior |
+| --- | --- |
+| GET `/orders/:orderId/refund-options` | Returns the posted currency and policy, order revision, remaining amount, original line IDs with remaining quantities and net amounts, and original payment IDs, methods and balances. |
+| POST `/refund-commands` | Accepts a UUID commandId, payloadVersion 2, expectedRevision, orderId, orderItemId, paymentId, amount, quantity, reason and policyVersion. A 201 carries the original command identity, payload hash, resultVersion 2 and stored receipt. |
+| GET `/refund-commands/:commandId` | Recovers that store and actor's original receipt or returns UNKNOWN. Query after an interrupted response and reuse the same frozen ID and payload. |
+
+New posts require `NODE_ENV=test` and `PHARMACY_FINANCE_PROFILE=TEST_ONLY_V1`. A new
+checkout in this profile allocates the exact order net in cart order, persists each
+line's share at four decimal places, and checks split tenders against the total.
+Inputs that exceed the persisted precision are rejected. The v1 sale response
+and hash retain their published shape. The refund policy accepts one original
+line and one original tender per command, for an entire number of stock units.
+The amount must match the selected quantity's share of that line's remaining net
+at the same precision and fit the tender's remaining balance. Each success raises
+the order revision by one. The posting actor must have exactly one open shift at
+the store. The refund records that shift in its fact and receipt. Stale revisions, changed payloads and mismatched
+allocations return 409. The financial event records its actual Taipei calendar
+date. A refund updates the payment status and leaves stock entries and original
+payments intact. A missing policy snapshot requires review. The legacy full-refund
+endpoint rejects versioned sales, including after a policy change. These endpoints
+record local financial facts. Production policy approval and provider transactions
+remain separate gates.
+
+### 指定包裝的 POS 結帳與查回
+
+`POST /pos/package-checkouts` 使用 `payloadVersion=2`。選包裝的明細同時傳入 `packageRevisionId`、正整數 `packageCount` 與基本單位 `quantity`，同一購物車可包含獨立的散裝行。系統在結帳交易內核對換算並保存原版次、包數、單位及比例。已停用或數量不符的版本拒絕整筆交易。`GET /pos/package-checkouts/:commandId` 依原門店與操作員查回，收據沿用原有格式。相同命令重新傳送會回傳原始收據。契約見 `packages/contracts/src/v2/package-checkout.openapi.json`。

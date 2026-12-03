@@ -9,6 +9,7 @@ type RelationScope = { where?: { order?: { tenantId?: unknown }; product?: { ten
 const queries = vi.hoisted(() => ({
     items: vi.fn<(args?: RelationScope) => Promise<unknown[]>>(),
     order: vi.fn<() => Promise<unknown>>(),
+    legacyRefund: vi.fn(), payouts: vi.fn(),
     expenses: vi.fn<() => Promise<unknown[]>>(),
     movements: vi.fn<(args?: RelationScope) => Promise<unknown[]>>(),
     suppliers: vi.fn<() => Promise<unknown[]>>(),
@@ -16,7 +17,8 @@ const queries = vi.hoisted(() => ({
     raw: vi.fn<(template: unknown, ...values: unknown[]) => Promise<unknown[]>>(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: {
-    orderItem: { findMany: queries.items }, order: { aggregate: queries.order },
+    orderItem: { findMany: queries.items }, order: { aggregate: queries.order, findFirst: queries.legacyRefund },
+    refundFact: { aggregate: queries.payouts }, $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
     expense: { findMany: queries.expenses }, inventoryTransaction: { findMany: queries.movements },
     supplier: { findMany: queries.suppliers }, product: { groupBy: queries.productGroups }, $queryRaw: queries.raw,
 } }));
@@ -36,6 +38,8 @@ beforeEach(() => {
     currentRows = structuredClone(rows);
     queries.order.mockResolvedValue({ _sum: { totalAmount: 100 } });
     queries.expenses.mockResolvedValue([]);
+    queries.legacyRefund.mockResolvedValue(null);
+    queries.payouts.mockResolvedValue({ _sum: { amount: null } });
     queries.movements.mockImplementation(async args => {
         const product = args?.where?.product;
         const tenantId = product && 'tenantId' in product ? product.tenantId : undefined;
@@ -132,6 +136,21 @@ describe('malformed legacy relation and trend boundaries stay read-only and tena
         expect(result.investingOutflows).toBe(5);
         expect(result.beginningCash).toBe(300000); // Existing disclosed estimate, not an approved balance.
         expect(result.endingCash).toBe(300095);
+    });
+    it('charges actual all-tender refund outflows by Taipei payout month and keeps them in trend', async () => {
+        queries.payouts.mockResolvedValue({ _sum: { amount: 20 } });
+        const statement = await inTenant('tenant-a', () => CashFlowService.getCashFlowStatement('2026-01'));
+        expect(statement).toMatchObject({ operatingInflows: 100, operatingOutflows: 20, netCashFlow: 75 });
+        expect(queries.payouts).toHaveBeenCalledWith({ where: { tenantId: 'tenant-a',
+            businessDate: { gte: new Date('2026-01-01'), lt: new Date('2026-02-01') } }, _sum: { amount: true } });
+        const trend = await inTenant('tenant-a', () => CashFlowService.getCashFlowTrend('2026-01'));
+        expect(trend[5]).toMatchObject({ period: '2026-01', netCashFlow: 75, operatingOutflows: 20 });
+        expect(trend[5].endingCash).toBe(300000 + 6 * 75);
+    });
+    it('refuses a status-only legacy refund without assigning a payout month or tender', async () => {
+        queries.legacyRefund.mockResolvedValue({ id: 'legacy' });
+        await expect(inTenant('tenant-a', () => CashFlowService.getCashFlowStatement('2026-01')))
+            .rejects.toMatchObject({ errorCode: 'UNRECONCILED_LEGACY_REFUND' });
     });
     it('every month in margin trend retains the actor relation scope', async () => {
         const result = await inTenant('tenant-a', () => MarginService.getMarginTrend('2026-01'));

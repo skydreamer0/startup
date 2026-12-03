@@ -90,13 +90,20 @@ cleanup are in `../infrastructure/verification/admin-readers-native/README.md`.
 
 ### Read split-payment totals
 
-Daily settlement and shift report share `src/lib/order-payment-totals.ts` for
-completed-order payment classification from tenant-scoped `OrderPayment` rows.
-Empty rows explicitly retain the legacy primary-method fallback. Reader cohorts,
-refund arithmetic and numeric output types are unchanged; the existing refund
-inconsistency is NOT an approved policy or fixed by this slice. See
-`../infrastructure/verification/split-payment-totals/README.md` for the bounded
-contract, isolated native API/DB runner and remaining financial gates.
+Daily settlement and shift report reconcile recorded tender rows against each
+eligible order. Missing or inconsistent tender rows, status-only legacy refunds,
+and unattributed refund shifts return 409 rather than an inferred cash balance.
+The payout's own shift owns the refund, irrespective of the sale shift; the
+report's payment breakdown and the legacy daily settlement amounts are net of
+refunds, may be negative, and retain a nonnegative order count. Only CASH
+changes physical drawer balance. The existing monthly cash-flow *estimate* keeps
+gross all-tender sales on the sale business date (Taipei creation day for orders
+without a saved date) and includes actual refund outflows of all methods on the
+refund business date. Neither that estimate nor missing primary-method metadata
+proves actual cash in a drawer. See `src/__tests__/refund-command.native.test.ts`
+for synthetic real HTTP/PG coverage. See the
+[earlier split-payment evidence](../infrastructure/verification/split-payment-totals/README.md)
+for historical behavior, not the current fallback or an approved finance policy.
 
 `src/kernel/money/amounts.ts` and `src/kernel/quantity/conversion.ts` provide
 isolated exact calculation, remainder allocation, refund bounds and conversion
@@ -341,6 +348,21 @@ not reconstruct earlier movements. New receipt, stock-entry, return, refund and 
 facts use the shared store keys. The SQL migrations enforce compound references across
 existing Prisma nested-create interfaces and protect immutable posting records.
 
+### Recover a checkout or post a partial refund
+
+The v1 POS adapter owns the original ordered payload hash and legacy receipt projection.
+Both versions claim the unique tenant/kind/command key before posting in the caller's
+transaction. Scoped v2 commands additionally bind the store, actor, versions and
+expected revision. See `src/platform/commands/unit-of-work.ts` for the transaction
+and replay API and `src/application/refund/` for the refund adapter.
+The explicit TEST_ONLY financial profile stores the checkout policy and each line's
+allocated net amount. Profiled sales require a single original tender. A split tender
+receives 422 before posting. Legacy split receipts remain recoverable. Refunds reference those frozen amounts and original local
+payment records. Run `scripts/refund-command-native.sh` to exercise Express and an
+isolated PostgreSQL instance with a restricted runtime role, replay, concurrent
+requests and rollback at command completion. The v1 Chrome upgrade runner in
+`../pos-ui/e2e/` also checks the migration's cutover opening separately from sale OUT.
+
 ### Authenticated store access and writer cutover
 
 Protected routes resolve the signed user, current tenant, primary-store membership, plan
@@ -392,6 +414,7 @@ Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
 `postgres:15` image to exercise valid and ambiguous synthetic v1 copies,
 including a failed migration with rollback and an unchanged saved receipt.
 
+The role permission catalog includes `register:refund` and `release:product_batches` after seed or runtime provisioning. Role administrators must assign these capabilities explicitly.
 ### Wave 2 A follow-up: posting a reviewed pack and preserving V1 evidence
 
 Under a restricted runtime login, an authenticated HTTP command calls
@@ -409,8 +432,8 @@ units-per-pack, stock-unit label and quantity in that same transaction. This
 adapter uses the existing exact-decimal kernel and PostgreSQL row locks.
 Validity is checked against one database instant **after** both source locks are acquired. It
 does not change inventory, make a v1 receipt versioned, or backfill unknown
-historic units. It is not yet called by the existing checkout/receiving
-writers: wiring belongs to the local integrator, without changing the v1 payload.
+historic units. The dedicated package-checkout endpoint selects this adapter in the sale transaction.
+The original v1 checkout wire format stays frozen.
 No new database, table, role, policy or second inventory authority is required.
 
 The existing disposable `npx tsx scripts/store-scope-native.ts` test now

@@ -4,6 +4,8 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { aggregateOrderPayments } from '../../lib/order-payment-totals';
 
+import { netTenders, paidShiftOrders, rejectLegacyRefunds, shiftRefundTotals } from '../../lib/shift-refund-totals';
+
 export interface CreateShiftDto {
   staffId: string;
   openingCash?: number;
@@ -111,46 +113,49 @@ export class ShiftService {
 
   static async getReport(id: string) {
     const tenantId = requireTenantId();
-    const shift = await prisma.shift.findFirst({
-      where: { id, tenantId },
-      include: {
-        staff: { select: { id: true, fullName: true } },
-        orders: {
-          where: { status: { in: ['completed', 'refunded'] } },
-          select: { id: true, orderNumber: true, status: true, totalAmount: true, discountAmount: true, paymentMethod: true, createdAt: true,
-            payments: { where: { tenantId }, select: { method: true, amount: true } },
+    return prisma.$transaction(async tx => {
+      const shift = await tx.shift.findFirst({
+        where: { id, tenantId },
+        include: {
+          staff: { select: { id: true, fullName: true } },
+          orders: {
+            where: { tenantId, ...paidShiftOrders },
+            select: { id: true, orderNumber: true, status: true, totalAmount: true, discountAmount: true, createdAt: true,
+              payments: { where: { tenantId }, select: { method: true, amount: true } },
+            },
           },
         },
-      },
-    });
-    if (!shift) throw new AppError(404, 'Shift not found');
+      });
+      if (!shift) throw new AppError(404, 'Shift not found');
 
-    const completed = shift.orders.filter((o) => o.status === 'completed');
-    const refunded = shift.orders.filter((o) => o.status === 'refunded');
+      rejectLegacyRefunds(shift.orders);
+      const completed = shift.orders;
 
-    const { totalSales: grossSales, paymentBreakdown } = aggregateOrderPayments(completed);
+      const { totalSales: grossSales, paymentBreakdown: grossByMethod } = aggregateOrderPayments(completed);
 
-    const refundTotal = refunded.reduce((s, o) => s + Number(o.totalAmount), 0);
-    const netTotal = grossSales - refundTotal;
-    const discountTotal = completed.reduce((s, o) => s + Number(o.discountAmount), 0);
-    const cashIn = paymentBreakdown['CASH'] ?? 0;
-    const cashBalance = Number(shift.openingCash) + cashIn - refundTotal;
+      const paidOut = await shiftRefundTotals(tx, tenantId, shift);
+      const refundTotal = paidOut.total.toNumber();
+      const netTotal = new Prisma.Decimal(grossSales).minus(refundTotal).toNumber();
+      const discountTotal = completed.reduce((s, o) => s + Number(o.discountAmount), 0);
+      const paymentBreakdown = netTenders(grossByMethod, paidOut.byMethod);
+      const cashBalance = new Prisma.Decimal(shift.openingCash).plus(paymentBreakdown.CASH ?? 0).toNumber();
 
-    return {
-      shiftId: shift.id,
-      staffName: shift.staff.fullName,
-      openedAt: shift.openedAt,
-      closedAt: shift.closedAt ?? null,
-      openingCash: Number(shift.openingCash),
-      closingCash: shift.closingCash ? Number(shift.closingCash) : null,
-      orderCount: completed.length,
-      refundCount: refunded.length,
-      grossSales,
-      discountTotal,
-      refundTotal,
-      netTotal,
-      paymentBreakdown,
-      cashBalance,
-    };
+      return {
+        shiftId: shift.id,
+        staffName: shift.staff.fullName,
+        openedAt: shift.openedAt,
+        closedAt: shift.closedAt ?? null,
+        openingCash: Number(shift.openingCash),
+        closingCash: shift.closingCash ? Number(shift.closingCash) : null,
+        orderCount: completed.length,
+        refundCount: paidOut.count,
+        grossSales,
+        discountTotal,
+        refundTotal,
+        netTotal,
+        paymentBreakdown,
+        cashBalance,
+      };
+    }, { isolationLevel: 'RepeatableRead' });
   }
 }

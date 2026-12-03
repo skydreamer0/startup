@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { checkoutSchema, checkoutCommandQuerySchema } from '../src/modules/pos/pos.schema';
+import { checkoutSchema, checkoutCommandQuerySchema, packageCheckoutSchema } from '../src/modules/pos/pos.schema';
 
 const file = path.resolve(__dirname, '../../packages/contracts/src/v1/checkout-command.openapi.json');
 const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
@@ -34,9 +34,25 @@ const document = {
   },
   components: { securitySchemes: { posBearer: { type: 'http', scheme: 'bearer' } }, schemas: { CheckoutReceiptV1: receipt } },
 };
-const expected = JSON.stringify(document, null, 2) + '\n';
-if (process.argv[2] === '--write') writeFileSync(file, expected);
-else {
-  assert.equal(process.argv[2], '--check');
-  assert.equal(readFileSync(file, 'utf8'), expected, 'Stale checkout OpenAPI document');
+const packageInput = z.toJSONSchema(packageCheckoutSchema.body, {io: 'input'});
+const lines = packageInput.properties!.cartItems;
+Object.assign(lines, {contains: {required: ['packageRevisionId','packageCount']}});
+Object.assign(lines.items, {dependentRequired: {packageRevisionId:['packageCount'], packageCount:['packageRevisionId']}});
+const packageDocument = {
+  openapi: document.openapi, info: {title:'POS reviewed package checkout and recovery',version:'2.0.0'},
+  components: document.components,
+  paths: {
+    '/api/v1/admin/pos/package-checkouts': {post: {...document.paths['/api/v1/admin/pos/checkout'].post,
+      operationId:'postPackageCheckoutV2',requestBody:{required:true,content:wire(packageInput)}}},
+    '/api/v1/admin/pos/package-checkouts/{commandId}': {get:{...document.paths['/api/v1/admin/pos/checkout-commands/{commandId}'].get,
+      operationId:'getPackageCheckoutV2'}},
+  },
+};
+for (const [target, spec] of [[file,document],[path.resolve(path.dirname(file),'../v2/package-checkout.openapi.json'),packageDocument]] as const) {
+  const expected = JSON.stringify(spec, null, 2) + '\n';
+  if (process.argv[2] === '--write') writeFileSync(target, expected);
+  else {
+    assert.equal(process.argv[2], '--check');
+    assert.equal(readFileSync(target, 'utf8'), expected, 'Stale checkout OpenAPI document');
+  }
 }
