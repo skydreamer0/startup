@@ -129,7 +129,7 @@ test('a zero-exit child with a residual owned member records and rejects settle 
   const context = vm.createContext({ process: processStub, setTimeout, clearTimeout,
     spawn: () => { if (cancelDuringSpawn) processStub.emit('SIGINT'); setImmediate(() => child.emit('close', 0, null)); return child; },
     readdir: async () => residual ? ['321'] : [],
-    readFile: async () => '321 (fake owned child) S 1 123 0 0',
+    readFile: async () => '321 (Xvfb) S 1 123 0 0',
   });
   vm.runInContext(`${ownerSource}\nglobalThis.makeOwner = processOwner;`, context);
   const owner = context.makeOwner();
@@ -139,6 +139,17 @@ test('a zero-exit child with a residual owned member records and rejects settle 
     assert.equal(result.exitCode, 0);
     assert.deepEqual(signals, [{ pid: -123, signal: 'SIGTERM' }]);
     assert.equal(result.signalCount, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.closeRemainders)), { xvfb: 1 });
+    await assert.rejects(runOwnedPhaseWithRecoveryReceipt({ run: async () => ({
+      ...result, closeRemainders: { ...result.closeRemainders, untrusted_label: 1 },
+    }) }, 'unused', [], {}, async () => ({ quiescent: true, signalCount: 0, signals: [] })), error => {
+      const details = JSON.parse(error.message.split('diagnostics=')[1]);
+      assert.deepEqual(details.closeRemainders, { xvfb: 1 });
+      assert.equal(details.childExitedCleanly, true);
+      assert.equal(details.groupSignals, 1);
+      assert.equal(details.cleanupAttempts, 0);
+      return true;
+    });
     assert.deepEqual(JSON.parse(JSON.stringify(result.recoverySignals)), [{ source: 'settle', signal: 'SIGTERM' }]);
     await assert.rejects(runOwnedPhaseWithRecoveryReceipt({ run: async () => result }, 'unused', [], {},
       async () => ({ quiescent: true, signalCount: 0 })), /recovery signals/);

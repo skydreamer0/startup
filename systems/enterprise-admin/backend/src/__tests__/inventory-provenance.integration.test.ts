@@ -108,8 +108,8 @@ describe.skipIf(!databaseUrl && !embeddedPath)(`Inventory provenance exact SQL: 
     await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '30s'");
     await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '5s'");
   };
-  const report = async (): Promise<Row[]> => {
-    if (native) return native.$transaction(async (tx) => {
+  const report = async (client = native): Promise<Row[]> => {
+    if (client) return client.$transaction(async (tx) => {
       await setupReadOnly(tx);
       return tx.$queryRawUnsafe<Row[]>(diagnostic);
     }, { isolationLevel: 'RepeatableRead', timeout: 35000 });
@@ -369,59 +369,89 @@ describe.skipIf(!databaseUrl && !embeddedPath)(`Inventory provenance exact SQL: 
     } finally { await writer.$disconnect(); }
   });
 
-  it.skipIf(!databaseUrl)('native only: reports actual receipt, two-lot checkout and money-only refund service writes', async () => {
-    const { ownPackageDatabase } = await import('./helpers/owned-package-database');
-    const parent = native!;
-    const owned = await ownPackageDatabase(databaseUrl!, path.resolve(__dirname, '../..'), 'provenance');
-    process.env.DATABASE_URL = owned.url;
+  describe.skipIf(!databaseUrl)('isolated immutable service writes', () => {
+    let owned: Awaited<ReturnType<typeof import('./helpers/owned-package-database').ownPackageDatabase>> | undefined;
+    let child: PrismaClient;
     let appClient: PrismaClient | undefined;
-    try {
-      native = new PrismaClient({ datasourceUrl: owned.url });
+    let preparing: Promise<void> | undefined;
+    let pending: Promise<void> | undefined;
+    const timed = async <T>(phase: string, action: () => Promise<T>) => {
+      const start = performance.now();
+      try { return await action(); }
+      finally { console.info(`Provenance ${phase}: ${Math.round(performance.now() - start)} ms`); }
+    };
+
+    // Creating and migrating a private database is fixture setup, not the business
+    // transaction. Never redirect the suite client used by parent cleanup.
+    async function prepare() {
+      const { ownPackageDatabase } = await import('./helpers/owned-package-database');
+      owned = await ownPackageDatabase(databaseUrl!, path.resolve(__dirname, '../..'), 'provenance');
+      child = new PrismaClient({ datasourceUrl: owned.url });
+    }
+    beforeAll(() => { preparing = prepare(); return preparing; }, 30000);
+
+    afterAll(async () => {
+      try {
+        // A Vitest deadline rejects the test but does not stop its promise. Join
+        // before disconnecting clients, restoring the URL, or dropping the child.
+        await preparing;
+        await pending;
+      } finally {
+        try {
+          try { await appClient?.$disconnect(); }
+          finally { await child?.$disconnect(); }
+        } finally {
+          process.env.DATABASE_URL = databaseUrl!;
+          if (owned) await timed('child-drop', owned.cleanup);
+        }
+      }
+    }, 30000);
+
+    async function run(tenant: string) {
+      process.env.DATABASE_URL = owned!.url;
       const { basePrisma, prisma } = await import('../lib/prisma');
       appClient = basePrisma;
+      expect(await appClient.$queryRaw`SELECT current_database() AS name`).toEqual([{ name: owned!.name }]);
       const { tenantContext } = await import('../lib/tenant.context');
       const { InventoryPostingService } = await import('../lib/inventory-posting');
       const { CheckoutService } = await import('../modules/pos/checkout.service');
       // The parent retains its independently verified empty-table cleanup. Only
       // this case creates committed immutable facts in a newly migrated database.
-      await native.tenant.create({ data: { id: tenant, slug: tenant, name: 'Synthetic provenance postings' } });
-      const p = await product();
+      await child.tenant.create({ data: { id: tenant, slug: tenant, name: 'Synthetic provenance postings' } });
+      const { id: p } = await child.product.create({ data: {
+        tenantId: tenant, sku: 'SAME-SKU', name: 'Synthetic product', costPrice: 1, retailPrice: 2,
+      } });
       const staff = await basePrisma.user.create({ data: { tenantId: tenant, email: `${tenant}@synthetic.test`, fullName: 'Synthetic', passwordHash: 'not-a-login-hash' } });
       const shift = await basePrisma.shift.create({ data: { tenantId: tenant, staffId: staff.id } });
       await basePrisma.customer.create({ data: { tenantId: tenant, phone: 'WALK_IN' } });
       const { capture, compare } = await import('../../scripts/inventory-shadow.mjs');
-      const opening = await capture(native!, tenant, p);
-      await expect(capture(native!, 'other-synthetic-tenant', p)).rejects.toThrow('absent');
+      const opening = await capture(child, tenant, p);
+      await expect(capture(child, 'other-synthetic-tenant', p)).rejects.toThrow('absent');
       await tenantContext.run({ tenantId: tenant, plan: 'pro' }, async () => {
         for (const [quantity, expiryDate] of [[3, '2099-01-01T00:00:00.000Z'], [2, '2099-02-01T00:00:00.000Z']] as const) {
-          await prisma.$transaction(tx => InventoryPostingService.receiveBatch(tx, {
+          await timed('receive-batch', () => prisma.$transaction(tx => InventoryPostingService.receiveBatch(tx, {
             productId: p, batchNumber: randomUUID(), quantity, expiryDate, costPrice: 1, status: 'RELEASED',
-          }));
+          })));
         }
-        const order = await CheckoutService.checkout({ commandId: randomUUID(), shiftId: shift.id, paymentMethod: 'CASH', orderDiscountAmount: 0, cartItems: [{ productId: p, quantity: 4, discountRate: 0 }] });
-        const sold = await capture(native!, tenant, p);
+        const order = await timed('checkout', () => CheckoutService.checkout({ commandId: randomUUID(), shiftId: shift.id, paymentMethod: 'CASH', orderDiscountAmount: 0, cartItems: [{ productId: p, quantity: 4, discountRate: 0 }] }));
+        const sold = await capture(child, tenant, p);
         const rebuilt = compare(opening, sold);
         expect(rebuilt).toMatchObject({ status: 'INTERVAL_MATCH', openingVerified: false, product: { expected: '1', observed: '1' } });
         expect(rebuilt.batches.map((b: { expected: string }) => b.expected).sort()).toEqual(['0', '1']);
-        const before = await report();
-        await CheckoutService.refundOrder(order.id, 'Synthetic money-only refund');
-        const refunded = await capture(native!, tenant, p);
+        const before = await timed('sql-before-refund', () => report(child));
+        await timed('refund', () => CheckoutService.refundOrder(order.id, 'Synthetic money-only refund'));
+        const refunded = await capture(child, tenant, p);
         expect(compare(sold, refunded)).toMatchObject({ status: 'INTERVAL_MATCH', product: { opening: '1', expected: '1', observed: '1' } });
-        const after = await report();
+        const after = await timed('sql-after-refund', () => report(child));
         expect(row(after, 'product', p)).toMatchObject({ product_quantity: '1', batch_quantity: '1', difference: '0' });
         expect(after.filter(r => r.section !== 'order_item')).toEqual(before.filter(r => r.section !== 'order_item'));
         expect(after.filter(r => r.section === 'allocation').map(r => r.details.quantity).sort()).toEqual(['1', '3']);
         expect(after.filter(r => r.section === 'movement' && r.details.type === 'IN')).toHaveLength(2);
       });
-    } finally {
-      try {
-        await appClient?.$disconnect();
-        await native?.$disconnect();
-      } finally {
-        native = parent;
-        process.env.DATABASE_URL = databaseUrl!;
-        await owned.cleanup();
-      }
     }
+    it('native only: reports actual receipt, two-lot checkout and money-only refund service writes', () => {
+      pending = run(tenant);
+      return pending; // Keep the standard timeout for actual service/SQL assertions.
+    });
   });
 });
