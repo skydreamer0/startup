@@ -89,26 +89,36 @@ const scopedClient = client.$extends({ query: {
 
 type TransactionOptions = { maxWait?: number; timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel };
 type ExtendedTx = Omit<typeof scopedClient, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
-function runTransaction(input: ((tx: ExtendedTx) => Promise<unknown>) | Prisma.PrismaPromise<unknown>[], options?: TransactionOptions) {
+function runTransaction(target: typeof scopedClient, input: ((tx: ExtendedTx) => Promise<unknown>) | Prisma.PrismaPromise<unknown>[], options?: TransactionOptions) {
     const scope = tenantContext.getStore()?.actorId ? requireRequestScope() : undefined;
     if (typeof input === 'function') {
-        return scopedClient.$transaction(async tx => insideTransaction.run(true, async () => {
+        return target.$transaction(async tx => insideTransaction.run(true, async () => {
             if (scope) await applyDatabaseScope(tx, scope);
             return input(tx);
         }), options);
     }
     return insideTransaction.run(true, async () => {
-        if (!scope) return scopedClient.$transaction(input, options);
-        const [, ...results] = await scopedClient.$transaction([applyDatabaseScope(basePrisma, scope), ...input], options);
+        if (!scope) return target.$transaction(input, options);
+        const [, ...results] = await target.$transaction([applyDatabaseScope(basePrisma, scope), ...input], options);
         return results;
     });
 }
 
-export const prisma = new Proxy(scopedClient, {
-    get(target, property, receiver) {
-        return property === '$transaction' ? runTransaction : Reflect.get(target, property, receiver);
-    },
-});
+// Prisma returns a new client from $extends. Preserve the transaction wrapper on
+// that client so its query extensions run on the connection that owns the scope.
+function wrapScopedClient(clientToWrap: typeof scopedClient): typeof scopedClient {
+    return new Proxy(clientToWrap, {
+        get(target, property, receiver) {
+            if (property === '$transaction') return runTransaction.bind(undefined, target);
+            if (property === '$extends') {
+                return (...args: unknown[]) => wrapScopedClient(Reflect.apply(target.$extends, target, args));
+            }
+            return Reflect.get(target, property, receiver);
+        },
+    });
+}
+
+export const prisma = wrapScopedClient(scopedClient);
 
 if (process.env.NODE_ENV !== 'production') {
     globalForPrisma.prisma = basePrisma;
