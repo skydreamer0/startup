@@ -54,6 +54,15 @@ export class StockReconciliationService {
         const cutoff = saleExpiryCutoff(now);
         return prisma.$transaction(async (tx) => {
             const { storeId } = await applyPostingScope(tx);
+            // The database remembers the first secondary store, even after archival.
+            // Reading the tenant flag and the selected primary store needs no RLS exemption.
+            const [coverage] = await tx.$queryRaw<{complete: boolean}[]>`
+                SELECT NOT t.has_secondary_stock_scope AND EXISTS (
+                    SELECT 1 FROM stores s WHERE s.id=t.id AND s.tenant_id=t.id
+                ) AS complete FROM tenants t WHERE t.id=${tenantId}`;
+            if (storeId !== tenantId || !coverage?.complete) {
+                throw new AppError(409, 'V1 總庫存與可見門店範圍無法核對；請改用本店商品庫存重播', 'RECONCILIATION_SCOPE_UNKNOWN');
+            }
             const offset = (page - 1) * limit;
             const differences = filter.data === 'true' ? await differencePage(tx, tenantId, offset, limit) : undefined;
             const total = differences?.total ?? await tx.product.count({ where: { tenantId } });

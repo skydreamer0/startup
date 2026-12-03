@@ -1,3 +1,4 @@
+import { seedOpeningBalances } from '../src/__tests__/helpers/stock-opening';
 // Test-only orchestrator. No migration, broad seed, login bypass or production endpoint.
 import assert from 'node:assert/strict';
 import { grantFixtureRole, clearFixtureRoles } from '../src/__tests__/helpers/live-role-fixture';
@@ -75,6 +76,7 @@ async function main() {
       const product = await db.product.create({ data: { tenantId, categoryId: categories[index].id, sku: `CATEGORY-ONLY-${index + 1}`, name, stockQuantity: 5, safetyStock: 1, costPrice: 10, retailPrice: 20 } });
       await db.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'CATEGORY-LOT',
         status: index === 0 ? 'RELEASED' : 'QUARANTINE', quantity: 5, costPrice: 10, expiryDate: new Date('2099-01-01') } });
+      await seedOpeningBalances(db, tenantId, product.id);
     }
     await db.shift.create({ data: { id: shiftId, tenantId, staffId: userId, status: 'OPEN', openingCash: 0 } });
     const products = await db.product.findMany({ where: { tenantId }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, categoryId: true, stockQuantity: true } });
@@ -136,6 +138,7 @@ async function main() {
         // No reset/truncate and no ambient IDs. Foreign-key failures stay failures.
         for (const id of [tenantId, emptyTenantId]) {
           await db.shift.deleteMany({ where: { tenantId: id } });
+          await db.stockBalance.deleteMany({ where: { tenantId: id } });
           await db.productBatch.deleteMany({ where: { tenantId: id } });
           await db.product.deleteMany({ where: { tenantId: id } });
           await db.productCategory.deleteMany({ where: { tenantId: id } });

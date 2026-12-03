@@ -18,6 +18,8 @@ model Tenant {
   slug     String  @unique
   plan     String  @default("free") // free | starter | pro
   settings String? // JSON string for tenant-specific configs
+  // Database-maintained coverage for legacy tenant-wide stock comparisons.
+  hasSecondaryStockScope Boolean @default(false) @map("has_secondary_stock_scope") @ignore
 
   createdAt DateTime @default(now()) @map("created_at")
 
