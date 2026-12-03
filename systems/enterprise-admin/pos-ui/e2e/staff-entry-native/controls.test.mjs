@@ -134,7 +134,18 @@ function proof() {
   return{database,browsers,api};
 }
 import { rawTables } from './contract.mjs';
-test('full real-entry oracle accepts the exact closed synthetic proof shape',()=>{const p=proof();assert.deepEqual(assertEvidence(p.database,p.browsers,p.api),{requests:33,realLoginPosts:9,inactiveRejected:3,unknownRejected:3,activeAccepted:3,postLoginMethods:['GET'],rawTablesUnchanged:47});});
+test('full real-entry oracle accepts the exact closed synthetic proof shape',()=>{const p=proof();assert.deepEqual(assertEvidence(p.database,p.browsers,p.api),{requests:33,realLoginPosts:9,inactiveRejected:3,unknownRejected:3,activeAccepted:3,postLoginMethods:['GET'],rawTablesUnchanged:49});});
+for (const table of ['receipt_posted_events', 'receipt_posted_index']) {
+  test(`closed evidence rejects both omission and a write to ${table}`, () => {
+    const missing = proof();
+    delete missing.database.before[table];
+    delete missing.database.after[table];
+    assert.throws(() => assertEvidence(missing.database, missing.browsers, missing.api));
+    const written = proof();
+    written.database.after[table].push({ id: 'synthetic-unexpected-row' });
+    assert.throws(() => assertEvidence(written.database, written.browsers, written.api));
+  });
+}
 for(const[name,mutate]of Object.entries({
  'cleanup not empty':p=>p.database.afterEmpty=false,
  'HTTP not drained':p=>p.database.httpDrainedBeforeSnapshot=false,

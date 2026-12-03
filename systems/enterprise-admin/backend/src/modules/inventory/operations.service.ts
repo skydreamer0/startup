@@ -1,3 +1,4 @@
+import { appendReceiptPosted } from '../../platform/events/receipt-posted';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
@@ -100,6 +101,7 @@ export function postDelivery(input: z.infer<typeof schemas.delivery>) {
       quarantined: approval.quarantined, pending: approval.pending });
     await tx.receiptDelivery.create({ data: { id, ...keys(scope), purchaseLineId: line.id,
       stockLocationId: line.stockLocationId, approvalId: approval.id, movementId } });
+    await appendReceiptPosted(tx, scope, id, input.commandId);
     return { id, purchaseLineId: line.id, approvalId: approval.id, movementId, revision: approval.lineRevision + 1 };
   });
 }

@@ -53,7 +53,7 @@ test('new permission is removed by its proven absent ID; nonzero cleanup fails',
     const g=await fixture(), bad=fakeDb({remaining:'user'}); await seedAuthFixture(bad.db,g); await assert.rejects(cleanupAuthFixture(bad.db,g),/cleanup is incomplete/);
 });
 test('mutation oracle accepts only auth fields and exact own LOGIN/LOGOUT rows; serialization redacts hashes and TOTP', async () => {
-    const f=await fixture(),{before,after}=snapshots(f); const receipt=assertAuthMutationScope(before,after,f); assert.equal(receipt.businessTablesUnchanged,45); assert.equal(receipt.auditAdded.length,1);
+    const f=await fixture(),{before,after}=snapshots(f); const receipt=assertAuthMutationScope(before,after,f); assert.equal(receipt.businessTablesUnchanged,47); assert.equal(receipt.auditAdded.length,1);
     const redacted=redactAuthSnapshot(after); assert.equal(redacted.users[0].password_hash,'[REDACTED]');assert.equal(redacted.users[0].totp_secret,'[REDACTED]');assert.ok(after.users[0].password_hash.startsWith('$argon2id$'));
 });
 for(const [name,change] of [
