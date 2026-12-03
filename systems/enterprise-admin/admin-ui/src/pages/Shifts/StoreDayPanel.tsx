@@ -47,7 +47,7 @@ export default function StoreDayPanel() {
       {day && (
         <>
           <p>
-            收款 {day.paid} 元　退款 {day.refunded} 元　淨現金 {day.netCash ?? '待核對'} 元
+            收款 {day.paid} 元 · 退款 {day.refunded} 元 · 淨現金 {day.netCash ?? '待核對'} 元
           </p>
           {day.unresolved > 0 && <p role="alert">{day.unresolved} 筆歷史訂單缺少可對帳的交易事實。</p>}
           {day.closedAt && (
