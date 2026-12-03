@@ -37,6 +37,10 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     const permission = await db.permission.create({ data: { action: 'register', resource: 'refund' } });
     grant = { roleId: role.id, permissionId: permission.id };
     await db.rolePermission.create({ data: grant });
+    for (const action of ['read','manage']) {
+      const p = await db.permission.create({ data: { action, resource: 'shifts' } });
+      await db.rolePermission.create({ data: { roleId: role.id, permissionId: p.id } });
+    }
     await db.product.update({ where: { id: fixture.productId }, data: { retailPrice: '20' } });
     app = (await import('../app')).default;
     token = await login(fixture.employeeCode);
@@ -101,6 +105,15 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     await post(endpoint, { ...command, reason: 'different' }).expect(409);
     await post(endpoint, { ...command, commandId: randomUUID() }).expect(409);
     expect(await db.refundFact.count()).toBe(1);
+    const report = async (id: string) => (await request(app).get('/api/v1/admin/shifts/' + id + '/report')
+      .set('Authorization', 'Bearer ' + token).expect(200)).body.data;
+    const settle = async (id: string) => (await request(app).post('/api/v1/admin/daily-settlements/calculate')
+      .set('Authorization', 'Bearer ' + token).send({ shiftId: id }).expect(200)).body.data;
+    // The original till collected 60; only the second till paid the 20 back.
+    expect(await report(fixture.shiftId)).toMatchObject({ grossSales: 60, refundTotal: 0, netTotal: 60, cashBalance: 60 });
+    expect(await settle(fixture.shiftId)).toMatchObject({ totalOrders: 1, totalSales: 60, cashAmount: 60 });
+    expect(await report(refundShift.id)).toMatchObject({ grossSales: 0, refundCount: 1, refundTotal: 20, netTotal: -20, cashBalance: -20 });
+    expect(await settle(refundShift.id)).toMatchObject({ totalOrders: 0, totalSales: -20, cashAmount: -20 });
     const row = await db.refundFact.findFirstOrThrow();
     expect(row).toMatchObject({ orderId: sale.id, orderItemId: sale.items[0].id, paymentId: sale.payments[0].id,
       shiftId: refundShift.id, actorId: fixture.staffId, storeId: fixture.tenantId, method: 'CASH', policyVersion: 'TEST_ONLY_V1' });
@@ -120,6 +133,15 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect((await get(optionsPath).expect(200)).body.data.remainingAmount).toBe('0');
     expect(await db.refundFact.count()).toBe(2);
     expect(await stock()).toBe(initialStock);
+    const cardSale = (await post('/checkout', { ...checkout, commandId: randomUUID(), shiftId: refundShift.id,
+      paymentMethod: 'CARD', cartItems: [{ productId: fixture.productId, quantity: 2 }] }).expect(201)).body.data;
+    const cardOptions = refundOptionsResponse.parse((await get('/orders/' + cardSale.id + '/refund-options').expect(200)).body).data;
+    await post(endpoint, { ...command, commandId: randomUUID(), orderId: cardSale.id,
+      orderItemId: cardOptions.lines[0].orderItemId, paymentId: cardOptions.payments[0].paymentId }).expect(201);
+    // A same-shift card refund reduces net sales/card tender, not cash in the drawer.
+    expect(await report(refundShift.id)).toMatchObject({ grossSales: 40, refundCount: 3, refundTotal: 80, netTotal: -40, cashBalance: -60 });
+    expect(await settle(refundShift.id)).toMatchObject({ totalOrders: 1, totalSales: -40, cashAmount: -60, cardAmount: 20 });
+
     await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
     await get(endpoint + '/' + command.commandId).expect(403);
     await post(endpoint, command).expect(403);

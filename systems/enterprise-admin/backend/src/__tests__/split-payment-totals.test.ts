@@ -2,7 +2,9 @@ import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/prisma', () => ({
-  prisma: { shift: { findFirst: vi.fn() }, order: { findMany: vi.fn() } },
+  prisma: { shift: { findFirst: vi.fn() }, order: { findMany: vi.fn() },
+    refundFact: { findFirst: vi.fn(), groupBy: vi.fn() },
+    $transaction: (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma) },
 }));
 vi.mock('../lib/tenant.context', () => ({ requireTenantId: () => 'tenant-1' }));
 
@@ -10,7 +12,11 @@ import { prisma } from '../lib/prisma';
 import { ShiftService } from '../modules/shifts/shifts.service';
 import { DailySettlementService } from '../modules/daily-settlements/daily-settlements.service';
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(prisma.refundFact.findFirst).mockResolvedValue(null);
+  vi.mocked(prisma.refundFact.groupBy).mockResolvedValue([]);
+});
 
 describe('split-payment readers (mocked persistence)', () => {
   it('daily settlement reads the stored 60 cash + 40 card rather than the primary method', async () => {
@@ -48,7 +54,7 @@ it('daily keeps its original paid cohort and non-completed classification', asyn
     totalOrders: 2, totalSales: 200, cashAmount: 200, cardAmount: 0,
   });
   expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
-    where: { tenantId: 'tenant-1', shiftId: 'shift-1', paymentStatus: 'paid' },
+    where: { tenantId: 'tenant-1', shiftId: 'shift-1', OR: [{ paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }] },
     select: expect.objectContaining({ payments: { where: { tenantId: 'tenant-1' }, select: { method: true, amount: true } } }),
   }));
 });
@@ -122,8 +128,8 @@ it('shift adds completed order totals precisely while leaving its refund and net
   } as never);
   expect(await ShiftService.getReport('shift-1')).toMatchObject({
     orderCount: 2, refundCount: 1, grossSales: 0.3, refundTotal: 0.4,
-    netTotal: 0.3 - 0.4, discountTotal: 0,
-    paymentBreakdown: { CASH: 0.3 }, cashBalance: 0.3 - 0.4,
+    netTotal: -0.1, discountTotal: 0,
+    paymentBreakdown: { CASH: 0.3 }, cashBalance: -0.1,
   });
 });
 
@@ -156,4 +162,14 @@ it('characterizes the same refunded split order disagreement without approving e
     orderCount: 0, refundCount: 1, grossSales: 0, refundTotal: 100,
     netTotal: -100, paymentBreakdown: {}, cashBalance: 100,
   });
+});
+
+it('does not turn an unattributed payout in the same store and period into a zero refund', async () => {
+  vi.mocked(prisma.shift.findFirst).mockResolvedValue({ id: 'shift-1', storeId: 'store-1', openedAt: new Date(0),
+    closedAt: null, staff: { fullName: 'Staff' }, openingCash: 0, orders: [] } as never);
+  vi.mocked(prisma.order.findMany).mockResolvedValue([]);
+  vi.mocked(prisma.refundFact.findFirst).mockResolvedValue({ id: 'unknown-shift' } as never);
+  await expect(ShiftService.getReport('shift-1')).rejects.toMatchObject({ errorCode: 'UNATTRIBUTED_REFUND' });
+  await expect(DailySettlementService.calculate('shift-1')).rejects.toMatchObject({ errorCode: 'UNATTRIBUTED_REFUND' });
+  expect(prisma.refundFact.groupBy).not.toHaveBeenCalled();
 });
