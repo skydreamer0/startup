@@ -2,10 +2,16 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../lib/prisma', () => ({ prisma: {
-  productCategory: { findMany: vi.fn() },
-  user: { findUnique: vi.fn() },
-} }));
+vi.mock('../lib/prisma', async () => {
+  const { mockAccessDatabase } = await import('./helpers/mock-access-db');
+  return {
+    basePrisma: mockAccessDatabase([
+      { id: 'cashier', tenantId: 'tenant-a', grants: ['manage:pos'] },
+      { id: 'cashier-b', tenantId: 'tenant-b', grants: ['manage:pos'] },
+    ]),
+    prisma: { productCategory: { findMany: vi.fn() } },
+  };
+});
 vi.mock('../lib/jwt', () => ({ verifyAccessToken: vi.fn(), signAccessToken: vi.fn() }));
 
 import { prisma } from '../lib/prisma';
@@ -28,7 +34,6 @@ function app(tenantId = 'tenant-a') {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(verifyAccessToken).mockReturnValue({ userId: 'cashier', email: 'synthetic@example.test', permissions: ['manage:pos'] });
-  vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'cashier', email: 'synthetic@example.test', status: 'active' } as never);
   vi.mocked(prisma.productCategory.findMany).mockResolvedValue([]);
 });
 
@@ -43,6 +48,8 @@ describe('GET /pos/categories', () => {
       .map(({ id, name }) => ({ id, name })) as never);
 
     for (const [tenantId, expected] of [['tenant-a', 'a'], ['tenant-b', 'b']] as const) {
+      vi.mocked(verifyAccessToken).mockReturnValue({ userId: tenantId === 'tenant-a' ? 'cashier' : 'cashier-b',
+        email: 'synthetic@example.test', tenantId, permissions: ['manage:pos'] });
       const result = await request(app(tenantId)).get('/pos/categories?q=absent&categoryId=foreign&inStockOnly=true').set('Authorization', 'Bearer synthetic');
       expect(result.status).toBe(200);
       expect(result.body).toEqual({ success: true, data: [{ id: expected, name: expected === 'a' ? 'Empty category' : 'Other shop' }] });

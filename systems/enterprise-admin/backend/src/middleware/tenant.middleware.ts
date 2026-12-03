@@ -8,7 +8,19 @@ import { verifyRefreshToken } from '../lib/jwt';
 const bootstrap = new Set(['/auth/login', '/auth/refresh', '/pos/staff-login', '/line/webhook']);
 export async function setTenantContext(req: Request, res: Response, next: NextFunction) {
   const path = req.path.toLowerCase().replace(/\/$/, '');
-  if (req.method !== 'POST' || !bootstrap.has(path)) return next();
+  if (req.method !== 'POST' || !bootstrap.has(path)) {
+    // Preserve v1's missing-workspace response. Only authMiddleware may install
+    // a protected request scope, including on installations with a default tenant.
+    if (!req.headers.authorization && !req.get('x-tenant-id')) {
+      try {
+        const workspace = await basePrisma.tenant.findUnique({ where: { slug: 'default' }, select: { id: true } });
+        if (!workspace) throw new Error('missing workspace');
+      } catch {
+        return res.status(400).json({ success: false, error: { code: 'TENANT_REQUIRED', message: 'A valid tenant context is required.' } });
+      }
+    }
+    return next();
+  }
   try {
     let selector = req.get('x-tenant-id');
     if (path === '/auth/refresh') {

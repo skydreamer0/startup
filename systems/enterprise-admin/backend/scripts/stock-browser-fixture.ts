@@ -1,5 +1,6 @@
 // Test-only orchestrator. No migration, broad seed, login bypass or production endpoint.
 import assert from 'node:assert/strict';
+import { grantFixtureRole, clearFixtureRoles } from '../src/__tests__/helpers/live-role-fixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -86,6 +87,7 @@ async function main() {
       await db.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic confirmed-stock tenant', plan: 'pro' } });
       const email = `${userId}@stock-browser.example.test`;
       await db.user.create({ data: { id: userId, tenantId, email, fullName: '合成庫存收銀員', passwordHash: 'not-a-login-hash', status: 'active' } });
+      await grantFixtureRole(db, tenantId, userId, ['manage:pos']);
       await db.customer.create({ data: { tenantId, phone: 'WALK_IN' } });
       const product = await db.product.create({ data: { tenantId, sku: 'SYNTHETIC-STOCK', name: '合成庫存驗收商品', stockQuantity: 5, safetyStock: 1, costPrice: 10, retailPrice: 20 } });
       const batch = await db.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'SYNTHETIC-STOCK-LOT', quantity: 5, costPrice: 10, status: 'RELEASED', expiryDate: new Date('2099-01-01') } });
@@ -156,6 +158,7 @@ async function main() {
         await db.customer.deleteMany({ where: { tenantId } });
         await db.productBatch.deleteMany({ where: { tenantId } });
         await db.product.deleteMany({ where: { tenantId } });
+        await clearFixtureRoles(db, [tenantId]);
         await db.user.deleteMany({ where: { tenantId } });
         await db.tenant.deleteMany({ where: { id: tenantId } });
       }

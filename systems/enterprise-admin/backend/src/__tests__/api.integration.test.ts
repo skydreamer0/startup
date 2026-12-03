@@ -1,3 +1,4 @@
+import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import { signAccessToken } from '../lib/jwt';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -28,10 +29,14 @@ describe('Shift opening and protected history over HTTP', () => {
         const staff = await basePrisma.user.create({ data: { tenantId, email: tenantId + '@example.test',
             fullName: 'Synthetic shift operator', passwordHash: 'unused' } });
         staffId = staff.id;
+        await grantFixtureRole(basePrisma, tenantId, staffId, ['manage:shifts']);
         auth = { Authorization: 'Bearer ' + signAccessToken({ tenantId, userId: staffId, email: staff.email,
             permissions: ['manage:shifts'] }) };
     });
-    afterAll(async () => { await basePrisma.tenant.deleteMany({ where: { id: tenantId } }); });
+    afterAll(async () => {
+        await clearFixtureRoles(basePrisma, [tenantId]);
+        await basePrisma.tenant.deleteMany({ where: { id: tenantId } });
+    });
 
     it('opens only one shift when two terminals submit for the same employee', async () => {
         const open = () => request(app).post(path).set(auth).send({ staffId, openingCash: 100 });
@@ -363,12 +368,14 @@ describe('Inventory supplier forms (Integration)', () => {
             await basePrisma.tenant.create({ data: { id: tenantId, slug: tenantId, name: 'Synthetic supplier tenant' } });
             const actor = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@example.test`,
                 fullName: 'Synthetic supplier clerk', passwordHash: 'unused' } });
+            await grantFixtureRole(basePrisma, tenantId, actor.id, ['read:suppliers', 'create:suppliers', 'update:suppliers']);
             tokens.push(signAccessToken({ userId: actor.id, email: actor.email, tenantId,
                 permissions: ['read:suppliers', 'create:suppliers', 'update:suppliers'] }));
         }
     });
 
     afterAll(async () => {
+        await clearFixtureRoles(basePrisma, tenantIds);
         await basePrisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
     });
 

@@ -23,7 +23,13 @@ const boundary = vi.hoisted(() => {
   });
   return { calls, handlers, client };
 });
-vi.mock('../lib/prisma', () => ({ prisma: boundary.client, basePrisma: boundary.client }));
+vi.mock('../lib/prisma', async () => {
+  const { mockAccessDatabase } = await import('./helpers/mock-access-db');
+  const basePrisma = mockAccessDatabase([{ id: 'metadata-unit-user', tenantId: 'metadata-unit-tenant',
+    grants: ['create:products', 'update:products'] }]);
+  return { prisma: boundary.client, basePrisma };
+});
+import { basePrisma } from '../lib/prisma';
 vi.mock('../config/env', () => ({ env: {
   JWT_ACCESS_SECRET: 'synthetic-metadata-unit-secret-not-for-deployment',
   JWT_ACCESS_EXPIRES_IN: '15m',
@@ -68,10 +74,6 @@ function fixture() {
     actorId: 'metadata-unit-user', operation: 'INITIAL_RELEASE', before: { exists: false },
     after: { status: batch.status, expiryDate: batch.expiryDate.toISOString(), costPrice: String(batch.costPrice) },
     reason: 'Synthetic receipt inspected', createdAt: at }));
-  boundary.handlers.set('user.findUnique', () => {
-    expect(requireTenantId()).toBe(tenantId);
-    return { id: 'metadata-unit-user', email: 'fixture@example.invalid', status: 'active' };
-  });
   boundary.handlers.set('product.findFirst', args => {
     expect(args).toEqual({ where: { sku: product.sku, tenantId }, select: { id: true } });
     return structuredClone(product);
@@ -85,7 +87,13 @@ function fixture() {
   });
   return { product, snapshot: () => structuredClone({ stockQuantity: product.stockQuantity, batches, movements, allocations, audit }) };
 }
-beforeEach(() => { boundary.calls.length = 0; boundary.handlers.clear(); });
+function expectScopedActorRead() {
+  expect(basePrisma.user.findFirst).toHaveBeenCalledExactlyOnceWith({
+    where: { id: 'metadata-unit-user', status: 'active', deletedAt: null }, select: { id: true, tenantId: true },
+  });
+  expect(basePrisma.$transaction).toHaveBeenCalledTimes(1);
+}
+beforeEach(() => { vi.clearAllMocks(); boundary.calls.length = 0; boundary.handlers.clear(); });
 
 describe('Inventory metadata routes: persistence-boundary regressions (no database)', () => {
   it('skips an existing CSV SKU, ignoring changed stock, cost and extra batch columns', async () => {
@@ -98,8 +106,9 @@ describe('Inventory metadata routes: persistence-boundary regressions (no databa
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ created: 0, skipped: 1, errors: [] });
     expect({ product: f.product, inventory: f.snapshot() }).toEqual(before);
+    expectScopedActorRead();
     expect(boundary.calls.map(({ model, operation }) => `${model}.${operation}`))
-      .toEqual(['user.findUnique', 'product.findFirst']);
+      .toEqual(['product.findFirst']);
   });
 
   it('updates product name/cost through the real service without any inventory write', async () => {
@@ -112,8 +121,8 @@ describe('Inventory metadata routes: persistence-boundary regressions (no databa
     expect(res.body.data).toMatchObject(metadata);
     expect(f.product).toMatchObject(metadata);
     expect(f.snapshot()).toEqual(before);
+    expectScopedActorRead();
     expect(boundary.calls).toEqual([
-      { model: 'user', operation: 'findUnique', args: { where: { id: 'metadata-unit-user', deletedAt: null }, select: { id: true, email: true, status: true } } },
       { model: 'product', operation: 'update', args: { where: { id: productId }, data: metadata } },
     ]);
   });

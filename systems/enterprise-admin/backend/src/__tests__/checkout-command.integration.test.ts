@@ -1,3 +1,4 @@
+import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
@@ -34,6 +35,7 @@ async function fixture(quantity = 1) {
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Synthetic command test', slug: tenantId } });
   tenants.push(tenantId);
   const staff = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@command.test`, fullName: 'Synthetic cashier', passwordHash: 'not-a-login-hash' } });
+  await grantFixtureRole(basePrisma, tenantId, staff.id, ['manage:pos']);
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'WALK_IN' } });
   const shift = await basePrisma.shift.create({ data: { tenantId, staffId: staff.id } });
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'COMMAND', name: 'Synthetic product', retailPrice: 100, costPrice: 40, stockQuantity: quantity } });
@@ -110,6 +112,7 @@ afterEach(async () => {
     await basePrisma.customer.deleteMany({ where: { tenantId } });
     await basePrisma.productBatch.deleteMany({ where: { tenantId } });
     await basePrisma.product.deleteMany({ where: { tenantId } });
+    await clearFixtureRoles(basePrisma, [tenantId]);
     await basePrisma.user.deleteMany({ where: { tenantId } });
     await basePrisma.tenant.delete({ where: { id: tenantId } });
   }

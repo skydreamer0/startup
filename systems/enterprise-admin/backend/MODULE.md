@@ -387,3 +387,19 @@ Reference for RLS, role privileges and transaction-local settings is the Postgre
 15.20 manual source at [REL_15_20](https://github.com/postgres/postgres/tree/6a84c5137e820f46f0123276f546eec5b9a56e70/doc/src/sgml).
 The source carries the [PostgreSQL License](https://github.com/postgres/postgres/blob/6a84c5137e820f46f0123276f546eec5b9a56e70/COPYRIGHT).
 The implementation uses the existing PostgreSQL and Prisma dependencies and copies no upstream code.
+
+### Inspect v1 history before the primary-store upgrade (#183)
+
+On an **isolated v1 copy**, before `20261203010000_store_identity`, run
+`prisma/diagnostics/preflight-store-upgrade.sql` in a read-only transaction with
+visibility of all synthetic tenants. It reports each primary-store mapping,
+tenant-only role binding, and historical audit with unknown store. A `BLOCKED`
+row gives its original key and the failing relationship, and omits the target
+store. Retain the source and resolve the ambiguity from independent evidence
+before upgrading the copy. The report assumes the v1 foreign keys are intact.
+Use the existing inventory provenance diagnostic separately for quantity and
+cost evidence. A store mapping never supplies a historical bin or acquisition cost.
+
+Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
+`postgres:15` image to exercise valid and ambiguous synthetic v1 copies,
+including a failed migration with rollback and an unchanged saved receipt.
