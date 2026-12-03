@@ -2,6 +2,9 @@ import { getTodayPosOrders, getPosOrderById } from '../orders/public';
 import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts } from '../catalog/public';
+import type { Product } from '@prisma/client';
+import { priceExactSale } from './exact-sale';
+import { testFinanceEnabled } from '../../lib/test-finance-policy';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { tenantPersistence } from '../../lib/tenant-persistence';
@@ -12,6 +15,49 @@ import { CheckoutDto } from './pos.schema';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
 import { allocateOrderNumber } from './order-number';
+
+function priceLegacySale(dto: CheckoutDto, products: Map<string, Product>, lines: { id: string }[]) {
+  let subtotal = 0;
+  const itemsData: {
+    id: string;
+    productId: string;
+    quantity: number;
+    unitPrice: number;
+    discountRate: number;
+    finalUnitPrice: number;
+  }[] = [];
+
+  for (const [index, cartItem] of dto.cartItems.entries()) {
+    const product = products.get(cartItem.productId)!;
+
+    const discountRate = cartItem.discountRate ?? 0;
+    const retailPrice = Number(product.retailPrice);
+    const finalUnitPrice = retailPrice * (1 - discountRate / 100);
+    subtotal += finalUnitPrice * cartItem.quantity;
+
+    itemsData.push({
+      id: lines[index].id,
+      productId: cartItem.productId,
+      quantity: cartItem.quantity,
+      unitPrice: retailPrice,
+      discountRate,
+      finalUnitPrice,
+    });
+  }
+
+  const orderDiscountAmount = dto.orderDiscountAmount ?? 0;
+  const totalAmount = Math.max(0, subtotal - orderDiscountAmount);
+
+  if (dto.payments && dto.payments.length > 0) {
+    const paymentsTotal = dto.payments.reduce((s, p) => s + p.amount, 0);
+    if (Math.abs(paymentsTotal - totalAmount) > 0.01) {
+      throw new AppError(400, `付款金額合計 ${paymentsTotal} 與訂單金額 ${totalAmount} 不符`);
+    }
+  }
+
+  const payments = dto.payments?.length ? dto.payments : [{ method: dto.paymentMethod, amount: totalAmount }];
+  return { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion: undefined };
+}
 
 export class CheckoutService {
   static async checkout(dto: CheckoutDto, clock: Clock = systemClock) {
@@ -42,49 +88,13 @@ export class CheckoutService {
 
       // 4. Claim aggregate product demand before processing the original price lines.
       const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock);
-      let subtotal = 0;
-      const itemsData: {
-        id: string;
-        productId: string;
-        quantity: number;
-        unitPrice: number;
-        discountRate: number;
-        finalUnitPrice: number;
-      }[] = [];
-
-      for (const [index, cartItem] of dto.cartItems.entries()) {
-        const product = products.get(cartItem.productId)!;
-
-        const discountRate = cartItem.discountRate ?? 0;
-        const retailPrice = Number(product.retailPrice);
-        const finalUnitPrice = retailPrice * (1 - discountRate / 100);
-        subtotal += finalUnitPrice * cartItem.quantity;
-
-        itemsData.push({
-          id: lines[index].id,
-          productId: cartItem.productId,
-          quantity: cartItem.quantity,
-          unitPrice: retailPrice,
-          discountRate,
-          finalUnitPrice,
-        });
-      }
-
-      const orderDiscountAmount = dto.orderDiscountAmount ?? 0;
-      const totalAmount = Math.max(0, subtotal - orderDiscountAmount);
+      const { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion } =
+        (testFinanceEnabled() ? priceExactSale : priceLegacySale)(dto, products, lines);
 
       // 5. Allocate after stock waits, using the same clock as fresh FEFO checks.
       // This runs only for a new command and shares its entire transaction.
       const businessDay = taipeiBusinessDay(clock());
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
-
-      // 6. Validate split payments if provided
-      if (dto.payments && dto.payments.length > 0) {
-        const paymentsTotal = dto.payments.reduce((s, p) => s + p.amount, 0);
-        if (Math.abs(paymentsTotal - totalAmount) > 0.01) {
-          throw new AppError(400, `付款金額合計 ${paymentsTotal} 與訂單金額 ${totalAmount} 不符`);
-        }
-      }
 
       // 7. Create Order + OrderItems
       const order = await tx.order.create({
@@ -97,30 +107,26 @@ export class CheckoutService {
           status: 'completed',
           paymentStatus: 'paid',
           paymentMethod: dto.paymentMethod,
-          totalAmount,
+          totalAmount, financePolicyVersion,
           discountAmount: orderDiscountAmount,
           discountNote: dto.orderDiscountNote,
           shiftId: dto.shiftId,
           salesStaffId,
           items: {
-            create: itemsData.map((item) => ({
-              id: item.id,
-              productId: item.productId,
-              quantity: item.quantity,
-              unitPrice: item.unitPrice,
-              discountRate: item.discountRate,
-              finalUnitPrice: item.finalUnitPrice,
-            })),
+            create: itemsData,
           },
           payments: {
-            create: (dto.payments?.length ? dto.payments : [{ method: dto.paymentMethod, amount: totalAmount }]).map((p) => ({
-              tenantId: tenant.tenantId,
-              method: p.method,
-              amount: p.amount,
-            })),
+            create: payments.map(p => ({ tenantId: tenant.tenantId, ...p })),
           },
         },
-        include: { items: true, payments: true },
+        select: {
+          id: true, tenantId: true, customerId: true, status: true, totalAmount: true, paymentStatus: true,
+          shippingAddress: true, orderNumber: true, businessDate: true, orderType: true, paymentMethod: true,
+          shiftId: true, discountAmount: true, discountNote: true, salesStaffId: true, createdAt: true, updatedAt: true,
+          items: { select: { id: true, orderId: true, productId: true, quantity: true,
+            unitPrice: true, discountRate: true, finalUnitPrice: true } },
+          payments: { select: { id: true, orderId: true, tenantId: true, method: true, amount: true } },
+        },
       });
 
       // 8. Log the already-debited stock in the same transaction as the order.
@@ -152,12 +158,13 @@ export class CheckoutService {
         include: { items: true },
       });
       if (!order) throw new AppError(404, 'Order not found');
+      if (order.financePolicyVersion) throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
       if (order.status === 'refunded') throw new AppError(400, '此訂單已退款');
       if (order.status !== 'completed') throw new AppError(400, '只能退款已完成的訂單');
 
       const discountNote = [order.discountNote, reason ? `[退款] ${reason}` : '[退款]'].filter(Boolean).join('\n');
       const result = await tx.order.updateMany({
-        where: tenant.where({ id: orderId, status: 'completed' }),
+        where: tenant.where({ id: orderId, status: 'completed', financePolicyVersion: null }),
         data: {
           status: 'refunded',
           discountNote,

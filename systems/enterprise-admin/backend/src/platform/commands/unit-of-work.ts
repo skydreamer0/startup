@@ -11,15 +11,23 @@ import { claimAndPost } from './result-repository';
 export type CommandTransaction = Prisma.TransactionClient;
 export type CommandScope = ReturnType<typeof requireRequestScope>;
 
+type Capabilities = string | readonly string[];
+
 interface CommandOptions {
   scope: CommandScope;
   kind: string;
-  capability: string;
+  capability: Capabilities;
   commandId: string;
   expectedRevision: number;
   payloadVersion: 2;
   resultVersion: 2;
   payload: Prisma.InputJsonObject;
+}
+
+async function authorize(tx: CommandTransaction, scope: CommandScope, capability: Capabilities) {
+  const required = typeof capability === 'string' ? [capability] : capability;
+  if (!required.length) throw new AppError(403, 'Missing command permission');
+  for (const name of required) await requireCapability(tx, scope, name);
 }
 
 function canonicalJson(value: Prisma.InputJsonValue | null): string {
@@ -43,16 +51,16 @@ export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
   const identity = { tenantId, storeId, actorId, kind, commandId, payloadVersion, resultVersion, expectedRevision };
   const payloadHash = createHash('sha256').update(canonicalJson({ ...identity, payload })).digest('hex');
   return runCommandTransaction(() => withScopedTransaction(scope, async tx => {
-    await requireCapability(tx, scope, capability);
+    await authorize(tx, scope, capability);
     const result = await claimAndPost(tx, { ...identity, payloadHash }, async () => ({ result: await post(tx) }));
     return { commandId, status: 'SUCCEEDED' as const, payloadHash, resultVersion, result: result as R };
   }), isConfirmedTransactionAbort);
 }
 
-export async function readScopedCommand(scope: CommandScope, kind: string, commandId: string, capability: string) {
+export async function readScopedCommand(scope: CommandScope, kind: string, commandId: string, capability: Capabilities) {
   parseCommandId(commandId);
   return withScopedTransaction(scope, async tx => {
-    await requireCapability(tx, scope, capability);
+    await authorize(tx, scope, capability);
     const { tenantId, storeId, actorId } = scope;
     const row = await tx.checkoutCommand.findFirst({ where: { tenantId, storeId, actorId, kind, commandId } });
     if (row?.status !== 'SUCCEEDED' || row.payloadVersion !== 2 || row.resultVersion !== 2 || !row.result) {
