@@ -483,3 +483,35 @@ Only synthetic records are used. Production cutover, rollback from a real
 backup, and operational decisions D01–D09 are not accepted by this change.
 
 Receipt approvals with a selected package use the catalog resolver in the approval and delivery transactions. Supply the revision, pack count and delivered base-unit quantity. The recorded conversion remains on the immutable approval across catalog changes. The restricted-runtime regression and separate owner control are in `scripts/receipt-source-native.sh`. Per-store replay serves tenants whose historical product total includes multiple stores.
+
+## Receipt-posted outbox / AR-13 (first local consumer)
+
+`src/modules/inventory/operations.service.ts:postDelivery` appends a typed
+`receipt.posted.v1` record in the existing stock/command transaction. Its
+immutable receipt ID is also its event/aggregate ID (one version per posted
+receipt). The command ID is its correlation and causation key. No images, notes,
+personal or financial payloads are copied. There is no historical backfill.
+
+A separately started scoped worker, `node dist/worker.js`, needs
+`DATABASE_URL` for the restricted runtime and explicit `PHARMACY_WORKER_TENANT`,
+`PHARMACY_WORKER_STORE` and `PHARMACY_WORKER_ACTOR` for an active member with
+`read:reports`. The API never starts it. Migrate first, apply the existing
+runtime grants, then start the matching application. No new service/queue client
+or deployment is required by this change. SIGTERM/SIGINT stops acquisition;
+incomplete claims expire. A worker that loses its report permission exits without
+acknowledging outstanding work. Table `receipt_posted_index` is the local
+idempotent report projection: one row per receipt, not a second stock/finance
+ledger. `receipt_posted_events.state = 'DEAD'` records exhaustion after five
+claims; do not delete or replay it as a business command.
+
+Run `node scripts/receipt-outbox-native.mjs` from backend with `PG_BINDIR` for
+native PostgreSQL 15 and optional `PSQL`. It creates a password-protected fresh
+loopback database, applies all migrations + runtime grants and uses synthetic
+receipts and an explicitly restricted role. It never targets an existing DB.
+Tests include rollback, replay, duplicate claim, process death, renewal, revoked
+membership, stale owners, bounded attempts, isolation, worker execution and stop.
+
+This slice does not implement operator-authorized redrive, generic OCR/report
+queues, external delivery, report UI, or hardware. External success followed by
+a lost acknowledgement must be held for reconciliation, never retried under this
+local-effect-only protocol.
