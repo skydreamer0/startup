@@ -1,0 +1,107 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+import request from 'supertest';
+import { seedRecoveryFixture, seedRecoveryScopePeers, syntheticDatabaseUrl } from './helpers/checkout-http-fixture';
+import { refundCommandResponse, refundOptionsResponse } from '../application/refund/refund.schema.generated';
+
+const url = process.env.REFUND_TEST_DATABASE_URL;
+describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
+  let db: PrismaClient;
+  let app: typeof import('../app').default;
+  let token: string;
+  let peer: string;
+  let fixture: Awaited<ReturnType<typeof seedRecoveryFixture>>;
+  let grant: { roleId: string; permissionId: string };
+  const base = '/api/v1/admin/pos';
+  const post = (path: string, body: object, bearer = token) => request(app).post(base + path).set('Authorization', 'Bearer ' + bearer).send(body);
+  const get = (path: string, bearer = token) => request(app).get(base + path).set('Authorization', 'Bearer ' + bearer);
+  const login = async (employeeCode: string) => (await request(app).post(base + '/staff-login').send({ employeeCode }).expect(200)).body.data.accessToken as string;
+
+  beforeAll(async () => {
+    const testDb = syntheticDatabaseUrl(url!);
+    expect(testDb.pathname).toBe('/checkout_http_recovery_refund');
+    expect(url).toBe(process.env.DATABASE_URL);
+    expect(process.env.PHARMACY_FINANCE_PROFILE).toBe('TEST_ONLY_V1');
+    fixture = await seedRecoveryFixture(url!, 'refund');
+    const peers = await seedRecoveryScopePeers(url!, fixture);
+    db = new PrismaClient({ datasources: { db: { url } } });
+    const role = await db.role.findFirstOrThrow({ where: { name: 'Synthetic cashier', tenantId: fixture.tenantId } });
+    const permission = await db.permission.create({ data: { action: 'register', resource: 'refund' } });
+    grant = { roleId: role.id, permissionId: permission.id };
+    await db.rolePermission.create({ data: grant });
+    await db.product.update({ where: { id: fixture.productId }, data: { retailPrice: '20' } });
+    app = (await import('../app')).default;
+    token = await login(fixture.employeeCode);
+    peer = await login(peers.find(p => p.label === 'coworker')!.employeeCode);
+  });
+  afterAll(async () => {
+    await db?.$disconnect();
+    if (app) await (await import('../lib/prisma')).basePrisma.$disconnect();
+  });
+
+  it('keeps the v1 receipt frozen; rolls back faults and bounds concurrent monetary refunds without stock effects', async () => {
+    const checkout = { commandId: randomUUID(), shiftId: fixture.shiftId, paymentMethod: 'CASH',
+      cartItems: [{ productId: fixture.productId, quantity: 3 }] };
+    const sale = (await post('/checkout', checkout).expect(201)).body.data;
+    expect(sale.totalAmount).toBe('60');
+    expect(sale).not.toHaveProperty('storeId');
+    expect(sale.items[0]).not.toHaveProperty('netAmount');
+    const saleRow = await db.orderItem.findUniqueOrThrow({ where: { id: sale.items[0].id } });
+    expect(saleRow.netAmount?.toFixed()).toBe('60');
+    const optionsPath = '/orders/' + sale.id + '/refund-options';
+    const options = refundOptionsResponse.parse((await get(optionsPath).expect(200)).body).data;
+    expect(options).toMatchObject({ revision: 0, remainingAmount: '60', lines: [{ remainingQuantity: '3', remainingAmount: '60' }] });
+    const command = { payloadVersion: 2, expectedRevision: 0, policyVersion: 'TEST_ONLY_V1', commandId: randomUUID(),
+      orderId: sale.id, orderItemId: options.lines[0].orderItemId, paymentId: options.payments[0].paymentId,
+      amount: '20', quantity: '1', reason: '合成單筆退款' };
+    const endpoint = '/refund-commands';
+    const stock = async () => JSON.stringify(await db.$transaction([
+      db.product.findMany(), db.productBatch.findMany(), db.saleBatchAllocation.findMany(), db.inventoryTransaction.findMany(),
+      db.stockEntry.findMany(), db.orderPayment.findMany(),
+    ]));
+    const initialStock = await stock();
+    await post(endpoint, command, peer).expect(403);
+    await post(endpoint, { ...command, payloadVersion: 3 }).expect(400);
+    await post(endpoint, { ...command, quantity: 'x' }).expect(400);
+    await post(endpoint, { ...command, amount: '60' }).expect(409);
+    await post(endpoint, { ...command, paymentId: randomUUID() }).expect(409);
+    await post('/orders/' + sale.id + '/refund', { reason: 'legacy' }).expect(409);
+    // Fail after the domain writes, while recording their command outcome.
+    await db.$executeRawUnsafe("CREATE FUNCTION test_fail_completion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.kind = 'SALE_REFUND' AND NEW.status = 'SUCCEEDED' THEN RAISE EXCEPTION 'synthetic completion fault'; END IF; RETURN NEW; END $$");
+    await db.$executeRawUnsafe('CREATE TRIGGER test_completion BEFORE UPDATE ON checkout_commands FOR EACH ROW EXECUTE FUNCTION test_fail_completion()');
+    try { await post(endpoint, command).expect(500); }
+    finally { await db.$executeRawUnsafe('DROP TRIGGER test_completion ON checkout_commands'); }
+    expect(await db.refundFact.count()).toBe(0);
+    expect(await db.checkoutCommand.count({ where: { kind: 'SALE_REFUND' } })).toBe(0);
+    expect((await db.order.findUniqueOrThrow({ where: { id: sale.id } })).paymentStatus).toBe('paid');
+
+    const [first, replay] = await Promise.all([post(endpoint, command).expect(201), post(endpoint, command).expect(201)]);
+    const receipt = refundCommandResponse.parse(first.body).data;
+    expect(receipt).toMatchObject({ commandId: command.commandId, resultVersion: 2, status: 'SUCCEEDED',
+      result: { amount: '20', remainingAmount: '40', quantity: '1', revision: 1 } });
+    expect(replay.body).toEqual(first.body);
+    expect((await get(endpoint + '/' + command.commandId).expect(200)).body).toEqual(first.body);
+    expect((await post('/checkout', checkout).expect(201)).body.data).toEqual(sale);
+    expect((await get('/checkout-commands/' + checkout.commandId).expect(200)).body.data.result).toEqual(sale);
+    await post(endpoint, { ...command, reason: 'different' }).expect(409);
+    await post(endpoint, { ...command, commandId: randomUUID() }).expect(409);
+    expect(await db.refundFact.count()).toBe(1);
+    const row = await db.refundFact.findFirstOrThrow();
+    expect(row).toMatchObject({ orderId: sale.id, orderItemId: sale.items[0].id, paymentId: sale.payments[0].id,
+      actorId: fixture.staffId, storeId: fixture.tenantId, method: 'CASH', policyVersion: 'TEST_ONLY_V1' });
+    expect((await get(optionsPath).expect(200)).body.data).toMatchObject({ remainingAmount: '40', revision: 1,
+      lines: [{ remainingQuantity: '2' }], payments: [{ remainingAmount: '40' }] });
+    expect(await stock()).toBe(initialStock);
+
+    const last = { ...command, expectedRevision: 1, amount: '40', quantity: '2' };
+    const raced = await Promise.all([post(endpoint, { ...last, commandId: randomUUID() }), post(endpoint, { ...last, commandId: randomUUID() })]);
+    expect(raced.map(r => r.status).sort()).toEqual([201, 409]);
+    expect((await get(optionsPath).expect(200)).body.data.remainingAmount).toBe('0');
+    expect(await db.refundFact.count()).toBe(2);
+    expect(await stock()).toBe(initialStock);
+    await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
+    await get(endpoint + '/' + command.commandId).expect(403);
+    await post(endpoint, command).expect(403);
+  });
+});
