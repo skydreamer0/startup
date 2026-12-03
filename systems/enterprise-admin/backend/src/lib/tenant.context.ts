@@ -5,6 +5,8 @@ export interface TenantContextData {
     plan: string;
     storeId?: string;
     actorId?: string;
+    /** Authenticated HTTP request ceiling; never populated from body/headers. */
+    requestPermissions?: readonly string[];
 }
 
 // Global context to hold tenant information for the current async execution context

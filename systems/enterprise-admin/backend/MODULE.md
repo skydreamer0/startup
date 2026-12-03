@@ -407,3 +407,44 @@ Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
 including a failed migration with rollback and an unchanged saved receipt.
 
 The role permission catalog includes `register:refund` and `release:product_batches` after seed or runtime provisioning. Role administrators must assign these capabilities explicitly.
+### Wave 2 A follow-up: posting a reviewed pack and preserving V1 evidence
+
+Under a restricted runtime login, an authenticated HTTP command calls
+`withScopedTransaction(scope, ...)` then `requireCapability(tx, scope, permission)`.
+The latter rechecks live membership/roles AND the permission ceiling from
+the authenticated HTTP context; it may not regain a permission intentionally
+absent from that token. Server-started workers without an HTTP context still
+require a trusted server scope and the same live membership and capability check.
+
+Within that transaction, the local checkout/receiving owner may call
+`catalog.resolvePackagePostingSnapshot(tx, scope, {productId, packageRevisionId, packageCount})`
+with an explicit revision and a positive, whole number of **packages** (not
+already-converted stock units). Persist the returned revision, package count,
+units-per-pack, stock-unit label and quantity in that same transaction. This
+adapter uses the existing exact-decimal kernel and PostgreSQL row locks.
+Validity is checked against one database instant **after** both source locks are acquired. It
+does not change inventory, make a v1 receipt versioned, or backfill unknown
+historic units. It is not yet called by the existing checkout/receiving
+writers: wiring belongs to the local integrator, without changing the v1 payload.
+No new database, table, role, policy or second inventory authority is required.
+
+The existing disposable `npx tsx scripts/store-scope-native.ts` test now
+also migrates a V1 payment, order line, command/receipt and an existing pack
+review. It verifies their original-field digest and leading-zero identifier;
+checks the legacy line retains unknown packaging; and exercises the real
+authentication middleware, transaction guard and package snapshot on the
+restricted runtime role. Use only the test runner's isolated PostgreSQL;
+never point this test at an existing store database.
+
+**Upstream decision:** retain the installed Prisma/PostgreSQL stack; implement
+these narrow pharmacy predicates locally without copying source. No license
+change or dependency addition. Source comparison at pinned revisions:
+
+| Project and source | License / fit | Decision for this delta |
+|---|---|---|
+| [Odoo stock_location.py](https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/stock/models/stock_location.py), [addon manifest](https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/stock/__manifest__.py) | LGPL-3 in addon manifest; company and archive safeguards depend on its Python ORM | Design reference only; does not validate a Prisma transaction's HTTP permission ceiling or our packaging revision. |
+| [Medusa stock-location.ts](https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/packages/modules/stock-location/src/models/stock-location.ts), [license](https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/LICENSE) | MIT for this non-enterprise model. Source defines a location/address in Medusa's own model DSL, not membership checks or reviewed package revisions | Compared, not adopted: no equivalent function to exercise on our sale-revision fixture; importing the module would add its model layer. No benchmark of unimplemented alternatives claimed. Local L3 owns the separate reservation prototype. |
+| [OpenBoxes InventoryItem.groovy](https://github.com/openboxes/openboxes/blob/565c6786e50114dba1dbb25912b661469147707f/grails-app/domain/org/pih/warehouse/inventory/InventoryItem.groovy), [license](https://github.com/openboxes/openboxes/blob/565c6786e50114dba1dbb25912b661469147707f/LICENSE.md) | EPL-1.0 file header; its Groovy/Grails inventory item identifies a product lot | Compared, not adopted: a lot is not a reviewed package or authenticated store membership. |
+
+Only synthetic records are used. Production cutover, rollback from a real
+backup, and operational decisions D01–D09 are not accepted by this change.
