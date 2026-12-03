@@ -100,6 +100,13 @@ async function main() {
       assert.equal(await prisma.stockLocation.count(),1);
       assert.equal(await prisma.$transaction(async tx=>tx.stockLocation.count()),1);
       assert.deepEqual(await prisma.$transaction([prisma.stockLocation.count(),prisma.stockLocation.count()]),[1,1]);
+      let reads = 0;
+      const extended = prisma.$extends({ query: { stockLocation: {
+        async count({args, query}) { reads++; return query(args); },
+      } } }).$extends({ name: 'verify chained extension' });
+      assert.equal(await extended.$transaction(tx => tx.stockLocation.count()), 1);
+      assert.deepEqual(await extended.$transaction([extended.stockLocation.count()]), [1]);
+      assert.equal(reads, 2);
       const [product]=await prisma.product.findMany({where:{sku:'00123'}}); assert.equal(product.tenantId,scope.tenantId);
     });
   }
