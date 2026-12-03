@@ -58,7 +58,10 @@ export function assertReport(report) {
 function assertWireOrder(body, snapshot, includePayments) {
   assert.equal(body.success, true, 'Real order response must report success');
   const { items, payments, ...order } = body.data;
-  assert.deepEqual(order, snapshot.orders[0], 'Every returned order scalar must match persisted identity, status and money');
+  const { storeId, financePolicyVersion, ...legacyOrder } = snapshot.orders[0];
+  assert.equal(storeId, snapshot.product.tenantId);
+  assert.equal(financePolicyVersion, null);
+  assert.deepEqual(order, legacyOrder, 'Every returned order scalar must match persisted v1 identity, status and money');
   const sort = rows => [...rows].sort((a, b) => a.id.localeCompare(b.id));
   // Prisma Decimal JSON is a string; raw row_to_json decimals are numbers.
   // This fixed projection mirrors the unchanged OrderItem schema, not wire input.
@@ -68,7 +71,13 @@ function assertWireOrder(body, snapshot, includePayments) {
     finalUnitPrice: row.final_unit_price === null ? null : String(row.final_unit_price),
   }));
   assert.deepEqual(sort(items), sort(expectedItems), 'Every returned line must match the actual persisted line');
-  if (includePayments) assert.deepEqual(sort(payments), sort(snapshot.payments), 'Returned payments must match persisted payments');
+  if (includePayments) {
+    const legacyPayments = snapshot.payments.map(({ storeId, ...payment }) => {
+      assert.equal(storeId, snapshot.product.tenantId);
+      return payment;
+    });
+    assert.deepEqual(sort(payments), sort(legacyPayments), 'Returned payments must match persisted payments');
+  }
   else assert.equal(payments, undefined, 'Refund uses the unchanged order-with-items response');
 }
 function assertSale(snapshot, quantity, own) {
@@ -81,6 +90,20 @@ function assertSale(snapshot, quantity, own) {
   assert.equal(snapshot.product.stockQuantity, 5 - quantity); assert.equal(snapshot.batch.quantity, 5 - quantity);
   for (const key of ['orders', 'payments', 'items', 'movements', 'allocations', 'commands', 'counters']) assert.equal(snapshot[key].length, 1, `Exactly one ${key} row`);
   assert.equal(snapshot.items[0].quantity, quantity); assert.equal(snapshot.movements[0].quantity, quantity); assert.equal(snapshot.movements[0].type, 'OUT'); assert.equal(snapshot.allocations[0].quantity, quantity);
+  assert.equal(snapshot.raw.stock_balances.length, 1);
+  assert.equal(snapshot.raw.stock_entries.length, 1);
+  const balance = snapshot.raw.stock_balances[0], entry = snapshot.raw.stock_entries[0];
+  for (const row of [balance, entry]) {
+    assert.equal(row.store_id, own.tenantId);
+    assert.equal(row.product_id, own.productId);
+    assert.equal(row.batch_id, own.batchId);
+    assert.equal(row.stock_location_id, null);
+    assert.equal(row.disposition, 'RELEASED');
+  }
+  assert.equal(balance.quantity, 5 - quantity);
+  assert.equal(balance.reserved, 0);
+  assert.equal(entry.delta, -quantity);
+  assert.equal(entry.movement_id, snapshot.movements[0].id);
   assert.equal(snapshot.commands[0].status, 'SUCCEEDED'); assert.equal(Number(snapshot.orders[0].totalAmount), quantity * 20); assert.equal(Number(snapshot.payments[0].amount), quantity * 20);
   assert.equal(Number(snapshot.product.retailPrice), 20); assert.equal(Number(snapshot.product.costPrice), 10); assert.equal(Number(snapshot.batch.costPrice), 10);
   assert.equal(snapshot.orders[0].paymentMethod, 'CASH'); assert.equal(snapshot.orders[0].paymentStatus, 'paid'); assert.equal(Number(snapshot.orders[0].discountAmount), 0);
@@ -138,7 +161,7 @@ export function assertEvidence(database, browsers, api) {
     else { assert.equal(browser.journey.restoredStatus, 'conflict'); assert.equal(browser.journey.conflictFrozenAfterRealQuery, true); assert.equal(browser.requests.filter(row => row.phase === 'prime').length, 1); }
     if (scenario.id === 'query-refund') { assert.equal(browser.journey.cancelSubmitCount, 0); assert.equal(browser.journey.pendingDismissCount, 0); assert.equal(browser.journey.refundViewport, 390); assert.deepEqual(browser.journey.draftBeforeRefund, browser.journey.draftAfterRefund); }
   }
-  const mutable = new Set(['products', 'product_batches', 'orders', 'order_items', 'order_payments', 'inventory_transactions', 'sale_batch_allocations', 'checkout_commands', 'order_number_counters']);
+  const mutable = new Set(['products', 'product_batches', 'stock_balances', 'stock_entries', 'orders', 'order_items', 'order_payments', 'inventory_transactions', 'sale_batch_allocations', 'checkout_commands', 'order_number_counters']);
   assert.deepEqual(Object.keys(database.before), Object.keys(database.after));
   for (const table of Object.keys(database.before)) if (!mutable.has(table)) assert.deepEqual(database.after[table], database.before[table], `Unrelated ${table}`);
   const sort = rows => [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));

@@ -1,12 +1,15 @@
 // Test-only orchestrator. No migration, broad seed, login bypass or production endpoint.
 import assert from 'node:assert/strict';
-import { grantFixtureRole, clearFixtureRoles } from '../src/__tests__/helpers/live-role-fixture';
+import { PrismaClient } from '@prisma/client';
+import { seedOpeningBalances } from '../src/__tests__/helpers/stock-opening';
+import { ownPackageDatabase } from '../src/__tests__/helpers/owned-package-database';
+import { grantFixtureRole } from '../src/__tests__/helpers/live-role-fixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import type { Server } from 'node:http';
-import { seedFixture, cleanupFixture, observeResponse, drainHttp, finalizeFixture } from '../../pos-ui/e2e/recovery-native/fixture.mjs';
+import { seedFixture, observeResponse, drainHttp, finalizeFixture } from '../../pos-ui/e2e/recovery-native/fixture.mjs';
 import { allowedRequest, assertEnvironment, databaseUrl, cases, phases, requestLimit, safePayload, authorizeOwnedWrite } from '../../pos-ui/e2e/recovery-native/contract.mjs';
 
 async function main() {
@@ -29,17 +32,16 @@ async function main() {
   assert.equal(process.env.RECOVERY_UI_OUTPUT, output);
   const write = (name: string, value: unknown) => fs.writeFileSync(path.join(output, name), JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
   const bootstrap = path.join(output, '.bootstrap.json');
-  const { basePrisma: db } = await import('../src/lib/prisma');
-  const { signAccessToken } = await import('../src/lib/jwt');
-  const { default: app } = await import('../src/app');
-  const { default: express } = await import('express');
+  const parent = new PrismaClient({ datasourceUrl: databaseUrl });
+  let db = parent;
+  let owned: Awaited<ReturnType<typeof ownPackageDatabase>> | undefined;
   const fixtures: Record<string, { tenantId: string; userId: string; shiftId: string; productId: string; batchId: string }> = {};
-  const seededTenants: string[] = []; const finalSnapshots: Record<string, unknown> = {};
+  const finalSnapshots: Record<string, unknown> = {};
   const writeCounts: Record<string, number> = {};
   const bootstraps: Record<string, { tenantId: string; userId: string; shiftId: string; productId: string; batchId: string; accessToken: string; nonce: string | undefined }> = {};
   let server: Server | undefined, child: ChildProcess | undefined, cancelled: string | null = null;
   let browser: { exitCode: number | null; signal: NodeJS.Signals | null } | null = null;
-  let before: unknown = null, after: unknown = null, beforeEmpty = false, afterEmpty = false, seeded = false;
+  let before: unknown = null, after: unknown = null, beforeEmpty = false, afterEmpty = false;
   let expected: unknown = null, error: unknown = null;
   let stage = 'database-identity', failedStage: string | null = null;
   function fail(problem: unknown, at = stage) { if (error === null) { error = problem; failedStage = at; } }
@@ -52,20 +54,20 @@ async function main() {
   const signal = (name: string) => { cancelled ??= name; child?.kill('SIGTERM'); };
   const term = () => signal('SIGTERM'), interrupt = () => signal('SIGINT');
   process.on('SIGTERM', term); process.on('SIGINT', interrupt);
-  async function snapshot() {
-    const tables = await db.$queryRaw<Array<{ tablename: string }>>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations' ORDER BY tablename`;
+  async function snapshot(client = db) {
+    const tables = await client.$queryRaw<Array<{ tablename: string }>>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations' ORDER BY tablename`;
     assert.ok(tables.length > 0, 'The existing isolated runner must have migrated the DB');
     const result: Record<string, unknown[]> = {};
     for (const { tablename } of tables) {
       assert.match(tablename, /^[a-z_]+$/);
-      const rows = await db.$queryRawUnsafe<Array<{ row: unknown }>>(`SELECT row_to_json(t) AS row FROM public."${tablename}" t`);
+      const rows = await client.$queryRawUnsafe<Array<{ row: unknown }>>(`SELECT row_to_json(t) AS row FROM public."${tablename}" t`);
       result[tablename] = rows.map(row => row.row).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     }
     return result;
   }
   async function scopedRaw(tenantId: string) {
     const result: Record<string, unknown[]> = {};
-    for (const table of ['products','product_batches','orders','order_items','order_payments','inventory_transactions','sale_batch_allocations','checkout_commands','order_number_counters']) {
+    for (const table of ['products','product_batches','stock_balances','stock_entries','orders','order_items','order_payments','inventory_transactions','sale_batch_allocations','checkout_commands','order_number_counters']) {
       const sql = table === 'order_items'
         ? 'SELECT row_to_json(t) AS row FROM order_items t JOIN orders o ON o.id = t.order_id WHERE o.tenant_id = $1'
         : `SELECT row_to_json(t) AS row FROM public."${table}" t WHERE t.tenant_id = $1`;
@@ -94,17 +96,26 @@ async function main() {
   try {
     const identity = await db.$queryRaw<Array<{ name: string; username: string; version: string }>>`SELECT current_database() AS name, current_user AS username, version() AS version`;
     assert.equal(identity.length, 1); assert.equal(identity[0].name, ownership.database); assert.equal(identity[0].username, 'test'); assert.match(identity[0].version, /^PostgreSQL 15\./);
-    write('database-identity.json', { rows: identity, url: databaseUrl, ownership });
+    assert.ok(empty(await snapshot(parent)), 'SKU parent must remain pristine');
+    owned = await ownPackageDatabase(databaseUrl, backend, 'recovery');
+    process.env.DATABASE_URL = owned.url;
+    db = (await import('../src/lib/prisma')).basePrisma;
+    const childIdentity = await db.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+    assert.equal(childIdentity[0]?.name, owned.name);
+    write('database-identity.json', { rows: identity, url: databaseUrl, ownership, child: owned.name });
+    const { signAccessToken } = await import('../src/lib/jwt');
+    const { default: app } = await import('../src/app');
+    const { default: express } = await import('express');
     stage = 'initial-empty-snapshot';
     const initial = await snapshot(); write('initial-counts.json', Object.fromEntries(Object.entries(initial).map(([table, rows]) => [table, rows.length])));
     beforeEmpty = empty(initial); assert.equal(beforeEmpty, true, 'Never append fixtures to a populated DB');
     assert.equal(cancelled, null);
-    seeded = true;
     for (const scenario of cases) {
       const key = scenario.id;
       const tenantId = randomUUID(), userId = randomUUID(), shiftId = randomUUID();
-      seededTenants.push(tenantId); writeCounts[key] = 0;
+      writeCounts[key] = 0;
       const { email, ...fixture } = await seedFixture(db, { tenantId, userId, shiftId }, (part: string) => { stage = `seed-${part}-${key}`; });
+      await seedOpeningBalances(db, tenantId, fixture.productId);
       await grantFixtureRole(db, tenantId, userId, ['manage:pos']);
       fixtures[key] = fixture;
       const accessToken = signAccessToken({ userId, email, tenantId, plan: 'pro', permissions: ['manage:pos'] });
@@ -162,15 +173,16 @@ async function main() {
       },
       'exact-fixture-cleanup': async () => {
         assert.equal(httpDrainedBeforeSnapshot, true, 'Never delete fixtures before owned HTTP is settled');
-        if (seeded) for (const tenantId of seededTenants) {
-          await clearFixtureRoles(db, [tenantId]);
-          await cleanupFixture(db, tenantId, httpDrainedBeforeSnapshot);
+        if (owned) {
+          await db.$disconnect();
+          await owned.cleanup();
+          process.env.DATABASE_URL = databaseUrl;
         }
-        const final = await snapshot(); afterEmpty = empty(final);
+        const final = await snapshot(parent); afterEmpty = empty(final);
         write('final-counts.json', Object.fromEntries(Object.entries(final).map(([table, rows]) => [table, rows.length])));
         assert.equal(afterEmpty, true, 'Fixture must leave all business tables empty');
       },
-      'database-disconnect': () => db.$disconnect(),
+      'database-disconnect': async () => { await db.$disconnect(); await parent.$disconnect(); },
       'private-bootstrap-removal': () => fs.rmSync(bootstrap, { force: true }),
       'api-ledger-write': () => write('api-ledger.json', { requests, rejected }),
       'database-receipt-write': () => write('database-receipt.json', { beforeEmpty, afterEmpty, before, after, expected, finalSnapshots, browser, cancelled, httpDrainedBeforeSnapshot, error: failure() }),
