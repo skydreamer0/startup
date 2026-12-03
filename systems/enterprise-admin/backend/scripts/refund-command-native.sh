@@ -17,10 +17,7 @@ export JWT_ACCESS_SECRET=synthetic-refund-command-native-access JWT_REFRESH_SECR
 node_modules/.bin/prisma migrate deploy
 docker exec -i "$container_id" psql -v ON_ERROR_STOP=1 -U test -d checkout_http_recovery_refund <<'SQL'
 CREATE ROLE refund_runtime LOGIN PASSWORD 'synthetic' NOSUPERUSER NOBYPASSRLS;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO refund_runtime;
-GRANT UPDATE ON shifts TO refund_runtime;
-GRANT INSERT, UPDATE ON checkout_commands, orders, order_number_counters, products, product_batches TO refund_runtime;
-GRANT INSERT ON order_items, order_payments, inventory_transactions, sale_batch_allocations, refund_facts TO refund_runtime;
 SQL
+docker exec -i "$container_id" psql -Xq -v ON_ERROR_STOP=1 -v runtime_role=refund_runtime -U test -d checkout_http_recovery_refund < prisma/roles/runtime-grants.sql
 export DATABASE_URL="postgresql://refund_runtime:synthetic@${port}/checkout_http_recovery_refund"
 node_modules/.bin/vitest run src/__tests__/refund-command.native.test.ts

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { assertEnvironment as staffEnvironment, databaseUrl, rawTables } from '../staff-entry-native/contract.mjs';
+import { assertPrimaryStoreScope, assertEnvironment as staffEnvironment, databaseUrl, rawTables } from '../staff-entry-native/contract.mjs';
 export { databaseUrl, rawTables };
 export const origin = 'http://127.0.0.1:4290';
 export const routePath = '/inventory/batches';
@@ -31,13 +31,14 @@ export function assertEvidence(database, browsers, api) {
   assert.deepEqual(expected.actors.map(row=>row.key).sort(), ['deniedA','readerA','receiverA','receiverEmpty']);
   assert.equal(expected.products.length,62);assert.equal(new Set(expected.products.map(row=>row.id)).size,62);assert.equal(expected.batches.length,2);
   assert.equal(expected.products.filter(row=>row.tenantId===expected.tenantA).length,61);
-  const counts = { tenants: 3, users: 4, roles: 4, permissions: 2, role_permissions: 5, user_roles: 4, products: 62, product_batches: 2, inventory_transactions: 2 };
+  assertPrimaryStoreScope(before);
+  const counts = { tenants: 3, stores: 3, store_memberships: 4, users: 4, roles: 4, permissions: 2, role_permissions: 5, user_roles: 4, products: 62, product_batches: 2, inventory_transactions: 2 };
   for (const table of rawTables) assert.equal(before[table].length, counts[table] ?? 0, table);
   for (const actor of expected.actors) {
     assert.deepEqual(actor.grants, actor.key === 'deniedA' ? [] : actor.key === 'readerA' ? ['read:products'] : ['read:products','create:products']);
     if(actor.key!=='receiverEmpty')assert.equal(actor.tenantId,expected.tenantA);else assert.notEqual(actor.tenantId,expected.tenantA);
     const user = before.users.find(row => row.id === actor.userId); assert.ok(user); assert.equal(user.tenant_id, actor.tenantId); assert.equal(user.status, 'active'); assert.equal(user.deleted_at, null);
-    assert.ok(before.user_roles.some(row => row.user_id === actor.userId && row.role_id === actor.roleId));
+    assert.ok(before.user_roles.some(row => row.tenant_id === actor.tenantId && row.user_id === actor.userId && row.role_id === actor.roleId));
     assert.equal(before.roles.find(row => row.id === actor.roleId)?.tenant_id, actor.tenantId);
     const grants = before.role_permissions.filter(row => row.role_id === actor.roleId).map(row => { const permission = before.permissions.find(p => p.id === row.permission_id); assert.ok(permission); return `${permission.action}:${permission.resource}`; });
     assert.deepEqual(grants.sort(), [...actor.grants].sort());
@@ -90,5 +91,5 @@ export function assertEvidence(database, browsers, api) {
     if (scenario.kind === 'denied') assert.equal(browser.journey.deniedNotEmpty, true);
     if (scenario.kind === 'empty') assert.equal(browser.journey.emptyNotError, true);
   }
-  return { requests: sent.length, financialWrites: 0, rawTablesUnchanged: 33, contexts: cases.length, choicesForReceiver: 61 };
+  return { requests: sent.length, financialWrites: 0, rawTablesUnchanged: Object.keys(before).length, contexts: cases.length, choicesForReceiver: 61 };
 }

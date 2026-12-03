@@ -375,7 +375,7 @@ and redacted audit record commit atomically.
 
 For the inventory cutover, quiesce V1 writers, apply the migrations and install the
 new writer release together. Run `prisma/roles/activate-inventory-ledger.sql` as
-the owner after verifying the opening. It locks the tables, checks per-bin ledger
+the maintenance owner with full visibility of the forced-RLS tables after verifying the opening. A role subject to a row policy aborts the check. It locks the tables, checks per-bin ledger
 entries against balances, balances against lot and product quantities, and rejects
 untracked V1 movement after the baseline. Resolve differences using retained source
 records and a reviewed reconciliation before activation. Once activated, each stock
@@ -387,6 +387,8 @@ Reference for RLS, role privileges and transaction-local settings is the Postgre
 15.20 manual source at [REL_15_20](https://github.com/postgres/postgres/tree/6a84c5137e820f46f0123276f546eec5b9a56e70/doc/src/sgml).
 The source carries the [PostgreSQL License](https://github.com/postgres/postgres/blob/6a84c5137e820f46f0123276f546eec5b9a56e70/COPYRIGHT).
 The implementation uses the existing PostgreSQL and Prisma dependencies and copies no upstream code.
+
+The local Compose grants step synchronizes its dedicated runtime password after checking the role. The provisioning triggers resolve names in the installed application schema.
 
 ### Inspect v1 history before the primary-store upgrade (#183)
 
@@ -403,6 +405,7 @@ cost evidence. A store mapping never supplies a historical bin or acquisition co
 Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
 `postgres:15` image to exercise valid and ambiguous synthetic v1 copies,
 including a failed migration with rollback and an unchanged saved receipt.
+
 
 
 ### Reconcile posted stock for one product (#187)
@@ -426,3 +429,6 @@ updates the unknown-bin projection without appending a movement. A projection
 that differs from its opening and posted entries blocks cutover until reconciled.
 After generation 2, the same edit records paired disposition entries in the
 caller's transaction. Identified bins keep their own inspection dispositions.
+
+The role permission catalog includes `register:refund` and `release:product_batches` after seed or runtime provisioning. Role administrators must assign these capabilities explicitly.
+

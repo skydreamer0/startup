@@ -1,3 +1,4 @@
+import { rawTables } from './native-table-coverage.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -106,7 +107,7 @@ export function redactAuthSnapshot(snapshot) {
     return out;
 }
 export function assertAuthMutationScope(before, after, f) {
-    assert.equal(Object.keys(before).length, 33); assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+    assert.deepEqual(Object.keys(before).sort(), rawTables); assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
     const ownedUsers = new Set(f.user.map(row => row.id));
     const beforeUsers = new Map(before.users.map(row => [row.id, row]));
     assert.equal(after.users.length, before.users.length);
@@ -131,7 +132,7 @@ export function assertAuthMutationScope(before, after, f) {
         assert.equal(row.old_value, null); assert.equal(row.new_value, null);
     }
     for (const table of Object.keys(before).filter(table => !['users', 'audit_logs'].includes(table))) assert.ok(isDeepStrictEqual(before[table], after[table]), `Unexpected auth side effect in ${table}`);
-    return { businessTablesUnchanged: 31, authUserChanges, auditAdded: auditAdded.map(row => ({ id: row.id, userId: row.user_id, action: row.action })) };
+    return { businessTablesUnchanged: rawTables.length - 2, authUserChanges, auditAdded: auditAdded.map(row => ({ id: row.id, userId: row.user_id, action: row.action })) };
 }
 export function assertAuthAuditMatchesResponses(mutations, responses, f) {
     const counts = rows => rows.reduce((out,row)=>{const key=`${row.userId}/${row.action}`;out[key]=(out[key]??0)+1;return out;},{});
