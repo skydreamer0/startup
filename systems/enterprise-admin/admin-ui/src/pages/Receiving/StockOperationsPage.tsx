@@ -186,6 +186,11 @@ export function OperationForm({
   const batches = new Map(
     ws.balances.filter((b) => b.batchId && b.batchNumber).map((b) => [b.batchId!, b.batchNumber!]),
   );
+  // Original sales are independently scoped and may refer to a balance
+  // beyond the workspace's 200-row limit. Use their verified batch labels too.
+  for (const allocation of ws.allocations) {
+    if (allocation.batchNumber && !batches.has(allocation.batchId)) batches.set(allocation.batchId, allocation.batchNumber);
+  }
   return (
     <div className="card stock-operations">
       <label>

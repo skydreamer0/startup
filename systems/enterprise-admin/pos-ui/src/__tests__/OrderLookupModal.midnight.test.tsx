@@ -7,8 +7,9 @@ import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 import OrderLookupModal from '../components/OrderLookupModal';
 import { posApi, type PosOrderSummary } from '../api/pos';
+import { refundKey, refundPath } from '../components/partialRefundIntent';
 
-vi.mock('../api/pos', () => ({ posApi: { getTodayOrders: vi.fn() } }));
+vi.mock('../api/pos', () => ({ posApi: { getTodayOrders: vi.fn(), getOrderById: vi.fn() } }));
 const beforeMidnight = new Date('2026-12-31T15:59:59.000Z');
 const midnight = new Date('2026-12-31T16:00:00.000Z');
 const clients: QueryClient[] = [];
@@ -43,6 +44,7 @@ async function flush() {
 }
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   useCheckoutRecoveryStore.setState({ scope: null, pending: null });
   vi.useFakeTimers(); vi.setSystemTime(beforeMidnight); vi.resetAllMocks();
   vi.mocked(posApi.getTodayOrders).mockResolvedValue(response([order('yesterday')]));
@@ -161,4 +163,72 @@ describe('today orders cache at Asia/Taipei midnight (synthetic API, real QueryC
     fireEvent.click(screen.getByRole('button', { name: '退款此訂單' }));
     expect(view.onRefund).toHaveBeenCalledWith(order('yesterday'));
   });
+});
+
+
+const previousOrderId = '11111111-1111-4111-8111-111111111111';
+const previousCommandId = '22222222-2222-4222-8222-222222222222';
+const ownScope = 'tenant-a:user-a';
+function saveRefund(scope: string, orderId: string, commandId: string, savedOrderId = orderId) {
+  const key = refundKey(scope, orderId);
+  const raw = JSON.stringify({ path: refundPath, body: { payloadVersion: 2, orderId: savedOrderId, commandId } });
+  sessionStorage.setItem(key, raw);
+  return { key, raw };
+}
+const orderDetail = { ...response([]), data: { success: true as const, data: order(previousOrderId) } };
+
+it('finds the exact pending refund after Taipei midnight and a new shift without a today entry', async () => {
+  vi.setSystemTime(midnight);
+  const saved = saveRefund(ownScope, previousOrderId, previousCommandId);
+  saveRefund('tenant-b:user-b', previousOrderId, '33333333-3333-4333-8333-333333333333');
+  useCheckoutRecoveryStore.setState({ scope: ownScope });
+  vi.mocked(posApi.getTodayOrders).mockResolvedValue(response([]));
+  vi.mocked(posApi.getOrderById).mockResolvedValue(orderDetail);
+  const view = mount(); view.rerender(view.modal(ownScope, 'shift-next'));
+  await flush();
+  expect(screen.getByText('今日無訂單紀錄')).toBeInTheDocument();
+  expect(posApi.getTodayOrders).toHaveBeenLastCalledWith('shift-next');
+  expect(posApi.getOrderById).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('button', { name: /核對原退款/ })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '核對原退款 1' }));
+  await flush();
+  expect(posApi.getOrderById).toHaveBeenCalledWith(previousOrderId, expect.any(AbortSignal));
+  expect(view.onRefund).toHaveBeenCalledOnce();
+  expect(view.onRefund).toHaveBeenCalledWith(orderDetail.data.data, previousCommandId);
+  expect(sessionStorage.getItem(saved.key)).toBe(saved.raw);
+});
+
+it('never opens, alters or resends a denied order or an order with an unexpected identity', async () => {
+  const saved = saveRefund(ownScope, previousOrderId, previousCommandId);
+  useCheckoutRecoveryStore.setState({ scope: ownScope });
+  vi.mocked(posApi.getOrderById)
+    .mockRejectedValueOnce({ response: { status: 403 } })
+    .mockResolvedValueOnce({ ...orderDetail, data: { success: true, data: order('other-order') } });
+  const view = mount(); await flush();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    fireEvent.click(screen.getByRole('button', { name: '核對原退款 1' }));
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('無法讀取原訂單');
+    expect(view.onRefund).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(saved.key)).toBe(saved.raw);
+  }
+  view.rerender(view.modal('tenant-b:user-b', 'shift-next')); await flush();
+  expect(screen.queryByRole('button', { name: /核對原退款/ })).not.toBeInTheDocument();
+});
+
+it('discards a late order detail even if authentication returns to the original scope', async () => {
+  saveRefund(ownScope, previousOrderId, previousCommandId);
+  useCheckoutRecoveryStore.setState({ scope: ownScope });
+  let resolve!: (value: typeof orderDetail) => void;
+  vi.mocked(posApi.getOrderById).mockReturnValue(new Promise(done => { resolve = done; }));
+  const view = mount(); await flush();
+  fireEvent.click(screen.getByRole('button', { name: '核對原退款 1' }));
+  await act(async () => {
+    useCheckoutRecoveryStore.setState({ scope: 'tenant-b:user-b' });
+    useCheckoutRecoveryStore.setState({ scope: ownScope });
+    resolve(orderDetail);
+  });
+  await flush();
+  expect(vi.mocked(posApi.getOrderById).mock.calls[0][1]?.aborted).toBe(true);
+  expect(view.onRefund).not.toHaveBeenCalled();
 });

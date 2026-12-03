@@ -13,10 +13,11 @@ interface Props {
   loading: boolean;
   returnFocus?: HTMLElement | null;
   scope?: string | null;
+  recoveryCommandId?: string;
 }
 
-export default function RefundModal({ order, onConfirm, onClose, loading, returnFocus, scope }: Props) {
-  const needsRecovery = () => needsRefundRecovery(scope, order.id);
+export default function RefundModal({ order, onConfirm, onClose, loading, returnFocus, scope, recoveryCommandId }: Props) {
+  const needsRecovery = () => !!recoveryCommandId || needsRefundRecovery(scope, order.id);
   const [partial, setPartial] = useState(needsRecovery);
   const recovery = needsRecovery();
   const [partialPending, setPartialPending] = useState(false);
@@ -55,7 +56,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
         <div style={{ fontSize: 28, textAlign: 'center', marginBottom: 8 }}>↩️</div>
         <h3 id={titleId} style={{ margin: '0 0 4px', textAlign: 'center', fontSize: 16 }}>登記退款</h3>
         {(partial || recovery) && scope ? <>
-          <PartialRefundForm key={scope+order.id} scope={scope} order={order} onPendingChange={partialPendingChanged}/>
+          <PartialRefundForm key={scope+order.id} scope={scope} order={order} recoveryCommandId={recoveryCommandId} onPendingChange={partialPendingChanged}/>
           <button type="button" disabled={pending || recovery} onClick={togglePartial}>返回整單退款</button>
           <button type="button" disabled={pending} onClick={dialog.close}>關閉退款視窗</button></> : <>
         <p style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>

@@ -14,7 +14,7 @@ function isAccessDenied(error: unknown): boolean {
   return status === 401 || status === 403;
 }
 
-export default function PartialRefundForm({ order, scope, onPendingChange }: { order: PosOrderSummary; scope: string; onPendingChange?: (pending: boolean) => void }) {
+export default function PartialRefundForm({ order, scope, recoveryCommandId, onPendingChange }: { order: PosOrderSummary; scope: string; recoveryCommandId?: string; onPendingChange?: (pending: boolean) => void }) {
   const key = refundKey(scope, order.id);
   const client = useQueryClient();
   const queryKey = ['refund-options', scope, order.id] as const;
@@ -72,6 +72,10 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
     try {
       intent = readPendingPost(key, paths);
       if (intent?.conflict) return;
+      if (recoveryCommandId && (intent?.body.commandId !== recoveryCommandId || intent.body.orderId !== order.id)) {
+        intent = null;
+        throw new Error('原退款命令已變更，無法從核對視窗另開退款。');
+      }
       replay = !!intent;
       if (!intent) {
         const current = client.getQueryState<RefundOptions | null>(queryKey);
@@ -138,7 +142,9 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
     }
   }
   if (unreadable) return <p role="alert">無法讀取已保存的退款命令，請保留本分頁供核對。</p>;
-  const locked = busy || Boolean(saved);
+  const mismatched = !!recoveryCommandId && (saved?.body.commandId !== recoveryCommandId || saved.body.orderId !== order.id);
+  if (mismatched && !receiptMessage && !message) return <p role="alert">原退款命令已變更，無法從核對視窗另開退款。</p>;
+  const locked = busy || Boolean(saved) || !!recoveryCommandId;
   return (
     <section aria-label="部分退款">
       {(options.isError || denied) && (
@@ -196,10 +202,10 @@ export default function PartialRefundForm({ order, scope, onPendingChange }: { o
       {(message || (receiptMessage && !denied)) && <p role="status">{message || receiptMessage}</p>}
       <button
         type="button"
-        disabled={busy || saved?.conflict || (!saved && (options.isError || options.isFetching || !canPrepare(available)))}
+        disabled={busy || mismatched || (recoveryCommandId && (denied || options.isFetching || options.isError)) || saved?.conflict || (!saved && (options.isError || options.isFetching || !canPrepare(available)))}
         onClick={() => void submit()}
       >
-        {saved ? '重送原退款命令' : '登記部分退款'}
+        {saved ? '重送原退款命令' : recoveryCommandId ? '核對已結束' : '登記部分退款'}
       </button>
     </section>
   );

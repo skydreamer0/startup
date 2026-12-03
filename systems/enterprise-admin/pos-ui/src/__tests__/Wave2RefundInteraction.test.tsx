@@ -281,3 +281,24 @@ it('cannot restore pre-denial options with a late success while a denied POST is
   expect(sessionStorage.getItem(key)).toBeNull();
   expect(post).toHaveBeenCalledTimes(1);
 });
+
+
+it('cannot create another refund when the command selected by the recovery entry disappears', async () => {
+  const commandId = crypto.randomUUID();
+  sessionStorage.setItem(key, JSON.stringify({ path: '/pos/refund-commands', body: {
+    commandId, payloadVersion: 2, orderId, amount: '20',
+  } }));
+  get.mockResolvedValue(options);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const confirm = vi.fn();
+  render(<QueryClientProvider client={client}><RefundModal order={order} scope={scope} recoveryCommandId={commandId}
+    onClose={vi.fn()} onConfirm={confirm} loading={false}/></QueryClientProvider>);
+  const retry = screen.getByRole('button', { name: '重送原退款命令' });
+  await waitFor(() => expect(retry).toBeEnabled());
+  sessionStorage.removeItem(key);
+  fireEvent.click(retry);
+  expect(await screen.findByText(/原退款命令已變更/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: '登記部分退款' })).not.toBeInTheDocument();
+  expect(post).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+});

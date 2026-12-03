@@ -10,6 +10,8 @@ import {
 const post = vi.hoisted(() => vi.fn());
 const productId = crypto.randomUUID(), locationId = crypto.randomUUID();
 const lineId = crypto.randomUUID(), packageId = crypto.randomUUID();
+const originalBatchId = crypto.randomUUID(), allocationId = crypto.randomUUID();
+let beyondBalanceWindow = false;
 const scope = { tenantId: 'tenant', storeId: 'store', actorId: 'actor' };
 const key = JSON.stringify(['store-stock-command', scope.tenantId, scope.storeId, scope.actorId]);
 vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: scope.actorId }, hasPermission: () => false }) }));
@@ -22,7 +24,9 @@ vi.mock('../api/client', () => ({ default: {
     ? { data: { success: true, data: { product: { id: productId, stockUnitLabel: '件' },
       packages: [{ revisions: [{ id: packageId, label: '盒', revision: 1, unitsPerPackage: '3' }] }] } } }
     : ({ data: { data: {
-    scope, locations: [{ id: locationId, name: '庫位 A' }], purchaseLines: [{ id: lineId, productId, stockLocationId: locationId, orderedQuantity: 12, deliveredQuantity: 0, revision: 1 }], approvals: [], allocations: [],
+    scope, locations: [{ id: locationId, name: '庫位 A' }], purchaseLines: [{ id: lineId, productId, stockLocationId: locationId, orderedQuantity: 12, deliveredQuantity: 0, revision: 1 }], approvals: [],
+    allocations: beyondBalanceWindow ? [{ id: allocationId, orderId: crypto.randomUUID(), productId,
+      batchId: originalBatchId, batchNumber: '原售批號不在前 200 筆', quantity: 2, returnedQuantity: 0 }] : [],
     returns: [], balances: [], costLayers: [], movements: [],
     policy: { canInspectRelease: false, canReceive: true, canApprove: true, canRelease: false, canSeeCost: true, canSeeOrders: true },
   } } }),
@@ -39,7 +43,7 @@ async function mountProduct() {
   await screen.findByLabelText('作業');
   return () => { view.unmount(); client.clear(); };
 }
-beforeEach(() => { post.mockReset(); sessionStorage.clear(); });
+beforeEach(() => { post.mockReset(); sessionStorage.clear(); beyondBalanceWindow = false; });
 afterEach(cleanup);
 
 it('edits after a confirmed domain rollback and retries with a fresh command', async () => {
@@ -155,4 +159,25 @@ it('keeps a rejected package draft editable; an ambiguous second POST keeps the 
   expect(corrected.body).toMatchObject({ packageCount: 2, packageRevisionId: packageId });
   expect(post.mock.calls[0][1].commandId).not.toBe(corrected.body.commandId);
   expect(post).toHaveBeenCalledTimes(2);
+});
+
+
+it('allows identifying an original allocation batch absent from the visible balance window', async () => {
+  beyondBalanceWindow = true;
+  await mountProduct();
+  fireEvent.change(screen.getByLabelText('作業'), { target: { value: 'returns' } });
+  const observed = screen.getByLabelText('實際辨識批號');
+  expect(screen.getByRole('option', { name: '原售批號不在前 200 筆' })).toHaveValue(originalBatchId);
+  fireEvent.change(screen.getByLabelText('原銷售出庫'), { target: { value: allocationId } });
+  fireEvent.change(observed, { target: { value: originalBatchId } });
+  expect(observed).toHaveValue(originalBatchId);
+  fireEvent.change(screen.getByLabelText('庫位'), { target: { value: locationId } });
+  fireEvent.change(screen.getByLabelText('處理數量'), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText('退回原因'), { target: { value: '實物查到原批號' } });
+  post.mockImplementationOnce(async (_path, body) => ({
+    data: { success: true, data: { id: crypto.randomUUID(), movementId: crypto.randomUUID(), commandId: body.commandId } },
+  }));
+  fireEvent.click(screen.getByRole('button', { name: '實物退回隔離' }));
+  await screen.findByText(/實物退回隔離完成/);
+  expect(post.mock.calls[0][1]).toMatchObject({ allocationId, observedBatchId: originalBatchId });
 });
