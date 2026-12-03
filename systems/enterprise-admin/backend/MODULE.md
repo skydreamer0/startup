@@ -329,3 +329,14 @@ a balanced release after inspection. Both previews are side-effect free. Sale po
 reconciliation query share `eligibleSaleBatch`; runtime quantity changes still
 go through `InventoryPostingService`. The [writer inventory and source decisions](../infrastructure/plans/architecture-v2/receipt-preview.md)
 identify the remaining transaction and migration gates.
+
+### Store identity and posting facts
+
+A tenant owns the catalog. The primary store has its tenant's ID and code PRIMARY. This
+explicit mapping preserves each single-store V1 workspace. Locations, terminals and staff
+memberships use composite store and tenant keys. Migrations retain legacy lot balances
+with a null location (LEGACY_UNASSIGNED) and their observed disposition; a missing bin,
+source receipt, cost or package conversion stays unknown. The per-lot observation does
+not reconstruct earlier movements. New receipt, stock-entry, return, refund and close
+facts use the shared store keys. The SQL migrations enforce compound references across
+existing Prisma nested-create interfaces and protect immutable posting records.
