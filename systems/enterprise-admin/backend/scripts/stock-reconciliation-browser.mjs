@@ -71,6 +71,18 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
       ['RECON-NEGATIVE', 'BLOCKED', -2, '2099-01-01'],
       ['RECON-ZERO', 'RELEASED', 0, '2099-01-01'],
     ]) await db.productBatch.create({ data: { productId, tenantId, batchNumber, status, quantity, expiryDate: new Date(expiryDate), costPrice: 1 } });
+    // These lots were seeded after the schema migration. Mirror only its positive
+    // legacy opening observations; the negative/zero batches stay visible as
+    // diagnostic evidence and must not become invented sellable balances.
+    const openingLots = await db.productBatch.findMany({
+      where: { tenantId, productId, quantity: { gt: 0 } },
+      select: { id: true, status: true, quantity: true },
+    });
+    assert.equal(openingLots.length, 3);
+    await db.stockBalance.createMany({ data: openingLots.map(lot => ({
+      tenantId, storeId: tenantId, productId, batchId: lot.id,
+      disposition: lot.status, quantity: lot.quantity, reserved: 0,
+    })) });
     await db.inventoryTransaction.create({ data: { tenantId, productId, type: 'IN', quantity: 9, notes: 'Synthetic untraced receipt for readonly acceptance' } });
     // Persisted synthetic actor/role with no grants. The JWT permissions=[]
     // fast path enforces this HTTP denial; this is not a role-grant lookup test.
@@ -259,6 +271,7 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
   finally {
     // Exact generated fixture identities only; no updates to existing products,
     // packages, permissions or main runner fixtures.
+    await db.stockBalance.deleteMany({ where: { tenantId, storeId: tenantId, productId } });
     await db.inventoryTransaction.deleteMany({ where: { tenantId, productId } });
     await db.productBatch.deleteMany({ where: { tenantId, productId } });
     await db.product.deleteMany({ where: { tenantId, id: productId } });
