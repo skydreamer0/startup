@@ -1,0 +1,108 @@
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import StockOperationsPage from '../pages/Receiving/StockOperationsPage';
+import {
+  finishPost, freezePost, readPendingPost, readStockReceipt, recordPostFailure,
+} from '../../../packages/contracts/src/v2/browser-command';
+
+const post = vi.hoisted(() => vi.fn());
+const productId = crypto.randomUUID(), locationId = crypto.randomUUID();
+const scope = { tenantId: 'tenant', storeId: 'store', actorId: 'actor' };
+const key = JSON.stringify(['store-stock-command', scope.tenantId, scope.storeId, scope.actorId]);
+vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: scope.actorId }, hasPermission: () => false }) }));
+vi.mock('../api/inventory', () => ({ inventoryApi: {
+  getProducts: async () => ({ data: [{ id: productId, name: '測試商品', sku: 'TEST' }], total: 1, limit: 1 }),
+} }));
+vi.mock('../api/client', () => ({ default: {
+  post,
+  get: async () => ({ data: { data: {
+    scope, locations: [{ id: locationId, name: '庫位 A' }], purchaseLines: [], approvals: [], allocations: [],
+    returns: [], balances: [], costLayers: [], movements: [],
+    policy: { canInspectRelease: false, canReceive: true, canApprove: true, canRelease: false, canSeeCost: true, canSeeOrders: true },
+  } } }),
+} }));
+
+function rejection(status: number, code: string) {
+  return { response: { status, data: { success: false, error: { code, message: '測試原因' } } } };
+}
+async function mountProduct() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(<QueryClientProvider client={client}><StockOperationsPage /></QueryClientProvider>);
+  await screen.findByText('TEST · 測試商品');
+  fireEvent.change(screen.getByLabelText('商品'), { target: { value: productId } });
+  await screen.findByLabelText('作業');
+  return () => { view.unmount(); client.clear(); };
+}
+beforeEach(() => { post.mockReset(); sessionStorage.clear(); });
+afterEach(cleanup);
+
+it('edits after a confirmed domain rollback and retries with a fresh command', async () => {
+  const old = freezePost(key, ['return-releases'], 'return-releases', { returnId: crypto.randomUUID(), quantity: 2, reason: '已核對' });
+  post.mockRejectedValueOnce(rejection(409, 'CONFLICT'));
+  await mountProduct();
+  fireEvent.click(screen.getByRole('button', { name: '重送原命令' }));
+  await screen.findByText(/作業已拒絕/);
+  expect(sessionStorage.getItem(key)).toBeNull();
+  expect(screen.getByLabelText('作業')).toBeEnabled();
+
+  fireEvent.change(screen.getByLabelText('庫位'), { target: { value: locationId } });
+  fireEvent.change(screen.getByLabelText('訂購數量'), { target: { value: '10' } });
+  post.mockImplementationOnce(async (_path, body) => ({
+    data: { success: true, data: { id: crypto.randomUUID(), revision: 1, commandId: body.commandId } },
+  }));
+  fireEvent.click(screen.getByRole('button', { name: '建立訂購行' }));
+  await screen.findByText(/建立訂購行完成/);
+  expect(post.mock.calls[1][1].commandId).not.toEqual(old.body.commandId);
+  expect(sessionStorage.getItem(key)).toBeNull();
+});
+
+it('keeps a lost response across remount and replay denial, then freezes a known identity conflict', async () => {
+  const unmount = await mountProduct();
+  fireEvent.change(screen.getByLabelText('庫位'), { target: { value: locationId } });
+  fireEvent.change(screen.getByLabelText('訂購數量'), { target: { value: '10' } });
+  post.mockRejectedValueOnce(new Error('connection closed'));
+  fireEvent.click(screen.getByRole('button', { name: '建立訂購行' }));
+  expect(await screen.findByRole('button', { name: '重送原命令' })).toBeEnabled();
+  const first = post.mock.calls[0], raw = sessionStorage.getItem(key);
+  expect(raw).not.toBeNull();
+  unmount();
+
+  const close = await mountProduct();
+  post.mockRejectedValueOnce(rejection(403, 'FORBIDDEN'));
+  fireEvent.click(screen.getByRole('button', { name: '重送原命令' }));
+  await screen.findByText(/DENIED/);
+  expect(post.mock.calls[1]).toEqual(first);
+  expect(sessionStorage.getItem(key)).toBe(raw);
+  post.mockRejectedValueOnce(rejection(409, 'COMMAND_PAYLOAD_CONFLICT'));
+  fireEvent.click(screen.getByRole('button', { name: '重送原命令' }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('CONFLICT'));
+  close();
+  await mountProduct();
+  expect(screen.getByRole('button', { name: '重送原命令' })).toBeDisabled();
+  expect(screen.getByText(/CONFLICT/)).toBeVisible();
+});
+
+it('checks action-specific linkage and accepts a completely rejected delivery with no movement', () => {
+  const commandId = crypto.randomUUID(), approvalId = crypto.randomUUID(), id = crypto.randomUUID();
+  const data = { commandId, approvalId, id, purchaseLineId: crypto.randomUUID(), revision: 2, movementId: null };
+  const receipt = { success: true, data };
+  expect(readStockReceipt('deliveries', { commandId, approvalId }, receipt)).toBe(id);
+  expect(() => readStockReceipt('deliveries', { commandId, approvalId: crypto.randomUUID() }, receipt)).toThrow();
+  expect(() => readStockReceipt('deliveries', { commandId: crypto.randomUUID(), approvalId }, receipt)).toThrow();
+  expect(() => readStockReceipt('purchase-lines', { commandId }, receipt)).toThrow();
+  expect(() => readStockReceipt('returns', { commandId }, { success: true, data: { commandId, id } })).toThrow();
+});
+
+it('keeps unrecognized 409s and late receipts for a different stored body, clears a confirmed refund rejection', () => {
+  const path = '/pos/refund-commands', sent = freezePost(key, [path], path, { amount: '20' });
+  expect(recordPostFailure(key, sent, false, rejection(409, 'UNRECOGNIZED'))).toContain('UNKNOWN');
+  expect(recordPostFailure(key, sent, false, { response: { status: 403, data: {} } })).toContain('UNKNOWN');
+  const changed = { ...sent, body: { ...sent.body, amount: '30' } };
+  sessionStorage.setItem(key, JSON.stringify(changed));
+  expect(() => finishPost(key, sent)).toThrow();
+  expect(readPendingPost(key, [path])).toEqual(changed);
+  expect(recordPostFailure(key, changed, true, rejection(409, 'REFUND_ALLOCATION_MISMATCH'))).toContain('已拒絕');
+  expect(readPendingPost(key, [path])).toBeNull();
+});

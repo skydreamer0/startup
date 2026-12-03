@@ -5,6 +5,8 @@ import {
   freezePost,
   readPendingPost,
   finishPost,
+  recordPostFailure,
+  readStockReceipt,
   type PendingPost,
 } from '../../../../packages/contracts/src/v2/browser-command';
 import { inventoryApi } from '../../api/inventory';
@@ -136,30 +138,26 @@ function OperationForm({
     const form = event.currentTarget;
     ref.current = true;
     setBusy(true);
+    let cmd: PendingPost | null = null;
+    let replay = false;
     try {
-      let cmd = readPendingPost(key, actions);
-      if (!cmd)
-        cmd = freezePost(key, actions, action, commandBody(action, new FormData(form), ws, productId));
+      cmd = readPendingPost(key, actions);
+      if (cmd?.conflict) return;
+      replay = !!cmd;
+      cmd ??= freezePost(key, actions, action, commandBody(action, new FormData(form), ws, productId));
       const response = (await api.post(base + cmd.path, cmd.body)).data;
-      if (
-        response.success !== true ||
-        response.data?.commandId !== cmd.body.commandId ||
-        typeof response.data.id !== 'string'
-      )
-        throw new Error('交易收據無法核對，請重送原命令');
+      const id = readStockReceipt(cmd.path as Action, cmd.body, response);
       finishPost(key, cmd);
-      setFeedback(names[cmd.path as Action] + '完成，來源紀錄 ' + response.data.id);
+      setFeedback(names[cmd.path as Action] + '完成，來源紀錄 ' + id);
       form.reset();
-      await reload();
-    } catch (e) {
-      const response = (
-        e as { response?: { status: number; data?: { error?: { message?: string; code?: string } } } }
-      ).response;
-      if (!saved && response && [400, 403, 404, 422].includes(response.status)) {
-        const cmd = readPendingPost(key, actions);
-        if (cmd) finishPost(key, cmd);
+      void reload();
+    } catch (error) {
+      if (cmd) {
+        setFeedback(recordPostFailure(key, cmd, replay, error));
+        void reload();
+      } else {
+        setFeedback(error instanceof Error ? error.message : '無法保存命令，請核對資料後再試。');
       }
-      setFeedback(response?.data?.error?.message ?? (e instanceof Error ? e.message : '命令尚未確認'));
     } finally {
       ref.current = false;
       setBusy(false);
@@ -189,7 +187,7 @@ function OperationForm({
       </label>
       <form key={current + productId} onSubmit={(e) => void post(e)}>
         {saved ? (
-          <p>上次作業尚待確認。核對命令 {saved.body.commandId} 後可重送。</p>
+          <p>{saved.conflict ? '命令衝突（CONFLICT），請保留命令供核對。' : '結果未知（UNKNOWN），可重送原命令核對。'} {saved.body.commandId}</p>
         ) : (
           <fieldset disabled={busy}>
             {action === 'purchase-lines' && (
@@ -316,7 +314,7 @@ function OperationForm({
         )}
         <button
           className="btn btn-primary"
-          disabled={busy || (!saved && action === 'return-releases' && !ws.policy.canInspectRelease)}
+          disabled={busy || saved?.conflict || (!saved && action === 'return-releases' && !ws.policy.canInspectRelease)}
         >
           {saved ? '重送原命令' : names[action]}
         </button>

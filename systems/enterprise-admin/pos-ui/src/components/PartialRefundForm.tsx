@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../api/client';
 import type { PosOrderSummary } from '../api/pos';
 import { refundOptionsResponse, refundCommandResponse } from '../../../packages/contracts/src/v2/refund';
-import { freezePost, readPendingPost, finishPost } from '../../../packages/contracts/src/v2/browser-command';
+import { freezePost, readPendingPost, finishPost, recordPostFailure, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
 
 const path = '/pos/refund-commands';
 const paths = [path];
@@ -34,8 +34,12 @@ export default function PartialRefundForm({ order, scope }: { order: PosOrderSum
     if (posting.current) return;
     posting.current = true;
     setBusy(true);
+    let intent: PendingPost | null = null;
+    let replay = false;
     try {
-      let intent = readPendingPost(key, paths);
+      intent = readPendingPost(key, paths);
+      if (intent?.conflict) return;
+      replay = !!intent;
       if (!intent) {
         if (
           !options.data ||
@@ -62,7 +66,9 @@ export default function PartialRefundForm({ order, scope }: { order: PosOrderSum
       const receipt = refundCommandResponse.parse((await api.post(path, intent.body)).data).data;
       if (
         receipt.status !== 'SUCCEEDED' || receipt.commandId !== intent.body.commandId ||
-        receipt.result.orderId !== order.id ||
+        receipt.result.orderId !== order.id || receipt.result.orderId !== intent.body.orderId ||
+        receipt.result.policyVersion !== intent.body.policyVersion ||
+        typeof intent.body.expectedRevision !== 'number' || receipt.result.revision !== intent.body.expectedRevision + 1 ||
         receipt.result.amount !== intent.body.amount ||
         receipt.result.quantity !== intent.body.quantity ||
         receipt.result.orderItemId !== intent.body.orderItemId ||
@@ -78,20 +84,14 @@ export default function PartialRefundForm({ order, scope }: { order: PosOrderSum
       setMessage(
         '已登記退款 ' + receipt.result.amount + ' 元，可退款餘額 ' + receipt.result.remainingAmount + ' 元。',
       );
-      await options.refetch();
+      void options.refetch();
     } catch (error) {
-      const response = (
-        error as { response?: { status: number; data?: { error?: { code?: string; message?: string } } } }
-      ).response;
-      // Validation before the first send definitively rejects this payload. After a transport
-      // failure, authorization can change; keep the frozen command for original-scope recovery.
-      if (response && ((!saved && [400,401,403,404,422].includes(response.status)) ||
-        (response.status === 409 && /^(?:STALE_REVISION|REFUND_AMOUNT_EXCEEDED|REFUND_QUANTITY_EXCEEDED|REFUND_ALLOCATION_MISMATCH|REFUND_SOURCE_MISMATCH|REFUND_INELIGIBLE|REFUND_POLICY_UNAVAILABLE)$/.test(response.data?.error?.code ?? '')))) {
-        const intent = readPendingPost(key, paths);
-        if (intent) finishPost(key, intent);
+      if (intent) {
+        setMessage(recordPostFailure(key, intent, replay, error));
         void options.refetch();
+      } else {
+        setMessage(error instanceof Error ? error.message : '無法保存退款命令。');
       }
-      setMessage(response?.data?.error?.message ?? '退款尚未確認，請核對並使用同一命令重送。');
     } finally {
       posting.current = false;
       setBusy(false);
@@ -143,13 +143,13 @@ export default function PartialRefundForm({ order, scope }: { order: PosOrderSum
       )}
       {saved && (
         <p>
-          待確認的退款 {String(saved.body.amount)} 元。命令 {saved.body.commandId}
+          {saved.conflict ? '命令衝突（CONFLICT），請保留供核對。' : '退款結果未知（UNKNOWN），可重送原命令核對。'} {String(saved.body.amount)} 元。命令 {saved.body.commandId}
         </p>
       )}
       {message && <p role="status">{message}</p>}
       <button
         type="button"
-        disabled={busy || (!saved && !(line && payment && amount && qty && reason.trim()))}
+        disabled={busy || saved?.conflict || (!saved && !(line && payment && amount && qty && reason.trim()))}
         onClick={() => void submit()}
       >
         {saved ? '重送原退款命令' : '登記部分退款'}
