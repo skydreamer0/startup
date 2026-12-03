@@ -24,6 +24,28 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe('Frozen POS checkout recovery (synthetic API)', () => {
+  it('keeps an ambiguous split after replay, even if the new server rejects split tender', async () => {
+    const response = {status:422,data:{success:false,error:{code:'REFUND_SPLIT_TENDER_UNSUPPORTED',
+      command:{code:'VALIDATION',requestId:'trace',retryability:'NONE',outcomeStatus:'REJECTED'}}}};
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('response lost')).mockRejectedValueOnce({response});
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(() => h.result.current.handleCheckout([{method:'CASH',amount:20},{method:'CARD',amount:80}]));
+    const pending = h.result.current.pending;
+    expect(pending?.status).toBe('unknown');
+    await act(() => h.result.current.handleCheckout());
+    expect(h.result.current.pending).toEqual(pending);
+    expect(vi.mocked(posApi.checkout).mock.calls[1]).toEqual(vi.mocked(posApi.checkout).mock.calls[0]);
+    expect(useCartStore.getState().items).toHaveLength(1);
+  });
+
+  it('retains a frozen split when a 422 lacks the authoritative rejection envelope', async () => {
+    vi.mocked(posApi.checkout).mockRejectedValueOnce({response:{status:422,data:{success:false,
+      error:{code:'REFUND_SPLIT_TENDER_UNSUPPORTED'}}}});
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(() => h.result.current.handleCheckout([{method:'CASH',amount:20},{method:'CARD',amount:80}]));
+    expect(h.result.current.pending?.status).toBe('unknown');
+  });
+
   it('queries a frozen v1 command through the new read adapter without serializing the payload', () => {
     const commandId = '00000000-0000-4000-8000-0000000000AB';
     expect(checkoutRecoveryPathV2({ commandId, resultVersion: 1 })).toBe('/pos/checkout-commands/' + commandId.toLowerCase());
