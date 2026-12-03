@@ -156,12 +156,15 @@ export interface Order {
 // ─── POS / Checkout ──────────────────────────────────────────────────────────
 
 export interface CartItemPayload {
+  packageRevisionId?: string;
+  packageCount?: number;
   productId: string;
   quantity: number;
   discountRate: number;
 }
 
 export interface CheckoutPayload {
+  payloadVersion?: 1 | 2;
   commandId: string;
   cartItems: CartItemPayload[];
   paymentMethod: PaymentMethod;

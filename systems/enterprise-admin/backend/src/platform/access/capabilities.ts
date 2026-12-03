@@ -3,17 +3,31 @@ import { AppError } from '../../lib/errors';
 import { tenantContext } from '../../lib/tenant.context';
 import type { RequestScope } from './request-context';
 
-export async function currentAccess(tx: Prisma.TransactionClient, scope: RequestScope) {
-  const { tenantId, storeId, actorId } = scope;
-  const [member, store, user] = await Promise.all([
-    tx.storeMembership.findFirst({ where: { tenantId, storeId, userId: actorId, revokedAt: null }, select: { id: true } }),
-    tx.store.findFirst({ where: { id: storeId, tenantId, archivedAt: null }, select: { id: true } }),
-    tx.user.findFirst({ where: { id: actorId, tenantId, status: 'active', deletedAt: null }, select: {
+function accessQueries({tenantId, storeId, actorId}: RequestScope) {
+  return {
+    membership: { where: { tenantId, storeId, userId: actorId, revokedAt: null }, select: { id: true } },
+    store: { where: { id: storeId, tenantId, archivedAt: null }, select: { id: true } },
+    user: { where: { id: actorId, tenantId, status: 'active', deletedAt: null }, select: {
       id: true, email: true, tenant: { select: { plan: true } },
       userRoles: { where: { tenantId, role: { tenantId, deletedAt: null } }, select: {
         role: { select: { rolePermissions: { select: { permission: { select: { action: true, resource: true } } } } } },
       } },
-    } }),
+    } },
+  } as const;
+}
+
+type Queries = ReturnType<typeof accessQueries>;
+type Lookup<Args, Row> = {findFirst(args: Args): PromiseLike<Row | null>};
+type AccessReader = {
+  storeMembership: Lookup<Queries['membership'], {id: string}>;
+  store: Lookup<Queries['store'], {id: string}>;
+  user: Lookup<Queries['user'], Prisma.UserGetPayload<Queries['user']>>;
+};
+
+export async function currentAccess(tx: AccessReader, scope: RequestScope) {
+  const query = accessQueries(scope);
+  const [member, store, user] = await Promise.all([
+    tx.storeMembership.findFirst(query.membership), tx.store.findFirst(query.store), tx.user.findFirst(query.user),
   ]);
   if (!member || !store || !user) throw new AppError(403, 'Store access denied');
   const permissions = [...new Set(user.userRoles.flatMap(({ role }) =>
@@ -21,7 +35,7 @@ export async function currentAccess(tx: Prisma.TransactionClient, scope: Request
   return { email: user.email, plan: user.tenant.plan, permissions };
 }
 
-export async function requireCapability(tx: Prisma.TransactionClient, scope: RequestScope, permission: string) {
+export async function requireCapability(tx: AccessReader, scope: RequestScope, permission: string) {
   // In a request, the signed token can narrow live DB grants. Re-reading roles
   // in the posting transaction must not restore a grant that HTTP suppressed.
   // Workers have no HTTP ceiling; their current identity/grants are still checked.

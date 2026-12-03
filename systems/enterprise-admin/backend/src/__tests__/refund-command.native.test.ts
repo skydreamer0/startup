@@ -25,7 +25,7 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(appDb.username).toBe('refund_runtime');
     expect([appDb.host, appDb.pathname]).toEqual([testDb.host, testDb.pathname]);
     expect(process.env.PHARMACY_FINANCE_PROFILE).toBe('TEST_ONLY_V1');
-    fixture = await seedRecoveryFixture(url!, 'refund', PrismaClient, 6);
+    fixture = await seedRecoveryFixture(url!, 'refund', PrismaClient, 12);
     const peers = await seedRecoveryScopePeers(url!, fixture);
     db = new PrismaClient({ datasources: { db: { url } } });
     const runtime = new PrismaClient();
@@ -176,5 +176,43 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect((await post('/checkout', command).expect(201)).body.data).toEqual(sale);
     expect((await get('/checkout-commands/' + command.commandId).expect(200)).body.data.result).toEqual(sale);
     expect(await state()).toEqual(saved);
+  });
+
+  it('posts a counted package and loose units once and recovers their original values after retirement', async () => {
+    const {tenantId,productId,staffId} = fixture;
+    await db.product.update({where:{id:productId},data:{stockUnitLabel:'片'}});
+    const revision = await db.$transaction(async tx => {
+      const pack = await tx.productPackage.create({data:{tenantId,productId}});
+      const row = await tx.productPackageRevision.create({data:{tenantId,packageId:pack.id,revision:1,
+        label:'盒',contents:'兩片',unitsPerPackage:2,identifierCount:1,source:'TEST_ONLY',reason:'TEST_ONLY',
+        validFrom:new Date('2020-01-01'),actorId:staffId}});
+      await tx.productPackageIdentifier.create({data:{tenantId,revisionId:row.id,namespace:'MANUFACTURER',value:'000002'}});
+      return row;
+    });
+    const shift = await db.shift.findFirstOrThrow({where:{staffId,status:'OPEN'}});
+    const command = {payloadVersion:2,commandId:randomUUID(),shiftId:shift.id,paymentMethod:'CASH',
+      cartItems:[{productId,quantity:2,packageRevisionId:revision.id,packageCount:1},{productId,quantity:1}]};
+    const endpoint = '/package-checkouts';
+    const gross = async () => (await db.product.findUniqueOrThrow({where:{id:productId}})).stockQuantity;
+    const before = await gross();
+    await post('/checkout',command).expect(400);
+    await post(endpoint,{...command,cartItems:[{...command.cartItems[0],quantity:1}]}).expect(409);
+    expect(await gross()).toBe(before);
+    expect(await db.checkoutCommand.count({where:{commandId:command.commandId}})).toBe(0);
+    const sale = (await post(endpoint,command).expect(201)).body.data;
+    expect(await gross()).toBe(before-3);
+    const rows = await db.orderItem.findMany({where:{orderId:sale.id},orderBy:{quantity:'desc'}});
+    expect(rows).toMatchObject([{packageRevisionId:revision.id,packageCount:1,unitsPerPackage:2,stockUnitAtSale:'片',quantity:2},
+      {packageRevisionId:null,packageCount:null,unitsPerPackage:null,quantity:1}]);
+    const record = await db.checkoutCommand.findFirstOrThrow({where:{commandId:command.commandId}});
+    expect(record).toMatchObject({tenantId,storeId:tenantId,actorId:staffId,payloadVersion:2,resultVersion:1,orderId:sale.id});
+    await db.productPackageRevision.update({where:{id:revision.id},data:{retiredAt:new Date(),retiredById:staffId,retirementReason:'TEST_ONLY'}});
+    expect((await post(endpoint,command).expect(201)).body.data).toEqual(sale);
+    expect((await get(endpoint+'/'+command.commandId).expect(200)).body.data).toMatchObject({status:'SUCCEEDED',result:sale,payloadHash:record.payloadHash});
+    expect((await get('/checkout-commands/'+command.commandId).expect(200)).body.data.status).toBe('UNKNOWN');
+    expect((await get(endpoint+'/'+command.commandId,peer).expect(200)).body.data.status).toBe('UNKNOWN');
+    await post(endpoint,{...command,cartItems:[{...command.cartItems[0],packageCount:2}]}).expect(409);
+    await post(endpoint,{...command,commandId:randomUUID()}).expect(409);
+    expect(await gross()).toBe(before-3);
   });
 });

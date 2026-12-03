@@ -10,7 +10,7 @@ import type { RequestScope } from '../../../platform/access/request-context';
  * readback reads the saved line. Do not reconvert an old order with today's row.
  */
 export async function resolvePackagePostingSnapshot(
-  tx: Prisma.TransactionClient, scope: RequestScope,
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>, scope: RequestScope,
   selected: Readonly<{ productId: string; packageRevisionId: string; packageCount: number }>,
 ) {
   const { productId, packageRevisionId, packageCount } = selected;

@@ -340,3 +340,7 @@ payments intact. A missing policy snapshot requires review. The legacy full-refu
 endpoint rejects versioned sales, including after a policy change. These endpoints
 record local financial facts. Production policy approval and provider transactions
 remain separate gates.
+
+### 指定包裝的 POS 結帳與查回
+
+`POST /pos/package-checkouts` 使用 `payloadVersion=2`。選包裝的明細同時傳入 `packageRevisionId`、正整數 `packageCount` 與基本單位 `quantity`，同一購物車可包含獨立的散裝行。系統在結帳交易內核對換算並保存原版次、包數、單位及比例。已停用或數量不符的版本拒絕整筆交易。`GET /pos/package-checkouts/:commandId` 依原門店與操作員查回，收據沿用原有格式。相同命令重新傳送會回傳原始收據。契約見 `packages/contracts/src/v2/package-checkout.openapi.json`。
