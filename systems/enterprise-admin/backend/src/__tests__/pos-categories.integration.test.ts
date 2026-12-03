@@ -1,3 +1,4 @@
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { grantFixtureRole, clearFixtureRoles } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
@@ -37,6 +38,7 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
     const where = { tenantId: { in: tenantIds } };
     return {
       categories: await db.productCategory.findMany({ where, orderBy: { id: 'asc' } }),
+      balances: await db.stockBalance.findMany({ where, orderBy: { id: 'asc' } }),
       products: await db.product.findMany({ where, orderBy: { id: 'asc' } }),
       users: await db.user.findMany({ where, orderBy: { id: 'asc' } }),
       orders: await db.order.count({ where }),
@@ -98,6 +100,7 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
         await db.productBatch.create({ data: { tenantId: tenantIds[index], productId, batchNumber: status + expiry,
           status, quantity: n, costPrice: 1, expiryDate: new Date(expiry) } });
       }
+      await seedOpeningBalances(db, tenantIds[index], productId);
     }
     suspendedId = (await db.user.create({ data: {
       tenantId: tenantIds[0], email: `${randomUUID()}@category.example.test`, fullName: 'Synthetic suspended cashier',
@@ -114,6 +117,7 @@ describe.skipIf(!databaseUrl)('POS categories with real PostgreSQL and HTTP midd
     if (!db) return;
     try {
       const where = { tenantId: { in: tenantIds } };
+      await db.stockBalance.deleteMany({ where });
       await db.productBatch.deleteMany({ where });
       await db.product.deleteMany({ where });
       await db.productCategory.deleteMany({ where });

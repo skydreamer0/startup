@@ -179,7 +179,19 @@ export class InventoryPostingService {
     const key: StockKey = { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, batchId: source.batchId,
       stockLocationId: null, disposition: from };
     const balance = await tx.stockBalance.findFirst({ where: key });
-    if (balance?.quantity) await this.transferDisposition(tx, source, from, to, balance.quantity);
+    if (!balance?.quantity) return;
+    // The caller has already updated the lot in this transaction. The cutover
+    // locks product_batches against concurrent writers before publishing generation 2.
+    const [cutover] = await tx.$queryRaw<{ active: boolean }[]>`
+      SELECT EXISTS (SELECT FROM inventory_writer_cutover WHERE generation = 2) AS active`;
+    if (cutover.active) {
+      await this.transferDisposition(tx, source, from, to, balance.quantity);
+    } else {
+      // V1 records the authorized status change in product_batch_changes. Keep
+      // its observed balance sellable/held accordingly without posting an event.
+      await changeBalance(tx, key, -balance.quantity);
+      await changeBalance(tx, { ...key, disposition: to }, balance.quantity);
+    }
   }
 
   static lockProduct = lockProduct;
