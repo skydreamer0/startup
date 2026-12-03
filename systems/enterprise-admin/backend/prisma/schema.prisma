@@ -152,6 +152,9 @@ model UserRole {
 // ─── Security & Auditing ─────────────────────────────────
 
 model AuditLog {
+  storeId String? @map("store_id")
+  commandId String? @map("command_id")
+  reason String?
   id           String   @id @default(uuid())
   userId       String?  @map("user_id")
   action       String // e.g., UPDATE_USER_ROLE, CREATE_USER
@@ -525,6 +528,7 @@ model OrderPayment {
 }
 
 model InventoryTransaction {
+  writerGeneration Int @default(1) @map("writer_generation")
   stockLocationId String? @map("stock_location_id")
   sourceType String? @map("source_type")
   sourceId String? @map("source_id")
@@ -945,6 +949,7 @@ model PhysicalReturn {
 }
 
 model RefundFact {
+  shiftId String? @map("shift_id")
   id String @id @default(uuid())
   tenantId String @map("tenant_id")
   storeId String @map("store_id")
