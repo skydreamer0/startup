@@ -36,9 +36,9 @@ describe.skipIf(!databaseUrl)('ProductBatchChange database contract with real Po
       { ...a.data, actorId: b.user.id }, { ...a.data, batchId: b.batch.id },
       { ...a.data, productId: b.product.id }, { ...a.data, tenantId: b.tenantId },
     ]) await expect(basePrisma.productBatchChange.create({ data })).rejects.toMatchObject({ code: 'P2003' });
-    // Even a legacy batch with a mismatched product/tenant cannot establish an audit.
-    const legacy = await basePrisma.productBatch.create({ data: { tenantId: a.tenantId, productId: b.product.id, batchNumber: 'LEGACY', quantity: 0, expiryDate: new Date(snapshot.expiryDate), costPrice: 20 } });
-    await expect(basePrisma.productBatchChange.create({ data: { ...a.data, productId: b.product.id, batchId: legacy.id } })).rejects.toMatchObject({ code: 'P2003' });
+    // A mismatched parent batch is rejected before any audit row can reference it.
+    await expect(basePrisma.productBatch.create({ data: { tenantId: a.tenantId, productId: b.product.id,
+      batchNumber: 'LEGACY', quantity: 0, expiryDate: new Date(snapshot.expiryDate), costPrice: 20 } })).rejects.toMatchObject({ code: 'P2003' });
     expect(await basePrisma.productBatchChange.count({ where: { tenantId: a.tenantId } })).toBe(0);
   });
 

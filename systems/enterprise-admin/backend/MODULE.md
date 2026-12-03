@@ -354,3 +354,36 @@ payment records. Run `scripts/refund-command-native.sh` to exercise Express and 
 isolated PostgreSQL instance with a restricted runtime role, replay, concurrent
 requests and rollback at command completion. The v1 Chrome upgrade runner in
 `../pos-ui/e2e/` also checks the migration's cutover opening separately from sale OUT.
+
+### Authenticated store access and writer cutover
+
+Protected routes resolve the signed user, current tenant, primary-store membership, plan
+and active role grants. JWT claims can narrow the resulting permissions. Only login,
+refresh, employee-code login and the signed default-workspace LINE webhook use bootstrap
+selectors. New services and workers use `withScopedTransaction` and `requireCapability`
+from `src/platform/access`. PostgreSQL settings are transaction-local, including single
+Prisma operations and caller-owned interactive/batch transactions. Locations are listed
+at `GET /api/v1/admin/organization/stock-locations`. V1 enables the primary store only.
+
+The container starts the HTTP server under a restricted login. Apply migrations as
+their owner and then run `prisma/roles/runtime-grants.sql` with the provisioned runtime
+role. Local Compose separates these jobs. The HTTP server checks its production login
+before listening. New facts and existing store-scoped transaction tables have RLS.
+Organization provisioning happens when tenants/users are inserted. The public bootstrap
+and existing tenant catalog use application predicates. The role permission replacement
+and redacted audit record commit atomically.
+
+For the inventory cutover, quiesce V1 writers, apply the migrations and install the
+new writer release together. Run `prisma/roles/activate-inventory-ledger.sql` as
+the owner after verifying the opening. It locks the tables, checks per-bin ledger
+entries against balances, balances against lot and product quantities, and rejects
+untracked V1 movement after the baseline. Resolve differences using retained source
+records and a reviewed reconciliation before activation. Once activated, each stock
+transaction must call `markLedgerWriter(tx)`. To roll back use the pre-cutover backup
+and matching application version during the quiesced window. A prior binary cannot
+safely resume after V2 business facts have been committed.
+
+Reference for RLS, role privileges and transaction-local settings is the PostgreSQL
+15.20 manual source at [REL_15_20](https://github.com/postgres/postgres/tree/6a84c5137e820f46f0123276f546eec5b9a56e70/doc/src/sgml).
+The source carries the [PostgreSQL License](https://github.com/postgres/postgres/blob/6a84c5137e820f46f0123276f546eec5b9a56e70/COPYRIGHT).
+The implementation uses the existing PostgreSQL and Prisma dependencies and copies no upstream code.

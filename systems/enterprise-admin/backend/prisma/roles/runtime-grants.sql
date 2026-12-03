@@ -1,0 +1,27 @@
+-- Run as migration owner with psql -v runtime_role=... after prisma migrate deploy.
+-- The named login must already exist and be distinct from the migration owner.
+\set ON_ERROR_STOP on
+BEGIN;
+SELECT set_config('pharmacy.grant_target', :'runtime_role', true);
+DO $$
+DECLARE r name := current_setting('pharmacy.grant_target');
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=r AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb))
+    OR EXISTS (SELECT FROM pg_auth_members WHERE member = r::regrole)
+    OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relowner=r::regrole)
+    OR EXISTS (SELECT FROM pg_database WHERE datname=current_database() AND datdba=r::regrole) THEN
+    RAISE EXCEPTION 'runtime login must be unprivileged, separate from database and relation owners';
+  END IF;
+END $$;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO :"runtime_role";
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"runtime_role";
+GRANT INSERT, UPDATE, DELETE ON users, roles, role_permissions, user_roles, customers, tags, customer_tags,
+  interactions, suppliers, product_categories, products, orders, order_items, order_payments, expenses,
+  shifts, daily_settlements, accounting_sync_logs, message_broadcasts, receiving_drafts TO :"runtime_role";
+GRANT INSERT, UPDATE ON product_batches, product_packages, product_package_revisions, checkout_commands,
+  order_number_counters, purchase_lines, stock_balances, physical_returns TO :"runtime_role";
+GRANT INSERT ON inventory_transactions, sale_batch_allocations, product_batch_changes, audit_logs,
+  product_package_identifiers, receiving_draft_revisions, stock_entries, receipt_cost_layers, receipt_approvals,
+  receipt_deliveries, refund_facts, store_day_closes TO :"runtime_role";
+COMMIT;

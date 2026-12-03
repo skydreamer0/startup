@@ -36,6 +36,6 @@ describe('tenant-scoped model map', () => {
         expect(isTenantScopedModel('Order')).toBe(true);
         expect(isTenantScopedModel('OrderPayment')).toBe(true);
         expect(isTenantScopedModel('Tenant')).toBe(false);
-        expect(isTenantScopedModel('OrderItem')).toBe(false);
+        expect(isTenantScopedModel('OrderItem')).toBe(true);
     });
 });
