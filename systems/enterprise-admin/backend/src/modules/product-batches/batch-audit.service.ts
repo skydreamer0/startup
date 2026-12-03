@@ -2,6 +2,7 @@ import { BatchStockStatus, Prisma, ProductBatch } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
+import { markLedgerWriter } from '../../platform/access/ledger-cutover';
 import { applyPostingScope, postingScope } from '../../lib/stock-scope';
 import { InventoryPostingService } from '../../lib/inventory-posting';
 import { AppError } from '../../lib/errors';
@@ -70,6 +71,7 @@ export class BatchAuditService {
         if (costPrice.equals(batch.costPrice)) throw new AppError(400, '成本未變更');
         data.costPrice = costPrice;
       }
+      if (change.operation === 'STATUS') await markLedgerWriter(tx);
       const updated = await tx.productBatch.updateMany({ where: { id, tenantId, productId: batch.productId }, data });
       if (updated.count !== 1) throw new AppError(409, '批次已變更，請重新整理');
       if (change.operation === 'STATUS') {

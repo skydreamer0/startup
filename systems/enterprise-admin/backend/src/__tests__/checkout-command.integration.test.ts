@@ -1,3 +1,8 @@
+await vi.hoisted(async () => {
+  const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
+  await ownPostingDatabase();
+});
+import { seedOpeningBalances } from './helpers/stock-opening';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
@@ -27,17 +32,20 @@ import hashVectors from '../../../infrastructure/api/checkout-command-hash-v1.js
 import app from '../app';
 import { signAccessToken } from '../lib/jwt';
 
-const tenants: string[] = [];
 const activeWorkers = new Set<ReturnType<typeof spawn>>();
 async function fixture(quantity = 1) {
   const tenantId = randomUUID();
   await basePrisma.tenant.create({ data: { id: tenantId, name: 'Synthetic command test', slug: tenantId } });
-  tenants.push(tenantId);
   const staff = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@command.test`, fullName: 'Synthetic cashier', passwordHash: 'not-a-login-hash' } });
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'WALK_IN' } });
   const shift = await basePrisma.shift.create({ data: { tenantId, staffId: staff.id } });
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'COMMAND', name: 'Synthetic product', retailPrice: 100, costPrice: 40, stockQuantity: quantity } });
   const batch = await basePrisma.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'SYNTHETIC', expiryDate: new Date('2099-01-01'), quantity, costPrice: 40, status: 'RELEASED' } });
+  await seedOpeningBalances(basePrisma, tenantId, product.id);
+  const role = await basePrisma.role.create({ data: { tenantId, name: 'Synthetic cashier' } });
+  const permission = await basePrisma.permission.upsert({ where: { action_resource: { action: 'manage', resource: 'pos' } }, create: { action: 'manage', resource: 'pos' }, update: {} });
+  await basePrisma.rolePermission.create({ data: { roleId: role.id, permissionId: permission.id } });
+  await basePrisma.userRole.create({ data: { tenantId, roleId: role.id, userId: staff.id } });
   const payload = { commandId: randomUUID(), shiftId: shift.id, paymentMethod: 'CASH' as const, orderDiscountAmount: 0, cartItems: [{ productId: product.id, quantity: 1, discountRate: 0 }], payments: [{ method: 'CASH' as const, amount: 100 }] };
   return { tenantId, staff, customer, shift, product, batch, payload };
 }
@@ -101,18 +109,7 @@ afterEach(async () => {
     for (const child of activeWorkers) child.kill('SIGKILL');
     throw new Error('Owned checkout worker close not proven; refusing fixture deletion');
   }
-  for (const tenantId of tenants.splice(0)) {
-    await basePrisma.checkoutCommand.deleteMany({ where: { tenantId } });
-    await basePrisma.saleBatchAllocation.deleteMany({ where: { tenantId } });
-    await basePrisma.order.deleteMany({ where: { tenantId } });
-    await basePrisma.inventoryTransaction.deleteMany({ where: { tenantId } });
-    await basePrisma.shift.deleteMany({ where: { tenantId } });
-    await basePrisma.customer.deleteMany({ where: { tenantId } });
-    await basePrisma.productBatch.deleteMany({ where: { tenantId } });
-    await basePrisma.product.deleteMany({ where: { tenantId } });
-    await basePrisma.user.deleteMany({ where: { tenantId } });
-    await basePrisma.tenant.delete({ where: { id: tenantId } });
-  }
+
 });
 afterAll(() => basePrisma.$disconnect());
 

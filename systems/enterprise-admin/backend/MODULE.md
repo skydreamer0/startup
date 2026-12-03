@@ -389,3 +389,19 @@ cost evidence. A store mapping never supplies a historical bin or acquisition co
 Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
 `postgres:15` image to exercise valid and ambiguous synthetic v1 copies,
 including a failed migration with rollback and an unchanged saved receipt.
+
+
+### Reconcile posted stock for one product (#187)
+
+The authenticated inventory route `GET /inventory/operations/ledger-replay/:productId`
+requires live `read:products` access. Its scoped PostgreSQL query compares immutable
+entry deltas with materialized quantities for each location, batch and disposition,
+including unknown locations, and returns the difference in base units. Read it
+alongside the existing current-quantity and v1 provenance diagnostics. Rebuilding
+these physical totals does not establish the cost of a historical unit.
+
+`src/__tests__/stock-posting-native.test.ts` exercises the operations routes, split
+cost layers, separate refund and physical return, and replay through Express and
+PostgreSQL. Use its opt-in synthetic fixture. The receipt, contention, numbering
+and command regression suites create and drop their own synthetic databases so
+posted history remains immutable during cleanup.

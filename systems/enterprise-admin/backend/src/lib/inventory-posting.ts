@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { type BatchStockStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from './errors';
+import { markLedgerWriter } from '../platform/access/ledger-cutover';
 import { applyPostingScope, postingScope } from './stock-scope';
 import { deductSaleStock } from './sale-stock';
 import { eligibleSaleBatch, saleExpiryCutoff } from './batch-expiry';
 import { systemClock, type Clock } from './business-day';
 import {
-  changeBalance, incrementPhysical, lockProduct, writeMovement,
+  changeBalance, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
   type MovementSource, type StockKey, type StockTransaction,
 } from './stock-ledger';
 
@@ -37,6 +38,8 @@ export class InventoryPostingService {
     if (!z.string().datetime().safeParse(data.expiryDate).success) throw new AppError(400, '請提供完整且有效的批次效期');
     if (!Number.isFinite(data.costPrice) || data.costPrice <= 0) throw new AppError(400, '進貨成本必須大於零');
     const scope = await applyPostingScope(tx);
+    await markLedgerWriter(tx);
+    if (!await tx.product.findFirst({ where: { id: data.productId, tenantId: scope.tenantId } })) throw new AppError(404, 'Product not found');
     const lotId = randomUUID();
     const status = data.status ?? 'QUARANTINE';
     const expiryDate = new Date(data.expiryDate);
@@ -71,6 +74,7 @@ export class InventoryPostingService {
   }
 
   static async receiveDelivery(tx: StockTransaction, source: Source, receipt: Receipt) {
+    await markLedgerWriter(tx);
     const { tenantId, stockLocationId } = source;
     if (!stockLocationId) throw new AppError(400, '正式收貨需要庫位');
     const quantity = receipt.released + receipt.quarantined + receipt.pending;
@@ -81,6 +85,7 @@ export class InventoryPostingService {
     const existing = await tx.productBatch.findFirst({ where });
     if (existing && (existing.expiryDate.getTime() !== receipt.expiryDate.getTime()
         || (receipt.released > 0 && existing.status !== 'RELEASED'))) throw new AppError(409, '既有批號效期或整批狀態不符');
+    if (existing) await checkLotProjection(tx, source, receipt.productId, existing.id, existing.quantity);
     const batch = existing ?? await tx.productBatch.create({ data: { ...where, expiryDate: receipt.expiryDate,
       quantity: 0, costPrice: receipt.cost, status: receipt.released > 0 ? 'RELEASED' : 'QUARANTINE' } });
     await tx.productBatch.updateMany({ where: { ...where, id: batch.id }, data: { quantity: { increment: quantity } } });
@@ -92,6 +97,7 @@ export class InventoryPostingService {
 
   static async debitSale(tx: StockTransaction, items: readonly SaleLine[], clock: Clock = systemClock) {
     const { tenantId, storeId } = await applyPostingScope(tx);
+    await markLedgerWriter(tx);
     const products = await deductSaleStock(tx, items);
     const lines: DebitedLine[] = [];
     for (const item of items) {
@@ -102,6 +108,7 @@ export class InventoryPostingService {
       let remaining = item.quantity;
       for (const batch of batches) {
         if (!remaining) break;
+        await checkLotProjection(tx, { tenantId, storeId }, item.productId, batch.id, batch.quantity);
         const key = { tenantId, storeId, productId: item.productId, batchId: batch.id, disposition: 'RELEASED' as const };
         const balances = await tx.stockBalance.findMany({ where: { ...key, quantity: { gt: 0 } },
           orderBy: [{ stockLocationId: 'asc' }, { id: 'asc' }] });
@@ -141,8 +148,12 @@ export class InventoryPostingService {
   }
 
   static async receiveReturn(tx: StockTransaction, source: MovementSource, quantity: number) {
+    await markLedgerWriter(tx);
     await incrementPhysical(tx, source.tenantId, source.productId, quantity);
     if (source.batchId) {
+      const batch = await tx.productBatch.findFirst({ where: { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, id: source.batchId } });
+      if (!batch) throw new AppError(409, '退回批號不符');
+      await checkLotProjection(tx, source, source.productId, source.batchId, batch.quantity);
       const changed = await tx.productBatch.updateMany({ where: { tenantId: source.tenantId, productId: source.productId, id: source.batchId },
         data: { quantity: { increment: quantity } } });
       if (!changed.count) throw new AppError(409, '退回批號不符');
@@ -155,6 +166,7 @@ export class InventoryPostingService {
 
   static async transferDisposition(tx: StockTransaction, source: MovementSource,
     from: BatchStockStatus, to: BatchStockStatus, quantity: number) {
+    await markLedgerWriter(tx);
     const key = { tenantId: source.tenantId, storeId: source.storeId, stockLocationId: source.stockLocationId,
       productId: source.productId, batchId: source.batchId };
     const entries = [{ disposition: from, delta: -quantity }, { disposition: to, delta: quantity }];
