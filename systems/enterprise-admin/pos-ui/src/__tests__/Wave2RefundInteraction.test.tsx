@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import RefundModal from '../components/RefundModal';
@@ -19,6 +20,11 @@ const order: PosOrderSummary = {
   createdAt: '2026-12-03T02:00:00.000Z', totalAmount: '60', discountAmount: '0',
   items: [{ id: itemId, productId, product: { id: productId, sku: 'SYN', name: 'Synthetic' }, quantity: 3, unitPrice: '20', finalUnitPrice: '20' }],
 };
+const options = { data: { success: true, data: {
+    orderId, revision: 0, policyVersion: 'TEST_ONLY_V1', currency: 'TWD', remainingAmount: '60',
+    lines: [{ orderItemId: itemId, productId, remainingQuantity: '3', remainingAmount: '60' }],
+    payments: [{ paymentId, method: 'CASH', remainingAmount: '60' }],
+  } } };
 let client: QueryClient;
 function mount() {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -40,11 +46,7 @@ it('keeps the whole-order reason first and confirm last even with partial refund
 });
 
 it('allows native select interaction and locks all refund dismissal paths until the original receipt arrives', async () => {
-  get.mockResolvedValue({ data: { success: true, data: {
-    orderId, revision: 0, policyVersion: 'TEST_ONLY_V1', currency: 'TWD', remainingAmount: '60',
-    lines: [{ orderItemId: itemId, productId, remainingQuantity: '3', remainingAmount: '60' }],
-    payments: [{ paymentId, method: 'CASH', remainingAmount: '60' }],
-  } } });
+  get.mockResolvedValue(options);
   let complete!: (value: unknown) => void;
   post.mockReturnValue(new Promise(resolve => { complete = resolve; }));
   const { close, confirm } = mount();
@@ -84,4 +86,40 @@ it('allows native select interaction and locks all refund dismissal paths until 
   expect(dismiss).toBeEnabled();
   fireEvent.click(dismiss);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('reopens the unknown original refund, never switches to a new refund and posts only on explicit exact replay', async () => {
+  get.mockResolvedValue(options);
+  post.mockRejectedValue(new Error('synthetic lost response'));
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const confirm = vi.fn();
+  function Harness() {
+    const [open, setOpen] = useState(true);
+    return open ? <RefundModal order={order} scope={scope} onClose={() => setOpen(false)} onConfirm={confirm} loading={false}/>
+      : <button onClick={() => setOpen(true)}>重新開啟退款</button>;
+  }
+  render(<QueryClientProvider client={client}><Harness/></QueryClientProvider>);
+  fireEvent.click(screen.getByRole('button', {name: '部分退款'}));
+  const line = await screen.findByRole('combobox', {name: '商品明細'});
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), {target: {value}});
+  change('商品明細', itemId); change('原付款', paymentId);
+  change('退款數量', '1'); change('退款金額', '20'); change('部分退款原因', '原命令');
+  fireEvent.click(screen.getByRole('button', {name: '登記部分退款'}));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('UNKNOWN'));
+  const sent = post.mock.calls[0], frozen = sessionStorage.getItem(key);
+  expect(frozen).not.toBeNull();
+  expect(line).toBeDisabled();
+  expect(screen.getByRole('button', {name: '返回整單退款'})).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', {name: '關閉退款視窗'}));
+  fireEvent.click(screen.getByRole('button', {name: '重新開啟退款'}));
+  expect(await screen.findByRole('button', {name: '重送原退款命令'})).toBeEnabled();
+  expect(screen.queryByRole('button', {name: '確認退款'})).not.toBeInTheDocument();
+  expect(screen.getByRole('button', {name: '返回整單退款'})).toBeDisabled();
+  expect(sessionStorage.getItem(key)).toBe(frozen);
+  expect(post).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', {name: '重送原退款命令'}));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(post.mock.calls[1]).toEqual(sent);
+  expect(sessionStorage.getItem(key)).toBe(frozen);
+  expect(confirm).not.toHaveBeenCalled();
 });

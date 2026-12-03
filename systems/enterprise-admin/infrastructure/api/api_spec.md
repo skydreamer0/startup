@@ -265,6 +265,11 @@ mocked 邊界測試及隔離 HTTP/PostgreSQL 測試分別為
 `settlement-transition.test.ts` 為 mocked persistence 回歸；真 HTTP／PostgreSQL
 競爭與付款對帳須另行驗收，不能由此測試宣稱完成。
 
+### Wave 2：交易退款與舊版日結相容（TEST_ONLY）
+- 舊版建立日結的總額與支付方式金額接受負值（例如本班無銷售、僅支付前班交易的退款）。單數仍須為非負整數；供應商批次、退貨入庫或退款分攤政策不因這項修正而改變。
+- 班別報表的支付方式金額為本班淨額。原班保留實收，退款歸至實際過帳班別與台北營業日；只有現金退款影響實體錢櫃。欠缺或無法核對原始支付事實時須回到核對流程，不依訂單的主要付款方式推猜。
+- 月現金流仍是全付款方式的估算：已過帳退款納入過帳月份的營業流出，不另算成原月份退款，也不能當作實體錢櫃金額。無可信退款事實的歷史退款標為待核對。
+
 ## Private receiving drafts (candidate, no posting)
 All routes below use the existing `/api/v1/admin` mount, authenticated active actor and backend tenant context. No client actor/tenant parameter can choose an owner. Reads require `read:products`; PUT also requires `create:products`. Responses use `{success:true,data:...}` and `Cache-Control: no-store`.
 

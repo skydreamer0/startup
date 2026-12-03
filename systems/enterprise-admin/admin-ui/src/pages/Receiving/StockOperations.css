@@ -1,6 +1,7 @@
 .stock-operations { padding: 1rem; margin-block: 1rem; overflow-x: auto; }
 .stock-operations label { display: grid; gap: .25rem; margin-block: .45rem; }
 .stock-operations fieldset { border: 0; padding: 0; display: grid; gap: .25rem 1rem; grid-template-columns: repeat(auto-fit,minmax(min(15rem,100%),1fr)); }
+.stock-operations fieldset[hidden] { display: none; }
 .stock-operations input, .stock-operations select { min-width: 0; padding: .4rem; max-width: 100%; }
 .stock-operations button { margin-block: .5rem; }
 .stock-operations table { width: 100%; text-align: left; }

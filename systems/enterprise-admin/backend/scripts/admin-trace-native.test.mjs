@@ -305,10 +305,24 @@ test('reconciliation driver waits for a live request, keeps loading assertion, s
  assert.match(source,/flag: 'wx'/);assert.doesNotMatch(source,/!held|waitForTimeout|\.skip\(/);
 });
 
-for(const captureFails of [false,true])test(`actual reconciliation runner preserves failure, immutable receipt and cleanup ordering; capture fails=${captureFails}`,async()=>{
+for(const [captureFails,cleanupFails] of [[false,false],[true,false],[false,true]])test(`actual reconciliation runner preserves failure, immutable receipt and cleanup ordering; capture fails=${captureFails}, cleanup fails=${cleanupFails}`,async()=>{
  const {runStockReconciliationJourney}=await import('./stock-reconciliation-browser.mjs');const {mkdtempSync,rmSync}=fs;const {tmpdir}=await import('node:os');const {join}=await import('node:path');
  const output=mkdtempSync(join(tmpdir(),'reconciliation-runner-')),tenantId='00000000-0000-4000-8000-000000000099',events=[],requests=[],primary=new Error('synthetic post-loading stop');
- const db={};for(const key of ['product','productBatch','inventoryTransaction','user','role','userRole'])db[key]={create:async({data})=>data,deleteMany:async()=>{events.push('delete');return{count:0};}};
+ const db={},lots=[],balances=[];let productId;
+ for(const key of ['product','productBatch','stockBalance','inventoryTransaction','user','role','userRole'])db[key]={
+  create:async({data})=>data,deleteMany:async()=>{events.push('delete:'+key);return{count:0};},
+ };
+ db.product.create=async({data})=>{productId=data.id;return data;};
+ db.productBatch.create=async({data})=>{const lot={id:data.batchNumber,...data};lots.push(lot);return lot;};
+ db.productBatch.findMany=async({where,select})=>{
+  assert.deepEqual(where,{tenantId,productId,quantity:{gt:0}});assert.deepEqual(select,{id:true,status:true,quantity:true});
+  return lots.filter(lot=>lot.tenantId===tenantId && lot.productId===productId && lot.quantity>0);
+ };
+ db.stockBalance.createMany=async({data})=>{balances.push(...data);return{count:data.length};};
+ db.stockBalance.deleteMany=async({where})=>{
+  events.push('delete:stockBalance');assert.deepEqual(where,{tenantId,storeId:tenantId,productId});
+  if(cleanupFails)throw new Error('secondary balance cleanup failure');return{count:balances.length};
+ };
  db.rolePermission={findMany:async()=>[]};db.$queryRaw=async()=>[{tablename:'products'}];db.$queryRawUnsafe=async()=>[{rows:Array.from({length:101},(_,i)=>({id:i,tenant_id:tenantId}))}];
  let callback,requestFailed;const tasks=[];
  const locator=(kind)=>({kind,filter:()=>locator(kind),getByRole:()=>locator('target')});
@@ -324,8 +338,15 @@ for(const captureFails of [false,true])test(`actual reconciliation runner preser
   await Promise.all(tasks);const report=JSON.parse(fs.readFileSync(join(output,'stock-reconciliation.json'),'utf8')),held=JSON.parse(fs.readFileSync(join(output,'reconciliation-held-1366.json'),'utf8'));
   assert.equal(report.status,'failed');assert.equal(report.rowsUnchanged,false);assert.equal(report.afterHash,null);assert.equal(report.failure.message,primary.message);
   assert.deepEqual(held.requests,[{id:1,ready:true,aborted:true,settled:true,fulfilled:false},{id:2,ready:true,aborted:false,settled:true,fulfilled:true}]);
-  assert.ok(events.indexOf('loading')<events.indexOf('fulfill'));assert.ok(events.indexOf('capture')<events.indexOf('close'));assert.ok(events.indexOf('close')<events.indexOf('delete'));assert.equal(events.filter(x=>x==='close').length,1);
-  assert.equal(JSON.parse(fs.readFileSync(join(output,'stock-reconciliation-cleanup.json'),'utf8')).fixtureCleaned,true);
+  assert.ok(events.indexOf('loading')<events.indexOf('fulfill'));assert.ok(events.indexOf('capture')<events.indexOf('close'));assert.ok(events.indexOf('close')<events.indexOf('delete:stockBalance'));assert.equal(events.filter(x=>x==='close').length,1);
+  assert.deepEqual(balances.map(({batchId,disposition,quantity,reserved})=>[batchId,disposition,quantity,reserved]),[
+   ['RECON-FUTURE','RELEASED',1,0],['RECON-EXPIRED','RELEASED',1,0],['RECON-QUARANTINE','QUARANTINE',4,0],
+  ]);
+  assert.ok(balances.every(row=>row.tenantId===tenantId && row.storeId===tenantId && row.productId===productId));
+  assert.deepEqual(lots.filter(row=>row.quantity<=0).map(row=>[row.batchNumber,row.quantity]),[['RECON-NEGATIVE',-2],['RECON-ZERO',0]]);
+  assert.deepEqual(events.filter(event=>event.startsWith('delete:')),['stockBalance','inventoryTransaction','productBatch','product','userRole','role','user'].map(key=>'delete:'+key));
+  const cleanup=JSON.parse(fs.readFileSync(join(output,'stock-reconciliation-cleanup.json'),'utf8'));
+  assert.equal(cleanup.fixtureCleaned,!cleanupFails);assert.deepEqual(cleanup.cleanupFailedModels,cleanupFails?['stockBalance']:[]);
   assert.throws(()=>fs.writeFileSync(join(output,'reconciliation-held-1366.json'),'overwrite',{flag:'wx'}),{code:'EEXIST'});
  }finally{rmSync(output,{recursive:true,force:true});}
 });

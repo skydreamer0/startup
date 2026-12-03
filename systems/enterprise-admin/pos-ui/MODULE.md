@@ -339,6 +339,6 @@ native acceptance. See the harness README for exact scope and limitations.
 
 ### 依原付款登記部分退款
 
-從訂單查詢開啟退款視窗，選「部分退款」，從後端提供的原單明細及付款列選擇來源。前端保存 command ID、revision 與精確字串，確認收據的原訂單、明細、付款、金額、數量與版本一致後才清除。重送遇到撤權時保留原意圖；同一 ID 的內容衝突會持續凍結，待人工核對。金流政策由後端決定，實物退回另由庫存過帳頁操作。
+從訂單查詢開啟退款視窗，選「部分退款」，從後端提供的原單明細及付款列選擇來源。前端保存 command ID、revision 與精確字串，確認收據的原訂單、明細、付款、金額、數量與版本一致後才清除。結果未知時可關閉視窗；重新開啟同筆訂單直接返回待核對命令，不能改送整單退款，也不自動重送。重送遇到撤權時保留原意圖；同一 ID 的內容衝突會持續凍結，待人工核對。金流政策由後端決定，實物退回另由庫存過帳頁操作。
 
 Under TEST_ONLY_V1, a fresh split-tender checkout rejected with HTTP 422 and REFUND_SPLIT_TENDER_UNSUPPORTED leaves the cart editable for a single-tender payment. An ambiguous retry keeps its frozen command. Previously committed v1 split receipts still use the existing replay and lookup paths.

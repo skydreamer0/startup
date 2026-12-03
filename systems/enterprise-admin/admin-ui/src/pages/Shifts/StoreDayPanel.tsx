@@ -1,31 +1,59 @@
-import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { storeDayLedger } from '../../../../packages/contracts/src/v2/store-day';
 import api from '../../api/client';
-import ReportReadNotice from '../../components/ReportReadNotice';
-import { useGuardedRead } from '../../hooks/useGuardedRead';
+import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useAuth } from '../../hooks/authContext';
 
 const labels = { PAYMENT: '收款', REFUND: '退款', UNRECONCILED_ORDER: '待核對' };
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date());
 
 export default function StoreDayPanel() {
-  const { hasPermission } = useAuth();
+  const { user, loading, hasPermission } = useAuth();
+  const client = useQueryClient();
   const [date, setDate] = useState(today);
   const [page, setPage] = useState(1);
   const path = '/daily-settlements/v2/store-days/' + encodeURIComponent(date);
-  const query = useGuardedRead({
-    queryKey: ['store-day', date, page],
-    enabled: Boolean(date),
+  const readerKey = ['store-day', user?.id ?? null] as const;
+  const canRead = hasPermission('read:shifts');
+  const ready = Boolean(user?.id && !loading && date && canRead);
+  useEffect(() => {
+    if (!user?.id || loading || canRead) return;
+    const scope = { queryKey: ['store-day', user.id] };
+    void client.cancelQueries(scope);
+    client.setQueriesData(scope, () => null);
+  }, [client, user?.id, loading, canRead]);
+  const query = useQuery<ReturnType<typeof storeDayLedger.parse> | null>({
+    queryKey: [...readerKey, date, page],
+    enabled: ready,
     retry: false,
-    queryFn: async ({ signal }) =>
-      storeDayLedger.parse((await api.get(path, { signal, params: { page } })).data.data),
+    queryFn: async ({ signal }) => {
+      try {
+        const response = (await api.get(path, { signal, params: { page } })).data;
+        const result = storeDayLedger.parse(response.data);
+        if (response.success !== true || result.date !== date || result.page !== page)
+          throw new Error('日結回應與查詢不符');
+        return result;
+      } catch (error) {
+        if (!signal.aborted && isReportAccessDenied(error)) {
+          // Access is to the store, not just this page/date. Cancel other pre-denial
+          // reads and replace every cached ledger for this reader with a tombstone.
+          void client.cancelQueries({
+            queryKey: readerKey,
+            predicate: q => q.queryKey[2] !== date || q.queryKey[3] !== page,
+          });
+          client.setQueriesData({ queryKey: readerKey }, () => null);
+        }
+        throw error;
+      }
+    },
   });
   const close = useMutation({
     mutationFn: (fingerprint: string) => api.post(path + '/close', { fingerprint }),
     onSuccess: () => query.refetch(),
   });
-  const day = query.data;
+  const day = ready ? query.data : undefined;
+  const denied = !loading && (!canRead || (ready && query.data === null));
   return (
     <section className="card" style={{ padding: 20, marginBottom: 20 }} aria-label="營業日逐筆對帳">
       <h2>營業日逐筆對帳</h2>
@@ -42,8 +70,8 @@ export default function StoreDayPanel() {
         />
       </label>
       {query.isLoading && <p role="status">載入明細中…</p>}
-      {date && <ReportReadNotice label="日結明細" isError={query.isError} error={query.error}
-        hasData={day !== undefined} isFetching={query.isFetching} onRetry={() => { void query.refetch({ cancelRefetch: false }); }} />}
+      {date && <ReportReadNotice label="日結明細" isError={query.isError || denied} error={denied ? { status: 403 } : query.error}
+        hasData={day != null} isFetching={query.isFetching} onRetry={() => { if (ready) void query.refetch({ cancelRefetch: false }); }} />}
       {day && (
         <>
           <p>

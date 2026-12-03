@@ -5,10 +5,10 @@ import type { PosOrderSummary } from '../api/pos';
 import { refundOptionsResponse, refundCommandResponse } from '../../../packages/contracts/src/v2/refund';
 import { freezePost, readPendingPost, finishPost, recordPostFailure, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
 
-const path = '/pos/refund-commands';
-const paths = [path];
+import { refundKey, refundPath as path, refundPaths as paths } from './partialRefundIntent';
+
 export default function PartialRefundForm({ order, scope, onPendingChange }: { order: PosOrderSummary; scope: string; onPendingChange?: (pending: boolean) => void }) {
-  const key = JSON.stringify(['partial-refund-v2', scope, order.id]);
+  const key = refundKey(scope, order.id);
   const options = useQuery({
     queryKey: ['refund-options', scope, order.id],
     retry: false,

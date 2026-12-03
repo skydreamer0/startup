@@ -90,13 +90,20 @@ cleanup are in `../infrastructure/verification/admin-readers-native/README.md`.
 
 ### Read split-payment totals
 
-Daily settlement and shift report share `src/lib/order-payment-totals.ts` for
-completed-order payment classification from tenant-scoped `OrderPayment` rows.
-Empty rows explicitly retain the legacy primary-method fallback. Reader cohorts,
-refund arithmetic and numeric output types are unchanged; the existing refund
-inconsistency is NOT an approved policy or fixed by this slice. See
-`../infrastructure/verification/split-payment-totals/README.md` for the bounded
-contract, isolated native API/DB runner and remaining financial gates.
+Daily settlement and shift report reconcile recorded tender rows against each
+eligible order. Missing or inconsistent tender rows, status-only legacy refunds,
+and unattributed refund shifts return 409 rather than an inferred cash balance.
+The payout's own shift owns the refund, irrespective of the sale shift; the
+report's payment breakdown and the legacy daily settlement amounts are net of
+refunds, may be negative, and retain a nonnegative order count. Only CASH
+changes physical drawer balance. The existing monthly cash-flow *estimate* keeps
+gross all-tender sales on the sale business date (Taipei creation day for orders
+without a saved date) and includes actual refund outflows of all methods on the
+refund business date. Neither that estimate nor missing primary-method metadata
+proves actual cash in a drawer. See `src/__tests__/refund-command.native.test.ts`
+for synthetic real HTTP/PG coverage. See the
+[earlier split-payment evidence](../infrastructure/verification/split-payment-totals/README.md)
+for historical behavior, not the current fallback or an approved finance policy.
 
 `src/kernel/money/amounts.ts` and `src/kernel/quantity/conversion.ts` provide
 isolated exact calculation, remainder allocation, refund bounds and conversion

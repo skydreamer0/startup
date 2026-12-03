@@ -271,14 +271,22 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
   finally {
     // Exact generated fixture identities only; no updates to existing products,
     // packages, permissions or main runner fixtures.
-    await db.stockBalance.deleteMany({ where: { tenantId, storeId: tenantId, productId } });
-    await db.inventoryTransaction.deleteMany({ where: { tenantId, productId } });
-    await db.productBatch.deleteMany({ where: { tenantId, productId } });
-    await db.product.deleteMany({ where: { tenantId, id: productId } });
-    await db.userRole.deleteMany({ where: { userId: deniedUserId, roleId: deniedRoleId } });
-    await db.role.deleteMany({ where: { tenantId, id: deniedRoleId } });
-    await db.user.deleteMany({ where: { tenantId, id: deniedUserId } });
-    fixtureCleaned = true;
+    // Keep cleanup failures separate from the browser/setup error. Attempt the
+    // independent actor cleanup even when a stock fixture FK blocks deletion.
+    const cleanupFailedModels = [];
+    for (const [model, where] of [
+      ['stockBalance', { tenantId, storeId: tenantId, productId }],
+      ['inventoryTransaction', { tenantId, productId }],
+      ['productBatch', { tenantId, productId }],
+      ['product', { tenantId, id: productId }],
+      ['userRole', { userId: deniedUserId, roleId: deniedRoleId }],
+      ['role', { tenantId, id: deniedRoleId }],
+      ['user', { tenantId, id: deniedUserId }],
+    ]) {
+      try { await db[model].deleteMany({ where }); }
+      catch (error) { cleanupFailedModels.push(model); failure ??= error; }
+    }
+    fixtureCleaned = cleanupFailedModels.length === 0;
     // Never serialize tokens, request headers, browser storage, traces or HTML.
     const evidence = JSON.stringify({ status: failure ? 'failed' : 'passed', cases, network, forbidden,
       beforeHash: before ? hash(before) : null, afterHash: after ? hash(after) : null,
@@ -286,7 +294,7 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
       failure: failure ? { name: failure.name, message: failure.message } : null });
     for (const secret of [token, deniedToken].filter(Boolean)) assert.equal(evidence.includes(secret), false);
     fs.writeFileSync(path.join(output, 'stock-reconciliation.json'), evidence + '\n', { flag: 'wx' });
-    fs.writeFileSync(path.join(output, 'stock-reconciliation-cleanup.json'), JSON.stringify({ fixtureCleaned, status: failure ? 'failed' : 'passed', cases,
+    fs.writeFileSync(path.join(output, 'stock-reconciliation-cleanup.json'), JSON.stringify({ fixtureCleaned, cleanupFailedModels, status: failure ? 'failed' : 'passed', cases,
       failure: failure ? { name: failure.name, message: failure.message } : null }) + '\n', { flag: 'wx' });
   }
   if (failure) throw failure;

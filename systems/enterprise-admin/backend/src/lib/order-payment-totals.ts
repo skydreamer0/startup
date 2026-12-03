@@ -1,18 +1,14 @@
 import { Prisma } from '@prisma/client';
+import { AppError } from './errors';
 
 type Amount = Prisma.Decimal | number | string;
 interface PaymentOrder {
-  status: string;
   totalAmount: Amount;
-  paymentMethod: string;
   payments: readonly { method: string; amount: Amount }[];
 }
 
-/** Read persisted payment facts without changing eligibility or refund policy.
- * Completed orders use their payment rows; legacy orders without rows retain
- * the primary-method fallback. Other statuses deliberately retain old behavior
- * until refund/event semantics are defined. No rounding or allocation is done.
- */
+/** Drawer reports require actual payment rows. An order total (or primary method)
+ * is not evidence of a tender, even on an old single-method-looking order. */
 export function aggregateOrderPayments(
   orders: readonly PaymentOrder[],
   paymentGroup: (method: string) => string = (method) => method,
@@ -21,10 +17,11 @@ export function aggregateOrderPayments(
   let totalSales = new Prisma.Decimal(0);
   for (const order of orders) {
     totalSales = totalSales.plus(order.totalAmount);
-    const payments = order.status === 'completed' && order.payments.length > 0
-      ? order.payments
-      : [{ method: order.paymentMethod, amount: order.totalAmount }];
-    for (const payment of payments) {
+    const recorded = order.payments.reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0));
+    if (!order.payments.length || !recorded.equals(order.totalAmount) || order.payments.some(p => !p.method.trim())) {
+      throw new AppError(409, '付款事實不完整，無法確認各付款方式的金額', 'UNRECONCILED_PAYMENT');
+    }
+    for (const payment of order.payments) {
       const group = paymentGroup(payment.method);
       byMethod.set(group, (byMethod.get(group) ?? new Prisma.Decimal(0)).plus(payment.amount));
     }

@@ -207,10 +207,10 @@ export function OperationForm({
       </label>
       {postedSource && <p role="status">這一草稿行已過帳。</p>}
       <form key={current + productId} onSubmit={(e) => void post(e)}>
-        {saved ? (
+        {saved && (
           <p>{saved.conflict ? '命令衝突（CONFLICT），請保留命令供核對。' : '結果未知（UNKNOWN），可重送原命令核對。'} {saved.body.commandId}</p>
-        ) : (
-          <fieldset disabled={busy}>
+        )}
+          <fieldset disabled={busy || !!saved} hidden={!!saved}>
             {action === 'purchase-lines' && (
               <>
                 {locations}
@@ -333,7 +333,6 @@ export function OperationForm({
               </>
             )}
           </fieldset>
-        )}
         <button
           className="btn btn-primary"
           disabled={busy || refreshing || saved?.conflict || (!saved && (postedSource || !permitted))}

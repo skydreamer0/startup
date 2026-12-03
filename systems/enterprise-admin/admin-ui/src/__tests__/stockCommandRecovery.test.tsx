@@ -9,6 +9,7 @@ import {
 
 const post = vi.hoisted(() => vi.fn());
 const productId = crypto.randomUUID(), locationId = crypto.randomUUID();
+const lineId = crypto.randomUUID(), packageId = crypto.randomUUID();
 const scope = { tenantId: 'tenant', storeId: 'store', actorId: 'actor' };
 const key = JSON.stringify(['store-stock-command', scope.tenantId, scope.storeId, scope.actorId]);
 vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: scope.actorId }, hasPermission: () => false }) }));
@@ -17,8 +18,11 @@ vi.mock('../api/inventory', () => ({ inventoryApi: {
 } }));
 vi.mock('../api/client', () => ({ default: {
   post,
-  get: async () => ({ data: { data: {
-    scope, locations: [{ id: locationId, name: '庫位 A' }], purchaseLines: [], approvals: [], allocations: [],
+  get: async (path: string) => path.endsWith('/packages')
+    ? { data: { success: true, data: { product: { id: productId, stockUnitLabel: '件' },
+      packages: [{ revisions: [{ id: packageId, label: '盒', revision: 1, unitsPerPackage: '3' }] }] } } }
+    : ({ data: { data: {
+    scope, locations: [{ id: locationId, name: '庫位 A' }], purchaseLines: [{ id: lineId, productId, stockLocationId: locationId, orderedQuantity: 12, deliveredQuantity: 0, revision: 1 }], approvals: [], allocations: [],
     returns: [], balances: [], costLayers: [], movements: [],
     policy: { canInspectRelease: false, canReceive: true, canApprove: true, canRelease: false, canSeeCost: true, canSeeOrders: true },
   } } }),
@@ -114,4 +118,41 @@ it('releases a rolled-back refund when no unique open shift exists, including a 
     expect(recordPostFailure(key, sent, replay, rejection(409, 'REFUND_SHIFT_REQUIRED'))).toContain('已拒絕');
     expect(readPendingPost(key, [path])).toBeNull();
   }
+});
+
+it('keeps a rejected package draft editable; an ambiguous second POST keeps the corrected command locked', async () => {
+  await mountProduct();
+  fireEvent.change(screen.getByLabelText('作業'), { target: { value: 'receipt-approvals' } });
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  change('訂購行', lineId);
+  change('來源單號與版本', 'SYN-1');
+  change('批號', 'SYN-BATCH');
+  change('有效期限', '2030-01-31');
+  change('本次實收單位成本', '5');
+  change('本次到貨', '6');
+  change('合格放行', '6');
+  fireEvent.click(screen.getByLabelText('按已核對包裝收貨'));
+  await screen.findByRole('option', { name: /盒 · 第 1 版/ });
+  change('包裝版本', packageId);
+  change('實到包數', '3');
+  post.mockRejectedValueOnce(rejection(409, 'RECEIPT_PACKAGE_MISMATCH'));
+  fireEvent.click(screen.getByRole('button', { name: '核准到貨分配' }));
+  await screen.findByText(/作業已拒絕/);
+  expect(sessionStorage.getItem(key)).toBeNull();
+  expect(screen.getByLabelText('實到包數')).toBeEnabled();
+  expect(screen.getByLabelText('實到包數')).toHaveValue(3);
+  expect(screen.getByLabelText('批號')).toHaveValue('SYN-BATCH');
+  change('實到包數', '2');
+  post.mockRejectedValueOnce(rejection(500, 'INTERNAL_SERVER_ERROR'));
+  await waitFor(() => expect(screen.getByRole('button', { name: '核准到貨分配' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '核准到貨分配' }));
+  await screen.findByRole('button', { name: '重送原命令' });
+  expect(screen.getByLabelText('作業')).toBeDisabled();
+  expect(screen.getByLabelText('實到包數')).toBeDisabled();
+  expect(screen.getByLabelText('實到包數')).not.toBeVisible();
+  expect(screen.queryByRole('button', { name: '核准到貨分配' })).not.toBeInTheDocument();
+  const corrected = JSON.parse(sessionStorage.getItem(key)!);
+  expect(corrected.body).toMatchObject({ packageCount: 2, packageRevisionId: packageId });
+  expect(post.mock.calls[0][1].commandId).not.toBe(corrected.body.commandId);
+  expect(post).toHaveBeenCalledTimes(2);
 });

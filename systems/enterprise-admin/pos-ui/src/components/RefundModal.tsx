@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
+import { needsRefundRecovery } from './partialRefundIntent';
 import PartialRefundForm from './PartialRefundForm';
 import { PosOrderSummary } from '../api/pos';
 
@@ -15,7 +16,9 @@ interface Props {
 }
 
 export default function RefundModal({ order, onConfirm, onClose, loading, returnFocus, scope }: Props) {
-  const [partial, setPartial] = useState(false);
+  const needsRecovery = () => needsRefundRecovery(scope, order.id);
+  const [partial, setPartial] = useState(needsRecovery);
+  const recovery = needsRecovery();
   const [partialPending, setPartialPending] = useState(false);
   const partialBusy = useRef(false);
   const focusAfterModeChange = useRef(false);
@@ -26,7 +29,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
   const titleId = useId(), reasonId = useId();
   const dialog = useOrderDialog(() => { if (!loading && !busy.current && !partialBusy.current) onClose(); }, pending, returnFocus);
   function togglePartial() {
-    if (loading || busy.current || partialBusy.current) return;
+    if (loading || busy.current || partialBusy.current || needsRecovery()) return;
     focusAfterModeChange.current = true;
     setPartial(value => !value);
   }
@@ -40,7 +43,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
     setPartialPending(value);
   }
   async function confirm() {
-    if (loading || busy.current || partialBusy.current) return;
+    if (loading || busy.current || partialBusy.current || needsRecovery()) return;
     busy.current = true; setSubmitting(true);
     try { await onConfirm(order.id, reason); }
     finally { busy.current = false; setSubmitting(false); }
@@ -51,9 +54,9 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
       <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-busy={pending} aria-labelledby={titleId} tabIndex={-1} className="pos-order-dialog">
         <div style={{ fontSize: 28, textAlign: 'center', marginBottom: 8 }}>↩️</div>
         <h3 id={titleId} style={{ margin: '0 0 4px', textAlign: 'center', fontSize: 16 }}>登記退款</h3>
-        {partial && scope ? <>
+        {(partial || recovery) && scope ? <>
           <PartialRefundForm key={scope+order.id} scope={scope} order={order} onPendingChange={partialPendingChanged}/>
-          <button type="button" disabled={pending} onClick={togglePartial}>返回整單退款</button>
+          <button type="button" disabled={pending || recovery} onClick={togglePartial}>返回整單退款</button>
           <button type="button" disabled={pending} onClick={dialog.close}>關閉退款視窗</button></> : <>
         <p style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
           訂單 {order.orderNumber} — 退款金額 ${Number(order.totalAmount).toFixed(0)} 元
