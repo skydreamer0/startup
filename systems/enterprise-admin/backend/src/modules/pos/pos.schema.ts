@@ -51,7 +51,22 @@ export const customerRecommendationsSchema = {
   }),
 };
 
-export type CheckoutDto = z.infer<typeof checkoutSchema.body>;
+const packageLine = checkoutSchema.body.shape.cartItems.element.extend({
+  packageRevisionId: z.uuid().transform(id => id.toLowerCase()).optional(),
+  packageCount: z.number().int().min(1).max(2147483647).optional(),
+}).refine(line => (line.packageRevisionId === undefined) === (line.packageCount === undefined), '包裝版本與包數須同時提供');
+
+export const packageCheckoutSchema = {
+  body: checkoutSchema.body.omit({version:true, resultVersion:true, schemaVersion:true}).extend({
+    payloadVersion: z.literal(2),
+    cartItems: z.array(packageLine).min(1).refine(lines => lines.some(line => line.packageRevisionId), '須至少指定一個包裝版本'),
+  }).strict(),
+};
+type BaseSale = z.infer<typeof checkoutSchema.body>;
+export type CheckoutDto = Omit<BaseSale,'payloadVersion'|'cartItems'> & {
+  payloadVersion?: 1 | 2;
+  cartItems: z.infer<typeof packageLine>[];
+};
 
 export const checkoutCommandQuerySchema = {
   params: z.object({ commandId: z.string().uuid().transform((id) => id.toLowerCase()) }),
