@@ -13,7 +13,7 @@ const pageSize = 50;
 function ledgerQuery(tenantId: string, storeId: string, day: string) {
   return Prisma.sql`
     WITH day_orders AS (
-      SELECT o.id, o.order_number, o.total_amount, o.status, o.business_date, o.created_at
+      SELECT o.id, o.order_number, o.total_amount, o.status, o.payment_status, o.business_date, o.created_at
       FROM orders o WHERE o.tenant_id = ${tenantId} AND o.store_id = ${storeId}
         AND (o.payment_status IN ('paid','partially_refunded','refunded') OR EXISTS (
           SELECT 1 FROM order_payments p WHERE p.order_id=o.id AND p.tenant_id=o.tenant_id AND p.store_id=o.store_id)) AND (
@@ -31,11 +31,16 @@ function ledgerQuery(tenantId: string, storeId: string, day: string) {
       WHERE f.tenant_id = ${tenantId} AND f.store_id = ${storeId} AND f.business_date = ${day}::date
       UNION ALL
       SELECT 'UNRECONCILED_ORDER', o.id, o.id, o.order_number, NULL, NULL, o.created_at
-      FROM day_orders o WHERE o.business_date IS NULL OR
+      FROM day_orders o
+      LEFT JOIN LATERAL (SELECT sum(f.amount) AS total FROM refund_facts f
+        WHERE f.order_id=o.id AND f.store_id=${storeId} AND f.tenant_id=${tenantId}) refund ON true
+      WHERE o.business_date IS NULL OR
         (SELECT sum(p.amount) FROM order_payments p WHERE p.order_id = o.id AND p.tenant_id = ${tenantId} AND p.store_id = ${storeId})
           IS DISTINCT FROM o.total_amount OR
-        (o.status = 'refunded' AND NOT EXISTS (SELECT 1 FROM refund_facts f
-          WHERE f.order_id = o.id AND f.tenant_id = ${tenantId} AND f.store_id = ${storeId}))
+        o.status = 'refunded' OR
+        (o.payment_status = 'partially_refunded' AND (refund.total IS NULL OR refund.total <= 0 OR refund.total >= o.total_amount)) OR
+        (o.payment_status = 'refunded' AND refund.total IS DISTINCT FROM o.total_amount) OR
+        (o.payment_status = 'paid' AND coalesce(refund.total,0) <> 0)
     ), summary AS (
       SELECT coalesce(jsonb_agg(jsonb_build_object('kind',kind,'id',id,'orderId',order_id,
         'orderNumber',order_number,'method',method,'amount',trim_scale(amount)::text,
@@ -54,9 +59,9 @@ function ledgerQuery(tenantId: string, storeId: string, day: string) {
 
 type Scope = ReturnType<typeof requireRequestScope>;
 
-function viewQuery(scope: Scope, date: string, page: number) {
+function readView(tx: Prisma.TransactionClient, scope: Scope, date: string, page: number) {
   const offset = (page - 1) * pageSize;
-  return Prisma.sql`
+  return tx.$queryRaw<{ result: Prisma.JsonObject }[]>`
     WITH live AS (${ledgerQuery(scope.tenantId, scope.storeId, date)}),
     snapshots AS (SELECT live.ledger AS current, c.snapshot AS saved, c.id, c.recorded_at
       FROM live LEFT JOIN store_day_closes c ON c.tenant_id=${scope.tenantId}
@@ -76,7 +81,7 @@ export async function readStoreDay(day: string, page: number) {
   const scope = requireRequestScope();
   return withScopedTransaction(scope, async (tx) => {
     await requireCapability(tx, scope, 'read:shifts');
-    const [row] = await tx.$queryRaw<{ result: Prisma.JsonObject }[]>(viewQuery(scope, date, page));
+    const [row] = await readView(tx, scope, date, page);
     return row.result;
   });
 }
@@ -96,7 +101,7 @@ export async function closeStoreDay(day: string, fingerprint: string) {
       FROM live WHERE encode(sha256(convert_to(ledger::text,'UTF8')),'hex')=${fingerprint}
         AND (ledger->>'unresolved')::int=0
       ON CONFLICT (tenant_id,store_id,business_date) DO NOTHING`;
-    const [row] = await tx.$queryRaw<{ result: Prisma.JsonObject }[]>(viewQuery(scope, date, 1));
+    const [row] = await readView(tx, scope, date, 1);
     if (!row.result.closedId || row.result.fingerprint !== fingerprint) {
       throw new AppError(409, '交易明細已變動或有待核對的歷史紀錄，請重新查詢');
     }

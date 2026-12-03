@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { storeDayLedger } from '../../../../packages/contracts/src/v2/store-day';
 import api from '../../api/client';
+import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useAuth } from '../../hooks/authContext';
 
 const labels = { PAYMENT: '收款', REFUND: '退款', UNRECONCILED_ORDER: '待核對' };
@@ -22,7 +23,7 @@ export default function StoreDayPanel() {
     mutationFn: (fingerprint: string) => api.post(path + '/close', { fingerprint }),
     onSuccess: () => query.refetch(),
   });
-  const day = query.data;
+  const day = isReportAccessDenied(query.error) ? undefined : query.data;
   return (
     <section className="card" style={{ padding: 20, marginBottom: 20 }} aria-label="營業日逐筆對帳">
       <h2>營業日逐筆對帳</h2>
@@ -39,11 +40,8 @@ export default function StoreDayPanel() {
         />
       </label>
       {query.isLoading && <p role="status">載入明細中…</p>}
-      {query.isError && (
-        <p role="alert">
-          讀取失敗。<button onClick={() => void query.refetch()}>重新查詢</button>
-        </p>
-      )}
+      <ReportReadNotice label="日結明細" isError={query.isError} error={query.error}
+        hasData={day !== undefined} isFetching={query.isFetching} onRetry={() => { void query.refetch(); }} />
       {day && (
         <>
           <p>
@@ -97,7 +95,7 @@ export default function StoreDayPanel() {
           {!day.closedId && hasPermission('manage:shifts') && (
             <button
               className="btn btn-primary"
-              disabled={Boolean(day.unresolved) || close.isPending}
+              disabled={Boolean(day.unresolved) || query.isError || query.isFetching || close.isPending}
               onClick={() => {
                 if (window.confirm('確認保存此營業日的逐筆對帳結果？')) close.mutate(day.fingerprint);
               }}

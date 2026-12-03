@@ -189,6 +189,12 @@ async function run() {
   const closed=await db.storeDayClose.findFirstOrThrow({where:{tenantId:f.actor.tenantId}});
   assert.deepEqual([closed.snapshot.paid,closed.snapshot.refunded,closed.snapshot.netCash],['60','20','40']);
   assert.equal(closed.snapshot.events.length,2);await admin.reload();await admin.getByRole('button',{name:'日結報表',exact:true}).click();await expect(day).toContainText('確認日結。');
+  const unknownDate='2001-02-03';
+  await db.order.create({data:{tenantId:f.actor.tenantId,customerId:sale.customerId,status:'completed',paymentStatus:'partially_refunded',
+    businessDate:new Date(unknownDate),totalAmount:'60',payments:{create:{tenantId:f.actor.tenantId,method:'CASH',amount:'60'}}}});
+  await day.getByLabel('台北營業日').fill(unknownDate);
+  await expect(day).toContainText('淨現金 待核對');
+  await expect(day.getByRole('button',{name:'確認逐筆日結'})).toBeDisabled();
   const movements = await db.inventoryTransaction.findMany({where:{productId:f.product.id},select:{writerGeneration:true}});
   assert.ok(movements.length > 0 && movements.every(row => row.writerGeneration === 2));
   await require('./stock-ledger-replay-browser.cjs')({admin,adminOrigin,db,f,expect});
