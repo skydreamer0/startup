@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } fro
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
+import { legacyFixture, checkMigratedSale } from './wave2-a-migration-fixture';
 import { PrismaClient } from '@prisma/client';
 
 const backend = path.resolve(__dirname, '..');
@@ -56,7 +57,12 @@ async function main() {
     INSERT INTO roles(id,tenant_id,name,updated_at) VALUES ('${ra}','${a}','CASHIER',now()),('${rb}','${b}','CASHIER',now());
     INSERT INTO user_roles VALUES ('${ua}','${ra}'),('${ub}','${rb}');
     INSERT INTO role_permissions VALUES ('${ra}','${permission}'),('${rb}','${permission}');`);
+  const legacy = legacyFixture(a, ua, pa);
+  sql(legacy.seed);
+  const original = sql(legacy.digest);
+  assert.match(original,/^[a-f0-9]{64}$/);
   deploy(schema);
+  assert.equal(sql(legacy.digest), original, 'V1 receipt, payment, sale line and reviewed package changed');
   assert.match(deploy(schema), /No pending migrations/);
   assert.equal(sql("SELECT count(*) FROM stores WHERE id=tenant_id AND code='PRIMARY'"), '2');
   assert.equal(sql("SELECT count(*) FROM stock_balances WHERE stock_location_id IS NULL AND quantity=7 AND disposition='QUARANTINE'"), '1');
@@ -75,6 +81,27 @@ async function main() {
   stopRuntime = () => basePrisma.$disconnect();
   owner = new PrismaClient({datasourceUrl:ownerUrl});
   const scopes = [{tenantId:a,storeId:a,actorId:ua},{tenantId:b,storeId:b,actorId:ub}];
+  await checkMigratedSale(owner, legacy.line, a);
+  const { resolvePackagePostingSnapshot } = await import('../src/modules/catalog/application/package-posting-snapshot');
+  const selected = { productId:pa, packageRevisionId:legacy.rev, packageCount:2 };
+  const {snapshot,savedLine}=await withScopedTransaction(scopes[0],async tx=>{
+    const snapshot=await resolvePackagePostingSnapshot(tx,scopes[0],selected);
+    const savedLine=await tx.orderItem.create({data:{orderId:legacy.order,productId:pa,unitPrice:2,...snapshot}});
+    return {snapshot,savedLine};
+  });
+  assert.deepEqual(snapshot,{packageRevisionId:legacy.rev, packageCount:2, unitsPerPackage:3, stockUnitAtSale:'錠', quantity:6});
+  // A mismatched supplied scope cannot change the database transaction identity.
+  await assert.rejects(withScopedTransaction(scopes[1],tx => resolvePackagePostingSnapshot(tx,scopes[0],selected)),{statusCode:409});
+  await assert.rejects(withScopedTransaction(scopes[1],tx => resolvePackagePostingSnapshot(tx,scopes[1],selected)),{statusCode:409});
+  await assert.rejects(withScopedTransaction(scopes[0],tx => resolvePackagePostingSnapshot(tx,scopes[0],{...selected,productId:pb})),{statusCode:409});
+  await assert.rejects(withScopedTransaction(scopes[0],tx => resolvePackagePostingSnapshot(tx,scopes[0],{...selected,packageCount:2147483647})),{statusCode:422});
+  // This line explicitly records the chosen revision. Its later readback must
+  // not consult a newly-reviewed or retired pack. The legacy sibling stays unknown.
+  await owner.productPackageRevision.update({where:{id:legacy.rev},data:{retiredAt:new Date(),retiredById:ua,retirementReason:'TEST_ONLY'}});
+  await assert.rejects(withScopedTransaction(scopes[0],tx => resolvePackagePostingSnapshot(tx,scopes[0],selected)),{statusCode:409});
+  const saved = await withScopedTransaction(scopes[0],tx=>tx.orderItem.findUniqueOrThrow({where:{id:savedLine.id}}));
+  assert.equal(saved.quantity,6); assert.equal(saved.unitsPerPackage,3); assert.equal(saved.packageRevisionId,legacy.rev);
+  await checkMigratedSale(owner,legacy.line,a);
   const otherStore = randomUUID();
   const otherBStore = randomUUID();
   for(const [index,scope] of scopes.entries()) {
@@ -85,6 +112,25 @@ async function main() {
     }
   }
   // No transaction context denies scoped raw SELECT, including after rollback and pool reuse.
+  await tenantContext.run({...scopes[0],plan:'free',requestPermissions:[]},async()=>{
+    await assert.rejects(withScopedTransaction(scopes[0],tx=>requireCapability(tx,scopes[0],'manage:pos')),{statusCode:403});
+  });
+  const {authMiddleware}=await import('../src/middleware/auth.middleware');
+  const {signAccessToken}=await import('../src/lib/jwt');
+  const express=(await import('express')).default;
+  const guardTest=express(); // test-only route; uses the actual authentication and transaction guard
+  guardTest.get('/write-capability',authMiddleware,async (_req,res)=>{
+    try {
+      await withScopedTransaction(scopes[0],tx=>requireCapability(tx,scopes[0],'manage:pos'));
+      res.sendStatus(204);
+    } catch(e) {
+      if(e && typeof e==='object' && 'statusCode' in e && e.statusCode===403) res.sendStatus(403); else throw e;
+    }
+  });
+  for(const [claims,status] of [[[],403],[['manage:pos'],204]] as const){
+    const token=signAccessToken({userId:ua,tenantId:a,email:'a@example.invalid',permissions:[...claims]});
+    assert.equal((await request(guardTest).get('/write-capability').set('Authorization','Bearer '+token)).status,status);
+  }
   assert.deepEqual(await basePrisma.$queryRaw`SELECT id FROM stock_locations`, []);
   await Promise.all(Array.from({length:10},(_,i)=>withScopedTransaction(scopes[i%2],async tx=>{
     const rows=await tx.$queryRaw<{name:string}[]>`SELECT name FROM stock_locations`;
@@ -137,6 +183,7 @@ async function main() {
     assert.equal((await read('organization/stock-locations')).status,403);
     assert.deepEqual(await withScopedTransaction(scope,tx=>tx.stockLocation.findMany()),[]);
   }
+  console.log('PASS legacy digest and UNKNOWN fields, exact package/active scope and immutable sale snapshot, attenuated HTTP + transaction capability');
   console.log('PASS populated legacy upgrade, idempotent deploy, immutable opening, 2 tenants × 2 stores, role grants, compound FK, restricted HTTP, live revocation, raw/Prisma/pooled scope');
 }
 main().catch(error=>{ console.error(error); process.exitCode=1; }).finally(async()=>{
