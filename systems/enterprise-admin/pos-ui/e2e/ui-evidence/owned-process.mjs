@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const ownedKinds = new Map([['Xvfb', 'xvfb'], ['chrome', 'chrome'], ['chromium', 'chromium'],
+  ['chrome_crashpad', 'chrome-helper'], ['node', 'node'], ['xvfb-run', 'xvfb-wrapper']]);
 // Linux CI only: a new session/group belongs solely to this child tree. Never
 // search by program name or signal the wrapper's/user's existing process group.
 async function liveGroup(group) {
@@ -10,8 +12,11 @@ async function liveGroup(group) {
     if (!/^\d+$/.test(name)) continue;
     try {
       const stat = await readFile(`/proc/${name}/stat`, 'utf8');
-      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-      if (Number(fields[2]) === group && !['Z', 'X'].includes(fields[0])) members.push(Number(name));
+      const end = stat.lastIndexOf(')');
+      const fields = stat.slice(end + 2).split(' ');
+      if (Number(fields[2]) === group && !['Z', 'X'].includes(fields[0])) {
+        members.push(ownedKinds.get(stat.slice(stat.indexOf('(') + 1, end)) ?? 'other');
+      }
     } catch (error) { if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error; }
   }
   return members;
@@ -19,8 +24,11 @@ async function liveGroup(group) {
 const signal = (group, name) => {
   try { process.kill(-group, name); return true; } catch (error) { if (error.code !== 'ESRCH') throw error; return false; }
 };
-async function settle(group, recoverySignals) {
-  if (!(await liveGroup(group)).length) return;
+async function settle(group, recoverySignals, closeRemainders) {
+  const members = await liveGroup(group);
+  if (!members.length) return;
+  // Record only predefined process classes, never raw names, IDs or environment.
+  for (const member of members) closeRemainders[member] = (closeRemainders[member] ?? 0) + 1;
   if (signal(group, 'SIGTERM')) recoverySignals.push({ source: 'settle', signal: 'SIGTERM' });
   for (let i = 0; i < 40; i++) { if (!(await liveGroup(group)).length) return; await delay(50); }
   if (signal(group, 'SIGKILL')) recoverySignals.push({ source: 'settle', signal: 'SIGKILL' });
@@ -55,8 +63,9 @@ export function processOwner() {
       const result = await new Promise(resolve => child.once('close', (exitCode, signal) => resolve({ exitCode, signal })));
       if (escalation) clearTimeout(escalation);
       cancelChild = null;
-      if (child.pid) await settle(child.pid, recoverySignals);
-      return { ...result, error, quiescent: true, signalCount: recoverySignals.length,
+      const closeRemainders = {};
+      if (child.pid) await settle(child.pid, recoverySignals, closeRemainders);
+      return { ...result, error, quiescent: true, signalCount: recoverySignals.length, closeRemainders,
         recoverySignals, cancelled };
     },
     dispose() { for (const [name, handler] of Object.entries(handlers)) process.off(name, handler); },

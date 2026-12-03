@@ -44,7 +44,20 @@ export async function runOwnedPhaseWithRecoveryReceipt(owner, command, args, opt
     || !validSignals || cleanupReceipt?.quiescent !== true
     || !Number.isSafeInteger(cleanupReceipt?.signalCount) || cleanupReceipt.signalCount !== 0
     || !validCleanupSignals) {
-    throw new Error('Owned phase recovery signals or cleanup prevent normal acceptance');
+    const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const closeRemainders = {};
+    for (const kind of ['xvfb', 'chrome', 'chromium', 'chrome-helper', 'node', 'xvfb-wrapper', 'other']) {
+      const observed = count(result?.closeRemainders?.[kind]);
+      if (observed > 0) closeRemainders[kind] = observed;
+    }
+    const diagnostics = {
+      childExitedCleanly: result?.exitCode === 0 && result?.signal === null && result?.error === null,
+      groupQuiescent: result?.quiescent === true, groupSignals: count(result?.signalCount),
+      groupReceiptValid: validSignals, closeRemainders,
+      cleanupQuiescent: cleanupReceipt?.quiescent === true, cleanupAttempts: count(cleanupReceipt?.signalCount),
+      cleanupReceiptValid: validCleanupSignals,
+    };
+    throw new Error(`Owned phase recovery signals or cleanup prevent normal acceptance; diagnostics=${JSON.stringify(diagnostics)}`);
   }
   return { ...result, cleanup: cleanupReceipt };
 }
