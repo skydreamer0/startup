@@ -61,7 +61,7 @@ export class ProductBatchService {
           include: { order: { select: { id: true, orderNumber: true, createdAt: true } } },
         },
         _count: { select: { saleAllocations: true } },
-        receiptMovements: { where: { tenantId }, orderBy: { createdAt: 'asc' } },
+        receiptMovements: { where: { tenantId, type: 'IN' }, orderBy: { createdAt: 'asc' } },
       },
     });
     if (!batch) throw new AppError(404, 'Product batch not found');
