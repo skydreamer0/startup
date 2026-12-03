@@ -96,7 +96,9 @@ async function integrated(options={}) {
     const output=fs.mkdtempSync(path.join(os.tmpdir(),'admin-auth-integrated-')),database=modelDb(),browser=modelBrowser(database,options),captures=[];
     const parent=fs.readFileSync(new URL('./package-browser-acceptance.mjs',import.meta.url),'utf8');
     const start=parent.indexOf('async function capture(page, name, viewport) {');
-    const actualCapture=new Function('fs','path','output','assert','captures','createHash',`${parent.slice(start,parent.indexOf('\nasync function counts()',start))};return capture;`)(fs,path,output,assert,captures,createHash);
+    const captureEnd = parent.indexOf('\nasync function counts(', start);
+    assert.ok(start >= 0 && captureEnd > start, 'Production screenshot capture must be identified');
+    const actualCapture=new Function('fs','path','output','assert','captures','createHash',`${parent.slice(start,captureEnd)};return capture;`)(fs,path,output,assert,captures,createHash);
     const capture=async(page,name,viewport)=>{assert.ok(!page.isClosed());
         if((options.pendingLoginAtCapture||options.fetchFailureAtCapture)&&name==='admin-auth-authenticated-1366.png'){
             if(options.pendingLoginAtCapture)options.holdNextLogin=true;else options.failNextFetch=true;
