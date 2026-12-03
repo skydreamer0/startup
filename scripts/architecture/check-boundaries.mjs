@@ -6,11 +6,12 @@ import { inventoryWriters, legacyImports, publicDependencies } from './boundary-
 const backend = fileURLToPath(new URL('../../systems/enterprise-admin/backend/', import.meta.url));
 const ts = createRequire(path.join(backend, 'package.json'))('typescript');
 const repoPolicy = { publicDependencies, legacyImports, inventoryWriters };
-const models = new Set(['product', 'productBatch', 'productBatchChange', 'inventoryTransaction', 'saleBatchAllocation']);
+const models = new Set(['product', 'productBatch', 'productBatchChange', 'inventoryTransaction', 'saleBatchAllocation',
+  'stockEntry', 'stockBalance', 'receiptCostLayer']);
 const mutations = new Set(['create', 'createMany', 'createManyAndReturn', 'delete', 'deleteMany',
   'update', 'updateMany', 'updateManyAndReturn', 'upsert']);
 const rawMethods = new Set(['$queryRaw', '$executeRaw', '$queryRawUnsafe', '$executeRawUnsafe']);
-const writesStockSql = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?(?:"?public"?\s*\.\s*)?"?(?:products|product_batches|product_batch_changes|inventory_transactions|sale_batch_allocations)\b/i;
+const writesStockSql = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?(?:"?public"?\s*\.\s*)?"?(?:products|product_batches|product_batch_changes|inventory_transactions|sale_batch_allocations|stock_entries|stock_balances|receipt_cost_layers)\b/i;
 const purePackages = new Set(['zod', 'decimal.js', '@pharmasaas/types']);
 function namedImports(literal) {
   const parent = literal.parent;
