@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mayFinalize, failureDisposition } from './lease-policy.mjs';
+const lease = {tenantId:'t1',jobId:'j1',owner:'w1',fence:2,expiresAtMs:1000,state:'running'};
+const claim = {tenantId:'t1',jobId:'j1',owner:'w1',fence:2};
+test('current scoped owner can finalize before expiry',()=>assert.equal(mayFinalize(lease,claim,999),true));
+test('expiry boundary and invalid clock deny',()=>{for(const now of [1000,1001,NaN,0])assert.equal(mayFinalize(lease,claim,now),false);});
+test('stale fence, different owner or tenant and different job deny',()=>{for(const other of [{fence:1},{owner:'w2'},{tenantId:'t2'},{jobId:'j2'}])assert.equal(mayFinalize(lease,{...claim,...other},999),false);});
+test('same worker reacquisition requires new fence',()=>{assert.equal(mayFinalize({...lease,fence:3},claim,999),false);assert.equal(mayFinalize({...lease,fence:3},{...claim,fence:3},999),true);});
+test('cancelled or malformed lease denies',()=>{for(const other of [{state:'cancelled'},{fence:0},{tenantId:''},{owner:''},{expiresAtMs:Infinity}])assert.equal(mayFinalize({...lease,...other},claim,999),false);});
+test('known no effect retries only within budget',()=>{assert.equal(failureDisposition({attempt:1,maxAttempts:2,outcome:'confirmed_no_effect'}),'retry');assert.equal(failureDisposition({attempt:2,maxAttempts:2,outcome:'confirmed_no_effect'}),'dead_letter');});
+test('unknown and committed effects hold regardless of remaining budget',()=>{for(const outcome of ['unknown','confirmed_effect'])for(const attempt of [1,2])assert.equal(failureDisposition({attempt,maxAttempts:2,outcome}),'reconcile_hold');});
+test('invalid budgets and outcomes reject',()=>{for(const attempt of [0,-1,1.5,3])assert.throws(()=>failureDisposition({attempt,maxAttempts:2,outcome:'confirmed_no_effect'}),/invalid attempt/);assert.throws(()=>failureDisposition({attempt:1,maxAttempts:2,outcome:'guessed_failure'}),/invalid outcome/);});
