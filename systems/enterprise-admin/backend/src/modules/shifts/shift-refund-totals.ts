@@ -4,6 +4,14 @@ import { AppError } from '../../lib/errors';
 type Reader = Pick<typeof import('../../lib/prisma').prisma, 'refundFact'>;
 type Period = { id: string; storeId: string; openedAt: Date; closedAt: Date | null };
 
+// Legacy status-only refunds never recorded the payout tender, amount, or shift.
+// Refuse reconciliation instead of inventing a cash debit or counting them as paid.
+export function rejectLegacyRefunds(orders: readonly { status: string }[]) {
+  if (orders.some(order => order.status === 'refunded')) {
+    throw new AppError(409, '舊單只有退款狀態，無法確認實際退回的款項及班別', 'UNRECONCILED_LEGACY_REFUND');
+  }
+}
+
 /** Use the payout shift from the immutable refund, not the sale's shift/date.
  * Older facts with no drawer attribution must not silently produce an exact balance.
  * The period is only used to flag uncertainty, never to assign money to a drawer. */

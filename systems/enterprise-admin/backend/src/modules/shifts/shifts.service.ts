@@ -4,7 +4,7 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { aggregateOrderPayments } from '../../lib/order-payment-totals';
 
-import { shiftRefundTotals } from './shift-refund-totals';
+import { rejectLegacyRefunds, shiftRefundTotals } from './shift-refund-totals';
 
 export interface CreateShiftDto {
   staffId: string;
@@ -128,19 +128,17 @@ export class ShiftService {
       });
       if (!shift) throw new AppError(404, 'Shift not found');
 
-      const completed = shift.orders.filter((o) => o.status === 'completed');
-      const refunded = shift.orders.filter((o) => o.status === 'refunded');
+      rejectLegacyRefunds(shift.orders);
+      const completed = shift.orders;
 
       const { totalSales: grossSales, paymentBreakdown } = aggregateOrderPayments(completed);
 
       const paidOut = await shiftRefundTotals(tx, tenantId, shift);
-      // Legacy status-only arithmetic remains separate from #260's posted tender facts.
-      const legacyRefund = refunded.reduce((s, o) => s + Number(o.totalAmount), 0);
-      const refundTotal = paidOut.total.plus(legacyRefund).toNumber();
+      const refundTotal = paidOut.total.toNumber();
       const netTotal = new Prisma.Decimal(grossSales).minus(refundTotal).toNumber();
       const discountTotal = completed.reduce((s, o) => s + Number(o.discountAmount), 0);
       const cashIn = paymentBreakdown['CASH'] ?? 0;
-      const cashBalance = new Prisma.Decimal(shift.openingCash).plus(cashIn).minus(legacyRefund).minus(paidOut.byMethod.get('CASH') ?? 0).toNumber();
+      const cashBalance = new Prisma.Decimal(shift.openingCash).plus(cashIn).minus(paidOut.byMethod.get('CASH') ?? 0).toNumber();
 
       return {
         shiftId: shift.id,
@@ -150,7 +148,7 @@ export class ShiftService {
         openingCash: Number(shift.openingCash),
         closingCash: shift.closingCash ? Number(shift.closingCash) : null,
         orderCount: completed.length,
-        refundCount: refunded.length + paidOut.count,
+        refundCount: paidOut.count,
         grossSales,
         discountTotal,
         refundTotal,

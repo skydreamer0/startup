@@ -142,6 +142,12 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(await report(refundShift.id)).toMatchObject({ grossSales: 40, refundCount: 3, refundTotal: 80, netTotal: -40, cashBalance: -60 });
     expect(await settle(refundShift.id)).toMatchObject({ totalOrders: 1, totalSales: -40, cashAmount: -60, cardAmount: 20 });
 
+    // The old writer recorded only the order flag. Do not manufacture a tender or drawer.
+    await db.order.update({ where: { id: cardSale.id }, data: { status: 'refunded' } });
+    await request(app).get('/api/v1/admin/shifts/' + refundShift.id + '/report')
+      .set('Authorization', 'Bearer ' + token).expect(409);
+    await request(app).post('/api/v1/admin/daily-settlements/calculate')
+      .set('Authorization', 'Bearer ' + token).send({ shiftId: refundShift.id }).expect(409);
     await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
     await get(endpoint + '/' + command.commandId).expect(403);
     await post(endpoint, command).expect(403);

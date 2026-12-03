@@ -46,20 +46,20 @@ it('shift report reads the same stored split and expected cash intake', async ()
 
 it('daily keeps its original paid cohort and non-completed classification', async () => {
   vi.mocked(prisma.shift.findFirst).mockResolvedValue({ id: 'shift-1' } as never);
-  vi.mocked(prisma.order.findMany).mockResolvedValue(['refunded', 'pending'].map(status => ({
+  vi.mocked(prisma.order.findMany).mockResolvedValue(['pending'].map(status => ({
     status, totalAmount: 100, paymentMethod: 'CASH',
     payments: [{ method: 'CASH', amount: 60 }, { method: 'CARD', amount: 40 }],
   })) as never);
   expect(await DailySettlementService.calculate('shift-1')).toMatchObject({
-    totalOrders: 2, totalSales: 200, cashAmount: 200, cardAmount: 0,
+    totalOrders: 1, totalSales: 100, cashAmount: 100, cardAmount: 0,
   });
   expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
-    where: { tenantId: 'tenant-1', shiftId: 'shift-1', OR: [{ paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }] },
+    where: { tenantId: 'tenant-1', shiftId: 'shift-1', OR: [{ status: 'refunded' }, { paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }] },
     select: expect.objectContaining({ payments: { where: { tenantId: 'tenant-1' }, select: { method: true, amount: true } } }),
   }));
 });
 
-it('shift preserves its existing refund arithmetic without treating it as accepted policy', async () => {
+it('a legacy card payment is not proof that cash was paid back', async () => {
   vi.mocked(prisma.shift.findFirst).mockResolvedValue({
     id: 'shift-1', staff: { fullName: 'Staff' }, openingCash: 200,
     orders: [
@@ -67,10 +67,7 @@ it('shift preserves its existing refund arithmetic without treating it as accept
       { status: 'refunded', totalAmount: 80, discountAmount: 0, paymentMethod: 'CARD', payments: [{ method: 'CARD', amount: 80 }] },
     ],
   } as never);
-  expect(await ShiftService.getReport('shift-1')).toMatchObject({
-    orderCount: 1, refundCount: 1, grossSales: 100, refundTotal: 80,
-    netTotal: 20, paymentBreakdown: { CASH: 100 }, cashBalance: 220,
-  });
+  await expect(ShiftService.getReport('shift-1')).rejects.toMatchObject({ errorCode: 'UNRECONCILED_LEGACY_REFUND' });
   expect(prisma.shift.findFirst).toHaveBeenCalledWith(expect.objectContaining({
     where: { id: 'shift-1', tenantId: 'tenant-1' },
     include: expect.objectContaining({ orders: expect.objectContaining({
@@ -114,7 +111,7 @@ it('daily adds separate persisted 0.1 and 0.2 order totals to numeric 0.3', asyn
   });
 });
 
-it('shift adds completed order totals precisely while leaving its refund and net formulas intact', async () => {
+it('shift sums decimal tender and subtracts only the posted decimal payout', async () => {
   vi.mocked(prisma.shift.findFirst).mockResolvedValue({
     id: 'shift-1', staff: { fullName: 'Staff' }, openingCash: 0,
     orders: [
@@ -122,10 +119,10 @@ it('shift adds completed order totals precisely while leaving its refund and net
         status: 'completed', totalAmount: new Prisma.Decimal(amount), discountAmount: 0,
         paymentMethod: 'CASH', payments: [{ method: 'CASH', amount: new Prisma.Decimal(amount) }],
       })),
-      { status: 'refunded', totalAmount: new Prisma.Decimal('0.4'), discountAmount: 0,
-        paymentMethod: 'CARD', payments: [{ method: 'CARD', amount: new Prisma.Decimal('0.4') }] },
     ],
   } as never);
+  vi.mocked(prisma.refundFact.groupBy).mockResolvedValue([{ method: 'CASH',
+    _count: { _all: 1 }, _sum: { amount: new Prisma.Decimal('0.4') } }] as never);
   expect(await ShiftService.getReport('shift-1')).toMatchObject({
     orderCount: 2, refundCount: 1, grossSales: 0.3, refundTotal: 0.4,
     netTotal: -0.1, discountTotal: 0,
@@ -142,7 +139,7 @@ it('empty daily and shift cohorts retain numeric zero totals and counts', async 
   expect(await ShiftService.getReport('shift-1')).toMatchObject({ orderCount: 0, grossSales: 0, netTotal: 0 });
 });
 
-it('characterizes the same refunded split order disagreement without approving either financial policy', async () => {
+it('both readers refuse to infer a payout, method or date from a legacy refunded flag', async () => {
   // This is a known-gap fixture, not a refund oracle. The persisted order retains
   // paid status; no refund event/date/method exists to resolve the two readers.
   const order = {
@@ -155,13 +152,8 @@ it('characterizes the same refunded split order disagreement without approving e
   } as never);
   vi.mocked(prisma.order.findMany).mockResolvedValue([order] as never);
 
-  expect(await DailySettlementService.calculate('shift-1')).toMatchObject({
-    totalOrders: 1, totalSales: 100, cashAmount: 100, cardAmount: 0,
-  });
-  expect(await ShiftService.getReport('shift-1')).toMatchObject({
-    orderCount: 0, refundCount: 1, grossSales: 0, refundTotal: 100,
-    netTotal: -100, paymentBreakdown: {}, cashBalance: 100,
-  });
+  await expect(DailySettlementService.calculate('shift-1')).rejects.toMatchObject({ errorCode: 'UNRECONCILED_LEGACY_REFUND' });
+  await expect(ShiftService.getReport('shift-1')).rejects.toMatchObject({ errorCode: 'UNRECONCILED_LEGACY_REFUND' });
 });
 
 it('does not turn an unattributed payout in the same store and period into a zero refund', async () => {

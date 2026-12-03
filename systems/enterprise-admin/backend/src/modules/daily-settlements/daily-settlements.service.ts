@@ -4,7 +4,7 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { aggregateOrderPayments } from '../../lib/order-payment-totals';
 
-import { shiftRefundTotals } from '../shifts/shift-refund-totals';
+import { rejectLegacyRefunds, shiftRefundTotals } from '../shifts/shift-refund-totals';
 
 export interface CreateDailySettlementDto {
   shiftId: string;
@@ -81,7 +81,7 @@ export class DailySettlementService {
         where: {
           tenantId,
           shiftId,
-          OR: [{ paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }],
+          OR: [{ status: 'refunded' }, { paymentStatus: 'paid' }, { status: 'completed', paymentStatus: { in: ['partially_refunded', 'refunded'] } }],
         },
         select: {
           totalAmount: true,
@@ -91,6 +91,7 @@ export class DailySettlementService {
         },
       });
 
+      rejectLegacyRefunds(orders);
       const totalOrders = orders.length;
       const group = (method: string) => ['CASH', 'CARD', 'LINE_PAY'].includes(method) ? method : 'OTHER';
       const { totalSales: paid, paymentBreakdown } = aggregateOrderPayments(orders, group);
