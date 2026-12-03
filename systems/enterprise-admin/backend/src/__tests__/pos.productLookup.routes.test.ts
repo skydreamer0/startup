@@ -2,10 +2,15 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../lib/prisma', () => ({ prisma: {
-  $transaction: (read: (client: unknown) => unknown) => read(prisma),
-  product: { findMany: vi.fn() }, user: { findUnique: vi.fn() },
-} }));
+vi.mock('../lib/prisma', async () => {
+  const { mockAccessDatabase } = await import('./helpers/mock-access-db');
+  return {
+    basePrisma: mockAccessDatabase([
+      { id: 'cashier', tenantId: 'tenant-a', grants: ['manage:pos'] },
+    ]),
+    prisma: { $transaction: (read: (client: unknown) => unknown) => read(prisma), product: { findMany: vi.fn() } },
+  };
+});
 vi.mock('../lib/jwt', () => ({ verifyAccessToken: vi.fn(), signAccessToken: vi.fn() }));
 import { prisma } from '../lib/prisma';
 import { verifyAccessToken } from '../lib/jwt';
@@ -22,7 +27,6 @@ app.use(errorMiddleware);
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(verifyAccessToken).mockReturnValue({ userId: 'cashier', email: 'synthetic@example.test', permissions: ['manage:pos'] });
-  vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'cashier', email: 'synthetic@example.test', status: 'active' } as never);
   vi.mocked(prisma.product.findMany).mockResolvedValue([]);
 });
 

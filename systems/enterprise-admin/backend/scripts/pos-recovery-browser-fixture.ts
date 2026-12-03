@@ -1,5 +1,6 @@
 // Test-only orchestrator. No migration, broad seed, login bypass or production endpoint.
 import assert from 'node:assert/strict';
+import { grantFixtureRole, clearFixtureRoles } from '../src/__tests__/helpers/live-role-fixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -104,6 +105,7 @@ async function main() {
       const tenantId = randomUUID(), userId = randomUUID(), shiftId = randomUUID();
       seededTenants.push(tenantId); writeCounts[key] = 0;
       const { email, ...fixture } = await seedFixture(db, { tenantId, userId, shiftId }, (part: string) => { stage = `seed-${part}-${key}`; });
+      await grantFixtureRole(db, tenantId, userId, ['manage:pos']);
       fixtures[key] = fixture;
       const accessToken = signAccessToken({ userId, email, tenantId, plan: 'pro', permissions: ['manage:pos'] });
       bootstraps[key] = { ...fixtures[key], accessToken, nonce: process.env.CATEGORY_UI_NONCE };
@@ -160,7 +162,10 @@ async function main() {
       },
       'exact-fixture-cleanup': async () => {
         assert.equal(httpDrainedBeforeSnapshot, true, 'Never delete fixtures before owned HTTP is settled');
-        if (seeded) for (const tenantId of seededTenants) await cleanupFixture(db, tenantId, httpDrainedBeforeSnapshot);
+        if (seeded) for (const tenantId of seededTenants) {
+          await clearFixtureRoles(db, [tenantId]);
+          await cleanupFixture(db, tenantId, httpDrainedBeforeSnapshot);
+        }
         const final = await snapshot(); afterEmpty = empty(final);
         write('final-counts.json', Object.fromEntries(Object.entries(final).map(([table, rows]) => [table, rows.length])));
         assert.equal(afterEmpty, true, 'Fixture must leave all business tables empty');

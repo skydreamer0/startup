@@ -24,8 +24,8 @@ export async function createRecoveryDatabase(source: string, name: string) {
   return url.href;
 }
 
-export async function seedRecoveryFixture(connection: string, scenario: string) {
-  const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
+export async function seedRecoveryFixture(connection: string, scenario: string, Client = PrismaClient) {
+  const db = new Client({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   try {
     assert.equal(await db.tenant.count(), 0, 'The new database must be empty');
     return await db.$transaction(async (tx) => {
@@ -54,8 +54,8 @@ export async function seedRecoveryFixture(connection: string, scenario: string) 
 export type RecoveryFixture = Awaited<ReturnType<typeof seedRecoveryFixture>>;
 
 /** Add only isolated synthetic users; no real credentials or business writes. */
-export async function seedRecoveryScopePeers(connection: string, fixture: RecoveryFixture) {
-  const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
+export async function seedRecoveryScopePeers(connection: string, fixture: RecoveryFixture, Client = PrismaClient) {
+  const db = new Client({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   try {
     return await db.$transaction(async tx => {
       const permission = await tx.permission.findFirstOrThrow({ where: { action: 'manage', resource: 'pos' } });
@@ -78,8 +78,8 @@ export async function seedRecoveryScopePeers(connection: string, fixture: Recove
   } finally { await db.$disconnect(); }
 }
 
-export async function recoverySnapshot(connection: string, fixture: RecoveryFixture) {
-  const db = new PrismaClient({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
+export async function recoverySnapshot(connection: string, fixture: RecoveryFixture, Client = PrismaClient) {
+  const db = new Client({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   const tenantId = fixture.tenantId;
   try {
     const [database, product, batch, orders, payments, movements, allocations, commands] = await db.$transaction([

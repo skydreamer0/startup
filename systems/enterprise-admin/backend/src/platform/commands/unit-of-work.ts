@@ -30,13 +30,18 @@ async function authorize(tx: CommandTransaction, scope: CommandScope, capability
   for (const name of required) await requireCapability(tx, scope, name);
 }
 
+// Only schema-validated JSON participates in the idempotency contract. Decimal,
+// Date, undefined and non-finite numbers must be converted at the adapter.
 function canonicalJson(value: Prisma.InputJsonValue | null): string {
   if (Array.isArray(value)) return '[' + value.map(v => canonicalJson(v)).join(',') + ']';
   if (value !== null && typeof value === 'object') {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) throw new AppError(400, 'Expected a JSON payload');
     return '{' + Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
       .map(([k, v]) => JSON.stringify(k) + ':' + canonicalJson(v)).join(',') + '}';
   }
-  return JSON.stringify(value);
+  if (value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) return JSON.stringify(value);
+  throw new AppError(400, 'Expected a JSON payload');
 }
 
 export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
@@ -44,8 +49,11 @@ export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
   post: (tx: CommandTransaction) => Promise<R>,
 ) {
   const { scope, kind, commandId, capability, expectedRevision, payloadVersion, resultVersion, payload } = options;
-  parseCommandId(commandId);
-  parseRevision(expectedRevision);
+  try {
+    parseCommandId(commandId);
+    parseRevision(expectedRevision);
+    if (expectedRevision > 2147483647) throw new Error();
+  } catch { throw new AppError(400, 'Invalid command ID or revision'); }
   if (payloadVersion !== 2 || resultVersion !== 2) throw new AppError(400, 'Unsupported command version');
   const { tenantId, storeId, actorId } = scope;
   const identity = { tenantId, storeId, actorId, kind, commandId, payloadVersion, resultVersion, expectedRevision };

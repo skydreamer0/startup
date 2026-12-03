@@ -2,6 +2,7 @@ await vi.hoisted(async () => {
   const { ownPostingDatabase } = await import('./helpers/owned-posting-database');
   await ownPostingDatabase(true);
 });
+import { grantFixtureRole } from './helpers/live-role-fixture';
 import { seedOpeningBalances } from './helpers/stock-opening';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -47,12 +48,7 @@ async function fixture(quantity = 0) {
   const product = await basePrisma.product.create({ data: { tenantId, sku: 'RECEIPT', name: 'Receipt product', costPrice: 40, retailPrice: 100, stockQuantity: quantity } });
   const customer = await basePrisma.customer.create({ data: { tenantId, phone: 'RECEIPT-TEST' } });
   const staff = await basePrisma.user.create({ data: { tenantId, email: `${tenantId}@receipt.test`, fullName: 'Receipt staff', passwordHash: 'not-a-login-hash' } });
-  const role = await basePrisma.role.create({ data: { tenantId, name: 'Synthetic receiver' } });
-  for (const action of ['read','create','update']) {
-    const permission = await basePrisma.permission.upsert({ where: { action_resource: { action, resource: 'products' } }, create: { action, resource: 'products' }, update: {} });
-    await basePrisma.rolePermission.create({ data: { roleId: role.id, permissionId: permission.id } });
-  }
-  await basePrisma.userRole.create({ data: { tenantId, roleId: role.id, userId: staff.id } });
+  await grantFixtureRole(basePrisma, tenantId, staff.id, ['read:products', 'create:products', 'update:products']);
   if (quantity) await basePrisma.productBatch.create({ data: { tenantId, productId: product.id, batchNumber: 'OLD', expiryDate: new Date('2099-01-01'), quantity, costPrice: 40, status: 'RELEASED' } });
   await seedOpeningBalances(basePrisma, tenantId, product.id);
   return { tenantId, product, customer, staff };
