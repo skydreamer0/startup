@@ -32,7 +32,7 @@ export function assertEvidence(database, browsers, api) {
   assert.equal(expected.products.length,62);assert.equal(new Set(expected.products.map(row=>row.id)).size,62);assert.equal(expected.batches.length,2);
   assert.equal(expected.products.filter(row=>row.tenantId===expected.tenantA).length,61);
   assertPrimaryStoreScope(before);
-  const counts = { tenants: 3, stores: 3, store_memberships: 4, users: 4, roles: 4, permissions: 2, role_permissions: 5, user_roles: 4, products: 62, product_batches: 2, inventory_transactions: 2 };
+  const counts = { tenants: 3, stores: 3, store_memberships: 4, users: 4, roles: 4, permissions: 2, role_permissions: 5, user_roles: 4, products: 62, product_batches: 2, stock_balances: 2, inventory_transactions: 2 };
   for (const table of rawTables) assert.equal(before[table].length, counts[table] ?? 0, table);
   for (const actor of expected.actors) {
     assert.deepEqual(actor.grants, actor.key === 'deniedA' ? [] : actor.key === 'readerA' ? ['read:products'] : ['read:products','create:products']);

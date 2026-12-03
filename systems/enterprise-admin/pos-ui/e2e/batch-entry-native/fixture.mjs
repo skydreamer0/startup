@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { observeResponse } from '../staff-entry-native/fixture.mjs';
 export { drainHttp, finalizeFixture } from '../recovery-native/fixture.mjs';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-export const models = ['tenant', 'user', 'role', 'permission', 'product', 'productBatch', 'inventoryTransaction'];
+export const models = ['tenant', 'user', 'role', 'permission', 'product', 'productBatch', 'stockBalance', 'inventoryTransaction'];
 export const endpoints = ['/api/v1/admin/auth/me', '/api/v1/admin/tenants/me/plan', '/api/v1/admin/product-batches', '/api/v1/admin/inventory/products'];
 export function buildFixture(nonce) {
   assert.match(nonce, uuid);
@@ -23,14 +23,21 @@ export function buildFixture(nonce) {
   product.push({ ...product[0], id: randomUUID(), tenantId: ids.tenantB, costPrice: 999, retailPrice: 1999 });
   const productBatch = [product[0], product[61]].map((p, index) => ({ id: randomUUID(), tenantId: p.tenantId, productId: p.id, batchNumber: index === 0 ? 'SYNTHETIC-ENTRY-LOT' : 'FOREIGN-ENTRY-LOT', quantity: 5, costPrice: p.costPrice, expiryDate: new Date('2099-01-01T00:00:00Z'), status: 'QUARANTINE' }));
   const inventoryTransaction = productBatch.map(batch => ({ id: randomUUID(), tenantId: batch.tenantId, productId: batch.productId, batchId: batch.id, type: 'IN', quantity: 5, costPriceAtReceipt: batch.costPrice, notes: 'Synthetic immutable receipt' }));
-  const f = { nonce, ids, actors, tenant, user, role, permission, product, productBatch, inventoryTransaction, ownershipProven: false };
+  // The lots are seeded after the projection migration. Supply the observed
+  // balance in each lot's primary store without inventing another receipt or
+  // bin, or exercising a production stock command in this read-only fixture.
+  const stockBalance = productBatch.map(batch => ({
+    id: randomUUID(), tenantId: batch.tenantId, storeId: batch.tenantId, stockLocationId: null,
+    productId: batch.productId, batchId: batch.id, disposition: batch.status, quantity: batch.quantity, reserved: 0,
+  }));
+  const f = { nonce, ids, actors, tenant, user, role, permission, product, productBatch, stockBalance, inventoryTransaction, ownershipProven: false };
   assertFixture(f); return f;
 }
 export function assertFixture(f) {
   assert.match(f.nonce, uuid);
   const allIds = models.flatMap(model => f[model].map(row => row.id)); allIds.forEach(id => assert.match(id, uuid));
   assert.equal(new Set(allIds).size, allIds.length);
-  assert.deepEqual(models.map(model => f[model].length), [3, 4, 4, 2, 62, 2, 2]);
+  assert.deepEqual(models.map(model => f[model].length), [3, 4, 4, 2, 62, 2, 2, 2]);
   const tenants = new Set(f.tenant.map(row => row.id));
   for (const model of ['user', 'role', 'product', 'productBatch', 'inventoryTransaction']) for (const row of f[model]) assert.ok(tenants.has(row.tenantId));
   assert.deepEqual(f.permission.map(p => `${p.action}:${p.resource}`).sort(), ['create:products', 'read:products']);
@@ -45,6 +52,10 @@ export function assertFixture(f) {
     const product = f.product.find(p => p.id === batch.productId); assert.ok(product); assert.equal(product.tenantId, batch.tenantId);
     assert.equal(batch.quantity, 5); assert.equal(product.stockQuantity, 5); assert.equal(batch.status, 'QUARANTINE');
     assert.equal(Number(batch.costPrice), product.costPrice); assert.ok(product.costPrice >= 0);
+    const balances = f.stockBalance.filter(row => row.batchId === batch.id); assert.equal(balances.length, 1);
+    const balance = balances[0]; assert.equal(balance.tenantId, batch.tenantId); assert.equal(balance.storeId, batch.tenantId);
+    assert.equal(balance.productId, product.id); assert.equal(balance.stockLocationId, null);
+    assert.equal(balance.disposition, batch.status); assert.equal(balance.quantity, batch.quantity); assert.equal(balance.reserved, 0);
     const receipts = f.inventoryTransaction.filter(row => row.batchId === batch.id); assert.equal(receipts.length, 1);
     const receipt = receipts[0]; assert.equal(receipt.tenantId, batch.tenantId); assert.equal(receipt.productId, product.id);
     assert.equal(receipt.type, 'IN'); assert.equal(receipt.quantity, 5); assert.equal(receipt.costPriceAtReceipt, batch.costPrice);
@@ -71,7 +82,7 @@ export async function cleanupFixture(db, f, httpDrained) {
   const roleIds = f.role.map(row => row.id), userIds = f.user.map(row => row.id);
   await db.rolePermission.deleteMany({ where: { roleId: { in: roleIds } } });
   await db.userRole.deleteMany({ where: { userId: { in: userIds } } });
-  for (const model of ['inventoryTransaction', 'productBatch', 'product', 'role', 'permission', 'user', 'tenant']) await db[model].deleteMany({ where: { id: { in: f[model].map(row => row.id) } } });
+  for (const model of ['inventoryTransaction', 'stockBalance', 'productBatch', 'product', 'role', 'permission', 'user', 'tenant']) await db[model].deleteMany({ where: { id: { in: f[model].map(row => row.id) } } });
   for (const model of models) assert.equal(await db[model].count({ where: { id: { in: f[model].map(row => row.id) } } }), 0);
 }
 export function requestIdentity(method, pathname, query) {

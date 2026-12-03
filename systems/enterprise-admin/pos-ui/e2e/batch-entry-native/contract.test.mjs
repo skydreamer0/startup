@@ -3,6 +3,10 @@ import {assertEvidence,digest,cases,assertReport} from './contract.mjs';import {
 const check=e=>assertEvidence(e.database,e.browsers,e.api);
 test('complete read-only receipt with both fault kinds is accepted',()=>assert.equal(check(goodEvidence()).financialWrites,0));
 const mutations={
+ 'missing balances in both snapshots':e=>{e.database.before.stock_balances=[];e.database.after.stock_balances=[];},
+ 'wrong balance store in both snapshots':e=>{for(const snapshot of [e.database.before,e.database.after])snapshot.stock_balances[0].store_id=e.f.ids.tenantB;},
+ 'wrong balance lot in both snapshots':e=>{for(const snapshot of [e.database.before,e.database.after])snapshot.stock_balances[0].batch_id=snapshot.stock_balances[1].batch_id;},
+ 'wrong balance quantity in both snapshots':e=>{for(const snapshot of [e.database.before,e.database.after])snapshot.stock_balances[0].quantity++;},
  'raw mutation':e=>e.database.after.products[0].stock_quantity++,
  'foreign product':e=>{const r=e.api.requests.find(r=>r.path.endsWith('/inventory/products')&&r.status===200);r.body.data.data[0].tenantId=e.f.ids.tenantB;r.body.data.data[0].id=e.f.product[61].id;r.sha256=digest(r.body);e.browsers.flatMap(b=>b.requests).find(b=>b.id===r.id).sha256=r.sha256;},
  'forged status':e=>e.browsers[0].requests[0].status=500,
