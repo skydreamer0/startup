@@ -126,7 +126,10 @@ async function main() {
     const read=(url:string)=>api.get('/api/v1/admin/'+url).set('Authorization','Bearer '+token);
     assert.deepEqual((await read('organization/stock-locations')).body.data.map((x:{name:string})=>x.name),[scope.storeId]);
     assert.equal((await read('pos/checkout-context')).status,200);
-    assert.equal((await read('pos/checkout-context').set('x-tenant-id',scopes[1-index].tenantId)).status,403);
+    const wrongTenant = await read('pos/checkout-context').set('x-tenant-id',scopes[1-index].tenantId);
+    assert.equal(wrongTenant.status,401);
+    assert.equal(wrongTenant.body.error.code,'TOKEN_INVALID');
+    assert.equal(wrongTenant.body.data,undefined);
     assert.equal((await read('pos/checkout-context').set('x-store-id',otherStore)).status,403);
     await owner.rolePermission.delete({where:{roleId_permissionId:{roleId:index===0?ra:rb,permissionId:permission}}});
     assert.equal((await read('pos/checkout-context')).status,403);
