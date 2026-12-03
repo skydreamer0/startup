@@ -1,6 +1,7 @@
 // Used only inside the owned, disposable database created by store-scope-native.
 // Inputs below are harness-generated UUIDs, never CLI, HTTP or database content.
 import { randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
 import type { PrismaClient } from '@prisma/client';
 
 export function legacyFixture(tenant: string, user: string, product: string) {
@@ -38,4 +39,41 @@ export async function checkMigratedSale(db: PrismaClient, lineId: string, tenant
       || row.packageCount!==null || row.unitsPerPackage!==null || row.stockUnitAtSale!==null) {
     throw new Error('Legacy sale scope or unknown package history was not preserved');
   }
+}
+
+// A real competing connection holds the source row across the DB expiry.
+// Do not assume a sleep produced contention: require observed wait_event=Lock
+// and a pre-expiry query_start, then wait for the database's expiry instant.
+export async function checkExpiryWhileLocked(db: PrismaClient, tenantId: string, productId: string, actorId: string,
+  attempt: (revisionId:string) => Promise<unknown>) {
+  const pkg=randomUUID(), rev=randomUUID();
+  await db.$transaction(async tx=>{
+    await tx.productPackage.create({data:{id:pkg,tenantId,productId}});
+    await tx.$executeRaw`INSERT INTO product_package_revisions
+      (id,tenant_id,package_id,revision,label,contents,units_per_package,identifier_count,source,reason,valid_from,valid_until,actor_id)
+      VALUES (${rev},${tenantId},${pkg},1,'盒','一錠',1,1,'TEST_ONLY','TEST_ONLY',
+       (clock_timestamp() AT TIME ZONE 'UTC')-interval '1 day',(clock_timestamp() AT TIME ZONE 'UTC')+interval '3 seconds',${actorId})`;
+    await tx.productPackageIdentifier.create({data:{tenantId,revisionId:rev,namespace:'MANUFACTURER',value:rev}});
+  });
+  let outcome: Promise<unknown> | undefined;
+  try {
+    await db.$transaction(async locker=>{
+      await locker.$queryRaw`SELECT id FROM product_package_revisions WHERE id=${rev} FOR UPDATE`;
+      outcome=assert.rejects(attempt(rev),{statusCode:409}); outcome.catch(()=>{});
+      for(let i=0;;i++) {
+        // Use a separate owner query outside the locker's repeat stats snapshot.
+        const [row]=await db.$queryRaw<{blocked:boolean}[]>`SELECT EXISTS (
+          SELECT FROM pg_stat_activity a,product_package_revisions r WHERE r.id=${rev}
+          AND a.usename='scope_runtime' AND a.wait_event_type='Lock' AND a.query LIKE '%FOR SHARE OF r,p%'
+          AND a.query_start AT TIME ZONE 'UTC' < r.valid_until
+        ) AS blocked`;
+        if(row.blocked) break;
+        assert.ok(i<100,'no observed pre-expiry lock wait');
+        await new Promise(resolve=>setTimeout(resolve,20));
+      }
+      await locker.$queryRaw`SELECT 1 AS done FROM pg_sleep(GREATEST(0,
+        (SELECT extract(epoch FROM valid_until-(clock_timestamp() AT TIME ZONE 'UTC'))::float8
+         FROM product_package_revisions WHERE id=${rev}))+0.01)`;
+    });
+  } finally { if(outcome) await outcome; }
 }
