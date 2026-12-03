@@ -105,6 +105,17 @@ test('fixture supplies all required Prisma scalar inputs and retains exact full 
                 assert.ok(row[field] !== undefined && row[field] !== null, `${model}.${field} required`);
     }
     const inventory = JSON.parse(fs.readFileSync(new URL('../../infrastructure/verification/admin-readers-native/migration-constraints.json', import.meta.url), 'utf8'));
+    // The archived 16-migration review remains frozen on its original tree.
+    const scopedMigrations = [
+        ['20261203010000_store_identity', '11db754a9b6159c3cddc34fd853f259688c82eeb1ad45f963aa696d76c4f0954'],
+        ['20261203011000_store_posting_facts', 'a15bb56dfc94626a2251a84e7e232f290d6848a4d8152d2508ba548fe641dcdb'],
+        ['20261203012000_scoped_access', '7b3b1dbe3b4bb22d3713c62bc9d7a708c3fdb0edfa88ad21e159232998e187f6'],
+        ['20261203013000_legacy_scope', 'ab35fdaa38f27b3556d065a6742aff5a55a7805ef65200652efbd305b392ff5f'],
+        ['20261203014000_inventory_writer_cutover', 'f03a82d4d11b8c4264cdebcbef9b024731a332a588bf6f5943506b2cb19338ba'],
+        ['20261203015000_refund_shift', '308456a5518fb05ee4cb2b4fdf3105cf993c80d583c1ae53b0520f14157e098c'],
+        ['20261203016000_pin_provisioning_schema', '26f74d3a21c76e3140b2623a05c7fa098dee48ab1ab28bb8692fe6fd8a11b5a2'],
+    ];
+    inventory.push(...scopedMigrations.map(([name, sha256]) => ({ path: `/${name}/migration.sql`, sha256 })));
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../prisma/migrations');
     const names = fs.readdirSync(root).filter(name => fs.statSync(path.join(root, name)).isDirectory()).sort();
     assert.equal(inventory.length, names.length);

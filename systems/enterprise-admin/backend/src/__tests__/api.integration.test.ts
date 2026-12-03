@@ -260,8 +260,12 @@ describe('Roles API (Integration)', () => {
 
             const superAdmin = res.body.data.find((r: { name: string }) => r.name === 'SUPER_ADMIN');
             expect(superAdmin).toBeDefined();
-            const allPerms = await basePrisma.permission.count();
-            expect(superAdmin.permissions.length).toBe(allPerms);
+            const catalog = await basePrisma.permission.findMany({ select: { action: true, resource: true } });
+            const key = (permission: { action: string; resource: string }) => permission.action + ':' + permission.resource;
+            const explicitGrants = ['register:refund', 'release:product_batches'];
+            const catalogKeys = catalog.map(key);
+            expect(catalogKeys).toEqual(expect.arrayContaining(explicitGrants));
+            expect(superAdmin.permissions.map(key).sort()).toEqual(catalogKeys.filter(k => !explicitGrants.includes(k)).sort());
         });
     });
 });

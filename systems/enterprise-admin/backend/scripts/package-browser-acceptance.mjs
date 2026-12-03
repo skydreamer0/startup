@@ -1,3 +1,4 @@
+import { ownPackageDatabase } from '../src/__tests__/helpers/owned-package-database.ts';
 // GitHub-hosted, synthetic-only built Admin/POS -> production HTTP API -> PG15.
 import assert from 'node:assert/strict';
 import { runAdminReadersNative } from './admin-readers-native.mjs';
@@ -49,7 +50,8 @@ const nonce = randomUUID(), scope = await createRunScope(nonce);
 const requireBackend = createRequire(path.join(backend, 'package.json'));
 const requirePos = createRequire(path.join(system, 'pos-ui/package.json'));
 const { PrismaClient } = requireBackend('@prisma/client');
-const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const parent = new PrismaClient({ datasourceUrl: databaseUrl });
+let db, owned;
 const { chromium, expect } = requirePos('@playwright/test');
 const express = requireBackend('express');
 const cases = [], captures = [], networkLedger = [], forbidden = [], apiLedger = [];
@@ -83,11 +85,11 @@ async function capture(page, name, viewport) {
   fs.writeFileSync(path.join(output, name), bytes, { flag: 'wx' });
   captures.push({ name, width, height, sha256: createHash('sha256').update(bytes).digest('hex') });
 }
-async function counts() {
-  const tables = await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations' ORDER BY tablename`;
+async function counts(client = db) {
+  const tables = await client.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations' ORDER BY tablename`;
   return Object.fromEntries(await Promise.all(tables.map(async ({ tablename }) => {
     assert.match(tablename, /^[a-z_]+$/);
-    return [tablename, Number((await db.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${tablename}"`))[0].n)];
+    return [tablename, Number((await client.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${tablename}"`))[0].n)];
   })));
 }
 async function business() {
@@ -96,9 +98,13 @@ async function business() {
 }
 try {
   execFileSync(process.execPath, ['--test', path.join(backend, 'scripts/package-camera-native.test.mjs')], { cwd: backend, stdio: 'inherit', timeout: 30000 });
+  assertZeroRows(await counts(parent));
+  owned = await ownPackageDatabase(databaseUrl, backend);
+  process.env.DATABASE_URL = owned.url;
+  db = new PrismaClient({ datasourceUrl: owned.url });
   const before = await counts(); assertZeroRows(before); write('before-counts.json', before);
   const dbIdentity = await db.$queryRaw`SELECT current_database() AS name, current_user AS username, version() AS version`;
-  assert.equal(dbIdentity[0].name, databaseName); assert.equal(dbIdentity[0].username, 'test'); assert.match(dbIdentity[0].version, /^PostgreSQL 15\./);
+  assert.equal(dbIdentity[0].name, owned.name); assert.equal(dbIdentity[0].username, 'test'); assert.match(dbIdentity[0].version, /^PostgreSQL 15\./);
   write('database-identity.json', dbIdentity);
   fixtureOwned = true;
   for (const name of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
@@ -277,18 +283,14 @@ finally {
   cleanup = await cleanupRunProcesses(scope); write('process-cleanup.json', cleanup);
   try {
     if (!fixtureOwned) throw new Error('Fixture ownership was not established; refusing all row cleanup');
-    await db.$executeRawUnsafe('TRUNCATE TABLE product_package_identifiers, product_package_revisions, product_packages');
-    await db.product.deleteMany({ where: { tenantId: syntheticTenant } });
-    await db.shift.deleteMany({ where: { tenantId: syntheticTenant } });
-    await db.rolePermission.deleteMany({ where: { role: { tenantId: syntheticTenant } } });
-    await db.userRole.deleteMany({ where: { user: { tenantId: syntheticTenant } } });
-    await db.role.deleteMany({ where: { tenantId: syntheticTenant } });
-    await db.user.deleteMany({ where: { tenantId: syntheticTenant } });
-    await db.tenant.deleteMany({ where: { id: syntheticTenant } });
-    // The guard proved an empty owned fixture before creating these permissions.
-    await db.permission.deleteMany();
-    const after = await counts(); assertZeroRows(after); write('after-counts.json', after);
-  } finally { await db.$disconnect(); }
+    await db.$disconnect();
+    await owned.cleanup();
+    process.env.DATABASE_URL = databaseUrl;
+    const after = await counts(parent); assertZeroRows(after); write('after-counts.json', after);
+  } finally {
+    await owned?.cleanup();
+    await parent.$disconnect();
+  }
 }
 assert.equal(cleanup.quiescent, true); assert.equal(git('status', '--porcelain'), ''); assert.equal(git('rev-parse', 'HEAD'), identity.head);
 const sourceFiles = git('ls-files', '-z', '--', 'systems/enterprise-admin/backend', 'systems/enterprise-admin/admin-ui', 'systems/enterprise-admin/pos-ui', 'systems/enterprise-admin/packages', 'systems/enterprise-admin/local-print-agent', '.github/workflows/ci.yml').split('\0').filter(Boolean);

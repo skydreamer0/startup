@@ -38,14 +38,14 @@ export function buildReaderFixture(nonce) {
             { id: ids.itemA2, orderId: ids.orderA, productId: ids.productA2, quantity: 4, unitPrice: 8 },
             { id: ids.itemA3, orderId: ids.orderA2, productId: ids.productA, quantity: 1, unitPrice: 10 },
             { id: ids.itemLinked, orderId: ids.orderA, productId: ids.productLinked, quantity: 1, unitPrice: 5 },
-            // Deliberately mixed-tenant old relation. No write API creates this row.
+            // Negative insert probe for the upgraded order-item/product tenant FK.
             { id: ids.itemForeign, orderId: ids.orderA, productId: ids.productB, quantity: 1, unitPrice: 7777 },
             { id: ids.itemB, orderId: ids.orderB, productId: ids.productB, quantity: 10, unitPrice: 1000 },
         ],
         productBatch: [{ id: ids.batchA, tenantId: ids.tenantA, productId: ids.productA, batchNumber: 'READER-RECEIPT', quantity: 5, status: 'QUARANTINE', costPrice: 1, expiryDate: new Date('2099-01-01T00:00:00Z') }],
         inventoryTransaction: [
             { id: ids.receiptA, tenantId: ids.tenantA, productId: ids.productA, batchId: ids.batchA, type: 'IN', quantity: 5, costPriceAtReceipt: 1, createdAt },
-            // Unknown legacy receipt: nullable batch is retained, foreign product is excluded from estimates.
+            // Negative insert probe for a receipt referencing another tenant’s product.
             { id: ids.receiptForeign, tenantId: ids.tenantA, productId: ids.productB, type: 'IN', quantity: 3, createdAt },
         ],
         expense: [{ id: ids.expenseA, tenantId: ids.tenantA, type: 'RENT', amount: 7, period: readerPeriod, description: '合成讀取支出' }, { id: ids.expenseB, tenantId: ids.tenantB, type: 'OTHER', amount: 999, period: readerPeriod, description: 'FOREIGN_READER_EXPENSE' }],
@@ -82,12 +82,16 @@ export function assertReaderFixture(f) {
         assert.ok(orders.has(row.orderId));
         assert.ok(products.has(row.productId));
         assert.ok(Number.isInteger(row.quantity) && row.quantity > 0);
-        if (row.id !== f.ids.itemForeign)
+        if (row.id === f.ids.itemForeign)
+            assert.notEqual(orders.get(row.orderId).tenantId, products.get(row.productId).tenantId);
+        else
             assert.equal(orders.get(row.orderId).tenantId, products.get(row.productId).tenantId);
     }
     for (const row of f.inventoryTransaction) {
         assert.ok(products.has(row.productId));
-        if (row.id !== f.ids.receiptForeign)
+        if (row.id === f.ids.receiptForeign)
+            assert.notEqual(products.get(row.productId).tenantId, row.tenantId);
+        else
             assert.equal(products.get(row.productId).tenantId, row.tenantId);
         if (row.batchId !== undefined && row.batchId !== null) {
             const batch = batches.get(row.batchId);
@@ -127,7 +131,9 @@ export async function seedReaderFixture(db, f, recordStage) {
     f.ownershipProven = true;
     for (const model of createModels) {
         recordStage(`fixture ${model}`);
-        await db[model].createMany({ data: f[model] });
+        // Two former legacy relations become explicit FK rejection probes.
+        const data = f[model].filter(row => row.id !== f.ids.itemForeign && row.id !== f.ids.receiptForeign);
+        await db[model].createMany({ data });
     }
     recordStage('fixture grants');
     for (const resource of readerPermissionResources) {

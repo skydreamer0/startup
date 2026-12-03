@@ -64,6 +64,10 @@ export class CheckoutService {
     const tenant = tenantPersistence();
 
     return CheckoutCommandService.execute(dto, async (tx, dto) => {
+      const exactFinance = testFinanceEnabled();
+      if (exactFinance && dto.payments && dto.payments.length > 1) {
+        throw new AppError(422, '目前測試退款政策僅支援單一付款來源，請重新選擇付款方式', 'REFUND_SPLIT_TENDER_UNSUPPORTED');
+      }
       // 1. Validate shift
       const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId }) });
       if (!shift) throw new AppError(404, 'Shift not found');
@@ -89,7 +93,7 @@ export class CheckoutService {
       // 4. Claim aggregate product demand before processing the original price lines.
       const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock);
       const { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion } =
-        (testFinanceEnabled() ? priceExactSale : priceLegacySale)(dto, products, lines);
+        (exactFinance ? priceExactSale : priceLegacySale)(dto, products, lines);
 
       // 5. Allocate after stock waits, using the same clock as fresh FEFO checks.
       // This runs only for a new command and shares its entire transaction.

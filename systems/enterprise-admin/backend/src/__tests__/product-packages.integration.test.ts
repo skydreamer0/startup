@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { ownPackageDatabase } from './helpers/owned-package-database';
+import { grantFixtureRole } from './helpers/live-role-fixture';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import request from 'supertest';
@@ -6,6 +9,7 @@ import { packageAcceptanceDatabase } from './helpers/package-acceptance-guard';
 
 const databaseUrl = packageAcceptanceDatabase();
 describe.skipIf(!databaseUrl)('reviewed package mappings with native PostgreSQL and real HTTP', () => {
+  let owned: Awaited<ReturnType<typeof ownPackageDatabase>> | undefined;
   let db: typeof import('../lib/prisma').basePrisma;
   let service: typeof import('../modules/inventory/product-packages.service').ProductPackagesService;
   let context: typeof import('../lib/tenant.context').tenantContext;
@@ -30,6 +34,8 @@ describe.skipIf(!databaseUrl)('reviewed package mappings with native PostgreSQL 
       orders: await db.order.count(), batches: await db.productBatch.count(), movements: await db.inventoryTransaction.count(), payments: await db.orderPayment.count() };
   }
   beforeAll(async () => {
+    owned = await ownPackageDatabase(databaseUrl!, path.resolve(__dirname, '../..'));
+    process.env.DATABASE_URL = owned.url;
     ({ basePrisma: db } = await import('../lib/prisma'));
     ({ ProductPackagesService: service } = await import('../modules/inventory/product-packages.service'));
     ({ tenantContext: context } = await import('../lib/tenant.context'));
@@ -44,21 +50,15 @@ describe.skipIf(!databaseUrl)('reviewed package mappings with native PostgreSQL 
     for (const tenantId of tenantIds) {
       await db.tenant.create({ data: { id: tenantId, slug: tenantId, name: '合成包裝租戶', plan: 'pro' } });
       actors.push(await db.user.create({ data: { tenantId, email: `${tenantId}@package.example.test`, fullName: '合成覆核者', passwordHash: 'not-a-login-hash' } }));
+      await grantFixtureRole(db, tenantId, actors[actors.length - 1].id, ['manage:pos', 'read:products', 'update:products']);
       products.push((await db.product.create({ data: { tenantId, sku: '00123', name: '合成查找商品', costPrice: 1, retailPrice: 2, stockQuantity: 300 } })).id);
     }
     await db.product.createMany({ data: Array.from({ length: 110 }, (_, index) => ({ tenantId: tenantIds[0], sku: `A00123-${index}`, name: `A 模糊商品 ${index}`, costPrice: 1, retailPrice: 2 })) });
     emptyOtherTables = { orders: await db.order.count(), batches: await db.productBatch.count(), movements: await db.inventoryTransaction.count(), payments: await db.orderPayment.count() };
   });
   afterAll(async () => {
-    if (!db) return;
-    // Only this opt-in-owned, initially empty disposable database is eligible.
-    // TRUNCATE is fixture cleanup, not an application history-deletion endpoint.
-    try {
-      await db.$executeRawUnsafe('TRUNCATE TABLE product_package_identifiers, product_package_revisions, product_packages');
-      await db.product.deleteMany({ where: { tenantId: { in: tenantIds } } });
-      await db.user.deleteMany({ where: { tenantId: { in: tenantIds } } });
-      await db.tenant.deleteMany({ where: { id: { in: tenantIds } } });
-    } finally { await db.$disconnect(); }
+    process.env.DATABASE_URL = databaseUrl;
+    try { await db?.$disconnect(); } finally { await owned?.cleanup(); }
   });
 
   it('persists multiple literal codes on one stable package without duplicated lookup results', async () => {

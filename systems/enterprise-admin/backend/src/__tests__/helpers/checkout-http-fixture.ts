@@ -24,7 +24,7 @@ export async function createRecoveryDatabase(source: string, name: string) {
   return url.href;
 }
 
-export async function seedRecoveryFixture(connection: string, scenario: string, Client = PrismaClient) {
+export async function seedRecoveryFixture(connection: string, scenario: string, Client = PrismaClient, initialStock = 5) {
   const db = new Client({ datasources: { db: { url: syntheticDatabaseUrl(connection).href } } });
   try {
     assert.equal(await db.tenant.count(), 0, 'The new database must be empty');
@@ -39,14 +39,27 @@ export async function seedRecoveryFixture(connection: string, scenario: string, 
       } });
       await tx.customer.create({ data: { tenantId: tenant.id, phone: 'WALK_IN' } });
       const product = await tx.product.create({ data: {
-        tenantId: tenant.id, sku: 'SYNTHETIC-HTTP', name: '合成 HTTP 恢復商品', retailPrice: 100, costPrice: 40, stockQuantity: 5,
+        tenantId: tenant.id, sku: 'SYNTHETIC-HTTP', name: '合成 HTTP 恢復商品', retailPrice: 100, costPrice: 40, stockQuantity: initialStock,
       } });
       const batch = await tx.productBatch.create({ data: {
         tenantId: tenant.id, productId: product.id, batchNumber: 'SYNTHETIC-HTTP-LOT',
-        quantity: 5, costPrice: 40, status: 'RELEASED', expiryDate: new Date('2099-01-01'),
+        quantity: initialStock, costPrice: 40, status: 'RELEASED', expiryDate: new Date('2099-01-01'),
       } });
+      // The archived v1 client has no ledger delegates. The current client
+      // records the seeded lot as an observed opening, with unknown bin and
+      // no historical acquisition cost. Both use their matching migrations.
+      let openingMovementId: string | null = null;
+      if (tx.stockBalance) {
+        const stock = { tenantId: tenant.id, storeId: tenant.id, productId: product.id, batchId: batch.id };
+        await tx.$queryRaw`SELECT set_config('pharmacy.ledger_writer','2',true)`;
+        const opening = await tx.inventoryTransaction.create({ data: { ...stock, type: 'OPENING',
+          quantity: batch.quantity, sourceType: 'TEST_OPENING', sourceId: batch.id, referenceId: batch.id } });
+        await tx.stockEntry.create({ data: { ...stock, movementId: opening.id, disposition: batch.status, delta: batch.quantity } });
+        await tx.stockBalance.create({ data: { ...stock, disposition: batch.status, quantity: batch.quantity } });
+        openingMovementId = opening.id;
+      }
       const shift = await tx.shift.create({ data: { tenantId: tenant.id, staffId: staff.id } });
-      return { tenantId: tenant.id, staffId: staff.id, employeeCode: staff.employeeCode!, productId: product.id, batchId: batch.id, shiftId: shift.id, initialStock: 5, saleQuantity: 2 };
+      return { tenantId: tenant.id, staffId: staff.id, employeeCode: staff.employeeCode!, productId: product.id, batchId: batch.id, shiftId: shift.id, openingMovementId, initialStock, saleQuantity: 2 };
     });
   } finally { await db.$disconnect(); }
 }
