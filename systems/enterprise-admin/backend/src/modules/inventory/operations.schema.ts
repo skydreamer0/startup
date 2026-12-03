@@ -10,7 +10,7 @@ export const purchaseLine = z.strictObject({ ...command, productId: uuid, stockL
 export const receiptApproval = z.strictObject({ ...command, purchaseLineId: uuid, lineRevision: positive,
   batchNumber: z.string().trim().min(1).max(128), expiryDate: z.iso.datetime(), sourceRevision: z.string().trim().min(1).max(128),
   unitCost: z.string().regex(/^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?$/).refine(s => /[1-9]/.test(s)),
-  delivered: positive, released: count, quarantined: count, pending: count, rejected: count, packageRevisionId: uuid.optional(),
+  delivered: positive, released: count, quarantined: count, pending: count, rejected: count, packageRevisionId: uuid.optional(), packageCount: positive.optional(),
 }).refine(d => d.delivered === d.released + d.quarantined + d.pending + d.rejected,
   '實到量須等於驗收可售、隔離、待驗和拒收合計');
 export const delivery = z.strictObject({ ...command, approvalId: uuid });
