@@ -44,7 +44,11 @@ async function fixture() {
 }
 async function serve(surface) {
   const express=require('express');
+  const {rateLimit}=require('express-rate-limit');
   const app=express();
+  // Each synthetic SPA has its own loopback listener and request budget.
+  // Apply the limit before both public build assets and forwarded API calls.
+  app.use(rateLimit({windowMs:10_000,limit:240,standardHeaders:'draft-8',legacyHeaders:false}));
   const api=require('../dist/app').default;
   app.use((req,res,next)=>req.path.startsWith('/api/')?api(req,res,next):next());
   const dist=path.join(root,surface,'dist');

@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import StockOperationsPage from '../pages/Receiving/StockOperationsPage';
 import {
@@ -78,14 +78,22 @@ it('keeps a lost response across remount and replay denial, then freezes a known
   unmount();
 
   const close = await mountProduct();
-  post.mockRejectedValueOnce(rejection(403, 'FORBIDDEN'));
+  let denyReplay!: (error: unknown) => void;
+  post.mockImplementationOnce(() => new Promise((_, reject) => { denyReplay = reject; }));
   fireEvent.click(screen.getByRole('button', { name: '重送原命令' }));
-  await screen.findByText(/DENIED/);
+  expect(screen.getByRole('button', { name: '重送原命令' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('DENIED');
+  expect(screen.queryByRole('status', { name: '庫存命令結果' })).not.toBeInTheDocument();
+  await act(async () => denyReplay(rejection(403, 'FORBIDDEN')));
+  await waitFor(() => {
+    expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent(/DENIED.*測試原因/);
+    expect(screen.getByRole('button', { name: '重送原命令' })).toBeEnabled();
+  });
   expect(post.mock.calls[1]).toEqual(first);
   expect(sessionStorage.getItem(key)).toBe(raw);
   post.mockRejectedValueOnce(rejection(409, 'COMMAND_PAYLOAD_CONFLICT'));
   fireEvent.click(screen.getByRole('button', { name: '重送原命令' }));
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('CONFLICT'));
+  await waitFor(() => expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent('CONFLICT'));
   close();
   await mountProduct();
   expect(screen.getByRole('button', { name: '重送原命令' })).toBeDisabled();
@@ -180,4 +188,43 @@ it('allows identifying an original allocation batch absent from the visible bala
   fireEvent.click(screen.getByRole('button', { name: '實物退回隔離' }));
   await screen.findByText(/實物退回隔離完成/);
   expect(post.mock.calls[0][1]).toMatchObject({ allocationId, observedBatchId: originalBatchId });
+});
+
+
+it('retains a submitted physical return if its form unmounts before the successful receipt', async () => {
+  beyondBalanceWindow = true;
+  await mountProduct();
+  fireEvent.change(screen.getByLabelText('作業'), { target: { value: 'returns' } });
+  for (const [label, value] of [
+    ['原銷售出庫', allocationId], ['實際辨識批號', originalBatchId], ['庫位', locationId],
+    ['處理數量', '1'], ['退回原因', '合成實物退回'],
+  ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  let resolveFirst!: (receipt: unknown) => void;
+  post.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+  fireEvent.click(screen.getByRole('button', { name: '實物退回隔離' }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  const sent = post.mock.calls[0];
+  const frozen = sessionStorage.getItem(key);
+  expect(frozen).not.toBeNull();
+
+  fireEvent.change(screen.getByLabelText('商品'), { target: { value: '' } });
+  expect(screen.queryByLabelText('作業')).not.toBeInTheDocument();
+  const receipt = { data: { success: true, data: {
+    id: crypto.randomUUID(), movementId: crypto.randomUUID(), commandId: sent[1].commandId,
+  } } };
+  await act(async () => resolveFirst(receipt));
+  expect(sessionStorage.getItem(key)).toBe(frozen);
+  expect(post).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(screen.getByLabelText('商品'), { target: { value: productId } });
+  const retry = await screen.findByRole('button', { name: '重送原命令' });
+  expect(screen.getByLabelText('作業')).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '實物退回隔離' })).not.toBeInTheDocument();
+  expect(post).toHaveBeenCalledTimes(1);
+  post.mockResolvedValueOnce(receipt);
+  fireEvent.click(retry);
+  await screen.findByText('實物退回隔離完成，來源紀錄 ' + receipt.data.data.id);
+  expect(post.mock.calls).toEqual([sent, sent]);
+  expect(sessionStorage.getItem(key)).toBeNull();
 });

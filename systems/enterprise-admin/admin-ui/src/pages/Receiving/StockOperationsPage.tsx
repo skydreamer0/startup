@@ -165,6 +165,10 @@ export function OperationForm({
       cmd ??= freezePost(key, actions, action, commandBody(action, new FormData(form), ws, productId));
       const response = (await api.post(base + cmd.path, cmd.body)).data;
       const id = readStockReceipt(cmd.path as Action, cmd.body, response);
+      // Feedback belongs to the submitted form. If it has been replaced (by
+      // navigation, a new product, or a different workspace), retain the frozen
+      // command for deliberate readback rather than silently losing the receipt.
+      if (!form.isConnected) return;
       finishPost(key, cmd);
       setFeedback(names[cmd.path as Action] + '完成，來源紀錄 ' + id);
       form.reset();
@@ -172,6 +176,7 @@ export function OperationForm({
       if (source && cmd.path === 'receipt-approvals') setAction('deliveries');
       void reload();
     } catch (error) {
+      if (!form.isConnected) return;
       if (cmd) {
         setFeedback(recordPostFailure(key, cmd, replay, error));
         void reload();
@@ -345,7 +350,7 @@ export function OperationForm({
           {saved ? '重送原命令' : names[action]}
         </button>
       </form>
-      {feedback && <p role="status">{feedback}</p>}
+      {feedback && <p role="status" aria-label="庫存命令結果">{feedback}</p>}
     </div>
   );
 }
