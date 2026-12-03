@@ -97,15 +97,21 @@ export function postRefund(scope: CommandScope, input: RefundRequest, clock: Clo
     if (shares.lines[0].amount !== amount) throw new AppError(409, '退款金額與所選數量的分攤不符', 'REFUND_ALLOCATION_MISMATCH');
     remaining(payment.remainingAmount, '0', amount);
     const remainingAmount = remaining(options.remainingAmount, '0', amount);
+    // A closed or ambiguous cashier shift cannot identify the drawer for this local refund.
+    const shifts = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM shifts
+      WHERE tenant_id = ${scope.tenantId} AND store_id = ${scope.storeId}
+        AND staff_id = ${scope.actorId} AND status = 'OPEN' ORDER BY id LIMIT 2 FOR SHARE`;
+    if (shifts.length !== 1) throw new AppError(409, '收銀員需有唯一的當班紀錄', 'REFUND_SHIFT_REQUIRED');
+    const shiftId = shifts[0].id;
     const occurredAt = clock();
     const businessDate = taipeiBusinessDay(occurredAt).date;
     const fact = await tx.refundFact.create({ data: {
-      ...scope, orderId, orderItemId, paymentId, commandId, amount, quantity: Number(quantity), method: payment.method,
+      ...scope, shiftId, orderId, orderItemId, paymentId, commandId, amount, quantity: Number(quantity), method: payment.method,
       policyVersion, currency: CURRENCY, reason, occurredAt, businessDate: new Date(businessDate + 'T00:00:00.000Z'),
     } });
     await tx.order.updateMany({ where: { id: orderId, tenantId: scope.tenantId, storeId: scope.storeId },
       data: { paymentStatus: remainingAmount === '0' ? 'refunded' : 'partially_refunded' } });
-    return refundReceipt.parse({ refundId: fact.id, orderId, orderItemId, paymentId, amount, quantity, method: payment.method, currency: CURRENCY,
+    return refundReceipt.parse({ refundId: fact.id, shiftId, orderId, orderItemId, paymentId, amount, quantity, method: payment.method, currency: CURRENCY,
       remainingAmount, revision: expectedRevision + 1, policyVersion, occurredAt: occurredAt.toISOString(), businessDate });
   });
 }

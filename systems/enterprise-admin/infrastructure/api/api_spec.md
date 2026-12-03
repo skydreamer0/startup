@@ -332,7 +332,8 @@ and hash retain their published shape. The refund policy accepts one original
 line and one original tender per command, for an entire number of stock units.
 The amount must match the selected quantity's share of that line's remaining net
 at the same precision and fit the tender's remaining balance. Each success raises
-the order revision by one. Stale revisions, changed payloads and mismatched
+the order revision by one. The posting actor must have exactly one open shift at
+the store. The refund records that shift in its fact and receipt. Stale revisions, changed payloads and mismatched
 allocations return 409. The financial event records its actual Taipei calendar
 date. A refund updates the payment status and leaves stock entries and original
 payments intact. A missing policy snapshot requires review. The legacy full-refund

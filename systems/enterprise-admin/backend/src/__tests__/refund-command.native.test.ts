@@ -68,6 +68,12 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
       db.stockEntry.findMany(), db.orderPayment.findMany(),
     ]));
     const initialStock = await stock();
+    const refundShift = await db.shift.create({ data: { tenantId: fixture.tenantId, staffId: fixture.staffId } });
+    const ambiguous = await post(endpoint, command).expect(409);
+    expect(ambiguous.body.error.code).toBe('REFUND_SHIFT_REQUIRED');
+    await db.shift.updateMany({ where: { tenantId: fixture.tenantId }, data: { status: 'CLOSED' } });
+    expect((await post(endpoint, command).expect(409)).body.error.code).toBe('REFUND_SHIFT_REQUIRED');
+    await db.shift.update({ where: { id: refundShift.id }, data: { status: 'OPEN' } });
     await post(endpoint, command, peer).expect(403);
     await post(endpoint, { ...command, payloadVersion: 3 }).expect(400);
     await post(endpoint, { ...command, quantity: 'x' }).expect(400);
@@ -97,7 +103,7 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(await db.refundFact.count()).toBe(1);
     const row = await db.refundFact.findFirstOrThrow();
     expect(row).toMatchObject({ orderId: sale.id, orderItemId: sale.items[0].id, paymentId: sale.payments[0].id,
-      actorId: fixture.staffId, storeId: fixture.tenantId, method: 'CASH', policyVersion: 'TEST_ONLY_V1' });
+      shiftId: refundShift.id, actorId: fixture.staffId, storeId: fixture.tenantId, method: 'CASH', policyVersion: 'TEST_ONLY_V1' });
     expect((await get(optionsPath).expect(200)).body.data).toMatchObject({ remainingAmount: '40', revision: 1,
       lines: [{ remainingQuantity: '2' }], payments: [{ remainingAmount: '40' }] });
     expect(await stock()).toBe(initialStock);
