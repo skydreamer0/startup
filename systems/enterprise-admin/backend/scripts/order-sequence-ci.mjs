@@ -15,9 +15,33 @@ export const databaseUrl = `postgresql://test@127.0.0.1:55436/${databaseName}`;
 const backend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = path.resolve(backend, '../../..');
 const nativeFile = 'src/__tests__/order-sequence.integration.test.ts';
+export const commandCases = [
+  "'default payment and Unicode note' matches the backend/browser normalization v1 contract",
+  "'ordered discounts and split payments' matches the backend/browser normalization v1 contract",
+  'returns the same original result to concurrent copies of one command with only one sale',
+  'replays the original result before changed shift, price, stock and refund checks',
+  'freezes v1 HTTP checkout, replay, lookup and refund receipt fields across additive migrations',
+  'returns HTTP 409 for a changed committed payload with no additional writes',
+  'normalizes defaults consistently between direct calls and HTTP without merging/reordering lines',
+  'isolates lookup and replay by tenant, using only the existing POS permission',
+  'chooses one committed payload winner for concurrent different payloads on the same key',
+  'allows only one distinct command to buy the last unit',
+  'reports an uncommitted claim as UNKNOWN without mistaking it for failure or confirmation',
+  'rolls back all writes after an injected CheckoutCommand.createMany failure, then reuses the original command',
+  'rolls back all writes after an injected Product.updateMany failure, then reuses the original command',
+  'rolls back all writes after an injected ProductBatch.updateMany failure, then reuses the original command',
+  'rolls back all writes after an injected Order.create failure, then reuses the original command',
+  'rolls back all writes after an injected InventoryTransaction.create failure, then reuses the original command',
+  'rolls back all writes after an injected SaleBatchAllocation.createMany failure, then reuses the original command',
+  'rolls back all writes after an injected CheckoutCommand.updateMany failure, then reuses the original command',
+  'rolls back stock, order/items and command when PostgreSQL rejects a payment record',
+  'rolls back after a real process crash before commit and recovers in a new process',
+  'recovers a committed lost response after the command service process exits and restarts',
+  'enforces tenant/order/result identity constraints in PostgreSQL',
+];
 export const suites = {
   native: { file: nativeFile, count: 11 },
-  command: { file: 'src/__tests__/checkout-command.integration.test.ts', count: 21 },
+  command: { file: 'src/__tests__/checkout-command.integration.test.ts', count: commandCases.length },
   stock: { file: 'src/__tests__/stock-contention.integration.test.ts', count: 38 },
   mock: { file: 'src/__tests__/pos.checkout.test.ts', count: 5 },
 };
@@ -59,7 +83,8 @@ export function assertReport(report, kind) {
   assert.equal(suite.status, 'passed');
   assert.ok(suite.name.endsWith(file));
   assert.equal(suite.assertionResults.length, count);
-  if (kind === 'native') assert.deepEqual(suite.assertionResults.map(test => test.title).sort(), [...nativeCases].sort());
+  const requiredCases = { native: nativeCases, command: commandCases }[kind];
+  if (requiredCases) assert.deepEqual(suite.assertionResults.map(test => test.title).sort(), [...requiredCases].sort());
   assert.ok(suite.assertionResults.every(test => test.status === 'passed'));
   return suite.assertionResults.map(({ title, status, duration }) => ({ title, status, duration }));
 }
@@ -171,7 +196,7 @@ async function main(mode) {
     for (const [kind, suite] of Object.entries(suites)) assert.equal(tests[kind].length, suite.count);
     for (const name of ['migration-duplicate.json', 'migration-upgrade.json', 'migration-cleanup.json', 'integration-migrations.json', 'integration-migrations-cleanup.json']) assert.equal(read(name).status, 'passed');
     save('accepted.json', { ...identity, status: 'passed', tests, cleanup: read('cleanup.json'), productionDataUsed: false });
-    console.log('Acceptance passed: 11 native (9 sequence + 2 today-orders) + 21 command + 38 stock + 5 mock; upgrade checks; fixture rows zero; owned DB removed');
+    console.log(`Acceptance passed: 11 native (9 sequence + 2 today-orders) + ${suites.command.count} command + 38 stock + 5 mock; upgrade checks; fixture rows zero; owned DB removed`);
     return;
   }
 
