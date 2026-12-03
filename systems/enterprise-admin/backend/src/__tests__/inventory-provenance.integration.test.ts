@@ -235,6 +235,18 @@ describe.skipIf(!databaseUrl && !embeddedPath)(`Inventory provenance exact SQL: 
   it('keeps identical SKUs and malformed legacy links isolated by tenant', async () => {
     const p = await product(2); await batch(p, 2);
     const second = await createTenant(); const other = await product(8, second); await batch(other, 8, 'BLOCKED', '2000-01-01', second);
+    const scoped = await sql<{ enabled: boolean }>("SELECT to_regclass('stores') IS NOT NULL AS enabled");
+    if (scoped[0].enabled) {
+      for (const invalid of [
+        () => batch(p, 99, 'QUARANTINE', '2099-01-01', second),
+        () => movement(p, 'OUT', 99, { tenant_id: second }),
+        () => orderItem(p, 99, second),
+      ]) await expect(invalid()).rejects.toThrow(/foreign key/i);
+      const rows = await report();
+      expect(row(rows, 'product', p)).toMatchObject({ batch_quantity: '2', difference: '0' });
+      expect(row(rows, 'product', other)).toMatchObject({ batch_quantity: '8', difference: '0' });
+      return;
+    }
     const wrongBatch = await batch(p, 99, 'QUARANTINE', '2099-01-01', second);
     const wrongMovement = await movement(p, 'OUT', 99, { tenant_id: second });
     const wrongItem = await orderItem(p, 99, second);
