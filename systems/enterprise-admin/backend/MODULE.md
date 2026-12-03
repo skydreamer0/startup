@@ -474,3 +474,5 @@ change or dependency addition. Source comparison at pinned revisions:
 
 Only synthetic records are used. Production cutover, rollback from a real
 backup, and operational decisions D01–D09 are not accepted by this change.
+
+Receipt approvals with a selected package use the catalog resolver in the approval and delivery transactions. Supply the revision, pack count and delivered base-unit quantity. The recorded conversion remains on the immutable approval across catalog changes. The restricted-runtime regression and separate owner control are in `scripts/receipt-source-native.sh`. Per-store replay serves tenants whose historical product total includes multiple stores.
