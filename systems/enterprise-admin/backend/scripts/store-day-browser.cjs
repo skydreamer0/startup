@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {randomUUID,randomBytes} = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const {once} = require('node:events');
+const {readFileSync} = require('node:fs');
 const {createRequire} = require('node:module');
 const path = require('node:path');
 const root = path.resolve(__dirname,'../..');
@@ -62,8 +63,22 @@ async function setup() {
     PHARMACY_FINANCE_PROFILE:'TEST_ONLY_V1',PHARMACY_RETURN_RELEASE_POLICY:'TEST_ONLY_D05_V1'});
   execFileSync(process.execPath,[require.resolve('prisma/build/index.js'),'migrate','deploy'],{cwd:path.join(root,'backend'),stdio:'pipe'});
   const {PrismaClient}=require('@prisma/client');
-  db=new PrismaClient();
+  const ownerUrl = process.env.DATABASE_URL;
+  db = new PrismaClient({ datasourceUrl: ownerUrl });
   assert.equal(await db.tenant.count(),0);
+  const runtimePassword = randomBytes(24).toString('hex');
+  const roles = path.join(root, 'backend/prisma/roles');
+  for (const script of ['local-compose-login.sql', 'runtime-grants.sql', 'activate-inventory-ledger.sql']) {
+    execFileSync('docker', ['exec', '-i', '-e', 'PHARMACY_RUNTIME_PASSWORD=' + runtimePassword, owner,
+      'psql', '-Xq', '-U', 'test', '-d', 'wave2_browser', '-v', 'ON_ERROR_STOP=1', '-v', 'runtime_role=pharmacy_runtime'],
+      { input: readFileSync(path.join(roles, script)), stdio: ['pipe','pipe','pipe'] });
+  }
+  const runtime = new URL(ownerUrl);
+  runtime.username = 'pharmacy_runtime';
+  runtime.password = runtimePassword;
+  process.env.DATABASE_URL = runtime.href;
+  const { assertRuntimeRole } = require('../dist/platform/access/runtime-role');
+  await assertRuntimeRole(require('../dist/lib/prisma').basePrisma);
 }
 async function run() {
   await setup();
@@ -139,7 +154,9 @@ async function run() {
   const closed=await db.storeDayClose.findFirstOrThrow({where:{tenantId:f.actor.tenantId}});
   assert.deepEqual([closed.snapshot.paid,closed.snapshot.refunded,closed.snapshot.netCash],['60','20','40']);
   assert.equal(closed.snapshot.events.length,2);await admin.reload();await admin.getByRole('button',{name:'日結報表',exact:true}).click();await expect(day).toContainText('確認日結。');
-  console.log(JSON.stringify({status:'PASS',stockStates,costs:layers.map(l=>l.unitCost.toString()),netCash:closed.snapshot.netCash,events:closed.snapshot.events.length}));
+  const movements = await db.inventoryTransaction.findMany({where:{productId:f.product.id},select:{writerGeneration:true}});
+  assert.ok(movements.length > 0 && movements.every(row => row.writerGeneration === 2));
+  console.log(JSON.stringify({status:'PASS',runtimeRole:'pharmacy_runtime',writerGeneration:2,stockStates,costs:layers.map(l=>l.unitCost.toString()),netCash:closed.snapshot.netCash,events:closed.snapshot.events.length}));
 }
 run().catch(async e=>{ for(const context of browser?.contexts() ?? [])for(const page of context.pages())console.error(page.url(), (await page.locator('body').innerText().catch(()=> '')).slice(-2100)); console.error(e.stack,traces);process.exitCode=1;}).finally(async()=>{
   await browser?.close();for (const s of servers){s.closeAllConnections();await new Promise(r=>s.close(r));}
