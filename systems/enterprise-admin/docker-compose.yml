@@ -17,9 +17,11 @@ services:
 
   migrate:
     build: ./backend
-    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+    command: ["sh", "-ec", "node dist/platform/recovery/normal-bootstrap.js && exec ./node_modules/.bin/prisma migrate deploy"]
     environment:
       DATABASE_URL: postgresql://admin:admin_dev_password@postgres:5432/enterprise_admin
+      PHARMACY_RECOVERY_GENERATION:
+      PHARMACY_RECOVERY_READ_GRANTS:
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,6 +34,8 @@ services:
       PGUSER: admin
       PGPASSWORD: admin_dev_password
       PHARMACY_RUNTIME_PASSWORD: ${PHARMACY_RUNTIME_PASSWORD:-local_runtime_example}
+      PHARMACY_RECOVERY_GENERATION:
+      PHARMACY_RECOVERY_READ_GRANTS:
     volumes:
       - ./backend/prisma/roles:/roles:ro
     command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-v", "runtime_role=pharmacy_runtime", "-f", "/roles/local-compose-login.sql", "-f", "/roles/runtime-grants.sql"]

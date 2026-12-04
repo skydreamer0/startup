@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env';
 import { checkReadiness } from './lib/readiness';
+import { activeRecoveryRuntime, recoveryHttpBoundary, type RecoveryRuntime } from './platform/recovery/runtime-hold';
 import { checkoutErrorContract } from './middleware/checkout-error.middleware';
 import { errorMiddleware } from './middleware/error.middleware';
 
@@ -32,70 +33,73 @@ import lineRoutes from './modules/line/line.routes';
 import { setTenantContext } from './middleware/tenant.middleware';
 import { defaultRateLimit } from './middleware/rate-limit.middleware';
 
-const app = express();
+export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): express.Express {
+    const app = express();
 
-// ─── Security & Parsing ──────────────────────────────────
-app.use(helmet());
-app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
-app.post('/api/v1/admin/pos/checkout', checkoutErrorContract);
-app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
-app.post('/api/v1/admin/pos/package-checkouts', checkoutErrorContract);
-app.get('/api/v1/admin/pos/package-checkouts/:commandId', checkoutErrorContract);
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+    // ─── Security & Parsing ──────────────────────────────────
+    app.use(helmet());
+    app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
+    app.use(recoveryHttpBoundary(recovery));
+    app.post('/api/v1/admin/pos/checkout', checkoutErrorContract);
+    app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
+    app.post('/api/v1/admin/pos/package-checkouts', checkoutErrorContract);
+    app.get('/api/v1/admin/pos/package-checkouts/:commandId', checkoutErrorContract);
+    app.use(express.json({ limit: '10mb' }));
+    app.use(express.urlencoded({ extended: true }));
 
-// ─── Health Check ────────────────────────────────────────
-app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
-
-app.get('/ready', async (_req, res) => {
-    const result = await checkReadiness();
-    res.set('Cache-Control', 'no-store').status(result.status === 'ready' ? 200 : 503).json(result);
-});
-
-// ─── API Routes (Base: /api/v1/admin) ────────────────────
-const apiRouter = express.Router();
-
-// Establish tenant context for ALL API routes
-apiRouter.use(defaultRateLimit);
-apiRouter.use(setTenantContext);
-
-apiRouter.use('/organization', organizationRoutes);
-apiRouter.use('/auth', authRoutes);
-apiRouter.use('/users', usersRoutes);
-apiRouter.use('/roles', rolesRoutes);
-apiRouter.use('/audit-logs', auditLogsRoutes);
-apiRouter.use('/crm', crmRoutes);
-apiRouter.use('/inventory', inventoryRoutes);
-apiRouter.use('/dashboard', dashboardRoutes);
-apiRouter.use('/orders', orderRoutes);
-apiRouter.use('/analytics', analyticsRoutes);
-apiRouter.use('/expenses', expensesRoutes);
-apiRouter.use('/reports', reportsRoutes);
-apiRouter.use('/shifts', shiftsRoutes);
-apiRouter.use('/product-batches', productBatchesRoutes);
-apiRouter.use('/receiving-drafts', receivingDraftRoutes);
-apiRouter.use('/daily-settlements', dailySettlementsRoutes);
-apiRouter.use('/pos', refundRoutes);
-apiRouter.use('/pos', posRoutes);
-apiRouter.use('/tenants', tenantsRoutes);
-apiRouter.use('/excel', excelRoutes);
-apiRouter.use('/accounting', accountingRoutes);
-apiRouter.use('/line', lineRoutes);
-
-app.use('/api/v1/admin', apiRouter);
-
-// ─── 404 Handler ─────────────────────────────────────────
-app.use((_req, res) => {
-    res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Route not found' },
+    // ─── Health Check ────────────────────────────────────────
+    app.get('/health', (_req, res) => {
+        res.json({ status: 'ok', timestamp: new Date().toISOString() });
     });
-});
 
-// ─── Global Error Handler ────────────────────────────────
-app.use(errorMiddleware);
+    app.get('/ready', async (_req, res) => {
+        const result = await checkReadiness();
+        res.set('Cache-Control', 'no-store').status(result.status === 'ready' ? 200 : 503).json(result);
+    });
 
-export default app;
+    // ─── API Routes (Base: /api/v1/admin) ────────────────────
+    const apiRouter = express.Router();
 
+    // Establish tenant context for ALL API routes
+    apiRouter.use(defaultRateLimit);
+    apiRouter.use(setTenantContext);
+
+    apiRouter.use('/organization', organizationRoutes);
+    apiRouter.use('/auth', authRoutes);
+    apiRouter.use('/users', usersRoutes);
+    apiRouter.use('/roles', rolesRoutes);
+    apiRouter.use('/audit-logs', auditLogsRoutes);
+    apiRouter.use('/crm', crmRoutes);
+    apiRouter.use('/inventory', inventoryRoutes);
+    apiRouter.use('/dashboard', dashboardRoutes);
+    apiRouter.use('/orders', orderRoutes);
+    apiRouter.use('/analytics', analyticsRoutes);
+    apiRouter.use('/expenses', expensesRoutes);
+    apiRouter.use('/reports', reportsRoutes);
+    apiRouter.use('/shifts', shiftsRoutes);
+    apiRouter.use('/product-batches', productBatchesRoutes);
+    apiRouter.use('/receiving-drafts', receivingDraftRoutes);
+    apiRouter.use('/daily-settlements', dailySettlementsRoutes);
+    apiRouter.use('/pos', refundRoutes);
+    apiRouter.use('/pos', posRoutes);
+    apiRouter.use('/tenants', tenantsRoutes);
+    apiRouter.use('/excel', excelRoutes);
+    apiRouter.use('/accounting', accountingRoutes);
+    apiRouter.use('/line', lineRoutes);
+
+    app.use('/api/v1/admin', apiRouter);
+
+    // ─── 404 Handler ─────────────────────────────────────────
+    app.use((_req, res) => {
+        res.status(404).json({
+            success: false,
+            error: { code: 'NOT_FOUND', message: 'Route not found' },
+        });
+    });
+
+    // ─── Global Error Handler ────────────────────────────────
+    app.use(errorMiddleware);
+    return app;
+}
+
+export default createApp();

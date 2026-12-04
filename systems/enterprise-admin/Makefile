@@ -10,7 +10,7 @@ prod:
 	$(COMPOSE) up -d --build
 
 migrate:
-	$(COMPOSE) run --rm backend npx prisma migrate deploy
+	$(COMPOSE) run --rm migrate
 
 logs:
 	$(COMPOSE) logs -f

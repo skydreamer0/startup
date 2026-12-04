@@ -1,4 +1,6 @@
 import { getTodayPosOrders, getPosOrderById } from '../orders/public';
+import { requireRequestScope } from '../../platform/access/request-context';
+import { requireHeldReceiptScope, type RecoveryRuntime } from '../../platform/recovery/runtime-hold';
 import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts } from '../catalog/public';
@@ -57,6 +59,8 @@ export class PosController {
 
   static async getPackageCheckoutCommand(req: Request, res: Response, next: NextFunction) {
     try {
+      const recovery: RecoveryRuntime | undefined = res.locals?.recoveryRuntime;
+      if (recovery?.mode === 'RECOVERY_HOLD') requireHeldReceiptScope(recovery, requireRequestScope(), 'POS_CHECKOUT');
       const data = await CheckoutCommandService.getPackageResult(String(req.params.commandId).toLowerCase());
       res.json({ success: true, data });
     } catch (err) { next(err); }
