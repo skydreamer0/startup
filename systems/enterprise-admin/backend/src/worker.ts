@@ -3,12 +3,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { assertRuntimeRole } from './platform/access/runtime-role';
 import { AppError } from './lib/errors';
 import { basePrisma } from './lib/prisma';
+import { assertRecoveryWritesAllowed, prepareRecoveryRuntime } from './platform/recovery/runtime-hold';
 import { claimReceipt, indexReceipt } from './platform/jobs/receipt-index';
 
 async function run() {
   const { PHARMACY_WORKER_TENANT: tenantId, PHARMACY_WORKER_STORE: storeId, PHARMACY_WORKER_ACTOR: actorId } = process.env;
   if (!tenantId || !storeId || !actorId) throw new Error('Missing explicit worker scope');
   await assertRuntimeRole(basePrisma);
+  assertRecoveryWritesAllowed(await prepareRecoveryRuntime(basePrisma));
   const scope = {tenantId, storeId, actorId};
   const stop = new AbortController();
   const shutdown = () => stop.abort();
@@ -28,7 +30,8 @@ async function run() {
         if (claim.status === 'IDLE') await wait(1_000);
         failures = 0;
       } catch (e) {
-        if (e instanceof AppError && [401,403].includes(e.statusCode)) throw e;
+        if (e instanceof AppError && ([401,403].includes(e.statusCode) ||
+            ['RECOVERY_HOLD','RECEIPT_WORKER_ISOLATION_UNSUPPORTED'].includes(e.errorCode))) throw e;
         // Projection and receipt are one local DB transaction. If its result is
         // uncertain, leave the lease untouched and reread durable state.
         failures = Math.min(failures + 1, 5);

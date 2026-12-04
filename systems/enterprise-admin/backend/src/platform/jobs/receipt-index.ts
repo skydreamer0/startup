@@ -2,13 +2,26 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { requireCapability } from '../access/capabilities';
 import type { RequestScope } from '../access/request-context';
+import { assertDatabaseWriteOpen } from '../recovery/runtime-hold';
+import { AppError } from '../../lib/errors';
 import { withScopedTransaction } from '../access/scoped-db';
 
 type Lease = Readonly<{eventId: string; owner: string; fence: number}>;
 type Claim = {status: 'IDLE' | 'DEAD'} | {status: 'CLAIMED'; lease: Lease};
 const scopedReport = <T>(scope: RequestScope, work: (tx: Prisma.TransactionClient) => Promise<T>) =>
   withScopedTransaction(scope, async tx => {
-    // Re-check active membership AND live capability, not just launch-time grants.
+    // Cooperating owner: ACCESS EXCLUSIVE on the same relation BEFORE
+    // stamping the database marker in the same transaction. The worker must
+    // see a fresh snapshot AFTER acquiring its lock; fail closed otherwise.
+    await tx.$executeRaw`LOCK TABLE public.receipt_posted_events IN ACCESS SHARE MODE`;
+    const [row] = await tx.$queryRaw<{ freshSnapshot: boolean }[]>`
+      SELECT current_setting('transaction_isolation') = 'read committed' AS "freshSnapshot"`;
+    if (row?.freshSnapshot !== true) {
+      throw new AppError(503, '無法驗證收據背景作業的寫入狀態。', 'RECEIPT_WORKER_ISOLATION_UNSUPPORTED');
+    }
+    await assertDatabaseWriteOpen(tx);
+    // The lock may have blocked. Re-check membership and current grants before
+    // any mutation; a pre-lock grant can be revoked without removing membership.
     await requireCapability(tx, scope, 'read:reports');
     return work(tx);
   });
