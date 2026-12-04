@@ -10,8 +10,6 @@ type Lease = Readonly<{eventId: string; owner: string; fence: number}>;
 type Claim = {status: 'IDLE' | 'DEAD'} | {status: 'CLAIMED'; lease: Lease};
 const scopedReport = <T>(scope: RequestScope, work: (tx: Prisma.TransactionClient) => Promise<T>) =>
   withScopedTransaction(scope, async tx => {
-    // Re-check active membership AND live capability, not just launch-time grants.
-    await requireCapability(tx, scope, 'read:reports');
     // Cooperating owner: ACCESS EXCLUSIVE on the same relation BEFORE
     // stamping the database marker in the same transaction. The worker must
     // see a fresh snapshot AFTER acquiring its lock; fail closed otherwise.
@@ -22,6 +20,9 @@ const scopedReport = <T>(scope: RequestScope, work: (tx: Prisma.TransactionClien
       throw new AppError(503, '無法驗證收據背景作業的寫入狀態。', 'RECEIPT_WORKER_ISOLATION_UNSUPPORTED');
     }
     await assertDatabaseWriteOpen(tx);
+    // The lock may have blocked. Re-check membership and current grants before
+    // any mutation; a pre-lock grant can be revoked without removing membership.
+    await requireCapability(tx, scope, 'read:reports');
     return work(tx);
   });
 

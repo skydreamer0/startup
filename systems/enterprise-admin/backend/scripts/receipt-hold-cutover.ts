@@ -73,6 +73,11 @@ export async function verifyReceiptCutover(db:PrismaClient, scope:RequestScope, 
     FROM pg_database WHERE datname=current_database()`)[0].marker,null);
   console.log('PASS active receipt renewal prevents NOWAIT operator cutover (55P03); no marker created');
 
+  const waitForWorkerLocks = (count: number) => waitFor(async () => (await db.$queryRaw<{n:number}[]>`
+    SELECT COUNT(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+    WHERE a.usename='ar13_runtime' AND l.relation='receipt_posted_events'::regclass
+      AND NOT l.granted AND l.mode='AccessShareLock'`)[0].n===count,
+    count+' distinct restricted sessions waiting at receipt-index barrier');
   const before = await snapshot();
   let gates!: Promise<PromiseSettledResult<unknown>[]>;
   let activeProcess!: ReturnType<typeof worker>;
@@ -82,10 +87,7 @@ export async function verifyReceiptCutover(db:PrismaClient, scope:RequestScope, 
     await owner.$executeRaw`LOCK TABLE public.receipt_posted_events IN ACCESS EXCLUSIVE MODE NOWAIT`;
     activeProcess = worker(scope);
     gates = Promise.allSettled([claimReceipt(scope),renewReceiptLease(scope,claim.lease,120000),indexReceipt(scope,claim.lease)]);
-    await waitFor(async()=> (await db.$queryRaw<{n:number}[]>`SELECT COUNT(*)::int AS n FROM pg_locks l
-      JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.usename='ar13_runtime'
-      AND l.relation='receipt_posted_events'::regclass AND NOT l.granted AND l.mode='AccessShareLock'`)[0].n===4,
-    'four distinct restricted sessions waiting at receipt-index barrier');
+    await waitForWorkerLocks(4);
     await owner.$executeRaw`COMMENT ON DATABASE ar13_test IS 'pharmacy-recovery-hold:v1:0000000000000000000000000000000000000000000000000000000000000000'`;
   },{timeout:7000});
   for(const result of await gates){
@@ -101,6 +103,30 @@ export async function verifyReceiptCutover(db:PrismaClient, scope:RequestScope, 
     await owner.$executeRaw`LOCK TABLE public.receipt_posted_events IN ACCESS EXCLUSIVE MODE NOWAIT`;
     await owner.$executeRaw`COMMENT ON DATABASE ar13_test IS NULL`;
   });
+  // Revoke only the permission while the runtime call already waits for the lock.
+  // No hold marker is present and the membership remains active, so only the late
+  // capability recheck can prevent this otherwise valid lease from indexing.
+  const grant = await db.rolePermission.findFirstOrThrow({
+    where:{roleId:'qa-live-role-'+scope.actorId,permission:{action:'read',resource:'reports'}},
+    select:{roleId:true,permissionId:true},
+  });
+  let afterRevoke!: Promise<PromiseSettledResult<boolean>[]>;
+  await db.$transaction(async owner=>{
+    await owner.$executeRaw`LOCK TABLE public.receipt_posted_events IN ACCESS EXCLUSIVE MODE NOWAIT`;
+    afterRevoke=Promise.allSettled([indexReceipt(scope,claim.lease)]);
+    await waitForWorkerLocks(1);
+    await owner.rolePermission.delete({where:{roleId_permissionId:grant}});
+  },{timeout:7000});
+  try {
+    const [result]=await afterRevoke;
+    assert.equal(result.status,'rejected','revoked read:reports must not permit indexing after waiting');
+    assert.equal(result.reason.statusCode,403); assert.equal(result.reason.errorCode,'FORBIDDEN');
+    assert.deepEqual(await snapshot(),before);
+  } finally {
+    await db.rolePermission.create({data:grant});
+  }
+  console.log('PASS active membership and open marker do not permit indexing after capability-only revocation while blocked');
+
   // A connection whose isolation is raised before scoped access could otherwise keep a stale
   // transaction snapshot across the cutover barrier. Start a new actual client under that default.
   await db.$executeRaw`ALTER ROLE ar13_runtime IN DATABASE ar13_test SET default_transaction_isolation TO 'repeatable read'`;
