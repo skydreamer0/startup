@@ -35,10 +35,7 @@ CREATE POLICY receipt_original_owner_read ON receipt_original_revisions FOR SELE
   AND owner_id = current_setting('pharmacy.actor', true)
 );
 
--- Catalog-only registration: membership in any existing role does not authorize
--- a download. Do not add to the default permissions seeded into roles.
-INSERT INTO permissions (id, action, resource, description, updated_at)
-VALUES (gen_random_uuid()::text, 'read', 'receipt_originals', 'Read own receipt original at an exact draft revision', now())
-ON CONFLICT (action, resource) DO NOTHING;
+-- Keep the migration data-neutral. The permission catalog is provisioned
+-- separately by prisma/seed.ts, without granting it to any existing role.
 -- The existing runtime SELECT grant is applied at bootstrap. No write policy.
 COMMIT;

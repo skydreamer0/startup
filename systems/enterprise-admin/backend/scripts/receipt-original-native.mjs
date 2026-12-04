@@ -59,7 +59,13 @@ try {
      VALUES ('legacy-read','read','products','Legacy products',now());
    INSERT INTO role_permissions(role_id,permission_id) VALUES ('legacy-role','legacy-read');`);
  deploy(join(backend,'prisma/schema.prisma'));
- assert.equal(sql('ar14_ready',"SELECT count(*) FROM permissions WHERE action='read' AND resource='receipt_originals'"),'1');
+ const catalogCount=()=>sql('ar14_ready',"SELECT count(*) FROM permissions WHERE action='read' AND resource='receipt_originals'");
+ assert.equal(catalogCount(),'0', 'Schema upgrade must not provision a permission');
+ // The isolated owner provisions the same catalog key as the application seed,
+ // without seeding unrelated roles or assigning it to an existing role.
+ sql('ar14_ready',`INSERT INTO permissions (id,action,resource,description,updated_at)
+   VALUES ('ar14-read-original','read','receipt_originals','Read own receipt original',now());`);
+ assert.equal(catalogCount(),'1');
  assert.equal(sql('ar14_ready',"SELECT permission_id FROM role_permissions WHERE role_id='legacy-role'"),'legacy-read');
  const tables=sql('ar14_ready',"SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public' AND tablename<>'_prisma_migrations' ORDER BY tablename").split('\n');
  assert.deepEqual(tables,[...rawTables].sort());
