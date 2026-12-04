@@ -44,6 +44,7 @@ export const TENANT_SCOPED_MODELS = [
     'Shift',
     'ReceivingDraft',
     'ReceivingDraftRevision',
+    'ReceiptOriginalRevision',
     'ProductBatch',
     'ProductBatchChange',
     'SaleBatchAllocation',

@@ -8,7 +8,7 @@ export const rawTables = Object.freeze([
   'physical_returns', 'product_batch_changes', 'product_batches', 'product_categories',
   'product_package_identifiers', 'product_package_revisions', 'product_packages', 'products',
   'purchase_lines', 'receipt_approvals', 'receipt_cost_layers', 'receipt_deliveries',
-  'receipt_posted_events', 'receipt_posted_index',
+  'receipt_original_revisions', 'receipt_posted_events', 'receipt_posted_index',
   'receiving_draft_revisions', 'receiving_drafts', 'refund_facts', 'role_permissions',
   'roles', 'sale_batch_allocations', 'shifts', 'stock_balances',
   'stock_entries', 'stock_locations', 'store_day_closes', 'store_memberships',

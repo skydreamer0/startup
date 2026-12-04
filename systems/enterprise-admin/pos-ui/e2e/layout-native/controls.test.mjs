@@ -5,8 +5,8 @@ import { assertEvidence,assertReport,cases,readPaths,loginPath,assertEnvironment
 import { assertReachable,assertLayout,stableReachability } from './evidence.mjs';
 import { seedFixture,createGuard,drainHttp,cleanupFixture } from './fixture.mjs';
 import { proof,changeWire,geometry,layout,report,nonce } from './test-support.mjs';
-test('six contexts accept only exact unchanged 49-table/12-product cancellation evidence',()=>{const p=proof();assert.deepEqual(assertEvidence(p.database,p.browsers,p.api),{requests:54,loginPosts:6,financialWrites:0,rawTablesUnchanged:49,productsPerCart:12,totalPerCart:240,contexts:6});});
-for (const table of ['receipt_posted_events', 'receipt_posted_index']) {
+test('six contexts accept only exact unchanged 50-table/12-product cancellation evidence',()=>{const p=proof();assert.deepEqual(assertEvidence(p.database,p.browsers,p.api),{requests:54,loginPosts:6,financialWrites:0,rawTablesUnchanged:50,productsPerCart:12,totalPerCart:240,contexts:6});});
+for (const table of ['receipt_posted_events', 'receipt_posted_index', 'receipt_original_revisions']) {
   test(`closed evidence rejects both omission and a write to ${table}`, () => {
     const missing = proof();
     delete missing.database.before[table];

@@ -778,6 +778,7 @@ model ReceivingDraft {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   owner User @relation("ReceivingDraftOwner", fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Restrict)
   revisions ReceivingDraftRevision[]
+  originals ReceiptOriginalRevision[] @relation("OriginalDraft")
   @@unique([id, tenantId, ownerId])
   @@index([tenantId, ownerId, updatedAt])
   @@map("receiving_drafts")
@@ -790,6 +791,7 @@ model ReceivingDraftRevision {
   payload Json
   createdAt DateTime @default(now()) @map("created_at")
   draft ReceivingDraft @relation(fields: [draftId, tenantId, ownerId], references: [id, tenantId, ownerId], onDelete: Restrict)
+  originals ReceiptOriginalRevision[] @relation("OriginalSnapshot")
   @@id([draftId, revision])
   @@index([tenantId, ownerId, draftId])
   @@map("receiving_draft_revisions")
@@ -803,6 +805,7 @@ model Store {
   archivedAt DateTime? @map("archived_at")
   @@unique([id, tenantId])
   @@unique([tenantId, code])
+  receiptOriginals ReceiptOriginalRevision[]
   @@map("stores")
 }
 
@@ -1014,4 +1017,25 @@ model ReceiptPostedIndex {
   indexedAt DateTime @default(now()) @db.Timestamptz(3) @map("indexed_at")
   @@index([tenantId, storeId, indexedAt], map: "receipt_posted_index_scope_idx")
   @@map("receipt_posted_index")
+}
+
+// Downloadable version metadata only. CHECKs, FORCE RLS and read policy live in SQL.
+model ReceiptOriginalRevision {
+  id String @id @db.Uuid
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  ownerId String @map("owner_id")
+  draftId String @db.Uuid @map("draft_id")
+  draftRevision Int @map("draft_revision")
+  state String @default("STAGED")
+  sha256 String
+  byteLength Int @map("byte_length")
+  mediaType String @map("media_type")
+  createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  readyAt DateTime? @db.Timestamptz(3) @map("ready_at")
+  draft ReceivingDraft @relation("OriginalDraft", fields: [draftId, tenantId, ownerId], references: [id, tenantId, ownerId], onDelete: Restrict, onUpdate: NoAction, map: "receipt_original_draft_owner")
+  snapshot ReceivingDraftRevision @relation("OriginalSnapshot", fields: [draftId, draftRevision], references: [draftId, revision], onDelete: Restrict, onUpdate: NoAction, map: "receipt_original_draft_snapshot")
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "receipt_original_store_scope")
+  @@index([tenantId, storeId, ownerId, draftId, draftRevision], map: "receipt_original_revision_scope_idx")
+  @@map("receipt_original_revisions")
 }

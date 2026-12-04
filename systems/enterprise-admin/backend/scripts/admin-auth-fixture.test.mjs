@@ -53,12 +53,13 @@ test('new permission is removed by its proven absent ID; nonzero cleanup fails',
     const g=await fixture(), bad=fakeDb({remaining:'user'}); await seedAuthFixture(bad.db,g); await assert.rejects(cleanupAuthFixture(bad.db,g),/cleanup is incomplete/);
 });
 test('mutation oracle accepts only auth fields and exact own LOGIN/LOGOUT rows; serialization redacts hashes and TOTP', async () => {
-    const f=await fixture(),{before,after}=snapshots(f); const receipt=assertAuthMutationScope(before,after,f); assert.equal(receipt.businessTablesUnchanged,47); assert.equal(receipt.auditAdded.length,1);
+    const f=await fixture(),{before,after}=snapshots(f); const receipt=assertAuthMutationScope(before,after,f); assert.equal(receipt.businessTablesUnchanged, rawTables.filter(name=>!['users','audit_logs'].includes(name)).length); assert.equal(receipt.auditAdded.length,1);
     const redacted=redactAuthSnapshot(after); assert.equal(redacted.users[0].password_hash,'[REDACTED]');assert.equal(redacted.users[0].totp_secret,'[REDACTED]');assert.ok(after.users[0].password_hash.startsWith('$argon2id$'));
 });
 for(const [name,change] of [
  ['password hash',s=>s.after.users[0].password_hash='changed'],
  ['role',s=>s.after.roles.push({id:randomUUID()})],
+ ['receipt original revision',s=>s.after.receipt_original_revisions.push({id:randomUUID()})],
  ['expense',s=>s.after.expenses[0].amount='44'],
  ['suspended login',s=>s.after.users[2].last_login_at='2026-01-01T00:01:00Z'],
  ['negative attempts',s=>s.after.users[0].failed_login_attempts=-1],
