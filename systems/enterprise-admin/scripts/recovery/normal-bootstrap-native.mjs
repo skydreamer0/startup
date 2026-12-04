@@ -88,6 +88,28 @@ try {
   assert.equal(granted.status,0,granted.stderr);
   assert.equal(sql(ordinary,`SELECT has_table_privilege('${runtimeRole}','public.checkout_commands','INSERT')`),'t');
 
+  // The normal bootstrap must restore the exact scoped grants from #266,
+  // not broad table writes. Check effective privileges (including inherited).
+  const workerColumnWrites=(table,privilege)=>sql(ordinary,`SELECT COALESCE(string_agg(attname,',' ORDER BY attname),'')
+    FROM pg_attribute WHERE attrelid='public.${table}'::regclass AND attnum>0 AND NOT attisdropped
+    AND has_column_privilege('${runtimeRole}',attrelid,attnum,'${privilege}')`);
+  const workerWrites=()=>['receipt_posted_events','receipt_posted_index'].map(table=>({
+    insert:workerColumnWrites(table,'INSERT'), update:workerColumnWrites(table,'UPDATE'),
+    broad:sql(ordinary,`SELECT has_table_privilege('${runtimeRole}','public.${table}','INSERT,UPDATE,DELETE,TRUNCATE')`),
+  }));
+  const normalWorkerWrites=[
+    {insert:'command_id,event_id,store_id,tenant_id',update:'fence,lease_owner,lease_until,state',broad:'f'},
+    {insert:'event_id,store_id,tenant_id',update:'',broad:'f'},
+  ];
+  assert.deepEqual(workerWrites(),normalWorkerWrites);
+  // Deliberately remove grants in this isolated fixture so a direct rerun
+  // during hold would have an observable effect even if the role already exists.
+  sql(ordinary,`REVOKE UPDATE (lease_until) ON receipt_posted_events FROM ${runtimeRole};
+    REVOKE INSERT (event_id) ON receipt_posted_index FROM ${runtimeRole}`);
+  const reducedWorkerWrites=workerWrites();
+  assert.notEqual(reducedWorkerWrites[0].update,normalWorkerWrites[0].update);
+  assert.notEqual(reducedWorkerWrites[1].insert,normalWorkerWrites[1].insert);
+
   // Existing credentials/permissions also stay unchanged on a populated
   // newly isolated database marked by its owner before any restart attempt.
   const roleHash=()=>sql(ordinary,`SELECT md5(rolpassword) FROM pg_authid WHERE rolname='${runtimeRole}'`);
@@ -96,11 +118,14 @@ try {
   sql(ordinary,`COMMENT ON DATABASE ${ordinary} IS 'pharmacy-recovery-hold:v1:${randomBytes(32).toString('hex')}'`);
   expectMigratorBlocked(migrateDatabase(ordinary));
   expectBlocked(grantDatabase(ordinary));
+  expectBlocked(directGrant(ordinary));
+  assert.deepEqual(workerWrites(),reducedWorkerWrites);
   assert.equal(roleHash(),prior);
   assert.equal(sql(ordinary,'SELECT count(*) FROM permissions'),permissionCount);
   assert.equal(sql(ordinary,'SELECT count(*) FROM _prisma_migrations'),String(expected));
   proof={status:'PASS',sourceSha, postgres:sql(ordinary,'SELECT version()'),actualComposeArgvReadFromYaml:true,
-    normalMigrations:expected,normalRoleCanWrite:true,recoveryInputsFailClosed:true,malformedMarkerProtected:true,
+    normalMigrations:expected,normalRoleCanWrite:true,normalWorkerColumnGrantsExact:true,heldWorkerGrantsUnchanged:true,
+    recoveryInputsFailClosed:true,malformedMarkerProtected:true,
     preflightUnavailableBlocked:true,directPsqlGrantBlocked:true,markedCredentialsAndTablesUnchanged:true,
     composeRuntimeStarted:false,atomicConcurrentMarkVerified:false};
 } finally {
