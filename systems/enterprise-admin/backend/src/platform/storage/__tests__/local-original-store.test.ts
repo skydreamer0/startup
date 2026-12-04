@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm, symlink, writeFile, unlink, chmod } from 'node:fs/promises';
+import { mkdtemp, realpath, readdir, rm, symlink, writeFile, unlink, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalOriginalStore } from '../local-original-store';
@@ -11,7 +11,7 @@ describe.skipIf(typeof process.getuid !== 'function')('private local evidence or
  let root:string; let store:LocalOriginalStore;
  const ref={tenantId:'TEST-A',storeId:'primary',revisionId:randomUUID()};
  const data=Buffer.from('synthetic immutable original');
- beforeEach(async()=>{root=await mkdtemp(join(tmpdir(),'ar14-'));store=await LocalOriginalStore.open(root,1024);});
+ beforeEach(async()=>{root=await mkdtemp(join(await realpath(tmpdir()),'ar14-'));store=await LocalOriginalStore.open(root,1024);});
  afterEach(async()=>{await rm(root,{recursive:true,force:true});});
  it('recovers across service restart, verifies bytes/hash and cannot overwrite the revision',async()=>{
   const saved=await store.put(ref,data);

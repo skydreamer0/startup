@@ -134,8 +134,8 @@ function proof() {
   return{database,browsers,api};
 }
 import { rawTables } from './contract.mjs';
-test('full real-entry oracle accepts the exact closed synthetic proof shape',()=>{const p=proof();assert.deepEqual(assertEvidence(p.database,p.browsers,p.api),{requests:33,realLoginPosts:9,inactiveRejected:3,unknownRejected:3,activeAccepted:3,postLoginMethods:['GET'],rawTablesUnchanged:49});});
-for (const table of ['receipt_posted_events', 'receipt_posted_index']) {
+test('full real-entry oracle accepts the exact closed synthetic proof shape',()=>{const p=proof();assert.deepEqual(assertEvidence(p.database,p.browsers,p.api),{requests:33,realLoginPosts:9,inactiveRejected:3,unknownRejected:3,activeAccepted:3,postLoginMethods:['GET'],rawTablesUnchanged:50});});
+for (const table of ['receipt_posted_events', 'receipt_posted_index', 'receipt_original_revisions']) {
   test(`closed evidence rejects both omission and a write to ${table}`, () => {
     const missing = proof();
     delete missing.database.before[table];
