@@ -934,6 +934,7 @@ model ReceiptDelivery {
   approvalId String @unique @map("approval_id")
   movementId String? @map("movement_id")
   createdAt DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+  @@unique([id, storeId, tenantId], map: "receipt_delivery_scoped_key")
   @@map("receipt_deliveries")
 }
 
@@ -986,4 +987,31 @@ model StoreDayClose {
   snapshot Json
   @@unique([tenantId, storeId, businessDate])
   @@map("store_day_closes")
+}
+
+// AR-13 first local consumer: one immutable event per newly posted receipt.
+// Delivery identity is also the event/aggregate identity, version 1.
+model ReceiptPostedEvent {
+  eventId String @id @map("event_id")
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  commandId String @map("command_id")
+  occurredAt DateTime @default(now()) @db.Timestamptz(3) @map("occurred_at")
+  state String @default("READY")
+  fence Int @default(0)
+  leaseOwner String? @map("lease_owner")
+  leaseUntil DateTime? @db.Timestamptz(3) @map("lease_until")
+  @@unique([eventId, storeId, tenantId], map: "receipt_event_scoped_key")
+  // Migration owns the partial poll index for non-terminal events (Prisma 6).
+  @@map("receipt_posted_events")
+}
+
+// Insert-only per-store report index. Its event key is also the consumer receipt.
+model ReceiptPostedIndex {
+  eventId String @id @map("event_id")
+  tenantId String @map("tenant_id")
+  storeId String @map("store_id")
+  indexedAt DateTime @default(now()) @db.Timestamptz(3) @map("indexed_at")
+  @@index([tenantId, storeId, indexedAt], map: "receipt_posted_index_scope_idx")
+  @@map("receipt_posted_index")
 }

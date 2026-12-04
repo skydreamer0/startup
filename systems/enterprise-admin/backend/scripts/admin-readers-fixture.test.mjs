@@ -116,13 +116,14 @@ test('fixture supplies all required Prisma scalar inputs and retains exact full 
         ['20261203016000_pin_provisioning_schema', '26f74d3a21c76e3140b2623a05c7fa098dee48ab1ab28bb8692fe6fd8a11b5a2'],
         ['20261203017000_single_store_inventory_scope', '2ec06a0130044bb14e6811c578135d7ac8e4495e7107440559d37ea077c62e8c'],
         ['20261203018000_freeze_receipt_package', '2643f85cd349002a2f32ea9cf7731d0dde485efe098cd00b9d31aac85a9e5356'],
+        ['20261203019000_receipt_outbox', 'c38032572295d34715b4e6d1d99f39e955c151af5c414f84ed8cee0bbd1b6314'],
     ];
     inventory.push(...scopedMigrations.map(([name, sha256]) => ({ path: `/${name}/migration.sql`, sha256 })));
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../prisma/migrations');
     const names = fs.readdirSync(root).filter(name => fs.statSync(path.join(root, name)).isDirectory()).sort();
-    assert.equal(inventory.length, names.length);
+    assert.equal(inventory.length, names.length, 'Every migration must have a reviewed inventory entry');
     for (const [index, name] of names.entries()) {
         assert.ok(inventory[index].path.endsWith(`/${name}/migration.sql`));
-        assert.equal(inventory[index].sha256, createHash('sha256').update(fs.readFileSync(path.join(root, name, 'migration.sql'))).digest('hex'));
+        assert.equal(inventory[index].sha256, createHash('sha256').update(fs.readFileSync(path.join(root, name, 'migration.sql'))).digest('hex'), `Reviewed migration bytes changed: ${name}`);
     }
 });

@@ -18,6 +18,8 @@ export const TENANT_SCOPED_MODELS = [
     'PurchaseLine',
     'ReceiptApproval',
     'ReceiptDelivery',
+    'ReceiptPostedEvent',
+    'ReceiptPostedIndex',
     'PhysicalReturn',
     'RefundFact',
     'StoreDayClose',
