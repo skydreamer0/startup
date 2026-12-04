@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { requireCapability } from '../access/capabilities';
 import type { RequestScope } from '../access/request-context';
+import { assertDatabaseWriteOpen } from '../recovery/runtime-hold';
+import { AppError } from '../../lib/errors';
 import { withScopedTransaction } from '../access/scoped-db';
 
 type Lease = Readonly<{eventId: string; owner: string; fence: number}>;
@@ -10,6 +12,16 @@ const scopedReport = <T>(scope: RequestScope, work: (tx: Prisma.TransactionClien
   withScopedTransaction(scope, async tx => {
     // Re-check active membership AND live capability, not just launch-time grants.
     await requireCapability(tx, scope, 'read:reports');
+    // Cooperating owner: ACCESS EXCLUSIVE on the same relation BEFORE
+    // stamping the database marker in the same transaction. The worker must
+    // see a fresh snapshot AFTER acquiring its lock; fail closed otherwise.
+    await tx.$executeRaw`LOCK TABLE public.receipt_posted_events IN ACCESS SHARE MODE`;
+    const [row] = await tx.$queryRaw<{ freshSnapshot: boolean }[]>`
+      SELECT current_setting('transaction_isolation') = 'read committed' AS "freshSnapshot"`;
+    if (row?.freshSnapshot !== true) {
+      throw new AppError(503, '無法驗證收據背景作業的寫入狀態。', 'RECEIPT_WORKER_ISOLATION_UNSUPPORTED');
+    }
+    await assertDatabaseWriteOpen(tx);
     return work(tx);
   });
 

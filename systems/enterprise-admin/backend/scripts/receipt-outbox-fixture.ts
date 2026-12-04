@@ -1,3 +1,4 @@
+import { verifyReceiptCutover } from './receipt-hold-cutover';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
@@ -130,6 +131,7 @@ async function main() {
   } finally { cli.kill('SIGTERM');await cliExit; }
   assert.deepEqual(await cliExit,[0,null]);assert.equal((await claimReceipt(scope)).status,'IDLE');
   console.log('PASS five-claim budget/dead letter, healthy sibling projected by worker entry point, graceful SIGTERM');
+  await verifyReceiptCutover(db,scope,add);
  } finally {await db.$disconnect();}
 }
 if(process.argv[2]==='claim') {
