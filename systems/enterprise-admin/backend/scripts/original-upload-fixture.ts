@@ -56,8 +56,13 @@ export async function originalUploadProof(owner: PrismaClient,http:DoHttp,actor:
   // Keep two authenticated uploads open with incomplete bodies. A third cannot
   // consume any reserved slot. POS requests are still dispatched normally.
   const prefix=origin+'/api/v1/admin/receiving-drafts';
-  const held=Array.from({length:2},()=>{
-    const req=request(prefix+base+'/'+randomUUID(),{method:'PUT',headers:{authorization:'Bearer '+actor.token,
+  const posCap=await owner.permission.upsert({where:{action_resource:{action:'manage',resource:'pos'}},create:{action:'manage',resource:'pos'},update:{}});
+  const cashierRole=(await owner.userRole.findFirstOrThrow({where:{userId:other.id}})).roleId;
+  await owner.rolePermission.create({data:{roleId:cashierRole,permissionId:posCap.id}});
+  const category=await owner.productCategory.create({data:{name:'Synthetic exact category',tenantId:actor.tenantId}});
+  const heldIds=[randomUUID(),randomUUID()];
+  const held=Array.from({length:2},(_,i)=>{
+    const req=request(prefix+base+'/'+heldIds[i],{method:'PUT',headers:{authorization:'Bearer '+actor.token,
       'content-type':'image/png','content-length':String(bytes.length),'x-original-sha256':digest}});
     req.on('error',()=>{});req.write(bytes.subarray(0,2));return req;
   });
@@ -65,10 +70,22 @@ export async function originalUploadProof(owner: PrismaClient,http:DoHttp,actor:
     let busy=false;
     for(let i=0;i<30&&!busy;i++){await new Promise(ok=>setTimeout(ok,25));busy=(await put(url,actor.token)).status===503;}
     assert.equal(busy,true);
-    const t=performance.now();
-    const r=await fetch(origin+'/api/v1/admin/pos/package-checkouts/'+randomUUID(),{headers:{authorization:'Bearer '+actor.token},signal:AbortSignal.timeout(2000)});
-    assert.ok([403,404].includes(r.status),'restricted POS request must return, not hang');
-    console.log('OBSERVED POS permission/absent-receipt response while upload slots full: '+Math.ceil(performance.now()-t)+'ms (not a checkout benchmark)');
+    const elapsed:number[]=[];
+    for(let i=0;i<5;i++){
+      const t=performance.now();
+      const r=await fetch(origin+'/api/v1/admin/pos/categories',{headers:{authorization:'Bearer '+other.token},signal:AbortSignal.timeout(2000)});
+      assert.equal(r.status,200);assert.deepEqual((await r.json()).data,[{id:category.id,name:category.name}]);
+      elapsed.push(Math.ceil(performance.now()-t));
+    }
+    console.log('OBSERVED 5 authenticated real POS category reads during two incomplete PNG uploads, ms: '+elapsed.join(',')+' (not a checkout benchmark)');
+    // Revoke in the interval BETWEEN route authentication and complete upload;
+    // when this same connection resumes, it must not even reserve a STAGED row.
+    await owner.rolePermission.delete({where:{roleId_permissionId:permission}});
+    const stopped=new Promise<number>((ok,fail)=>held[0].once('response',response=>{response.resume();ok(response.statusCode??0);}).once('error',fail));
+    held[0].end(bytes.subarray(2));
+    assert.equal(await stopped,403);
+    assert.equal(await owner.receiptOriginalRevision.count({where:{id:heldIds[0]}}),0);
+    await allow();
   } finally {held.forEach(req=>req.destroy());}
   let released=false;
   for(let i=0;i<30&&!released;i++){await new Promise(ok=>setTimeout(ok,25));released=(await put(url,actor.token)).status===200;}

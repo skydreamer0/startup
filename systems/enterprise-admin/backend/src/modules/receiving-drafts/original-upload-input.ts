@@ -46,7 +46,7 @@ export function readOriginalBody(req:IncomingMessage, size:number, timeoutMs=20_
 export async function validateOriginalPng(bytes:Buffer){
   if(bytes.length<57||!bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))) throw invalid();
   let p=8,row=0,height=0,blocks=0,comp=0,end=false;
-  const ids:Buffer[]=[];
+  const ids:Buffer[]=[], seen=new Set<string>();
   while(p+12<=bytes.length&&!end){
     const n=bytes.readUInt32BE(p), type=bytes.toString('latin1',p+4,p+8);
     if(++blocks>512||n>bytes.length-p-12) throw invalid();
@@ -64,7 +64,9 @@ export async function validateOriginalPng(bytes:Buffer){
       // Strict profile: no arbitrary text, embedded files, APNG, palette, or
       // unknown chunks. Common fixed length colour/physical metadata only.
       const lengths:Record<string,number>={sRGB:1,pHYs:9,gAMA:4,cHRM:32};
-      if(ids.length||!Object.prototype.hasOwnProperty.call(lengths,type)||n!==lengths[type]) throw invalid();
+      if(ids.length||seen.has(type)||!Object.prototype.hasOwnProperty.call(lengths,type)||n!==lengths[type]) throw invalid();
+      if((type==='sRGB'&&data[0]>3)||(type==='pHYs'&&data[8]>1)||(type==='gAMA'&&data.readUInt32BE()===0)) throw invalid();
+      seen.add(type);
     }
     p+=12+n;
   }
