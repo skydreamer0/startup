@@ -1,5 +1,4 @@
 import {describe,it,expect} from 'vitest';
-import type {IncomingMessage} from 'node:http';
 import {crc32,deflateSync} from 'node:zlib';
 import {originalHeaders,validateOriginalPng,UploadSlots} from './original-upload-input';
 function image(raw:Buffer, extra=false){
@@ -17,7 +16,7 @@ describe('receipt PNG intake',()=>{
   it('rejects absent or contradictory length and encoded/non-PNG data',()=>{
     const h={'content-type':'image/png','content-length':'12','x-original-sha256':'a'.repeat(64)};
     for(const extra of [{'content-type':'application/json'},{'content-encoding':'gzip'},{'content-length':'10000000'},{'content-length':''},{'transfer-encoding':'chunked'}])
-      expect(()=>originalHeaders({headers:{...h,...extra}} as IncomingMessage)).toThrow();
+      expect(()=>originalHeaders({headers:{...h,...extra}})).toThrow();
   });
   it('release is idempotent',()=>{const s=new UploadSlots(),a=s.enter(),b=s.enter();expect(()=>s.enter()).toThrow();a();a();const c=s.enter();expect(()=>s.enter()).toThrow();b();c();});
 });

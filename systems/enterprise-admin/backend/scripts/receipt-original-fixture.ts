@@ -31,7 +31,15 @@ async function main() {
   const {createApp}=await import('../src/app');
   const {signAccessToken}=await import('../src/lib/jwt');
   const {prepareRecoveryRuntime}=await import('../src/platform/recovery/runtime-hold');
-  server=createApp(await prepareRecoveryRuntime(basePrisma,{})).listen(0,'127.0.0.1');
+  const app=createApp(await prepareRecoveryRuntime(basePrisma,{}));
+  const express=(await import('express')).default;
+  const fixtureUi=express();
+  if(process.env.AR14_CHROME){
+    const {resolve}=await import('node:path'),dist=resolve('../admin-ui/dist');
+    fixtureUi.use('/assets',express.static(resolve(dist,'assets')));
+    fixtureUi.get('/receiving',(_req,res)=>res.sendFile(resolve(dist,'index.html')));
+  }
+  server=fixtureUi.use(app).listen(0,'127.0.0.1');
   await once(server,'listening');
   const address=server.address();
   assert.ok(address && typeof address!=='string' && address.address==='127.0.0.1');
@@ -128,6 +136,8 @@ async function main() {
   const hold=await http(url(readyId),submitter.token);
   assert.equal(hold.status,503);
   assert.equal((await hold.json()).error.code,'RECOVERY_HOLD');
+  // Just like exact #270 downloads, listing/upload is not a HOLD receipt grant.
+  assert.equal((await http('/'+draftId+'/history/2/originals',submitter.token)).status,503);
   assert.deepEqual(await owner.$queryRaw`SELECT id,state,sha256,ready_at FROM receipt_original_revisions ORDER BY id`,before);
   assert.equal(await owner.receiptDelivery.count(),0);
   assert.equal(await owner.inventoryTransaction.count(),0);

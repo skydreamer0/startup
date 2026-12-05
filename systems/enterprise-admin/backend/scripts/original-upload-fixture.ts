@@ -4,6 +4,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {crc32,deflateSync} from 'node:zlib';
 import {request} from 'node:http';
 import type {PrismaClient} from '@prisma/client';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
 type DoHttp=(path:string,token:string,init?:RequestInit)=>Promise<Response>;
 export async function originalUploadProof(owner: PrismaClient,http:DoHttp,actor:{tenantId:string;id:string;token:string},other:{id:string;token:string},foreign:{id:string;token:string},draft:string,origin:string) {
   const png=(v:number)=>{
@@ -71,5 +73,28 @@ export async function originalUploadProof(owner: PrismaClient,http:DoHttp,actor:
   let released=false;
   for(let i=0;i<30&&!released;i++){await new Promise(ok=>setTimeout(ok,25));released=(await put(url,actor.token)).status===200;}
   assert.equal(released,true);
+  if(process.env.AR14_CHROME){
+    const {chromium}=createRequire(resolve('../pos-ui/package.json'))('@playwright/test');
+    const browser=await chromium.launch({headless:true,executablePath:process.env.AR14_CHROME});
+    try {
+      const context=await browser.newContext({viewport:{width:390,height:844}});
+      await context.addInitScript((jwt:string)=>localStorage.setItem('accessToken',jwt),actor.token);
+      const page=await context.newPage();page.setDefaultTimeout(7500);
+      await page.goto(origin+'/receiving?draft='+draft);
+      const card=page.getByRole('region',{name:'這個版本的收貨原圖'});
+      await card.getByLabel('選擇 PNG 原圖').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:bytes});
+      await card.getByRole('button',{name:'保存原圖',exact:true}).click();
+      await card.getByText('原圖已保存至草稿 v2，尚未入庫或過帳。').waitFor();
+      await page.reload();
+      await card.getByRole('button',{name:'查詢已保存原圖'}).click();
+      const download=page.waitForEvent('download');
+      await card.getByRole('button',{name:/下載原圖/}).first().click();
+      const stream=await (await download).createReadStream(),parts=[];
+      for await(const part of stream) parts.push(part);
+      assert.deepEqual(Buffer.concat(parts),bytes);
+      await context.close();
+      console.log('PASS real Chrome '+browser.version()+' 390px viewport: built Admin receipt -> upload -> page reload -> query exact revision -> download identical bytes (not physical mobile)');
+    } finally {await browser.close();}
+  }
   console.log('PASS upload via restricted PostgreSQL runtime+HTTP: read-only denied, scoped immutable version, READY bytes, same ID concurrent and changed-content conflict, guarded staging crash and revoked/reapproved retry, budget and abort release; no stock writer');
 }

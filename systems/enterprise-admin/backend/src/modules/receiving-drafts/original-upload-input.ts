@@ -7,7 +7,7 @@ import { AppError } from '../../lib/errors';
 export const maxOriginalBytes=8*1024*1024;
 const invalid=()=>new AppError(422,'Unsupported or damaged PNG','ORIGINAL_INVALID');
 export const uploadPath='/api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId';
-export function originalHeaders(req:IncomingMessage){
+export function originalHeaders(req:Pick<IncomingMessage,'headers'>){
   if (req.headers['content-type']!=='image/png'||req.headers['content-encoding']!==undefined)
     throw new AppError(415,'PNG originals only','ORIGINAL_TYPE_UNSUPPORTED');
   const size=req.headers['content-length'], sha256=req.headers['x-original-sha256'];
