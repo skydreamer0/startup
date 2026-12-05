@@ -56,7 +56,7 @@ export async function uploadReceivingOriginal(req:IncomingMessage,k:Key){
       await tx.$executeRaw`SET LOCAL lock_timeout='1500ms'`;
       // Must acquire before the live permission check: backup SHARE and concurrent
       // submissions may block us. No database transaction spans file I/O.
-      await tx.$executeRaw`LOCK TABLE receipt_original_revisions IN ROW EXCLUSIVE MODE`;
+      await tx.$executeRaw`UPDATE receipt_original_revisions SET state=state WHERE false`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${k.assetId},43))`;
       await check(tx);
       return fn(tx);
