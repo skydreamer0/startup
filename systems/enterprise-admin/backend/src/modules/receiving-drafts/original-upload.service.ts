@@ -35,7 +35,7 @@ export async function listReceivingOriginals(draftId:string,revision:number){
   const s=requireRequestScope();
   return withScopedTransaction(s,async tx=>{
     await authorize(tx,s,{draftId,revision},'read:receipt_originals');
-    return tx.$queryRaw<{id:string;mediaType:string;byteLength:number}[]>`SELECT id,media_type AS "mediaType",byte_length AS "byteLength" FROM receipt_original_revisions
+    return tx.$queryRaw<{id:string;mediaType:string;byteLength:number;readyAt:Date}[]>`SELECT id,media_type AS "mediaType",byte_length AS "byteLength",ready_at AS "readyAt" FROM receipt_original_revisions
       WHERE draft_id=${draftId}::uuid AND draft_revision=${revision} AND tenant_id=${s.tenantId} AND store_id=${s.storeId} AND owner_id=${s.actorId} AND state='READY' ORDER BY created_at DESC,id LIMIT 100`;
   });
 }
