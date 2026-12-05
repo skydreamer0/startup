@@ -112,3 +112,29 @@ built and its Prisma client generated:
 ```sh
 node scripts/recovery/normal-bootstrap-native.mjs /absolute/postgresql/bin "$(git rev-parse HEAD)"
 ```
+
+### First usable stock location (single-store, maintenance owner only)
+
+After verified migrations and normal creation of the tenant, its primary store
+and users, keep the application offline and use the **database owner**, never
+the POS/runtime credential. Choose the existing tenant's primary store, an
+explicit new lowercase UUIDv4, code and display name. No stock quantity, access
+grant, secondary store, business policy, or implicit default is created:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v tenant_id="$TENANT_ID" -v store_id="$PRIMARY_STORE_ID" \
+  -v location_id="$LOCATION_UUID" -v location_code="$LOCATION_CODE" -v location_name="$LOCATION_NAME" \
+  -f scripts/recovery/provision-first-location.sql
+```
+
+Supply an operator-authorized local DB connection outside the command (never
+use repository example passwords). Repeating the exact inputs is safe; a
+different, archived or ambiguous existing location, another store, a non-owner,
+or Recovery Hold blocks this operation. Do not use it as a CRUD tool or to
+override a suspended store. Verify in Admin's receiving location selector
+before opening for use. This is not tenant provisioning or permission policy.
+
+Native regression: `node scripts/recovery/provision-first-location-native.mjs /absolute/postgresql/bin`.
+Uses the locked backend Prisma CLI, or an identical checkout via
+`PHARMACY_TEST_PRISMA_CLI`; set `PHARMACY_QA_TMPDIR` to an existing, short,
+private local scratch parent if the platform's temporary path is too long.
