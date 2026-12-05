@@ -116,8 +116,6 @@ export function OperationForm({
     if (!source) return 'purchase-lines';
     return approvals.some(a => !a.posted) ? 'deliveries' : 'receipt-approvals';
   });
-  const permitted = source ? (action === 'receipt-approvals' ? ws.policy.canApprove : ws.policy.canReceive)
-    : action !== 'return-releases' || ws.policy.canInspectRelease;
   const fields = source?.fields;
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -136,6 +134,18 @@ export function OperationForm({
     return <p role="alert">待核對命令無法讀取，請保留分頁。</p>;
   }
   const current = (saved?.path as Action) || action;
+  // Use the server-projected capabilities, including the original command on recovery.
+  const allowed = (operation: Action, released?: unknown) => {
+    switch (operation) {
+      case 'purchase-lines':
+      case 'deliveries': return ws.policy.canReceive;
+      case 'returns': return ws.policy.canReceive && ws.policy.canSeeOrders;
+      case 'return-releases': return ws.policy.canInspectRelease;
+      case 'receipt-approvals': return ws.policy.canApprove && (!Number(released) || ws.policy.canRelease);
+    }
+  };
+  const permitted = allowed(current, saved?.body.released);
+  const missingLocation = !saved && (current === 'purchase-lines' || current === 'returns') && !ws.locations.length;
   const locName = (id: string) => ws.locations.find((l) => l.id === id)?.name ?? id;
   const locations = (
     <label>
@@ -152,7 +162,7 @@ export function OperationForm({
   );
   async function post(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ref.current || refreshing) return;
+    if (ref.current || refreshing || !permitted || missingLocation || (!saved && postedSource)) return;
     const form = event.currentTarget;
     ref.current = true;
     setBusy(true);
@@ -162,7 +172,13 @@ export function OperationForm({
       cmd = readPendingPost(key, actions);
       if (cmd?.conflict) return;
       replay = !!cmd;
-      cmd ??= freezePost(key, actions, action, commandBody(action, new FormData(form), ws, productId));
+      if (cmd) {
+        if (!allowed(cmd.path as Action, cmd.body.released)) return;
+      } else {
+        const fields = commandBody(action, new FormData(form), ws, productId);
+        if (!allowed(action, 'released' in fields ? fields.released : undefined)) return;
+        cmd = freezePost(key, actions, action, fields);
+      }
       const response = (await api.post(base + cmd.path, cmd.body)).data;
       const id = readStockReceipt(cmd.path as Action, cmd.body, response);
       // Feedback belongs to the submitted form. If it has been replaced (by
@@ -216,11 +232,13 @@ export function OperationForm({
         </select>
       </label>
       {postedSource && <p role="status">這一草稿行已過帳。</p>}
+      {!permitted && <p role="status">目前權限或門店政策不允許此作業。{saved ? '原命令仍保留，請先核對，勿另建交易。' : '可以繼續查閱庫存。'}</p>}
+      {missingLocation && <p role="status">本店尚無可用庫位，請管理員先設定本店庫位，再重新載入。</p>}
       <form key={current + productId} onSubmit={(e) => void post(e)}>
         {saved && (
           <p>{saved.conflict ? '命令衝突（CONFLICT），請保留命令供核對。' : '結果未知（UNKNOWN），可重送原命令核對。'} {saved.body.commandId}</p>
         )}
-          <fieldset disabled={busy || !!saved} hidden={!!saved}>
+          <fieldset disabled={busy || !!saved || !permitted || missingLocation} hidden={!!saved}>
             {action === 'purchase-lines' && (
               <>
                 {locations}
@@ -268,7 +286,8 @@ export function OperationForm({
                 </label>
                 <ReceiptPackageFields productId={productId} actorId={ws.scope.actorId} />
                 <Qty name="delivered" label="本次到貨" source={fields?.quantity} />
-                <Qty name="released" label="合格放行" min={0} />
+                <Qty key={String(ws.policy.canRelease)} name="released" label="合格放行" min={0} source={ws.policy.canRelease ? undefined : '0'} />
+                {!ws.policy.canRelease && <small>無批次放行權限，仍可核准不含放行數量的到貨。</small>}
                 <Qty name="quarantined" label="驗收隔離" min={0} source={fields?.quarantineQuantity} />
                 <Qty name="pending" label="待驗" min={0} />
                 <Qty name="rejected" label="拒收" min={0} source={fields?.rejectedQuantity} />
@@ -345,7 +364,7 @@ export function OperationForm({
           </fieldset>
         <button
           className="btn btn-primary"
-          disabled={busy || refreshing || saved?.conflict || (!saved && (postedSource || !permitted))}
+          disabled={busy || refreshing || saved?.conflict || !permitted || missingLocation || (!saved && postedSource)}
         >
           {saved ? '重送原命令' : names[action]}
         </button>
