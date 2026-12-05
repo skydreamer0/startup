@@ -48,7 +48,7 @@ try {
  mkdirSync(prior,{mode:0o700});
  copyFileSync(join(backend,'prisma/schema.prisma'),join(prior,'schema.prisma'));
  cpSync(join(backend,'prisma/migrations'),join(prior,'migrations'),{recursive:true,
-   filter:src=>!src.endsWith('/'+finalName)});
+   filter:src=>!(/^[0-9]{14}_/.test(src.split('/').at(-1)) && src.split('/').at(-1)>=finalName)});
  const deploy=schema=>run(process.execPath,[resolve(backend,'node_modules/prisma/build/index.js'),
    'migrate','deploy','--schema',schema],{DATABASE_URL:owner});
  deploy(join(prior,'schema.prisma'));

@@ -102,7 +102,7 @@ async function main() {
   });
   assert.deepEqual((await scopedAs(submitter)).map(row=>row.id).sort(),[readyId,missingBlobId].sort());
   assert.deepEqual(await scopedAs(coworker),[]);
-  await assert.rejects(basePrisma.$executeRaw`UPDATE receipt_original_revisions SET ready_at=now() WHERE false`,
+  await assert.rejects(basePrisma.$executeRaw`UPDATE receipt_original_revisions SET sha256=sha256 WHERE false`,
     databaseRejection('42501','permission denied'));
   const member=await owner.storeMembership.findFirstOrThrow({where:{tenantId:a.id,storeId:a.id,userId:submitter.id}});
   await owner.storeMembership.update({where:{id:member.id},data:{revokedAt:new Date()}});
@@ -120,6 +120,8 @@ async function main() {
   assert.equal((await http(url(stagedId),submitter.token)).status,404);
   assert.deepEqual(Buffer.from(await (await http(url(readyId),submitter.token)).arrayBuffer()),fakePng);
 
+  const {originalUploadProof}=await import('./original-upload-fixture');
+  await originalUploadProof(owner,http,submitter,coworker,foreign,draftId,'http://127.0.0.1:'+address.port);
   const before=await owner.$queryRaw`SELECT id,state,sha256,ready_at FROM receipt_original_revisions ORDER BY id`;
   const generation=randomBytes(32).toString('hex');
   await owner.$executeRawUnsafe("COMMENT ON DATABASE ar14_ready IS 'pharmacy-recovery-hold:v1:"+generation+"'");

@@ -33,6 +33,8 @@ import lineRoutes from './modules/line/line.routes';
 import { setTenantContext } from './middleware/tenant.middleware';
 import { defaultRateLimit } from './middleware/rate-limit.middleware';
 
+import {originalHeaders,uploadPath} from './modules/receiving-drafts/original-upload-input';
+
 export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): express.Express {
     const app = express();
 
@@ -44,6 +46,10 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
     app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
     app.post('/api/v1/admin/pos/package-checkouts', checkoutErrorContract);
     app.get('/api/v1/admin/pos/package-checkouts/:commandId', checkoutErrorContract);
+    // Never let JSON/urlencoded parsers collect a binary upload before auth.
+    app.put(uploadPath, (req,res,next)=>{
+        try {originalHeaders(req);next();} catch(e){res.set('Connection','close');next(e);}
+    });
     app.use(express.json({ limit: '10mb' }));
     app.use(express.urlencoded({ extended: true }));
 
