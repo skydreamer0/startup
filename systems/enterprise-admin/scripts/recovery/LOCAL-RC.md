@@ -32,12 +32,24 @@ physical printers/scanners and low-spec performance require independent testing.
    tenant set, and verifies backend readiness. A previously populated site
    without the V2 writer is rejected; existing volume names are never accepted
    for a new install. The app, images and database use named local volumes.
-5. Follow [the single-store setup and recovery runbook](README.md) for the
-   **existing** tenant and its explicit first stock location/anonymous POS
-   identity. Tenant, first operator/role and authorized clinical/business
-   policies still require independent onboarding. There is no default login;
-   do **not** run demo seed. A healthy HTTP service is not an operable pharmacy
-   until the expected authorization and workflows are verified.
+5. **Create the first, read-only setup login.** In a password manager or other
+   private local input source prepare a JSON document with exactly these fields:
+   `tenantId` and `adminId` (distinct new UUIDv4), `storeName`, `adminName`,
+   `adminEmail` (lowercase, not the demo address), `password` (unique strong
+   password, 16–128 chars). Pipe it through **protected stdin** to
+   `node scripts/recovery/local-release.mjs first-store /absolute/private/keys.json /absolute/docker.sock`.
+   Never type a literal secret in a shell command or allow the JSON to be
+   committed, printed or copied into an Issue. The helper refuses terminal
+   echo, connects with the existing owner inside the local Compose project,
+   and runs in one DB transaction. It refuses Hold, a not-yet-activated V2
+   writer, conflicting inputs or an existing populated/adopted shop. Identical
+   replays neither add permissions nor reset credentials. Sign in on Admin's
+   normal login with that email/password: this identity can view **only** the
+   store's users and roles. No demo users, employee-code/POS access, refunds,
+   policy grants, or default password are created. After the normalized tenant
+   and role are saved, run [first-location provisioning](README.md) using the
+   existing tenant UUID; the shop's day-to-day operator permissions require an
+   independent authorization procedure. **Do not** use the demo seed.
 6. Use `status` or `stop` with the same arguments. After an intentional stop,
    `resume` starts only the already-created, project-labelled five long-lived
    containers, in order. It never rebuilds images, recreates volumes, or reruns
@@ -67,3 +79,8 @@ standalone Compose binary for this test only. `node scripts/recovery/clean-write
 tests the boot-time V2/Recovery Hold decisions against an owned PostgreSQL 15
 cluster after the actual migrations. No DB/network service is provisioned on
 the operator host by either check.
+
+First-identity native regression: `node scripts/recovery/first-store-native.mjs /pg/bin`
+uses the built backend, restricted PG runtime, genuine HTTP login/read and denied
+write endpoints. Set `PHARMACY_TEST_BUILT_BACKEND` only to an actual compatible
+built checkout. Test data and random passwords remain in the owned fixture.

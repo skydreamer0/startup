@@ -67,7 +67,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     const [cmd,file,socket]=process.argv.slice(2);
     if(cmd==='init'&&process.argv.length===4){await generate(file);console.log('Created private installation secrets; keep an independent encrypted backup.');}
     else {
-      requireThat(['check','start','resume','status','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|status|stop /private/keys.json /local/docker.sock');
+      requireThat(['check','start','resume','first-store','status','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|first-store|status|stop /private/keys.json /local/docker.sock');
       requireThat(!process.env.PHARMACY_RECOVERY_GENERATION&&!process.env.PHARMACY_RECOVERY_READ_GRANTS&&!process.env.PHARMACY_FINANCE_PROFILE&&!process.env.PHARMACY_RETURN_RELEASE_POLICY,'Do not use normal launch from a recovery or test policy context');
       const k=await readSecrets(file),env=credentialsEnv(k);
       const run=(args,piped=false)=>execFileSync('docker',['--host','unix://'+socket,'compose',...composeArgs,...args],
@@ -78,6 +78,19 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
         const prior=execFileSync('docker',['--host','unix://'+socket,'volume','ls','--format','{{.Name}}'],{env,encoding:'utf8',stdio:['ignore','pipe','pipe']});
         requireThat(!prior.split(/\r?\n/).some(n=>['pharmacy-rc1_pgdata','pharmacy-rc1_originals'].includes(n)),'Existing RC data: refuse automatic upgrade or failed-install overwrite');
         run(['up','-d','--build','--wait']);console.log('Local stack healthy: '+plan.endpoint+' (not approval to operate).');}
+      else if(cmd==='first-store'){
+        requireThat(!process.stdin.isTTY,'Provide the setup credential document through protected stdin, never command arguments');
+        const parts=[];let n=0;
+        for await(const p of process.stdin){n+=p.length;requireThat(n<=4096,'Input too large');parts.push(p);}
+        const input=Buffer.concat(parts);
+        try {
+          const mount=resolve(product,'scripts/recovery/first-store-admin.cjs')+':/app/first-store-admin.cjs:ro';
+          const result=execFileSync('docker',['--host','unix://'+socket,'compose',...composeArgs,'run','--rm','-T','--no-deps',
+            '--volume',mount,'migrate','node','/app/first-store-admin.cjs'],{cwd:product,env,input,encoding:'utf8',maxBuffer:8192,timeout:30000,stdio:['pipe','pipe','pipe']});
+          const r=JSON.parse(result);requireThat(['CREATED','ALREADY_PROVISIONED'].includes(r.status)&&r.role==='LOCAL_SETUP_READER','Unconfirmed result');
+          console.log('First store: '+r.status+'; minimal read-only setup login. No POS or financial permissions.');
+        } finally {input.fill(0);for(const p of parts)p.fill(0);}
+      }
       else if(cmd==='resume'){
         // Do not use up/build or restart migrations, grants or cutover during ordinary resume.
         const engine=(args)=>execFileSync('docker',['--host','unix://'+socket,...args],{env,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
