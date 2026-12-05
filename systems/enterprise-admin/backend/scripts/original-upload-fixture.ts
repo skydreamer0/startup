@@ -53,6 +53,52 @@ export async function originalUploadProof(owner: PrismaClient,http:DoHttp,actor:
   await allow();
   assert.equal((await put(lostPath,actor.token)).status,200);
   assert.deepEqual(Buffer.from(await (await http(lostPath,actor.token)).arrayBuffer()),bytes);
+  // Force the real *final publication* transaction to wait on the snapshot
+  // owner's SHARE lock, after scope establishment and file durability. First
+  // park a synthetic single-row insert so the backup lock queues before CAS.
+  // Never add hooks or sleeps to the product path.
+  const delayed=randomUUID(), delayedPath=base+'/'+delayed;
+  await owner.$executeRawUnsafe("CREATE FUNCTION qa_ar14_delay_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id='"+delayed+"' THEN PERFORM pg_advisory_xact_lock(1702194,1); END IF; RETURN NEW; END $$");
+  await owner.$executeRawUnsafe('CREATE TRIGGER qa_ar14_delay_insert AFTER INSERT ON receipt_original_revisions FOR EACH ROW EXECUTE FUNCTION qa_ar14_delay_insert()');
+  const latch=()=>{let resolve!:()=>void;const promise=new Promise<void>(ok=>{resolve=ok;});return {promise,resolve};};
+  const sleep=(ms:number)=>new Promise(ok=>setTimeout(ok,ms));
+  async function waitForLock(query:string){
+    const end=Date.now()+1500;
+    do {if((await owner.$queryRawUnsafe<{found:boolean}[]>(query))[0]?.found)return;await sleep(5);}while(Date.now()<end);
+    throw new Error('Expected isolated test lock wait was not observed');
+  }
+  const opened=latch(),releaseInsert=latch(),snapshot=latch(),releaseSnapshot=latch();
+  const gate=owner.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(1702194,1)`;
+    opened.resolve();await releaseInsert.promise;
+  },{timeout:5000});
+  let backup:Promise<unknown>|undefined;
+  let inFlight:Promise<Response>|undefined;
+  try{
+    await opened.promise;
+    inFlight=put(delayedPath,actor.token);
+    await waitForLock("SELECT EXISTS(SELECT FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.usename='ar14_runtime' AND l.locktype='advisory' AND NOT l.granted AND l.classid=1702194 AND l.objid=1) AS found");
+    backup=owner.$transaction(async tx=>{
+      await tx.$executeRaw`LOCK TABLE receipt_original_revisions IN SHARE MODE`;
+      snapshot.resolve();await releaseSnapshot.promise;
+    },{timeout:5000});
+    await waitForLock("SELECT EXISTS(SELECT FROM pg_locks WHERE relation='receipt_original_revisions'::regclass AND mode='ShareLock' AND NOT granted) AS found");
+    releaseInsert.resolve();
+    await snapshot.promise;
+    await waitForLock("SELECT EXISTS(SELECT FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.usename='ar14_runtime' AND l.relation='receipt_original_revisions'::regclass AND l.mode='RowExclusiveLock' AND NOT l.granted) AS found");
+    assert.equal((await owner.receiptOriginalRevision.findUniqueOrThrow({where:{id:delayed}})).state,'STAGED');
+    await owner.rolePermission.delete({where:{roleId_permissionId:permission}});
+    releaseSnapshot.resolve();
+    const denied=await inFlight;assert.equal(denied.status,403,await denied.text());
+    assert.equal((await owner.receiptOriginalRevision.findUniqueOrThrow({where:{id:delayed}})).state,'STAGED');
+    assert.equal((await http(delayedPath,actor.token)).status,404);
+    await allow();
+    assert.equal((await put(delayedPath,actor.token)).status,200);
+    console.log('PASS runtime default REPEATABLE READ: witnessed final publication blocked behind backup SHARE, revoked grant then released lock; HTTP 403, same STAGED row, download 404, only explicit reauthorization can publish');
+  }finally{
+    releaseInsert.resolve();releaseSnapshot.resolve();await Promise.allSettled([gate,backup,inFlight]);
+    await owner.$executeRawUnsafe('DROP TRIGGER qa_ar14_delay_insert ON receipt_original_revisions');
+  }
   // Keep two authenticated uploads open with incomplete bodies. A third cannot
   // consume any reserved slot. POS requests are still dispatched normally.
   const prefix=origin+'/api/v1/admin/receiving-drafts';

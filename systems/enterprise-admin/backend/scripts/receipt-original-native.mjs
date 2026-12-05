@@ -42,7 +42,7 @@ try {
  const endpoint=`@127.0.0.1:${port}/ar14_ready`;
  const owner='postgresql://ar14_owner:'+pass+endpoint;
  const runtime='postgresql://ar14_runtime:'+rt+endpoint;
- sql('ar14_ready',`CREATE ROLE ar14_runtime LOGIN PASSWORD '${rt}';`);
+ sql('ar14_ready',`CREATE ROLE ar14_runtime LOGIN PASSWORD '${rt}'; ALTER ROLE ar14_runtime SET default_transaction_isolation='repeatable read';`);
  // Upgrade an existing schema and an existing product reader, not an empty DB only.
  const prior=join(dir,'prior'), finalName='20261203020000_receipt_original_relations';
  mkdirSync(prior,{mode:0o700});

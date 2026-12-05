@@ -60,7 +60,9 @@ export async function uploadReceivingOriginal(req:IncomingMessage,k:Key){
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${k.assetId},43))`;
       await check(tx);
       return fn(tx);
-    });
+    // READ COMMITTED is intentional. Applying scope is itself a SELECT; at
+    // REPEATABLE READ that would pin permission/hold state before any lock wait.
+    },'ReadCommitted');
     const prior=await transact(async tx=>{
       const row=await existing(tx,s,k,m);
       if(row) return row;

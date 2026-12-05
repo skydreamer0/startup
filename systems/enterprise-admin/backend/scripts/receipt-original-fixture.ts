@@ -28,6 +28,8 @@ async function main() {
   const [owned]=await owner.$queryRaw<{data_directory:string}[]>`SHOW data_directory`;
   assert.equal(owned.data_directory,process.env.AR14_TEST_OWNED);
   await assertRuntimeRole(basePrisma);
+  const [baselineIso]=await basePrisma.$queryRaw<{transaction_isolation:string}[]>`SHOW transaction_isolation`;
+  assert.equal(baselineIso.transaction_isolation,'repeatable read');
   const {createApp}=await import('../src/app');
   const {signAccessToken}=await import('../src/lib/jwt');
   const {prepareRecoveryRuntime}=await import('../src/platform/recovery/runtime-hold');
