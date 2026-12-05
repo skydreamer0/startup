@@ -131,7 +131,11 @@ Supply an operator-authorized local DB connection outside the command (never
 use repository example passwords). Repeating the exact inputs is safe; a
 different, archived or ambiguous existing location, another store, a non-owner,
 or Recovery Hold blocks this operation. Do not use it as a CRUD tool or to
-override a suspended store. Verify in Admin's receiving location selector
+override a suspended store. The same transaction provisions only the existing POS
+WALK_IN (散客) system identity for this tenant. It preserves a matching ID; a
+conflicting reserved identity, including one linked to a person, aborts the
+whole transaction. It does not run the historical demonstration seed, create
+example administrators or grant any sale/refund policy. Verify in Admin's receiving location selector
 before opening for use. This is not tenant provisioning or permission policy.
 
 Native regression: `node scripts/recovery/provision-first-location-native.mjs /absolute/postgresql/bin`.

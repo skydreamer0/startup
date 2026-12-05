@@ -45,5 +45,13 @@ BEGIN
            AND id=i AND code=c AND name=n AND archived_at IS NULL) THEN
    RAISE EXCEPTION 'FIRST_LOCATION_ALREADY_CONFIGURED_DIFFERENTLY';
  END IF;
+ -- The existing POS fallback resolves (tenant_id, phone='WALK_IN'), not a global guest.
+ -- Provision just that non-person record; never run the broad demo seed/known-password setup.
+ INSERT INTO public.customers(id,tenant_id,phone,name,updated_at)
+   VALUES(gen_random_uuid()::text,t,'WALK_IN','散客',current_timestamp)
+   ON CONFLICT (phone,tenant_id) DO NOTHING;
+ PERFORM 1 FROM public.customers WHERE tenant_id=t AND phone='WALK_IN' AND name='散客'
+   AND line_uid IS NULL AND line_user_id IS NULL AND gender IS NULL AND birthday IS NULL FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'WALK_IN_IDENTITY_CONFLICT'; END IF;
 END $$;
 COMMIT;
