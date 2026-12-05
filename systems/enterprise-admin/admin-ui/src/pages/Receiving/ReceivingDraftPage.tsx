@@ -9,6 +9,7 @@ import { createDraft } from '../../domain/receiptDraft';
 import { createReceiptWorkspace } from '../../domain/receiptDraftWorkspace';
 import type { OpenWorkspace, WorkspaceCommand } from '../../domain/receiptDraftWorkspace';
 import ReceiptDraftEditor from './ReceiptDraftEditor';
+import ReceiptOriginals from './ReceiptOriginals';
 import ReceiptDraftHistory from './ReceiptDraftHistory';
 import type { ReceiptProductOption } from './ReceiptDraftEditor';
 
@@ -218,6 +219,8 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
     {view && <>
       <button type="button" disabled={pending || uncertain} onClick={() => dirty ? setDiscarding(true) : setParams({})}>關閉本頁草稿</button>
       {discarding && <section role="dialog" aria-label="確認放棄未保存內容"><p>只放棄本頁未保存內容，已保存版本保留。</p><button type="button" onClick={() => { allowNavigation.current = true; setParams({}); }}>確認放棄未保存內容</button><button type="button" onClick={() => setDiscarding(false)}>繼續編輯</button></section>}
+      {serverRevision > 0 && scope && selectedId===view.draft.id && !dirty && !pending && !uncertain && !remote &&
+        <ReceiptOriginals key={view.draft.id+':'+serverRevision} tenant={scope.tenantId} owner={ownerId} draft={view.draft.id} revision={serverRevision} onDenied={deny} />}
       {serverRevision > 0 && scope && <ReceiptDraftHistory key={view.draft.id} id={view.draft.id} ownerId={ownerId} tenantId={scope.tenantId} revision={serverRevision} onDenied={deny} />}
       <label>草稿名稱<input value={title} maxLength={120} disabled={!editable || pending || uncertain} onChange={event => setTitle(event.target.value)} /></label>
       <section className="receipt-draft-save-panel" aria-label="草稿保存">
