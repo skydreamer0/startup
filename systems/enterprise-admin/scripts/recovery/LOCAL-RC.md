@@ -67,7 +67,12 @@ physical printers/scanners and low-spec performance require independent testing.
 ### Package and verify without deployment
 
 From a Git checkout, `node scripts/recovery/package-local-release.mjs FULL_SHA /existing/artifact-dir`
-emits exactly one `pharmacy-rc1-FULL_SHA.tar.gz` and prints its SHA-256 and size.
+emits exactly one `pharmacy-rc1-FULL_SHA-v2.tar.gz` and prints its SHA-256 and
+size plus the uncompressed tar SHA-256. V2 has a fixed gzip header and explicit
+uncompressed deflate blocks, making the gzip bytes independent of platform
+headers or the local compression library. It is larger than the legacy v1
+archive, which keeps its original name and checksum. Packaging requires
+Node 22.12+.
 Its tree comes from tracked build/operator inputs of that commit, not the
 local working copy. Historical verification artifacts and the example
 deployment environment are excluded; the licenses remain included.
@@ -92,9 +97,9 @@ built checkout. Test data and random passwords remain in the owned fixture.
 On a review branch containing this CI harness, manually run the existing
 **CI/CD Pipeline** with the `rc1_archive_smoke` checkbox. This extra job runs on
 a stock GitHub-hosted Linux runner, never as an installation on a workstation.
-The run logs the archive SHA-256 before starting. To test an already generated
+The run logs both the archive and raw tar SHA-256 before starting. To test an already generated
 kit, supply both `rc1_candidate_sha` (full ancestor commit) and
-`rc1_archive_sha256` (independently recorded archive digest); a mismatch
+`rc1_archive_sha256` (independently recorded canonical v2 archive digest); a mismatch
 fails before boot. Regular CI events do not run this job.
 
 It checks actual clean boot from the extracted tarball, loopback Admin and POS

@@ -38,16 +38,24 @@ umask 077
 root=$(mktemp -d "$scratch/phrc.XXXXXX")
 mkdir "$root/private" "$root/extracted"
 product=systems/enterprise-admin
-source_kit="pharmacy-rc1-$sha.tar.gz"
+source_kit="pharmacy-rc1-$sha-v2.tar.gz"
+node --test "$product/scripts/recovery/source-kit-gzip.test.mjs"
 manifest=$(node "$product/scripts/recovery/package-local-release.mjs" "$sha" "$root")
-archive_sha=$(node -p 'JSON.parse(process.argv[1]).sha256' "$manifest")
-[[ "$archive_sha" =~ ^[a-f0-9]{64}$ ]]
+digests=$(node -e '
+const m=JSON.parse(process.argv[1]);
+if(m.sourceSha!==process.argv[2]||m.format!=="canonical-gzip-v2"||
+   ![m.sha256,m.tarSha256].every(h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h))) process.exit(1);
+console.log(m.sha256,m.tarSha256);
+' "$manifest" "$sha")
+read -r archive_sha tar_sha <<< "$digests"
 printf '%s  %s\n' "$archive_sha" "$root/$source_kit" | sha256sum -c --status
+raw=$(gzip -dc "$root/$source_kit" | sha256sum)
+[[ "${raw%% *}" == "$tar_sha" ]]
+printf 'Source %s; v2 archive SHA-256 %s; raw tar SHA-256 %s\n' "$sha" "$archive_sha" "$tar_sha"
 if [[ -n "$expected" && "$expected" != "$archive_sha" ]]; then
   echo 'Rebuilt archive differs from the independently supplied SHA-256; no service started.' >&2
   exit 2
 fi
-printf 'Verified source %s; archive SHA-256 %s\n' "$sha" "$archive_sha"
 tar -xzf "$root/$source_kit" -C "$root/extracted"
 cd "$root/extracted/pharmacy-rc1-$sha/$product"
 release=scripts/recovery/local-release.mjs
@@ -145,5 +153,5 @@ node "$release" stop "$keys" "$socket"
 running=$("${docker[@]}" ps -q --filter "label=$selector")
 [[ -z "$running" ]]
 attempted=0
-printf 'Source archive smoke PASS: source %s; archive SHA-256 %s\n' "$sha" "$archive_sha"
+printf 'Source archive smoke PASS: source %s; archive SHA-256 %s; raw tar SHA-256 %s\n' "$sha" "$archive_sha" "$tar_sha"
 printf '%s\n' 'NOT_RUN: in-place upgrade, promotion of a held restore, and production rollback.'
