@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, Link } from 'react-router-dom';
 import { AuthContext, type AuthContextType } from '../../hooks/authContext';
 import Page from './ReceivingDraftPage';
@@ -74,6 +74,122 @@ it('compares conflicting content without overwriting either side until explicit 
 it('shows historical content read-only without altering the current draft',async()=>{
  mount(auth(),'/receiving?draft='+id);await screen.findByDisplayValue('測試草稿');api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url.endsWith('/history')?[{revision:1,createdAt:'2026-10-18'}]:{...saved,payload:{...payload,title:'歷史內容'}})));
  fireEvent.click(screen.getByText('查看版本歷史'));fireEvent.click(await screen.findByText('版本 1 · 2026-10-18'));await screen.findByText('歷史版本 1，僅供核對，不會覆蓋目前草稿。');expect(screen.getByDisplayValue('測試草稿')).toBeDefined();expect(api.put).not.toHaveBeenCalled();
+});
+describe('historical receipt originals', () => {
+ const base = '/receiving-drafts/' + id + '/history';
+ const oldTitle = '第一版私人內容';
+ const currentTitle = '第二版私人內容';
+ const label = { name: '歷史版本收貨原圖' };
+ const oldRequest = base + '/1/originals';
+ const original = { id, mediaType: 'image/png', byteLength: 67, readyAt: '2026-10-18T00:00:00Z' };
+ const olderVersion = () => screen.getByRole('button', { name: /^版本 1 · / });
+ const newerVersion = () => screen.getByRole('button', { name: /^版本 2 · / });
+
+ function fixtures() {
+   const fallback = api.get.getMockImplementation()!;
+   api.get.mockImplementation((url, opts) => {
+     if (url === '/receiving-drafts/' + id || url === base + '/2')
+       return Promise.resolve(wrap({ ...saved, revision: 2, payload: { ...payload, title: currentTitle } }));
+     if (url === base + '/1') return Promise.resolve(wrap({ ...saved, payload: { ...payload, title: oldTitle } }));
+     if (url === base) return Promise.resolve(wrap([{ revision: 2, createdAt: '2026-10-19' }, { revision: 1, createdAt: '2026-10-18' }]));
+     if (url === oldRequest) return Promise.resolve(wrap([original]));
+     if (url === base + '/2/originals') return Promise.resolve(wrap([]));
+     return fallback(url, opts);
+   });
+ }
+
+ async function openOlder(value = auth()) {
+   fixtures();
+   mount(value, '/receiving?draft=' + id);
+   await screen.findByDisplayValue(currentTitle);
+   fireEvent.click(screen.getByRole('button', { name: '查看版本歷史' }));
+   fireEvent.click(await screen.findByRole('button', { name: /^版本 1 · / }));
+ }
+
+ it('shows version-scoped originals read-only even when the latest panel can upload', async () => {
+   await openOlder();
+   const history = within(await screen.findByRole('region', label));
+   expect(history.getByRole('heading', { name: '歷史原圖 · v1' })).toBeDefined();
+   expect(history.queryByLabelText('選擇 PNG 原圖')).toBeNull();
+   expect(history.queryByRole('button', { name: '保存原圖' })).toBeNull();
+   const latest = within(screen.getByRole('region', { name: '這個版本的收貨原圖' }));
+   expect(latest.getByLabelText('選擇 PNG 原圖')).toBeDefined();
+   fireEvent.click(history.getByRole('button', { name: '查詢已保存原圖' }));
+   expect(await history.findByRole('button', { name: /下載原圖/ })).toBeDefined();
+   expect(api.get).toHaveBeenCalledWith(oldRequest, { signal: expect.any(AbortSignal) });
+   fireEvent.click(latest.getByRole('button', { name: '查詢已保存原圖' }));
+   expect(await latest.findByText('此版本沒有已保存原圖。')).toBeDefined();
+   expect(screen.getByDisplayValue(currentTitle)).toBeDefined();
+   expect(api.put).not.toHaveBeenCalled();
+ });
+
+ it('does not expose an attachment panel to an upload-only user or fetch originals in history', async () => {
+   await openOlder({ ...auth(), hasPermission: perm => perm !== 'read:receipt_originals' });
+   await screen.findByText('歷史版本 1，僅供核對，不會覆蓋目前草稿。');
+   expect(screen.queryByRole('region', label)).toBeNull();
+   expect(api.get.mock.calls.some(([path]) => path.endsWith('/originals'))).toBe(false);
+ });
+
+ it('aborts the old original list on fast selection change and discards it on reopening history', async () => {
+   await openOlder();
+   const fallback = api.get.getMockImplementation()!;
+   let oldSignal!: AbortSignal;
+   let finish!: () => void;
+   api.get.mockImplementation((url, opts) => url === oldRequest ? new Promise(resolve => {
+     oldSignal = opts.signal;
+     finish = () => resolve(wrap([original]));
+   }) : fallback(url, opts));
+   const first = within(await screen.findByRole('region', label));
+   fireEvent.click(first.getByRole('button', { name: '查詢已保存原圖' }));
+   fireEvent.click(newerVersion());
+   expect(oldSignal.aborted).toBe(true);
+   expect(screen.queryByText(/第一版私人內容/)).toBeNull();
+   const second = within(await screen.findByRole('region', label));
+   expect(second.getByRole('heading', { name: '歷史原圖 · v2' })).toBeDefined();
+   await act(async () => finish());
+   expect(second.queryByRole('button', { name: /下載原圖/ })).toBeNull();
+   fireEvent.click(second.getByRole('button', { name: '查詢已保存原圖' }));
+   await second.findByText('此版本沒有已保存原圖。');
+   fireEvent.click(screen.getByRole('button', { name: '收起版本歷史' }));
+   fireEvent.click(screen.getByRole('button', { name: '查看版本歷史' }));
+   await screen.findByRole('button', { name: /^版本 1 · / });
+   expect(screen.queryByRole('region', label)).toBeNull();
+ });
+
+ it('aborts a stale historical version request without applying its late authorization error', async () => {
+   fixtures();
+   const fallback = api.get.getMockImplementation()!;
+   let oldSignal!: AbortSignal;
+   let rejectOld!: (e: unknown) => void;
+   api.get.mockImplementation((url, opts) => url === base + '/1' ? new Promise((_resolve, reject) => {
+     oldSignal = opts.signal;
+     rejectOld = reject;
+   }) : fallback(url, opts));
+   mount(auth(), '/receiving?draft=' + id);
+   await screen.findByDisplayValue(currentTitle);
+   fireEvent.click(screen.getByRole('button', { name: '查看版本歷史' }));
+   fireEvent.click(await screen.findByRole('button', { name: /^版本 1 · / }));
+   fireEvent.click(newerVersion());
+   expect(oldSignal.aborted).toBe(true);
+   await screen.findByRole('heading', { name: '歷史原圖 · v2' });
+   await act(async () => rejectOld({ response: { status: 403 } }));
+   expect(screen.getByDisplayValue(currentTitle)).toBeDefined();
+   expect(olderVersion()).toBeDefined();
+   expect(screen.queryByRole('alert')).toBeNull();
+ });
+
+ it.each([401, 403])('clears loaded originals when a download returns %i', async status => {
+   await openOlder();
+   const panel = within(await screen.findByRole('region', label));
+   fireEvent.click(panel.getByRole('button', { name: '查詢已保存原圖' }));
+   const download = await panel.findByRole('button', { name: /下載原圖/ });
+   api.get.mockRejectedValueOnce({ response: { status } });
+   fireEvent.click(download);
+   await screen.findByText('登入或權限已變更，已隱藏草稿。請重新登入後開啟。');
+   expect(screen.queryByRole('region', label)).toBeNull();
+   expect(screen.queryByRole('button', { name: /下載原圖/ })).toBeNull();
+   expect(screen.queryByDisplayValue(currentTitle)).toBeNull();
+ });
 });
 it('requires explicit discard for unsaved content and preserves saved server records',async()=>{
  mount(auth(),'/receiving?draft='+id);fireEvent.change(await screen.findByDisplayValue('測試草稿'),{target:{value:'尚未保存'}});fireEvent.click(screen.getByText('關閉本頁草稿'));expect(screen.getByRole('dialog')).toBeDefined();fireEvent.click(screen.getByText('繼續編輯'));expect(screen.getByDisplayValue('尚未保存')).toBeDefined();fireEvent.click(screen.getByText('關閉本頁草稿'));fireEvent.click(screen.getByText('確認放棄未保存內容'));await waitFor(()=>expect(screen.queryByDisplayValue('尚未保存')).toBeNull());expect(api.put).not.toHaveBeenCalled();expect(api.post).not.toHaveBeenCalled();

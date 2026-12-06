@@ -155,8 +155,106 @@ export async function originalUploadProof(owner: PrismaClient,http:DoHttp,actor:
       const stream=await (await download).createReadStream(),parts=[];
       for await(const part of stream) parts.push(part);
       assert.deepEqual(Buffer.concat(parts),bytes);
-      await context.close();
       console.log('PASS real Chrome '+browser.version()+' 390px viewport: built Admin receipt -> upload -> page reload -> query exact revision -> download identical bytes (not physical mobile)');
+
+      // A second real Admin draft has no seeded originals. Put the file in v1,
+      // then use the ordinary save to establish v2 without carrying the file.
+      const historyBytes=png(43);
+      await page.goto(origin+'/receiving');
+      await page.getByRole('button',{name:'新增私人草稿'}).click();
+      const title=page.getByLabel('草稿名稱');
+      const save=page.getByRole('button',{name:'保存草稿'});
+      await title.fill('Synthetic original history v1');
+      await save.click();
+      await page.waitForURL(/\?draft=[0-9a-f-]{36}$/);
+      const historicalDraft=new URL(page.url()).searchParams.get('draft');
+      assert.match(historicalDraft??'',/^[0-9a-f-]{36}$/);
+      await card.getByRole('heading',{name:'收貨原圖 · v1'}).waitFor();
+      await card.getByLabel('選擇 PNG 原圖').setInputFiles({name:'historical-fixture.png',mimeType:'image/png',buffer:historyBytes});
+      await card.getByRole('button',{name:'保存原圖',exact:true}).click();
+      await card.getByText('原圖已保存至草稿 v1，尚未入庫或過帳。').waitFor();
+      await title.fill('Synthetic original history v2');
+      await save.click();
+      await card.getByRole('heading',{name:'收貨原圖 · v2'}).waitFor();
+      await card.getByRole('button',{name:'查詢已保存原圖'}).click();
+      await card.getByText('此版本沒有已保存原圖。').waitFor();
+      assert.equal(await card.getByLabel('選擇 PNG 原圖').count(),1);
+      const historic=page.getByRole('region',{name:'歷史版本收貨原圖'});
+      await page.getByRole('button',{name:'查看版本歷史'}).click();
+      const first=page.getByRole('button',{name:/^版本 1 · /});
+      const second=page.getByRole('button',{name:/^版本 2 · /});
+      const listHistory=()=>historic.getByRole('button',{name:'查詢已保存原圖'}).click();
+      const file=historic.getByRole('button',{name:/下載原圖/});
+      await first.click();
+      await historic.getByRole('heading',{name:'歷史原圖 · v1'}).waitFor();
+      assert.equal(await historic.getByRole('button',{name:'保存原圖',exact:true}).count(),0);
+      assert.equal(await historic.getByLabel('選擇 PNG 原圖').count(),0);
+      assert.equal(await title.inputValue(),'Synthetic original history v2');
+      await listHistory();
+      const historicalDownload=page.waitForEvent('download');
+      await file.click();
+      const historicStream=await (await historicalDownload).createReadStream(),historicParts=[];
+      for await(const part of historicStream) historicParts.push(part);
+      assert.deepEqual(Buffer.concat(historicParts),historyBytes);
+      assert.equal(sha(Buffer.concat(historicParts)),sha(historyBytes));
+
+      // Delay only delivery to this test browser, not the real HTTP API. Move
+      // to another revision after exact v1 bytes are already on the wire.
+      const oldBase='/'+historicalDraft+'/history/1/originals';
+      const listResponse=await http(oldBase,actor.token);
+      assert.equal(listResponse.status,200);
+      const oldRows=(await listResponse.json()).data;
+      assert.equal(oldRows.length,1);
+      const oldFileUrl=origin+'/api/v1/admin/receiving-drafts'+oldBase+'/'+oldRows[0].id;
+      const captured=latch(), releaseResponse=latch(), delivered=latch();
+      let observedDownloads=0;
+      const observe=()=>{observedDownloads++;};
+      page.on('download',observe);
+      await page.route(oldFileUrl,async route=>{
+        try{
+          const response=await route.fetch();
+          assert.equal(response.status(),200);
+          assert.deepEqual(await response.body(),historyBytes);
+          captured.resolve();
+          await releaseResponse.promise;
+          // Chromium may reject fulfillment after the app aborted this request.
+          await route.fulfill({response}).catch(()=>{});
+        }finally{delivered.resolve();}
+      });
+      try{
+        await file.click();
+        const seen=await Promise.race([captured.promise.then(()=>true),sleep(2000).then(()=>false)]);
+        assert.equal(seen,true,'expected real historical response paused in the browser');
+        const aborted=page.waitForEvent('requestfailed',{predicate:r=>r.url()===oldFileUrl,timeout:3000});
+        await second.click();
+        await aborted;
+        await historic.getByRole('heading',{name:'歷史原圖 · v2'}).waitFor();
+      }finally{releaseResponse.resolve();await page.unrouteAll({behavior:'wait'});}
+      await delivered.promise;
+      await listHistory();
+      await historic.getByText('此版本沒有已保存原圖。').waitFor();
+      assert.equal(await file.count(),0);
+      assert.equal(observedDownloads,0);
+
+      await first.click();
+      await listHistory();
+      await file.waitFor();
+      const readPermission=await owner.rolePermission.findFirstOrThrow({
+        where:{roleId:role,permission:{action:'read',resource:'receipt_originals'}},
+        select:{roleId:true,permissionId:true},
+      });
+      await owner.rolePermission.delete({where:{roleId_permissionId:readPermission}});
+      try{
+        const deniedDownload=page.waitForResponse(r=>r.url()===oldFileUrl);
+        await file.click();
+        assert.equal((await deniedDownload).status(),403);
+        await page.getByText('登入或權限已變更，已隱藏草稿。請重新登入後開啟。').waitFor();
+        assert.equal(await historic.count(),0);
+        assert.equal(await card.count(),0);
+        assert.equal(observedDownloads,0);
+      }finally{await owner.rolePermission.create({data:readPermission});page.off('download',observe);}
+      await context.close();
+      console.log('PASS real Chrome historical v1 original -> save v2 empty -> read-only v1 exact SHA-256 -> switch aborts real pending response -> live 403 clears original state with no download');
     } finally {await browser.close();}
   }
   console.log('PASS upload via restricted PostgreSQL runtime+HTTP: read-only denied, scoped immutable version, READY bytes, same ID concurrent and changed-content conflict, guarded staging crash and revoked/reapproved retry, budget and abort release; no stock writer');
