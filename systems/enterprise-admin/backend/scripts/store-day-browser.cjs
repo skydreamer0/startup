@@ -4,17 +4,20 @@ const assert = require('node:assert/strict');
 const {randomUUID,randomBytes} = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const {once} = require('node:events');
-const {readFileSync} = require('node:fs');
+const {readFileSync,mkdtempSync,writeFileSync,rmSync,realpathSync,existsSync} = require('node:fs');
 const {createRequire} = require('node:module');
 const path = require('node:path');
 const root = path.resolve(__dirname,'../..');
 const posRequire = createRequire(path.join(root,'pos-ui/package.json'));
 const {chromium,expect} = posRequire('@playwright/test');
 const docker = (...args) => execFileSync('docker',args,{encoding:'utf8'}).trim();
-let owner,db,browser;
+let owner,db,browser,ownedPg;
 const servers=[];
 const traces=[];
 const stockStates=[];
+const policyGatesOnly = process.argv.includes('--release-policy-gates');
+const setupPath=process.env.PHARMACY_TEST_FIRST_LOCATION_SQL || (existsSync(path.join(root,'scripts/recovery/provision-first-location.sql')) ? path.join(root,'scripts/recovery/provision-first-location.sql') : null);
+
 async function fixture() {
   const {hashPassword} = require('../dist/lib/password');
   const tenant=await db.tenant.create({data:{name:'合成藥局',slug:'default',plan:'pro'}});
@@ -28,19 +31,52 @@ async function fixture() {
   const password=randomBytes(18).toString('hex');
   const actor=await db.user.create({data:{tenantId:tenant.id,email:'wave2@example.test',passwordHash:await hashPassword(password),
     employeeCode:'WAVE2',fullName:'合成藥師',userRoles:{create:{roleId:role.id}}}});
-  await db.customer.create({data:{tenantId:tenant.id,phone:'WALK_IN'}});
-  const product=await db.product.create({data:{tenantId:tenant.id,sku:'WAVE2-TEST',name:'合成商品',stockUnitLabel:'片',retailPrice:20,costPrice:9}});
-  const location=await db.stockLocation.create({data:{tenantId:tenant.id,storeId:tenant.id,name:'驗收庫位',code:'QA'}});
+  const argsSql = setupPath;
+  let location;
+  if (argsSql) {
+    const id = randomUUID();
+    assert.equal(await db.stockLocation.count(),0);
+    assert.equal(await db.customer.count(),0);
+    const variables=['-v','tenant_id='+tenant.id,'-v','store_id='+tenant.id,'-v','location_id='+id,
+      '-v','location_code=QA','-v','location_name=驗收庫位'];
+    const sql = readFileSync(realpathSync(argsSql));
+    if(ownedPg) ownedPg.sql('wave2_browser',variables,sql);
+    else execFileSync('docker',['exec','-i',owner,'psql','-Xq','-U','test','-d','wave2_browser','-v','ON_ERROR_STOP=1',...variables],{input:sql,stdio:'pipe'});
+    assert.equal(await db.customer.count({where:{tenantId:tenant.id,phone:'WALK_IN'}}),1);
+    location=await db.stockLocation.findUniqueOrThrow({where:{id}});
+    assert.equal(location.tenantId,tenant.id); assert.equal(location.storeId,tenant.id);
+  } else {
+    assert(!policyGatesOnly,'release gate requires the owner provisioning SQL for the installed source, not seeded WALK_IN');
+    await db.customer.create({data:{tenantId:tenant.id,phone:'WALK_IN'}});
+    location=await db.stockLocation.create({data:{tenantId:tenant.id,storeId:tenant.id,name:'驗收庫位',code:'QA'}});
+  }
   await db.shift.create({data:{tenantId:tenant.id,staffId:actor.id}});
-  const revision=await db.$transaction(async tx=>{
-    const pack=await tx.productPackage.create({data:{tenantId:tenant.id,productId:product.id}});
-    const row=await tx.productPackageRevision.create({data:{tenantId:tenant.id,packageId:pack.id,
-      revision:1,label:'雙片盒',contents:'二片',unitsPerPackage:2,identifierCount:1,source:'TEST_ONLY',reason:'TEST_ONLY',
-      validFrom:new Date('2020-01-01'),actorId:actor.id}});
-    await tx.productPackageIdentifier.create({data:{tenantId:tenant.id,revisionId:row.id,namespace:'MANUFACTURER',value:'00002'}});
-    return row.id;
-  });
-  return {actor,password,product,location,revision};
+  return {actor,password,location};
+}
+async function createProductInAdmin(admin,adminOrigin,f) {
+  assert.equal(await db.product.count(),0);
+  await admin.goto(adminOrigin+'/inventory');
+  await admin.getByRole('button',{name:'Add Product',exact:true}).click();
+  for (const [label,value] of [['SKU','WAVE2-TEST'],['Name','合成商品'],['Cost Price','9'],['Retail Price','20']])
+    await admin.getByLabel(label,{exact:true}).fill(value);
+  const created=admin.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/inventory/products'));
+  await admin.getByRole('button',{name:'Create Product',exact:true}).click();
+  const response=await created; assert(response.ok());
+  f.product=await db.product.findUniqueOrThrow({where:{id:(await response.json()).data.id}});
+  assert.equal(f.product.tenantId,f.actor.tenantId); assert.equal(f.product.stockQuantity,0);
+  await admin.getByRole('button',{name:'維護 合成商品 的包裝對照'}).click();
+  const pack=admin.getByRole('dialog',{name:'商品／包裝對照'});
+  for(const [label,value] of [['包裝名稱','雙片盒'],['規格／劑型／內容量（供辨識差異）','二片'],
+    ['商品既有庫存計量單位','片'],['權威資料來源／文件版本','TEST_ONLY'],['人工覆核原因','TEST_ONLY'],
+    ['每包裝對應的庫存數量（未知請留空）','2'],['有效起點（台北時間，含）','2020-01-01T00:00'],['識別碼 1','00002']])
+    await pack.getByLabel(label,{exact:true}).fill(value);
+  const saved=admin.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/packages'));
+  await pack.getByRole('button',{name:'確認覆核並儲存新 revision'}).click();
+  assert((await saved).ok());
+  await expect(pack.getByText(/1 包裝 = 2 片/)).toBeVisible();
+  await pack.getByRole('button',{name:'關閉包裝維護'}).click();
+  const revision=await db.productPackageRevision.findFirstOrThrow({where:{tenantId:f.actor.tenantId,package:{productId:f.product.id}}});
+  f.revision=revision.id;
 }
 async function serve(surface) {
   const express=require('express');
@@ -60,19 +96,50 @@ async function serve(surface) {
 }
 async function setup() {
   const password=randomBytes(24).toString('hex');
-  owner=docker('run','--rm','-d','--tmpfs','/var/lib/postgresql/data','-p','127.0.0.1::5432',
-    '-e','POSTGRES_USER=test','-e','POSTGRES_DB=wave2_browser','-e','POSTGRES_PASSWORD='+password,'postgres:15');
-  assert.match(owner,/^[a-f0-9]{64}$/);
-  const port=docker('port',owner,'5432/tcp').match(/^127\.0\.0\.1:(\d+)$/)[1];
-  let ready=false;
-  for(let i=0;i<60;i++){
-    try{docker('exec',owner,'pg_isready','-h','127.0.0.1','-U','test');ready=true;break;}
-    catch{await new Promise(r=>setTimeout(r,500));}
+  let port;
+  const pgBin = process.env.PHARMACY_TEST_PG_BIN;
+  if (pgBin) {
+    // A fresh, password-protected, loopback-only synthetic cluster. Never
+    // borrow an existing database, socket, service or ambient connection.
+    const postgres = name => path.join(realpathSync(pgBin), name);
+    const scratch = realpathSync(process.env.TMPDIR || require('node:os').tmpdir());
+    const dir = mkdtempSync(path.join(scratch, 'pharmacy-store-day-'));
+    const data = path.join(dir, 'data'), pwfile = path.join(dir, 'pw');
+    const pgEnv = { PATH: process.env.PATH, HOME: dir, LANG: 'C', LC_ALL: 'C' };
+    const pg = (name,args,options={}) => execFileSync(postgres(name),args,{env:pgEnv,stdio:'pipe',...options});
+    ownedPg = { dir, data, pg };
+    writeFileSync(pwfile,password + '\n',{mode:0o600});
+    pg('initdb',['-D',data,'-U','test','--auth-local=scram-sha-256','--auth-host=scram-sha-256','--pwfile='+pwfile,'--no-locale','-E','UTF8']);
+    const probe = require('node:net').createServer();
+    await new Promise((resolve,reject) => { probe.once('error',reject); probe.listen(0,'127.0.0.1',resolve); });
+    port=String(probe.address().port); await new Promise((resolve,reject)=>probe.close(err=>err?reject(err):resolve()));
+    pg('pg_ctl',['-D',data,'-l',path.join(dir,'postgres.log'),'-o',`-p ${port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=''`,'-w','start']);
+    const sql = (database,args,input,extraEnv={}) => pg('psql',['-Xq','-h','127.0.0.1','-p',port,'-U','test','-d',database,'-v','ON_ERROR_STOP=1',...args],
+      {env:{...pgEnv,PGPASSWORD:password,...extraEnv},input,encoding:'utf8'});
+    assert.equal(sql('postgres',['-Atc','SHOW data_directory']).trim(),data);
+    sql('postgres',['-c','CREATE DATABASE wave2_browser']);
+    ownedPg.sql = sql;
+  } else {
+    owner=docker('run','--rm','-d','--tmpfs','/var/lib/postgresql/data','-p','127.0.0.1::5432',
+      '-e','POSTGRES_USER=test','-e','POSTGRES_DB=wave2_browser','-e','POSTGRES_PASSWORD='+password,'postgres:15');
+    assert.match(owner,/^[a-f0-9]{64}$/);
+    port=docker('port',owner,'5432/tcp').match(/^127\.0\.0\.1:(\d+)$/)[1];
+    let ready=false;
+    for(let i=0;i<60;i++){
+      try{docker('exec',owner,'pg_isready','-h','127.0.0.1','-U','test');ready=true;break;}
+      catch{await new Promise(r=>setTimeout(r,500));}
+    }
+    assert(ready);
   }
-  assert(ready);
-  Object.assign(process.env,{NODE_ENV:'test',DATABASE_URL:'postgresql://test:'+password+'@127.0.0.1:'+port+'/wave2_browser',
+  Object.assign(process.env,{NODE_ENV:policyGatesOnly?'production':'test',DATABASE_URL:'postgresql://test:'+password+'@127.0.0.1:'+port+'/wave2_browser',
     JWT_ACCESS_SECRET:randomBytes(36).toString('hex'),JWT_REFRESH_SECRET:randomBytes(36).toString('hex'),
-    PHARMACY_FINANCE_PROFILE:'TEST_ONLY_V1',PHARMACY_RETURN_RELEASE_POLICY:'TEST_ONLY_D05_V1'});
+  });
+  if(policyGatesOnly) {
+    delete process.env.PHARMACY_FINANCE_PROFILE; delete process.env.PHARMACY_RETURN_RELEASE_POLICY;
+  } else {
+    process.env.PHARMACY_FINANCE_PROFILE='TEST_ONLY_V1';
+    process.env.PHARMACY_RETURN_RELEASE_POLICY='TEST_ONLY_D05_V1';
+  }
   execFileSync(process.execPath,[require.resolve('prisma/build/index.js'),'migrate','deploy'],{cwd:path.join(root,'backend'),stdio:'pipe'});
   const {PrismaClient}=require('@prisma/client');
   const ownerUrl = process.env.DATABASE_URL;
@@ -81,6 +148,11 @@ async function setup() {
   const runtimePassword = randomBytes(24).toString('hex');
   const roles = path.join(root, 'backend/prisma/roles');
   for (const script of ['local-compose-login.sql', 'runtime-grants.sql', 'activate-inventory-ledger.sql']) {
+    if (ownedPg) {
+      ownedPg.sql('wave2_browser',['-v','runtime_role=pharmacy_runtime'],readFileSync(path.join(roles,script)),
+        {PHARMACY_RUNTIME_PASSWORD:runtimePassword});
+      continue;
+    }
     execFileSync('docker', ['exec', '-i', '-e', 'PHARMACY_RUNTIME_PASSWORD=' + runtimePassword, owner,
       'psql', '-Xq', '-U', 'test', '-d', 'wave2_browser', '-v', 'ON_ERROR_STOP=1', '-v', 'runtime_role=pharmacy_runtime'],
       { input: readFileSync(path.join(roles, script)), stdio: ['pipe','pipe','pipe'] });
@@ -105,7 +177,10 @@ async function run() {
   }
   await admin.goto(adminOrigin+'/login');
   await admin.locator('#login-email').fill(f.actor.email);await admin.locator('#login-password').fill(f.password);
+  const loggedIn=policyGatesOnly ? admin.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/auth/login')).then(r=>r.json()) : null;
   await admin.locator('button[type=submit]').click();
+  await admin.getByRole('link',{name:'庫存過帳'}).waitFor();
+  await createProductInAdmin(admin,adminOrigin,f);
   await admin.getByRole('link',{name:'庫存過帳'}).click();
   await admin.getByLabel('商品',{exact:true}).selectOption(f.product.id);
   const action=admin.getByLabel('作業',{exact:true});
@@ -141,6 +216,41 @@ async function run() {
   }
   await require('./receiving-draft-stock-browser.cjs')({admin,adminOrigin,expect,post,f,line});
   await stock('第一次收貨',8,7,1);
+  if(policyGatesOnly) {
+    const auth=(await loggedIn).data.accessToken;
+    const call=async(route,data) => {
+      const res=await fetch(adminOrigin+'/api/v1/admin'+route,{method:data?'POST':'GET',redirect:'error',
+        headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});
+      return [res.status,await res.json()];
+    };
+    const shift=await db.shift.findFirstOrThrow({where:{tenantId:f.actor.tenantId,staffId:f.actor.id}});
+    const saleCmd={commandId:randomUUID(),shiftId:shift.id,cartItems:[{productId:f.product.id,quantity:3}],paymentMethod:'CASH'};
+    const [sc,sr]=await call('/pos/checkout',saleCmd); assert.equal(sc,201);
+    const sale=sr.data;
+    const rows=await db.order.findUniqueOrThrow({where:{id:sale.id},include:{customer:true,items:true,payments:true}});
+    assert.equal(rows.customer.phone,'WALK_IN'); assert.equal(rows.tenantId,f.actor.tenantId);
+    assert.equal(rows.payments[0].amount.toString(),'60');
+    await stock('未啟用測試政策的現金銷售',5,4,1);
+    const before=await db.checkoutCommand.count();
+    const [refundStatus,refundBody]=await call('/pos/refund-commands',{commandId:randomUUID(),payloadVersion:2,
+      expectedRevision:0,policyVersion:'TEST_ONLY_V1',amount:'20',quantity:'1',reason:'Synthetic',
+      orderId:sale.id,paymentId:rows.payments[0].id,orderItemId:rows.items[0].id});
+    assert.equal(refundStatus,403); assert.equal(refundBody.error.code,'FINANCE_PROFILE_DISABLED');
+    const day=require('../dist/lib/business-day').taipeiBusinessDay().date;
+    const [readStatus,readDay]=await call('/daily-settlements/v2/store-days/'+day); assert.equal(readStatus,200);
+    const [closeStatus,closeBody]=await call('/daily-settlements/v2/store-days/'+day+'/close',{fingerprint:readDay.data.fingerprint});
+    assert.equal(closeStatus,403); assert.match(closeBody.error.message,/政策尚未核准/);
+    const [releaseStatus,releaseBody]=await call('/inventory/operations/return-releases',
+      {commandId:randomUUID(),returnId:randomUUID(),quantity:1,reason:'Synthetic'});
+    assert.equal(releaseStatus,403); assert.equal(releaseBody.error.code,'RETURN_RELEASE_POLICY_REQUIRED');
+    assert.equal(await db.refundFact.count(),0); assert.equal(await db.storeDayClose.count(),0);
+    assert.equal(await db.checkoutCommand.count(),before);
+    await stock('政策拒絕不得改動庫存',5,4,1);
+    console.log(JSON.stringify({gate:'release-policy',nodeEnv:process.env.NODE_ENV,testProfile:false,
+      catalog:'created-through-admin',packageRevision:'reviewed-through-admin',firstLocation:'owner-provisioned',walkIn:'owner-provisioned',
+      purchaseReceive:'8/7/1',cashSale:'60',refundStatus,closeStatus,releaseStatus,moneyOrStockEffectsAfterDenied:0,releaseVerdict:'BLOCKED'}));
+    return;
+  }
   await pos.goto(posOrigin+'/login');await pos.getByTestId('login-employee-code-input').fill('WAVE2');
   await pos.getByTestId('login-submit-button').click();
   for(let i=0;i<3;i++)await pos.getByTestId('product-card-'+f.product.id).click();
@@ -202,10 +312,15 @@ async function run() {
   const movements = await db.inventoryTransaction.findMany({where:{productId:f.product.id},select:{writerGeneration:true}});
   assert.ok(movements.length > 0 && movements.every(row => row.writerGeneration === 2));
   await require('./stock-ledger-replay-browser.cjs')({admin,adminOrigin,db,f,expect});
-  console.log(JSON.stringify({status:'PASS',runtimeRole:'pharmacy_runtime',writerGeneration:2,stockStates,costs:layers.map(l=>l.unitCost.toString()),netCash:closed.snapshot.netCash,events:closed.snapshot.events.length}));
+  console.log(JSON.stringify({status:'PASS',catalog:'created-through-admin',packageRevision:'reviewed-through-admin',firstLocation:setupPath?'owner-provisioning':'fixture',walkIn:setupPath?'owner-provisioning':'fixture',runtimeRole:'pharmacy_runtime',writerGeneration:2,stockStates,costs:layers.map(l=>l.unitCost.toString()),netCash:closed.snapshot.netCash,events:closed.snapshot.events.length}));
 }
 run().catch(async e=>{ for(const context of browser?.contexts() ?? [])for(const page of context.pages())console.error(page.url(), (await page.locator('body').innerText().catch(()=> '')).slice(-2100)); console.error(e.stack,traces);process.exitCode=1;}).finally(async()=>{
   await browser?.close();for (const s of servers){s.closeAllConnections();await new Promise(r=>s.close(r));}
   await db?.$disconnect();if(db)await require('../dist/lib/prisma').basePrisma.$disconnect();
   if(owner)docker('stop',owner);
+  if(ownedPg) {
+    if(existsSync(path.join(ownedPg.data,'postmaster.pid'))) ownedPg.pg('pg_ctl',['-D',ownedPg.data,'-m','fast','-w','stop']);
+    rmSync(ownedPg.dir,{recursive:true});
+    console.log('Owned native PostgreSQL scratch removed');
+  }
 });

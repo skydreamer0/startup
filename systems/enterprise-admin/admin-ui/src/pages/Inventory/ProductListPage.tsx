@@ -375,13 +375,13 @@ export default function ProductListPage() {
                         <form onSubmit={saveProduct}>
                             <div className="login-form">
                                 <div className="input-group">
-                                    <label className="input-label">SKU</label>
-                                    <input className="input-field" required value={productForm.sku}
+                                    <label className="input-label" htmlFor="product-sku">SKU</label>
+                                    <input id="product-sku" className="input-field" required value={productForm.sku}
                                         onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })} />
                                 </div>
                                 <div className="input-group">
-                                    <label className="input-label">Name</label>
-                                    <input className="input-field" required value={productForm.name}
+                                    <label className="input-label" htmlFor="product-name">Name</label>
+                                    <input id="product-name" className="input-field" required value={productForm.name}
                                         onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} />
                                 </div>
                                 <p>藥品識別標籤需填妥下列資料；一般商品可留空。資料應由藥師核對，QR 將使用店內 SKU。</p>
@@ -444,13 +444,13 @@ export default function ProductListPage() {
                                     {suppliersLoaded && suppliers.length === 0 && <p role="status">No suppliers found</p>}
                                 </div>
                                 <div className="input-group">
-                                    <label className="input-label">Cost Price</label>
-                                    <input className="input-field" type="number" min="0" step="0.01" required value={productForm.costPrice}
+                                    <label className="input-label" htmlFor="product-costPrice">Cost Price</label>
+                                    <input id="product-costPrice" className="input-field" type="number" min="0" step="0.01" required value={productForm.costPrice}
                                         onChange={(e) => setProductForm({ ...productForm, costPrice: e.target.value })} />
                                 </div>
                                 <div className="input-group">
-                                    <label className="input-label">Retail Price</label>
-                                    <input className="input-field" type="number" min="0" step="0.01" required value={productForm.retailPrice}
+                                    <label className="input-label" htmlFor="product-retailPrice">Retail Price</label>
+                                    <input id="product-retailPrice" className="input-field" type="number" min="0" step="0.01" required value={productForm.retailPrice}
                                         onChange={(e) => setProductForm({ ...productForm, retailPrice: e.target.value })} />
                                 </div>
                                 <div className="input-group">

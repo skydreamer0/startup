@@ -12,6 +12,9 @@ const productId = crypto.randomUUID(), locationId = crypto.randomUUID();
 const lineId = crypto.randomUUID(), packageId = crypto.randomUUID();
 const originalBatchId = crypto.randomUUID(), allocationId = crypto.randomUUID();
 let beyondBalanceWindow = false;
+let emptyLocations = false;
+const fullPolicy = { canInspectRelease: true, canReceive: true, canApprove: true, canRelease: true, canSeeCost: true, canSeeOrders: true };
+let policy = { ...fullPolicy };
 const scope = { tenantId: 'tenant', storeId: 'store', actorId: 'actor' };
 const key = JSON.stringify(['store-stock-command', scope.tenantId, scope.storeId, scope.actorId]);
 vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: scope.actorId }, hasPermission: () => false }) }));
@@ -24,11 +27,11 @@ vi.mock('../api/client', () => ({ default: {
     ? { data: { success: true, data: { product: { id: productId, stockUnitLabel: '件' },
       packages: [{ revisions: [{ id: packageId, label: '盒', revision: 1, unitsPerPackage: '3' }] }] } } }
     : ({ data: { data: {
-    scope, locations: [{ id: locationId, name: '庫位 A' }], purchaseLines: [{ id: lineId, productId, stockLocationId: locationId, orderedQuantity: 12, deliveredQuantity: 0, revision: 1 }], approvals: [],
+    scope, locations: emptyLocations ? [] : [{ id: locationId, name: '庫位 A' }], purchaseLines: [{ id: lineId, productId, stockLocationId: locationId, orderedQuantity: 12, deliveredQuantity: 0, revision: 1 }], approvals: [],
     allocations: beyondBalanceWindow ? [{ id: allocationId, orderId: crypto.randomUUID(), productId,
       batchId: originalBatchId, batchNumber: '原售批號不在前 200 筆', quantity: 2, returnedQuantity: 0 }] : [],
     returns: [], balances: [], costLayers: [], movements: [],
-    policy: { canInspectRelease: false, canReceive: true, canApprove: true, canRelease: false, canSeeCost: true, canSeeOrders: true },
+    policy,
   } } }),
 } }));
 
@@ -43,7 +46,7 @@ async function mountProduct() {
   await screen.findByLabelText('作業');
   return () => { view.unmount(); client.clear(); };
 }
-beforeEach(() => { post.mockReset(); sessionStorage.clear(); beyondBalanceWindow = false; });
+beforeEach(() => { post.mockReset(); sessionStorage.clear(); beyondBalanceWindow = false; emptyLocations = false; policy = { ...fullPolicy }; });
 afterEach(cleanup);
 
 it('edits after a confirmed domain rollback and retries with a fresh command', async () => {
@@ -227,4 +230,41 @@ it('retains a submitted physical return if its form unmounts before the successf
   await screen.findByText('實物退回隔離完成，來源紀錄 ' + receipt.data.data.id);
   expect(post.mock.calls).toEqual([sent, sent]);
   expect(sessionStorage.getItem(key)).toBeNull();
+});
+
+it('explains missing store provisioning without allowing a purchase to be frozen or posted', async () => {
+  emptyLocations = true;
+  await mountProduct();
+  expect(screen.getByText(/本店尚無可用庫位/)).toBeVisible();
+  const button = screen.getByRole('button', { name: '建立訂購行' });
+  expect(button).toBeDisabled();
+  fireEvent.submit(button.closest('form')!);
+  expect(post).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(key)).toBeNull();
+});
+
+it('uses the workspace rights for new commands and prevents a positive release without release authority', async () => {
+  policy.canReceive = false;
+  policy.canRelease = false;
+  await mountProduct();
+  expect(screen.getByRole('button', { name: '建立訂購行' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('作業'), { target: { value: 'receipt-approvals' } });
+  expect(screen.getByRole('button', { name: '核准到貨分配' })).toBeEnabled();
+  expect(screen.getByLabelText('合格放行')).toHaveValue(0);
+  expect(screen.getByLabelText('合格放行')).toHaveAttribute('readonly');
+  fireEvent.change(screen.getByLabelText('作業'), { target: { value: 'deliveries' } });
+  expect(screen.getByRole('button', { name: '收貨過帳' })).toBeDisabled();
+});
+
+it('preserves an unknown command without retrying it after the workspace revokes the required capability', async () => {
+  policy.canSeeOrders = false;
+  freezePost(key, ['returns'], 'returns', { allocationId, quantity: 1 });
+  const original = sessionStorage.getItem(key);
+  await mountProduct();
+  expect(screen.getByText(/原命令仍保留/)).toBeVisible();
+  const retry = screen.getByRole('button', { name: '重送原命令' });
+  expect(retry).toBeDisabled();
+  fireEvent.submit(retry.closest('form')!);
+  expect(post).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(key)).toBe(original);
 });

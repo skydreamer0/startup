@@ -112,3 +112,106 @@ built and its Prisma client generated:
 ```sh
 node scripts/recovery/normal-bootstrap-native.mjs /absolute/postgresql/bin "$(git rev-parse HEAD)"
 ```
+
+### First usable stock location (single-store, maintenance owner only)
+
+After verified migrations and normal creation of the tenant, its primary store
+and users, keep the application offline and use the **database owner**, never
+the POS/runtime credential. Choose the existing tenant's primary store, an
+explicit new lowercase UUIDv4, code and display name. No stock quantity, access
+grant, secondary store, business policy, or implicit default is created:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v tenant_id="$TENANT_ID" -v store_id="$PRIMARY_STORE_ID" \
+  -v location_id="$LOCATION_UUID" -v location_code="$LOCATION_CODE" -v location_name="$LOCATION_NAME" \
+  -f scripts/recovery/provision-first-location.sql
+```
+
+Supply an operator-authorized local DB connection outside the command (never
+use repository example passwords). Repeating the exact inputs is safe; a
+different, archived or ambiguous existing location, another store, a non-owner,
+or Recovery Hold blocks this operation. Do not use it as a CRUD tool or to
+override a suspended store. The same transaction provisions only the existing POS
+WALK_IN (散客) system identity for this tenant. It preserves a matching ID; a
+conflicting reserved identity, including one linked to a person, aborts the
+whole transaction. It does not run the historical demonstration seed, create
+example administrators or grant any sale/refund policy. Verify in Admin's receiving location selector
+before opening for use. This is not tenant provisioning or permission policy.
+
+Native regression: `node scripts/recovery/provision-first-location-native.mjs /absolute/postgresql/bin`.
+Uses the locked backend Prisma CLI, or an identical checkout via
+`PHARMACY_TEST_PRISMA_CLI`; set `PHARMACY_QA_TMPDIR` to an existing, short,
+private local scratch parent if the platform's temporary path is too long.
+
+### Coordinated PostgreSQL + READY original backup and fresh held restore
+
+`ready-snapshot.mjs` is an operator-side POSIX recovery tool for PostgreSQL 15,
+Node 22.12+, the app's packaged Prisma migrations and #270's private immutable
+LocalOriginalStore. It uses the existing manifest verifier and Recovery Hold,
+not a second file format or stock ledger. Both the SQL archive and images
+contain sensitive data: use private, encrypted, service-owned storage, no
+shared or cloud-synced directory. Authenticate the manifest digest independently
+(e.g. an access-controlled operator vault). Never restore an untrusted archive.
+
+**Backup.** Enter local maintenance: suspend ingress, POS writes, workers and
+printing/dispatch; drain in-flight transactions; stop schema migrations, all
+file cleanup/retention and version changes. The original store must publish
+durable immutable bytes *before* writing READY; STAGED or unreferenced files
+are not part of a completed backup. Use the verified source build's full SHA.
+Supply canonical 0700 directories and a local maintenance owner with complete
+database visibility, authenticated by a private Unix socket (not TCP or a URL).
+The selected output path must not exist, with a 0700 parent:
+
+```sh
+node scripts/recovery/ready-snapshot.mjs capture "$PGBIN" "$SOCKET" "$PORT" "$OWNER" \
+  "$SOURCE_DB" "$ORIGINAL_ROOT" "$NEW_BUNDLE_DIR" "$FULL_BUILD_SHA"
+```
+
+Capture drains a prior publication with a short PostgreSQL SHARE lock, pins a
+repeatable-read snapshot, and uses that exact exported snapshot for migrations,
+the READY reference query and pg_dump of all DB records (including receipts,
+outbox/events and commands). The lock is compatible with pg_dump's read lock.
+Immutable bytes are checked individually, the fenced transaction is closed,
+then the manifest is sealed and its SHA-256 emitted. A failed attempt without a
+trusted success digest is unusable. After success resume the original services
+only per the operator's maintenance procedure. This is **not** automatic live
+cutover; a table lock cannot stop an external print, payment, or network call.
+
+**Restore/rollback rehearsal.** Use another fresh PG15 cluster initialized
+with template0, private socket and no TCP or other login roles. Keep previous
+release, source database and original directory untouched. Supply the build
+that produced the trusted backup (including its original migration set) and
+the independently saved digest. Never roll back a changed business DB with
+downward destructive schema edits.
+
+```sh
+node scripts/recovery/ready-snapshot.mjs restore-held "$PGBIN" "$FRESH_SOCKET" "$PORT" "$OWNER" \
+  ph_restore_candidate "$NEW_PRIVATE_ORIGINAL_ROOT" "$BUNDLE_DIR" "$FULL_BUILD_SHA" "$TRUSTED_MANIFEST_SHA256"
+```
+
+The tool will not replace an existing DB or image directory. It marks the new
+DB in hold **before** restoring, validates migration checksums against the
+checkout, independently enumerates restored READY records with filtering by RLS
+forbidden (partial inventories are errors), and checks actual restored original
+bytes. This detects a file and its manifest entry disappearing together.
+Neither success nor failure promotes the candidate: the DB stays marked; do not
+use the regular Compose startup, call the bootstrap, resume workers or resend
+uncertain commands. A failed target may contain confidential partial evidence;
+quarantine it, never repurpose it for operation. Reconcile the missing time
+window with independently trusted source and external facts before any separately
+authorized cutover. A HOLD result is not a successful production rollback, and
+this tool does not provision other readers, initiate external effects or copy
+global cluster roles/secrets. A source build SHA is an operator-supplied identity,
+not evidence of which executable is currently running.
+
+**Known boundaries.** In-place rollback, external settlement reconciliation,
+encrypted off-host storage/key recovery, live stop/drain orchestration, service
+repoint/health/readiness, production roles, Windows-native original-store ACLs
+and full appliance installation are separate acceptance items. Do not expose
+the development Compose database or use its example passwords for a real store.
+
+**Rerun with synthetic data, no network:**
+`node scripts/recovery/ready-snapshot-native.mjs /absolute/postgresql/bin "$(git rev-parse HEAD)"`
+starts and removes three owned socket-only clusters; previous migration → current,
+a contending publisher actually observed in pg_locks (not a sleep), corrupt bundle,
+original rollback inventory and held pending command checks. No real store data.
