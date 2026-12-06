@@ -262,7 +262,7 @@ describe('Roles API (Integration)', () => {
             expect(superAdmin).toBeDefined();
             const catalog = await basePrisma.permission.findMany({ select: { action: true, resource: true } });
             const key = (permission: { action: string; resource: string }) => permission.action + ':' + permission.resource;
-            const explicitGrants = ['read:receipt_originals', 'register:refund', 'release:product_batches'];
+            const explicitGrants = ['read:receipt_originals', 'upload:receipt_originals', 'register:refund', 'release:product_batches'];
             const catalogKeys = catalog.map(key);
             expect(catalogKeys).toEqual(expect.arrayContaining(explicitGrants));
             expect(superAdmin.permissions.map(key).sort()).toEqual(catalogKeys.filter(k => !explicitGrants.includes(k)).sort());
