@@ -1,8 +1,8 @@
-# AR-14 receipt original lifecycle (proposed integration contract)
+# AR-14 receipt original lifecycle
 
 Applies to receiving evidence only. This is not authorization to store real
 prescriptions, accept HTTP uploads, run OCR, or activate a production retention
-policy. No schema/endpoint in this slice. The POSIX file leaf stores opaque
+policy. The bounded PNG slice below implements part of this contract. The POSIX file leaf stores opaque
 original bytes, not READY database records.
 
 | Boundary | Proposed requirement |
@@ -23,3 +23,53 @@ atomic link-without-replacement, regular-file and directory fsync. No strong
 claim for Windows ACLs, network/FUSE filesystems, abrupt power loss, malicious
 same-UID processes or restoration from an inconsistent filesystem snapshot.
 The leaf performs no database permission check or public serving.
+
+
+## RC.1: upload and retrieve against a saved receiving draft
+
+1. Provision the existing POSIX private service-owned image directory and set
+   `PHARMACY_RECEIPT_ORIGINAL_ROOT`. The server will not create a public or
+   shared directory, follow a symlink or guess a Windows ACL.
+2. Apply migrations and the normal runtime role bootstrap, and provision the
+   seeded permission catalog. A role administrator must separately assign
+   `upload:receipt_originals` or `read:receipt_originals` if authorized.
+   Both require `read:products`, current primary store membership, and ownership
+   of the exact private draft revision. The new capability is not granted to
+   existing roles just by upgrading; no operating policy is approved here.
+3. In Admin → 收貨草稿, save the draft, then in「收貨原圖」select a PNG and
+   choose「保存原圖」. Confirm the target version. Refreshing does not post stock.
+   Use「查詢已保存原圖」to download a READY original; newest 100 first. A new
+   UUID creates a separate immutable attachment, not a replacement. Publication
+   time is shown; a later attachment is not evidence of an earlier approval.
+   Upload requires a secure browser context and tab storage for the retry ID.
+4. After an uncertain response, query the saved version first. Selecting the
+   same file again in the same tab uses its persisted opaque ID for that draft
+   revision and owner. Browser/tab storage loss can lose that ID: do not
+   automatically mint a replacement, re-send, or equate equal bytes in a
+   different revision with proof of prior attachment. No raw images or names
+   are persisted in browser storage. Retrying an intact READY returns metadata,
+   never overwrites or repairs a damaged READY file.
+5. Accepted in this slice: 8-bit, non-interlaced gray/gray+alpha/RGB/RGBA
+   PNG up to 8 MiB, 8192 on either side and 8M pixels, with bounded filtered
+   scanline/decompression validation. Palette/interlace, arbitrary embedded
+   metadata and JPEG/HEIC camera images are not upload formats yet. No OCR or
+   auto-posting; manual receiving remains available without a picture.
+6. Two in-flight uploads per backend process; capacity reserved before reading
+   the body and kept through durable writes / replay checks. The app checks MIME,
+   fixed byte length, total actual bytes, digest, structural CRCs and image
+   bounds. A saturated upload returns 503, not a POS-wide retry or outage.
+7. Backup: the publication and staging transactions acquire a ROW EXCLUSIVE
+   relation lock before rereading authority; files are written outside the DB
+   transaction and never replace published bytes. A consistent backup may
+   take SHARE on this table to freeze publication, enumerate READY in the same
+   snapshot as the DB dump, and retain all referenced originals. No automatic
+   orphan cleanup. During Recovery Hold, list, download and upload all remain
+   closed, like #270: only specifically authorized original checkout/refund
+   receipts, not purchase images, may pass the hold boundary.
+8. Reproduce with synthetic data, recent Node 22, generated Prisma client,
+   frontend workspace dependencies and a built `admin-ui/dist`. From backend:
+   `node scripts/receipt-original-native.mjs "$PG_BIN" "$PG_BIN/psql" "$(git rev-parse HEAD)" "$CHROME"`.
+   A new loopback PostgreSQL cluster, restricted runtime login, temporary image
+   root and ephemeral Chrome profile are created for the run, not production
+   records. Omitting the Chrome argument tests the HTTP slice only, not UI.
+   Browser emulation is not physical-device acceptance.

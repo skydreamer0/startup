@@ -5,6 +5,7 @@ import { requirePermission } from '../../middleware/rbac.middleware';
 import { ReceivingDraftService } from './receiving-drafts.service';
 import { readReceivingOriginal } from './receiving-draft-original.service';
 import { AppError } from '../../lib/errors';
+import {uploadReceivingOriginal,listReceivingOriginals} from './original-upload.service';
 const router = Router();
 router.use(authMiddleware);
 router.use(requirePermission('read:products'));
@@ -33,6 +34,19 @@ router.get('/:id/history', async (req, res, next) => {
 router.get('/:id/history/:revision', async (req, res, next) => {
   try { res.set('Cache-Control', 'no-store').json({ success: true, data: await ReceivingDraftService.version(id(req.params.id), req.user!.userId, page(req.params.revision)) }); }
   catch (error) { next(error); }
+});
+router.get('/:id/history/:revision/originals', requirePermission('read:receipt_originals'), async (req,res,next)=>{
+  res.set('Cache-Control','no-store');
+  try {res.json({success:true,data:await listReceivingOriginals(id(req.params.id),page(req.params.revision))});} catch(e){next(e);}
+});
+router.put('/:id/history/:revision/originals/:assetId', requirePermission('upload:receipt_originals'), async (req,res,next)=>{
+  res.set('Cache-Control','no-store');
+  try {
+    const assetId=z.uuidv4().safeParse(req.params.assetId);
+    if(!assetId.success||assetId.data!==assetId.data.toLowerCase()) throw new AppError(400,'Invalid original identifier');
+    const data=await uploadReceivingOriginal(req,{draftId:id(req.params.id),revision:page(req.params.revision),assetId:assetId.data});
+    res.json({success:true,data});
+  } catch(e){next(e);}
 });
 router.get('/:id/history/:revision/originals/:assetId', requirePermission('read:receipt_originals'), async (req, res, next) => {
   res.set('Cache-Control', 'no-store');

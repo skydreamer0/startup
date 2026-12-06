@@ -43,6 +43,8 @@ GRANT INSERT ON inventory_transactions, sale_batch_allocations, product_batch_ch
 GRANT INSERT (event_id,tenant_id,store_id,command_id),
   UPDATE (state,fence,lease_owner,lease_until) ON receipt_posted_events TO :"runtime_role";
 GRANT INSERT (event_id,tenant_id,store_id) ON receipt_posted_index TO :"runtime_role";
+GRANT INSERT (id,tenant_id,store_id,owner_id,draft_id,draft_revision,sha256,byte_length,media_type),
+  UPDATE (state,ready_at) ON receipt_original_revisions TO :"runtime_role";
 -- Only the local Compose bootstrap supplies this psql variable. Rotate after
 -- verifying the named login, in the same transaction as its checked grants.
 \if :{?local_runtime_password}

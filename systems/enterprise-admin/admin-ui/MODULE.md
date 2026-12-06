@@ -41,6 +41,8 @@ for a blank draft. Reopening that tab's original `?draft=new-<UUID>` address
 queries the same ID under the signed-in actor. A failed read offers retry;
 a committed draft reopens with its saved revision. The manual save and GET
 readback compare titles using the server's whitespace normalization.
+版次歷史使用同一服務的確切版本；具有原圖讀取權才可查詢及下載該版本的 READY 附件。
+歷史區不提供上傳，即使目前版可上傳。切換草稿、版本、身分或權限時，不保留上個畫面的原圖結果。
 
 ### Open daily work from the Admin dashboard
 
