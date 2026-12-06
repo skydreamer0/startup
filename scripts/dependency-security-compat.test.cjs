@@ -22,6 +22,19 @@ test('legacy glob consumer preserves recursive, brace, dot and ignore matching',
     assert.deepEqual(glob.sync('**/*.{csv,xlsx}', { cwd: dir }).sort(), ['a.csv', 'nested/b.xlsx']);
     assert.deepEqual(glob.sync('**/*.csv', { cwd: dir, dot: true }).sort(), ['.hidden.csv', 'a.csv']);
     assert.deepEqual(glob.sync('**/*', { cwd: dir, nodir: true, ignore: ['nested/**'] }), ['a.csv']);
+    // Verify the two consumers that actually receive the scoped override, not only npm's hoisted copy.
+    const excel = createRequire(backend.resolve('exceljs'));
+    const archive = createRequire(excel.resolve('archiver'));
+    const zip = createRequire(archive.resolve('zip-stream'));
+    for (const consumer of [archive, zip]) {
+      const utils = createRequire(consumer.resolve('archiver-utils'));
+      assert.equal(utils('glob/package.json').version, '14.0.6');
+      const { file } = consumer('archiver-utils');
+      assert.deepEqual(file.expand({ cwd: dir, dot: true, filter: 'isFile' },
+        '**/*.{csv,xlsx}', '!nested/**').sort(), ['.hidden.csv', 'a.csv']);
+      assert.deepEqual(file.expand({ cwd: dir, ignore: ['nested/*.txt'] },
+        'nested/*'), ['nested/b.xlsx']);
+    }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -62,6 +75,13 @@ test('ExcelJS streaming ZIP writer and reader retain multilingual cell values', 
     const read = new ExcelJS.Workbook();
     await read.xlsx.readFile(filename);
     assert.deepEqual(read.getWorksheet('合成資料').getRow(2).values.slice(1), ['TEST-ONLY', '測試藥品', 3]);
+    const actual = [];
+    // Exercise ExcelJS's unzipper.Parse({ forceStream: true }) path; normal readFile uses JSZip.
+    const streaming = new ExcelJS.stream.xlsx.WorkbookReader(filename, { worksheets: 'emit', sharedStrings: 'cache' });
+    for await (const ws of streaming) {
+      for await (const row of ws) actual.push(row.values.slice(1));
+    }
+    assert.deepEqual(actual, [['SKU', '品名', '數量'], ['TEST-ONLY', '測試藥品', 3]]);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -69,7 +89,7 @@ test('actual ESLint consumers resolve patched Minimatch constructor and globstar
   for (const req of [backend, admin]) {
     const eslint = createRequire(req.resolve('eslint/package.json'));
     const minimatch = eslint('minimatch');
-    assert.equal(eslint('minimatch/package.json').version, '11.0.8');
+    assert.equal(eslint('minimatch/package.json').version, '11.0.10');
     assert.equal(new minimatch.Minimatch('**/*.{ts,tsx}').match('src/nested/example.tsx'), true);
     assert.equal(new minimatch.Minimatch('**/*.ts').match('src/example.js'), false);
   }

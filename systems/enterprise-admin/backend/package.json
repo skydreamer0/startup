@@ -70,11 +70,12 @@
   },
   "overrides": {
     "@prisma/config": { "deepmerge-ts": "^8.0.2", "effect": "3.22.1" },
-    "exceljs": { "uuid": "^11.1.1" },
-    "@eslint/config-array": { "minimatch": "11.0.8" },
-    "@eslint/eslintrc": { "minimatch": "11.0.8" },
-    "eslint": { "minimatch": "11.0.8" },
-    "@typescript-eslint/typescript-estree": { "minimatch": "11.0.8" },
-    "readdir-glob": { "minimatch": "11.0.8" }
+    "exceljs": { "uuid": "^11.1.1", "unzipper": "0.12.5" },
+    "archiver-utils": { "glob": "14.0.6" },
+    "@eslint/config-array": { "minimatch": "11.0.10" },
+    "@eslint/eslintrc": { "minimatch": "11.0.10" },
+    "eslint": { "minimatch": "11.0.10" },
+    "@typescript-eslint/typescript-estree": { "minimatch": "11.0.10" },
+    "readdir-glob": { "minimatch": "11.0.10" }
   }
 }
