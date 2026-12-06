@@ -74,6 +74,7 @@ async function main() {
 
     // Register separately approved capabilities without changing any existing role.
     await prisma.permission.createMany({ data: [
+        { action: 'upload', resource: 'receipt_originals', description: 'Upload immutable original to own receipt draft revision' },
         { action: 'read', resource: 'receipt_originals', description: 'Read own receipt original at an exact draft revision' },
         { action: 'register', resource: 'refund', description: 'Register a refund against an original payment' },
         { action: 'release', resource: 'product_batches', description: 'Release an inspected product batch' },

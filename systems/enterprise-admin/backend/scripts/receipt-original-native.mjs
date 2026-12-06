@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [pgBin, psql, sha] = process.argv.slice(2);
-assert.ok(process.argv.length === 5 && isAbsolute(pgBin) && isAbsolute(psql) && /^[a-f0-9]{40}$/.test(sha));
+const [pgBin, psql, sha, chrome] = process.argv.slice(2);
+assert.ok((process.argv.length === 5 || (process.argv.length===6 && isAbsolute(chrome))) && isAbsolute(pgBin) && isAbsolute(psql) && /^[a-f0-9]{40}$/.test(sha));
 assert.notEqual(process.getuid?.(), 0);
 const backend=fileURLToPath(new URL('../', import.meta.url));
 const readGit=(...args)=>execFileSync('git',args,{cwd:backend,encoding:'utf8',timeout:5_000}).trim();
@@ -42,13 +42,13 @@ try {
  const endpoint=`@127.0.0.1:${port}/ar14_ready`;
  const owner='postgresql://ar14_owner:'+pass+endpoint;
  const runtime='postgresql://ar14_runtime:'+rt+endpoint;
- sql('ar14_ready',`CREATE ROLE ar14_runtime LOGIN PASSWORD '${rt}';`);
+ sql('ar14_ready',`CREATE ROLE ar14_runtime LOGIN PASSWORD '${rt}'; ALTER ROLE ar14_runtime SET default_transaction_isolation='repeatable read';`);
  // Upgrade an existing schema and an existing product reader, not an empty DB only.
  const prior=join(dir,'prior'), finalName='20261203020000_receipt_original_relations';
  mkdirSync(prior,{mode:0o700});
  copyFileSync(join(backend,'prisma/schema.prisma'),join(prior,'schema.prisma'));
  cpSync(join(backend,'prisma/migrations'),join(prior,'migrations'),{recursive:true,
-   filter:src=>!src.endsWith('/'+finalName)});
+   filter:src=>!(/^[0-9]{14}_/.test(src.split('/').at(-1)) && src.split('/').at(-1)>=finalName)});
  const deploy=schema=>run(process.execPath,[resolve(backend,'node_modules/prisma/build/index.js'),
    'migrate','deploy','--schema',schema],{DATABASE_URL:owner});
  deploy(join(prior,'schema.prisma'));
@@ -72,7 +72,7 @@ try {
  console.log('PASS prior schema upgrade, distinct catalog capability, unchanged old role and exact '+tables.length+' application table identities');
  sql('ar14_ready',readFileSync(join(backend,'prisma/roles/runtime-grants.sql'),'utf8'),['-v','runtime_role=ar14_runtime']);
  const result=run(process.execPath,['--import','tsx','scripts/receipt-original-fixture.ts'],{DATABASE_URL:runtime,
-   AR14_TEST_OWNER:owner,AR14_TEST_OWNED:data,PHARMACY_RECEIPT_ORIGINAL_ROOT:photos});
+   AR14_TEST_OWNER:owner,AR14_TEST_OWNED:data,PHARMACY_RECEIPT_ORIGINAL_ROOT:photos,...(chrome?{AR14_CHROME:chrome}:{})});
  console.log(result.trim());
  report={status:'PASS',sourceSha:sha};
 } finally {

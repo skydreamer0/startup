@@ -28,10 +28,20 @@ async function main() {
   const [owned]=await owner.$queryRaw<{data_directory:string}[]>`SHOW data_directory`;
   assert.equal(owned.data_directory,process.env.AR14_TEST_OWNED);
   await assertRuntimeRole(basePrisma);
+  const [baselineIso]=await basePrisma.$queryRaw<{transaction_isolation:string}[]>`SHOW transaction_isolation`;
+  assert.equal(baselineIso.transaction_isolation,'repeatable read');
   const {createApp}=await import('../src/app');
   const {signAccessToken}=await import('../src/lib/jwt');
   const {prepareRecoveryRuntime}=await import('../src/platform/recovery/runtime-hold');
-  server=createApp(await prepareRecoveryRuntime(basePrisma,{})).listen(0,'127.0.0.1');
+  const app=createApp(await prepareRecoveryRuntime(basePrisma,{}));
+  const express=(await import('express')).default;
+  const fixtureUi=express();
+  if(process.env.AR14_CHROME){
+    const {resolve}=await import('node:path'),dist=resolve('../admin-ui/dist');
+    fixtureUi.use('/assets',express.static(resolve(dist,'assets')));
+    fixtureUi.get('/receiving',(_req,res)=>res.sendFile(resolve(dist,'index.html')));
+  }
+  server=fixtureUi.use(app).listen(0,'127.0.0.1');
   await once(server,'listening');
   const address=server.address();
   assert.ok(address && typeof address!=='string' && address.address==='127.0.0.1');
@@ -102,7 +112,7 @@ async function main() {
   });
   assert.deepEqual((await scopedAs(submitter)).map(row=>row.id).sort(),[readyId,missingBlobId].sort());
   assert.deepEqual(await scopedAs(coworker),[]);
-  await assert.rejects(basePrisma.$executeRaw`UPDATE receipt_original_revisions SET ready_at=now() WHERE false`,
+  await assert.rejects(basePrisma.$executeRaw`UPDATE receipt_original_revisions SET sha256=sha256 WHERE false`,
     databaseRejection('42501','permission denied'));
   const member=await owner.storeMembership.findFirstOrThrow({where:{tenantId:a.id,storeId:a.id,userId:submitter.id}});
   await owner.storeMembership.update({where:{id:member.id},data:{revokedAt:new Date()}});
@@ -120,12 +130,16 @@ async function main() {
   assert.equal((await http(url(stagedId),submitter.token)).status,404);
   assert.deepEqual(Buffer.from(await (await http(url(readyId),submitter.token)).arrayBuffer()),fakePng);
 
+  const {originalUploadProof}=await import('./original-upload-fixture');
+  await originalUploadProof(owner,http,submitter,coworker,foreign,draftId,'http://127.0.0.1:'+address.port);
   const before=await owner.$queryRaw`SELECT id,state,sha256,ready_at FROM receipt_original_revisions ORDER BY id`;
   const generation=randomBytes(32).toString('hex');
   await owner.$executeRawUnsafe("COMMENT ON DATABASE ar14_ready IS 'pharmacy-recovery-hold:v1:"+generation+"'");
   const hold=await http(url(readyId),submitter.token);
   assert.equal(hold.status,503);
   assert.equal((await hold.json()).error.code,'RECOVERY_HOLD');
+  // Just like exact #270 downloads, listing/upload is not a HOLD receipt grant.
+  assert.equal((await http('/'+draftId+'/history/2/originals',submitter.token)).status,503);
   assert.deepEqual(await owner.$queryRaw`SELECT id,state,sha256,ready_at FROM receipt_original_revisions ORDER BY id`,before);
   assert.equal(await owner.receiptDelivery.count(),0);
   assert.equal(await owner.inventoryTransaction.count(),0);
