@@ -86,3 +86,19 @@ First-identity native regression: `node scripts/recovery/first-store-native.mjs 
 uses the built backend, restricted PG runtime, genuine HTTP login/read and denied
 write endpoints. Set `PHARMACY_TEST_BUILT_BACKEND` only to an actual compatible
 built checkout. Test data and random passwords remain in the owned fixture.
+
+### Optional hosted source-archive smoke (engineering only)
+
+On a review branch containing this CI harness, manually run the existing
+**CI/CD Pipeline** with the `rc1_archive_smoke` checkbox. This extra job runs on
+a stock GitHub-hosted Linux runner, never as an installation on a workstation.
+The run logs the archive SHA-256 before starting. To test an already generated
+kit, supply both `rc1_candidate_sha` (full ancestor commit) and
+`rc1_archive_sha256` (independently recorded archive digest); a mismatch
+fails before boot. Regular CI events do not run this job.
+
+It checks actual clean boot from the extracted tarball, loopback Admin and POS
+entry pages and versioned assets, minimal first-account authorization,
+refusal to replace existing volumes, and stop/resume using the same container
+IDs and synthetic setup account. It does not test in-place upgrade, promote a
+held restore, open real cashier permissions, or prove production rollback.

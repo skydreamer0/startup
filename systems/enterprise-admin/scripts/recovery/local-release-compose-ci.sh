@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# No local or self-hosted operation. Do not log Compose config, secrets or login payloads.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == workflow_dispatch &&
+   ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux &&
+   ${GITHUB_REPOSITORY:-} == skydreamer0/startup ]] ||
+  { echo 'Requires a manually selected GitHub-hosted Ubuntu CI job.' >&2; exit 2; }
+
+checkout=$(git rev-parse HEAD)
+[[ "$(uname -s)" == Linux && "$checkout" =~ ^[a-f0-9]{40}$ && "$checkout" == "${GITHUB_SHA:-}" ]]
+[[ -z "$(git status --porcelain)" ]]
+sha=${PHARMACY_CI_CANDIDATE_SHA:-$checkout}
+expected=${PHARMACY_CI_ARCHIVE_SHA256:-}
+[[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+git merge-base --is-ancestor "$sha" "$checkout"
+if [[ -n "${PHARMACY_CI_CANDIDATE_SHA:-}" || -n "$expected" ]]; then
+  [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+fi
+scratch=$(realpath "${RUNNER_TEMP:?}")
+[[ -d "$scratch" && -O "$scratch" ]]
+socket=$(realpath /var/run/docker.sock)
+[[ -S "$socket" ]]
+docker=(docker --host "unix://$socket")
+"${docker[@]}" info --format '{{.ServerVersion}}' >/dev/null
+"${docker[@]}" compose version --short
+selector=com.docker.compose.project=pharmacy-rc1
+containers=$("${docker[@]}" ps -aq --filter "label=$selector")
+volumes=$("${docker[@]}" volume ls --format '{{.Name}}')
+project_volumes=$("${docker[@]}" volume ls -q --filter "label=$selector")
+networks=$("${docker[@]}" network ls -q --filter "label=$selector")
+[[ -z "$containers" && -z "$project_volumes" && -z "$networks" &&
+   ! "$volumes" =~ (^|$'\n')pharmacy-rc1_(pgdata|originals)($'\n'|$) ]] ||
+  { echo 'An existing Compose project is present; no change made.' >&2; exit 2; }
+# Assert exclusivity before putting a short-lived synthetic test URL on loopback.
+node -e 'require("node:net").createServer().on("error",()=>process.exit(1)).listen(18770,"127.0.0.1",function(){this.close()})'
+
+umask 077
+root=$(mktemp -d "$scratch/phrc.XXXXXX")
+mkdir "$root/private" "$root/extracted"
+product=systems/enterprise-admin
+source_kit="pharmacy-rc1-$sha.tar.gz"
+manifest=$(node "$product/scripts/recovery/package-local-release.mjs" "$sha" "$root")
+archive_sha=$(node -p 'JSON.parse(process.argv[1]).sha256' "$manifest")
+[[ "$archive_sha" =~ ^[a-f0-9]{64}$ ]]
+printf '%s  %s\n' "$archive_sha" "$root/$source_kit" | sha256sum -c --status
+if [[ -n "$expected" && "$expected" != "$archive_sha" ]]; then
+  echo 'Rebuilt archive differs from the independently supplied SHA-256; no service started.' >&2
+  exit 2
+fi
+printf 'Verified source %s; archive SHA-256 %s\n' "$sha" "$archive_sha"
+tar -xzf "$root/$source_kit" -C "$root/extracted"
+cd "$root/extracted/pharmacy-rc1-$sha/$product"
+release=scripts/recovery/local-release.mjs
+keys="$root/private/keys.json"
+store="$root/private/store.json"
+attempted=0
+finish() {
+  # The hosted runner is discarded; never delete volumes from the operator helper.
+  if [[ "$attempted" == 1 ]]; then
+    node "$release" stop "$keys" "$socket" >/dev/null || { echo 'Could not stop isolated services before runner disposal.' >&2; return 1; }
+  fi
+}
+trap finish EXIT
+node "$release" init "$keys"
+node "$release" check "$keys" "$socket"
+node - "$store" <<'NODE'
+const { randomUUID, randomBytes } = require('node:crypto');
+const { writeFileSync } = require('node:fs');
+writeFileSync(process.argv[2], JSON.stringify({
+  tenantId: randomUUID(), adminId: randomUUID(), storeName: 'Synthetic CI store',
+  adminName: 'Synthetic CI setup', adminEmail: 'setup@example.test',
+  password: randomBytes(32).toString('base64url'),
+}), { flag: 'wx', mode: 0o600 });
+NODE
+attempted=1
+node "$release" start "$keys" "$socket"
+node "$release" first-store "$keys" "$socket" < "$store"
+
+snapshot() {
+  "${docker[@]}" ps -aq --filter "label=$selector" | sort
+}
+verify_http() {
+  node --input-type=module - "$store" <<'NODE'
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const origin = 'http://127.0.0.1:18770';
+const request = (path, options) => fetch(origin + path, {
+  ...options, redirect: 'error', signal: AbortSignal.timeout(10_000),
+});
+const account = JSON.parse(await readFile(process.argv[2], 'utf8'));
+for (const path of ['/', '/pos/']) {
+  const page = await request(path);
+  assert.equal(page.status, 200, path);
+  assert.match(page.headers.get('content-type') ?? '', /^text\/html/);
+  const html = await page.text();
+  const asset = html.match(/<script\b[^>]*\bsrc="((?:\/pos)?\/assets\/[^"]+\.js)"/i)?.[1];
+  assert.ok(asset && asset.startsWith(path + 'assets/'), 'Missing versioned asset for ' + path);
+  const js = await request(asset);
+  assert.equal(js.status, 200, 'Bundled entry not served for ' + path);
+  assert.match(js.headers.get('content-type') ?? '', /(?:application|text)\/javascript/);
+  await js.body.cancel();
+}
+const api = '/api/v1/admin';
+const login = await request(api + '/auth/login', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+  body: JSON.stringify({ email: account.adminEmail, password: account.password }),
+});
+assert.equal(login.status, 200, 'Synthetic setup login');
+const accessToken = (await login.json()).data?.accessToken;
+assert.equal(typeof accessToken, 'string', 'Scope-bearing token not issued');
+const headers = { Authorization: 'Bearer ' + accessToken, Origin: origin };
+const me = await request(api + '/auth/me', { headers });
+assert.equal(me.status, 200, 'Setup identity');
+const profile = (await me.json()).data;
+assert.ok(profile.id === account.adminId, 'Setup identity changed');
+assert.deepEqual(profile.permissions.slice().sort(), ['read:roles', 'read:users']);
+for (const route of ['/roles', '/users', '/pos/checkout', '/pos/refund-commands']) {
+  const result = await request(api + route, { method: 'POST', headers });
+  assert.equal(result.status, 403, route);
+  await result.body.cancel();
+}
+console.log('Admin/POS pages and actual entry assets served; setup scope and denial verified.');
+NODE
+}
+before=$(snapshot)
+[[ -n "$before" ]]
+boot_volumes=$("${docker[@]}" volume ls -q --filter "label=$selector" | sort)
+[[ "$boot_volumes" == $'pharmacy-rc1_originals
+pharmacy-rc1_pgdata' ]]
+verify_http
+node "$release" stop "$keys" "$socket"
+# A present volume must block another install before touching the stopped containers.
+if node "$release" start "$keys" "$socket"; then
+  echo 'Installation unexpectedly permitted replacement of existing synthetic volumes.' >&2
+  exit 1
+fi
+after=$(snapshot)
+running=$("${docker[@]}" ps -q --filter "label=$selector")
+[[ "$after" == "$before" && -z "$running" ]]
+node "$release" resume "$keys" "$socket"
+after=$(snapshot)
+[[ "$after" == "$before" ]]
+verify_http
+node "$release" stop "$keys" "$socket"
+running=$("${docker[@]}" ps -q --filter "label=$selector")
+[[ -z "$running" ]]
+attempted=0
+printf 'Source archive smoke PASS: source %s; archive SHA-256 %s\n' "$sha" "$archive_sha"
+printf '%s\n' 'NOT_RUN: in-place upgrade, promotion of a held restore, and production rollback.'

@@ -30,6 +30,24 @@ test('only metadata step receives token; browser reads step-bound digest',()=>{
  assert.match(workflow,/^permissions:\n  contents: read\n/m);assert.ok(!workflow.includes('pull_request_target'));
 });
 
+test('RC.1 archive smoke is optional and rejects local environments',()=>{
+ const rc=jobs['rc1-archive-smoke'];
+ assert.match(workflow,/rc1_archive_smoke:[^]*?type: boolean\n        default: false/);
+ assert.match(rc,/if: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.rc1_archive_smoke \}\}/);
+ assert.match(rc,/runs-on: ubuntu-latest/);
+ assert.ok(rc.includes('persist-credentials: false'));
+ assert.ok(rc.includes('PHARMACY_CI_CANDIDATE_SHA: ${{ inputs.rc1_candidate_sha }}'));
+ assert.ok(rc.includes('PHARMACY_CI_ARCHIVE_SHA256: ${{ inputs.rc1_archive_sha256 }}'));
+ assert.doesNotMatch(rc,/secrets\.|permissions:|environment:/);
+ const script=fileURLToPath(new URL('../../systems/enterprise-admin/scripts/recovery/local-release-compose-ci.sh',import.meta.url));
+ assert.equal(spawnSync('bash',['-n',script]).status,0);
+ for(const env of [{}, {GITHUB_ACTIONS:'true', GITHUB_EVENT_NAME:'workflow_dispatch', RUNNER_OS:'Linux', RUNNER_ENVIRONMENT:'self-hosted', GITHUB_REPOSITORY:'skydreamer0/startup'}]){
+  const r=spawnSync('bash',[script],{env:{PATH:process.env.PATH,...env},encoding:'utf8'});
+  assert.equal(r.status,2);
+  assert.match(r.stderr,/Requires a manually selected GitHub-hosted Ubuntu CI job/);
+ }
+});
+
 test('both browser consumers read proof and include its source in identity checks',()=>{
  const root=new URL('../../',import.meta.url);
  for(const [file,call] of [['systems/enterprise-admin/pos-ui/e2e/ui-evidence/run.mjs','readProvenanceProof'],['systems/enterprise-admin/pos-ui/e2e/admin-margin-warning/run.mjs','readProvenanceProof']]){
