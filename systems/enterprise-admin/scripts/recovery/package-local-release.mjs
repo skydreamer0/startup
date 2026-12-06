@@ -18,7 +18,10 @@ git('cat-file','-e',sha+':'+scope+'/compose.rc1.yaml');
 const name='pharmacy-rc1-'+sha, out=join(dest,name+'.tar.gz'),tmp=join(dest,'.phrc-'+randomUUID()+'.tmp');
 const fd=await open(tmp,'wx',0o600);
 try {
- const source=spawn('git',['-C',repo,'archive','--format=tar','--prefix='+name+'/',sha,'--',scope],{stdio:['ignore','pipe','pipe']});
+ // Keep operator packaging separate from historical evidence and example credentials.
+ const excludes=['infrastructure/verification','.env.production.example'].map(path=>':(exclude)'+scope+'/'+path);
+ const source=spawn('git',['-C',repo,'archive','--format=tar','--prefix='+name+'/',sha,'--',
+   scope,'LICENSE','THIRD_PARTY_NOTICES.md',...excludes],{stdio:['ignore','pipe','pipe']});
  source.stderr.resume();
  const exit=once(source,'close');const hash=createHash('sha256');let bytes=0;
  try {

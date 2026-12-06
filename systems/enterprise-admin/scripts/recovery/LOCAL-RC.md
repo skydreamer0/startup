@@ -68,7 +68,9 @@ physical printers/scanners and low-spec performance require independent testing.
 
 From a Git checkout, `node scripts/recovery/package-local-release.mjs FULL_SHA /existing/artifact-dir`
 emits exactly one `pharmacy-rc1-FULL_SHA.tar.gz` and prints its SHA-256 and size.
-Its tree comes from tracked files of that commit, not the local working copy.
+Its tree comes from tracked build/operator inputs of that commit, not the
+local working copy. Historical verification artifacts and the example
+deployment environment are excluded; the licenses remain included.
 It will not replace an existing package. Build-host images from upstream tags
 are **not** binaries pinned by this archive: offline/image reproducibility and
 production install acceptance need their own image digests and clean-host run.
