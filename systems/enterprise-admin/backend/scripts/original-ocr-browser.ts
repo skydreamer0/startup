@@ -116,9 +116,44 @@ export async function macVisionReviewProof(owner:PrismaClient,origin:string,toke
     await visibility('hidden');
     await panel.getByAltText('已核對識別碼的收貨原圖').waitFor({state:'hidden'});
     assert.equal(await panel.getByLabel('批號人工核對值').count(),0);
-    const v2=await owner.receivingDraft.findUniqueOrThrow({where:{id:draft}});
-    const changed=await fetch(endpoint,{method:'PUT',headers:{authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({expectedRevision:2,payload:v2.payload})});
-    assert.equal(changed.status,200);
+    // A second authorized actor tab explicitly transfers reviewed literals to an
+    // unposted line. Nothing is durable until the separate normal Save action.
+    const other=await context.newPage();
+    const mutations:string[]=[];
+    other.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/')&&!['GET','HEAD','OPTIONS'].includes(r.method()))mutations.push(r.method());});
+    await other.goto(origin+'/receiving?draft='+draft);
+    const otherCard=other.getByRole('region',{name:'這個版本的收貨原圖'});
+    await otherCard.getByRole('button',{name:'查詢已保存原圖'}).click();
+    await otherCard.getByRole('button',{name:'離線 OCR 核對'}).first().click();
+    const review=other.getByRole('region',{name:'離線 OCR 人工核對'});
+    await review.getByLabel('選擇本機 OCR 建議檔').setInputFiles({name:'proposal.json',mimeType:'application/json',buffer:proposal});
+    await review.getByLabel('批號人工核對值').fill('SYN-MANUAL-B');
+    await review.getByLabel('數量人工核對值').fill('10');
+    for(const [i,c] of (await review.getByRole('checkbox').all()).entries()){
+      await c.click();await review.getByText('已逐欄核對 '+(i+1)+'/6；未寫入草稿或過帳。').waitFor();
+    }
+    const transfer=review.getByRole('button',{name:'將已核對值帶入草稿（不保存）'});
+    assert.equal(await transfer.isEnabled(),false);
+    await review.getByLabel('目標草稿行').selectOption({index:1});
+    await transfer.click();
+    await other.getByText('已帶入人工核對值，尚未保存或入庫。請選取商品、核對單位與實到數量後保存。').waitFor();
+    assert.equal(await other.getByLabel('批號',{exact:true}).inputValue(),'SYN-MANUAL-B');
+    assert.equal(await other.getByLabel('單據／訂貨數量').inputValue(),'10');
+    assert.equal(await other.getByLabel('實到數量').inputValue(),'');
+    assert.deepEqual(mutations,[]);
+    assert.equal((await owner.receivingDraft.findUniqueOrThrow({where:{id:draft}})).revision,2);
+    await other.getByRole('button',{name:'保存草稿',exact:true}).click();
+    await other.getByText('草稿已保存，尚未入庫。').waitFor();
+    assert.deepEqual(mutations,['PUT']);
+    const current=await owner.receivingDraft.findUniqueOrThrow({where:{id:draft}});
+    const row=(current.payload as {lines:{fields:Record<string,string>,reviewed:boolean}[]}).lines[0];
+    assert.equal(current.revision,3);assert.equal(row.reviewed,false);
+    assert.equal(row.fields.sourceReference,'ocr:'+v.binding.assetId+':v2:'+v.binding.sha256);
+    assert.equal(row.fields.batchNumber,'SYN-MANUAL-B');assert.equal(row.fields.orderedQuantity,'10');
+    assert.equal(row.fields.productId,''); assert.equal(row.fields.quantity,'');assert.equal(row.fields.baseUnit,'');
+    assert.equal(await owner.receiptDelivery.count(),0);assert.equal(await owner.inventoryTransaction.count(),0);
+    await other.close();
+    console.log('PASS explicit same-source reviewed line handoff: zero writes before Save; exactly one draft revision afterward; no product, physical count, delivery or stock was inferred.');
     await visibility('visible');
     await card.getByText('無法重新確認原圖權限與版本，已關閉核對。').waitFor();
     assert.equal(await page.getByAltText('已核對識別碼的收貨原圖').count(),0);
@@ -126,6 +161,6 @@ export async function macVisionReviewProof(owner:PrismaClient,origin:string,toke
     assert.equal(downloads,0);
     assert.equal(await owner.receivingDraftRevision.count({where:{draftId:draft}}),before.length+1);
     console.log('PASS an open OCR review clears on live read revoke before confirmation, suppresses export after close with delayed authorized read, and rejects a superseded revision on restored visibility');
-    console.log('PASS real macOS Vision revision 3 '+elapsed+'ms, source '+v.binding.sha256+', conflicting lots '+v.fields.lot.length+'; 390px Chrome rejected stale version, showed page/region and manual revision, no draft or stock writes');
+    console.log('PASS real macOS Vision revision 3 '+elapsed+'ms, source '+v.binding.sha256+', conflicting lots '+v.fields.lot.length+'; 390px Chrome rejected stale version, showed original region and corrections; no automatic draft writes or stock changes');
   }finally{try{if(browser)await browser.close();}finally{rmSync(dir,{recursive:true,force:true});}}
 }

@@ -10,6 +10,7 @@ import { createReceiptWorkspace } from '../../domain/receiptDraftWorkspace';
 import type { OpenWorkspace, WorkspaceCommand } from '../../domain/receiptDraftWorkspace';
 import ReceiptDraftEditor from './ReceiptDraftEditor';
 import ReceiptOriginals from './ReceiptOriginals';
+import {reviewedDraftPatch, type DraftHandoff} from '../../domain/reviewedOriginalHandoff';
 import ReceiptDraftHistory from './ReceiptDraftHistory';
 import type { ReceiptProductOption } from './ReceiptDraftEditor';
 
@@ -161,6 +162,19 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
     try { setView(workspace.current.dispatch(view, command)); setMessage(''); }
     catch { setMessage('草稿版本已變更，沒有套用過期操作。'); }
   }
+  const handoff: DraftHandoff | undefined = view && editable && !dirty && !remote && !uncertain && !pending && !blocked && scope ? {
+    lines:view.draft.lines,
+    apply:(lineId,binding,notes,checked)=>{
+      if(!live.current||writing.current||workspace.current.getSnapshot()!==view||binding.draftId!==view.draft.id||binding.revision!==serverRevision)return;
+      const line=view.draft.lines.find(row=>row.id===lineId);
+      if(!line)return;
+      try{
+        const patch=reviewedDraftPatch(line,binding,notes,checked);
+        setView(workspace.current.dispatch(view,{type:'update',lineId,patch}));
+        setMessage('已帶入人工核對值，尚未保存或入庫。請選取商品、核對單位與實到數量後保存。');
+      }catch{setMessage('草稿或核對內容已變更，沒有帶入。');}
+    },
+  } : undefined;
   async function save() {
     if (!view || !payload || !editable || pending || writing.current || uncertain || blocked || !dirty) return;
     const current = generation.current;
@@ -220,7 +234,7 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
       <button type="button" disabled={pending || uncertain} onClick={() => dirty ? setDiscarding(true) : setParams({})}>關閉本頁草稿</button>
       {discarding && <section role="dialog" aria-label="確認放棄未保存內容"><p>只放棄本頁未保存內容，已保存版本保留。</p><button type="button" onClick={() => { allowNavigation.current = true; setParams({}); }}>確認放棄未保存內容</button><button type="button" onClick={() => setDiscarding(false)}>繼續編輯</button></section>}
       {serverRevision > 0 && scope && selectedId===view.draft.id && !dirty && !pending && !uncertain && !remote &&
-        <ReceiptOriginals tenant={scope.tenantId} owner={ownerId} draft={view.draft.id} revision={serverRevision} onDenied={deny} />}
+        <ReceiptOriginals handoff={handoff} tenant={scope.tenantId} owner={ownerId} draft={view.draft.id} revision={serverRevision} onDenied={deny} />}
       {serverRevision > 0 && scope && selectedId === view.draft.id && <ReceiptDraftHistory key={JSON.stringify([scope.tenantId, ownerId, view.draft.id])} id={view.draft.id} ownerId={ownerId} tenantId={scope.tenantId} revision={serverRevision} onDenied={deny} />}
       <label>草稿名稱<input value={title} maxLength={120} disabled={!editable || pending || uncertain} onChange={event => setTitle(event.target.value)} /></label>
       <section className="receipt-draft-save-panel" aria-label="草稿保存">
