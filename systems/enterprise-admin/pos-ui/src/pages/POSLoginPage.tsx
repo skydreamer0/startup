@@ -101,7 +101,6 @@ export default function POSLoginPage() {
         />
 
         {manager && <label>密碼 <input type="password" autoComplete="current-password" value={password} disabled={loading} onKeyDown={handleKeyDown} onChange={e=>setPassword(e.target.value)}/></label>}
-        <button type="button" disabled={loading} onClick={()=>{setManager(!manager);setCode('');setPassword('');setError('');}}>{manager?'改用員工條碼':'門市帳號密碼登入'}</button>
 
         {error && (
           <div role="alert" style={{ color: 'var(--danger)', fontSize: 13, marginTop: 10, background: 'var(--danger-bg)', padding: '8px 12px', borderRadius: 'var(--radius-xs)' }}>
@@ -126,6 +125,7 @@ export default function POSLoginPage() {
         >
           {loading ? '登入中...' : '登入 →'}
         </button>
+        <button type="button" disabled={loading} onClick={()=>{setManager(!manager);setCode('');setPassword('');setError('');}}>{manager?'改用員工條碼':'門市帳號密碼登入'}</button>
       </div>
     </div>
   );
