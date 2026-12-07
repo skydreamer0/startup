@@ -35,6 +35,49 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     await act(()=>h.result.current.handleCheckout());expect(h.result.current.pending?.payload).toEqual(saved);
   });
 
+  const invalidExactAmount=(config?:{method:string;url:string},status=422,command:unknown={
+    code:'VALIDATION',retryability:'NONE',outcomeStatus:'REJECTED',requestId:'synthetic-exact',
+  })=>({response:{status,config,data:{success:false,error:{code:'INVALID_EXACT_AMOUNT',command}}}});
+  it.each([false,true])('releases an exact-pricing rejection on its own initial POST only (package=%s)',async usesPackage=>{
+    const h=hook();await waitFor(()=>expect(h.result.current.contextReady).toBe(true));
+    const item={...product,retailPrice:0.99};
+    if(usesPackage) act(()=>{useCartStore.getState().addPackage(item,2,{revisionId:'rev-a',revision:1,label:'盒'});});
+    act(()=>{
+      const original=useCartStore.getState().items[0];
+      useCartStore.setState({items:[{...original,product:item,discountRate:5.5}]});
+    });
+    const exactRejection=invalidExactAmount({method:'post',url:usesPackage?'/pos/package-checkouts':'/pos/checkout'});
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(exactRejection);
+    await act(()=>h.result.current.handleCheckout());
+    expect(h.result.current.pending).toBeNull();
+    expect(useCartStore.getState().items[0].discountRate).toBe(5.5);
+    expect(toast).toHaveBeenCalledWith({type:'error',message:expect.stringContaining('請調整折扣或付款金額')});
+    expect(success).not.toHaveBeenCalled();
+    act(()=>{useCartStore.setState({items:useCartStore.getState().items.map(line=>({...line,discountRate:5}))});});
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('lost')).mockRejectedValueOnce(exactRejection);
+    await act(()=>h.result.current.handleCheckout());
+    const saved=h.result.current.pending;
+    expect(saved?.status).toBe('unknown');
+    expect(saved?.payload.commandId).not.toEqual(vi.mocked(posApi.checkout).mock.calls[0][0].commandId);
+    expect(saved?.payload.cartItems[0].discountRate).toBe(5);
+    await act(()=>h.result.current.handleCheckout());
+    expect(h.result.current.pending).toEqual(saved);
+  });
+  it.each([
+    ['another route',invalidExactAmount({method:'post',url:'/pos/refund-commands'})],
+    ['GET claim',invalidExactAmount({method:'get',url:'/pos/checkout'})],
+    ['non-422',invalidExactAmount({method:'post',url:'/pos/checkout'},500)],
+    ['missing route',invalidExactAmount()],
+    ['malformed envelope',invalidExactAmount({method:'post',url:'/pos/checkout'},422,{code:'VALIDATION'})],
+  ])('preserves recovery when exact-pricing denial is unverified: %s',async(_name,rejection)=>{
+    const h=hook();await waitFor(()=>expect(h.result.current.contextReady).toBe(true));
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(rejection);
+    await act(()=>h.result.current.handleCheckout());
+    expect(h.result.current.pending?.status).toBe('unknown');
+    expect(useCartStore.getState().items).toHaveLength(1);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it.each(['PACKAGE_REVISION_UNAVAILABLE','PACKAGE_QUANTITY_MISMATCH'])('releases only a confirmed first package rejection: %s', async code => {
     const reply = {response:{status:409,data:{success:false,error:{code,
       command:{code:'CONFLICT',retryability:'NONE',outcomeStatus:'REJECTED',requestId:'test-package'}}}}};

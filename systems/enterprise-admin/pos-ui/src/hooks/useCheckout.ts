@@ -14,6 +14,7 @@ const CONFLICT_RECOVERY_MESSAGE = '此意圖曾發生衝突。請保留紀錄，
 
 type CheckoutFailureResponse = {
   status?: number;
+  config?: { method?: string; url?: string };
   data?: { success?: boolean; error?: { code?: string; message?: string; command?: unknown } };
 };
 
@@ -26,6 +27,11 @@ function rejectedCheckoutMessage(payload: CheckoutPayload, response?: CheckoutFa
     if (response.status === 422 && command.code === 'VALIDATION' && (payload.payments?.length ?? 0) > 1
         && failure.code === 'REFUND_SPLIT_TENDER_UNSUPPORTED') {
       return '拆單付款遭拒，購物車已保留。請選擇單一付款方式重新結帳。';
+    }
+    if (response.status === 422 && command.code === 'VALIDATION' && failure.code === 'INVALID_EXACT_AMOUNT'
+        && response.config?.method === 'post'
+        && response.config.url === (payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout')) {
+      return '金額或折扣無法精確入帳，購物車已保留。請調整折扣或付款金額後再送出。';
     }
     if (response.status === 409 && command.code === 'CONFLICT' &&
         ['SHIFT_CROSSED_MIDNIGHT','SHIFT_NOT_OPEN','DAY_ALREADY_CLOSED'].includes(failure.code??'')) {
@@ -146,7 +152,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       const rejected = mode === 'submit' && useCheckoutRecoveryStore.getState().pending?.status === 'pending'
         ? rejectedCheckoutMessage(intent.payload, response) : undefined;
       if (rejected) {
-        // This policy is checked inside the new command transaction before any sale mutation.
+        // This rejection aborts the new command transaction without committing any sale effects.
         // An earlier request with an unknown outcome still needs its original recovery path.
         try {
           if (!useCheckoutRecoveryStore.getState().confirm(intent.payload.commandId)) return;

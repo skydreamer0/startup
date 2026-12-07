@@ -196,6 +196,18 @@ async function fixture(){
  const checkout=(cartItems:object[],extras={})=>post('/pos/checkout',{commandId:randomUUID(),shiftId:extraShift.id,
    cartItems,paymentMethod:'CASH',...extras},201);
  const unit={productId:product.id,quantity:1};
+ // A standard single-tender cashier can correct an overprecise quote. The authoritative
+ // 422 is emitted by the checkout POST and its full transaction (including provisional debit) aborts.
+ await owner.product.update({where:{id:product.id},data:{retailPrice:'0.99'}});
+ const beforeBadQuote=await workspace(), badQuoteId=randomUUID();
+ const badQuote=await request(app).post(base+'/pos/checkout').set('Authorization','Bearer '+token)
+   .send({commandId:badQuoteId,shiftId:extraShift.id,paymentMethod:'CASH',cartItems:[{...unit,discountRate:5.5}]});
+ assert.equal(badQuote.status,422);assert.equal(badQuote.body.success,false);
+ assert.equal(badQuote.body.error.code,'INVALID_EXACT_AMOUNT');
+ assert.deepEqual(badQuote.body.error.command,{code:'VALIDATION',requestId:badQuote.body.error.command.requestId,retryability:'NONE',outcomeStatus:'REJECTED'});
+ assert.equal(await owner.checkoutCommand.count({where:{commandId:badQuoteId}}),0);
+ assert.deepEqual((await workspace()).balances,beforeBadQuote.balances);
+ console.log('EXACT_AMOUNT_REJECTION_PASS: ordinary checkout rejects 0.99 less 5.5% with definite 422 before committing stock or command.');
  await owner.product.update({where:{id:product.id},data:{retailPrice:'199'}});
  const mixed=await checkout([{...unit,discountRate:5}],{payments:[{method:'CASH',amount:100},{method:'CARD',amount:89.05}]});
  await owner.product.update({where:{id:product.id},data:{retailPrice:'20'}});
