@@ -148,17 +148,20 @@ export class InventoryPostingService {
     }
   }
 
+  private static async changeReturnedBatch(tx:StockTransaction,source:MovementSource,delta:number){
+    if(!source.batchId)return;
+    const key={id:source.batchId,tenantId:source.tenantId,storeId:source.storeId,productId:source.productId};
+    const batch=await tx.productBatch.findFirst({where:key});
+    if(!batch)throw new AppError(409,'退回批號不符');
+    await checkLotProjection(tx,source,source.productId,source.batchId,batch.quantity);
+    const result=await tx.productBatch.updateMany({where:{...key,quantity:{gte:Math.max(0,-delta),lte:2147483647-Math.max(0,delta)}},data:{quantity:{increment:delta}}});
+    if(result.count!==1)throw new AppError(409,'批號數量不足或超出上限');
+  }
+
   static async receiveReturn(tx: StockTransaction, source: MovementSource, quantity: number) {
     await markLedgerWriter(tx);
     await incrementPhysical(tx, source.tenantId, source.productId, quantity);
-    if (source.batchId) {
-      const batch = await tx.productBatch.findFirst({ where: { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, id: source.batchId } });
-      if (!batch) throw new AppError(409, '退回批號不符');
-      await checkLotProjection(tx, source, source.productId, source.batchId, batch.quantity);
-      const changed = await tx.productBatch.updateMany({ where: { tenantId: source.tenantId, productId: source.productId, id: source.batchId },
-        data: { quantity: { increment: quantity } } });
-      if (!changed.count) throw new AppError(409, '退回批號不符');
-    }
+    await this.changeReturnedBatch(tx,source,quantity);
     const entry = { batchId: source.batchId, stockLocationId: source.stockLocationId, disposition: 'QUARANTINE' as const, delta: quantity };
     await changeBalance(tx, { tenantId: source.tenantId, storeId: source.storeId, productId: source.productId,
       stockLocationId: source.stockLocationId, batchId: source.batchId, disposition: entry.disposition }, quantity);
@@ -169,15 +172,8 @@ export class InventoryPostingService {
   static async disposeReturnedStock(tx:StockTransaction,source:MovementSource,quantity:number){
     await markLedgerWriter(tx);
     if(!Number.isSafeInteger(quantity)||quantity<=0)throw new AppError(422,'數量無效');
-    if(source.batchId){
-      const batch=await tx.productBatch.findFirst({where:{id:source.batchId,tenantId:source.tenantId,storeId:source.storeId,productId:source.productId}});
-      if(!batch)throw new AppError(409,'退貨批號不存在');
-      await checkLotProjection(tx,source,source.productId,source.batchId,batch.quantity);
-      const result=await tx.productBatch.updateMany({where:{id:batch.id,tenantId:source.tenantId,quantity:{gte:quantity}},data:{quantity:{decrement:quantity}}});
-      if(result.count!==1)throw new AppError(409,'批號實物數量不足');
-    }
-    const result=await tx.product.updateMany({where:{id:source.productId,tenantId:source.tenantId,stockQuantity:{gte:quantity}},data:{stockQuantity:{decrement:quantity}}});
-    if(result.count!==1)throw new AppError(409,'實物數量不足');
+    await incrementPhysical(tx,source.tenantId,source.productId,-quantity);
+    await this.changeReturnedBatch(tx,source,-quantity);
     const entry={batchId:source.batchId,stockLocationId:source.stockLocationId,disposition:'QUARANTINE' as const,delta:-quantity};
     await changeBalance(tx,{batchId:source.batchId,stockLocationId:source.stockLocationId,disposition:'QUARANTINE',tenantId:source.tenantId,storeId:source.storeId,productId:source.productId},-quantity);
     return writeMovement(tx,source,'RETURN_DISPOSITION',-quantity,[entry]);

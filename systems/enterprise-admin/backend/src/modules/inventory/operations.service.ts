@@ -1,4 +1,4 @@
-import {activePolicy,policyOffice} from '../store-policy/repository';
+import {activePolicy,policyOffice} from '../store-policy/public';
 import { appendReceiptPosted } from '../../platform/events/receipt-posted';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';

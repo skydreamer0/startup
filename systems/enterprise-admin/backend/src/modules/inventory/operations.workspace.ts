@@ -4,7 +4,7 @@ import { requireRequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { currentAccess } from '../../platform/access/capabilities';
 import type { workspaceFilter } from './operations.schema';
-import {activePolicy,policyOffice} from '../store-policy/repository';
+import {activePolicy,policyOffice} from '../store-policy/public';
 import { releasePolicyEnabled } from './operations.service';
 
 export async function stockWorkspace(input: z.infer<typeof workspaceFilter>, tokenPermissions: readonly string[]) {

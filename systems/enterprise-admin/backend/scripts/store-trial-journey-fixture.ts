@@ -32,7 +32,6 @@ async function fixture(){
  await owner.customer.create({data:{tenantId:st.id,phone:'WALK_IN'}});
  const product=await owner.product.create({data:{tenantId:st.id,sku:'RC1',name:'Synthetic',retailPrice:'20',costPrice:'10'}});
  const loc=await owner.stockLocation.create({data:{tenantId:st.id,storeId:st.id,name:'Shelf',code:'TEST'}});
- const shift=await owner.shift.create({data:{tenantId:st.id,staffId:actor.id,openedAt:new Date(yest)}});
  mock.timers.enable({apis:['Date'],now:yest});
  const base='/api/v1/admin',stock='/inventory/operations';
  let token='';
@@ -51,6 +50,11 @@ async function fixture(){
  const pid=randomUUID(), policy='/organization/operating-policy';
  await post(policy,{id:pid,expectedRevision:0,kind:'PROPOSE',rules:proposalDefaults,reason:'Synthetic default trial'});
  await post(policy,{id:randomUUID(),expectedRevision:1,kind:'ACTIVATE',proposalId:pid,reason:'Synthetic owner acceptance'});
+ const shift=await post('/shifts',{staffId:actor.id,openingCash:100},201);
+ const countDrawer=async(id:string,amount:number,status=200)=>{
+   const res=await request(app).patch(base+'/shifts/'+id+'/close').set('Authorization','Bearer '+token).send({closingCash:amount});
+   assert.equal(res.status,status,JSON.stringify(res.body));return res.body;
+ };
  const line=await command('/purchase-lines',{productId:product.id,stockLocationId:loc.id,orderedQuantity:10});
  const draft={purchaseLineId:line.id,lineRevision:1,batchNumber:'RC1-LOT',expiryDate:'2099-01-01T00:00:00.000Z',
  unitCost:'10.0000',delivered:8,released:7,quarantined:1,pending:0,rejected:0,sourceRevision:'RC1-A'};
@@ -66,12 +70,22 @@ async function fixture(){
  const dayPath=(when:number)=>'/daily-settlements/v2/store-days/'+taipeiBusinessDay(new Date(when)).date;
  await post('/daily-settlements',{shiftId:shift.id,date:new Date(yest).toISOString(),totalSales:999},409);
  const yesterday=await get(dayPath(yest));assert.equal(yesterday.netCash,'60');
+ await post(dayPath(yest)+'/close',{fingerprint:yesterday.fingerprint},409);
+ await countDrawer(shift.id,159,409);assert.equal((await owner.shift.findUniqueOrThrow({where:{id:shift.id}})).status,'OPEN');
+ await countDrawer(shift.id,160);
+ // A pre-upgrade closing count that does not actually reconcile must also fail the final gate.
+ await owner.shift.update({where:{id:shift.id},data:{closingCash:159}});
+ await post(dayPath(yest)+'/close',{fingerprint:yesterday.fingerprint},409);
+ await owner.shift.update({where:{id:shift.id},data:{closingCash:160}});
+ const empty=await post('/shifts',{staffId:actor.id,openingCash:7},201);await countDrawer(empty.id,7);
+ const tryDelete=async(id:string)=>{const r=await request(app).delete(base+'/shifts/'+id).set('Authorization','Bearer '+token);
+   assert.equal(r.status,409);assert.equal(r.body.error.code,'SHIFT_AUDIT_REQUIRED');};
+ await tryDelete(empty.id);
  const oldClose=await post(dayPath(yest)+'/close',{fingerprint:yesterday.fingerprint});
- assert(oldClose.closedId);
- await owner.shift.update({where:{id:shift.id},data:{status:'CLOSED',closedAt:new Date(yest)}});
- mock.timers.setTime(now);
- await owner.shift.create({data:{tenantId:st.id,staffId:actor.id,openedAt:new Date(now)}});
- await login();
+ assert(oldClose.closedId);await tryDelete(empty.id);
+ await post('/shifts',{staffId:actor.id,openingCash:100},409);
+ mock.timers.setTime(now);await login();
+ const refundShift=await post('/shifts',{staffId:actor.id,openingCash:100},201);
  const options=await get('/pos/orders/'+sale.id+'/refund-options');assert.equal(options.policyVersion,'RC1:'+pid);
  const refund={payloadVersion:2,expectedRevision:0,policyVersion:options.policyVersion,commandId:randomUUID(),orderId:sale.id,
  orderItemId:options.lines[0].orderItemId,paymentId:options.payments[0].paymentId,amount:'20',quantity:'1',reason:'Synthetic refund'};
@@ -83,6 +97,8 @@ async function fixture(){
  const end=await workspace(), qty=(kind:string)=>end.balances.filter((b:{disposition:string})=>b.disposition===kind).reduce((n:number,b:{quantity:number})=>n+b.quantity,0);
  assert.deepEqual([qty('RELEASED'),qty('QUARANTINE')],[6,2]);assert.equal((await owner.product.findUniqueOrThrow({where:{id:product.id}})).stockQuantity,8);
  const today=await get(dayPath(now));assert.equal(today.netCash,'-20');
+ await post(dayPath(now)+'/close',{fingerprint:today.fingerprint},409);
+ await countDrawer(refundShift.id,100,409);await countDrawer(refundShift.id,80);
  await post(dayPath(now)+'/close',{fingerprint:today.fingerprint});assert.deepEqual(await get(dayPath(yest)),oldClose);
  const amend={id:randomUUID(),expectedRevision:0,closeId:oldClose.closedId,fingerprint:oldClose.fingerprint,correctedCashNet:'59',reason:'Synthetic counted till correction',evidenceRef:'SYN-COUNT-1'};
  const amendment=await post(dayPath(yest)+'/corrections',amend);
@@ -137,6 +153,11 @@ async function fixture(){
  const a=await owner.auditLog.findFirstOrThrow({where:{commandId:late.commandId,action:'LATE_REFUND_APPROVED'}});
  assert.equal(a.reason,late.reason);assert.equal(a.userId,actor.id);
  assert.equal((await get(dayPath(lateDay))).netCash,'0');
+ const updated=await get(policy);
+ await post(policy,{id:randomUUID(),expectedRevision:updated.events[0].revision,kind:'REVOKE',proposalId:pid,reason:'Synthetic end of trial'});
+ await tryDelete(empty.id);assert.equal((await owner.shift.findUniqueOrThrow({where:{id:empty.id}})).closingCash?.toFixed(),'7');
+ console.log('DRAWER_AUDIT_PASS: a counted empty shift cannot be removed before close, after close or after revocation.');
+ console.log('DRAWER_GATE_PASS: opening float 100; +60 yields counted 160, refund-only -20 yields counted 80. Open/missing or mismatched drawer and reopening a closed day rejected through real HTTP.');
  console.log('REFUND_BOUNDARIES_PASS: legal mixed sale immutable / refunds denied; atomic 2-line full credited 40 once; wrong total adds no facts; stale shift denied; overdue supervisor denied / owner reason audited; card refund does not debit cash.');
  console.log('DOCUMENTED_DISPOSITION_PASS: original 8/6/2 preserved at acceptance; separate scrapping operation consumed own returned unit once; replay and duplicate removal rejected; physical 7, ledger reconciled');
  console.log('IMMUTABLE_CLOSE_CORRECTION_PASS: 60 original/59 amended separately with reason, replay, same original settlement');

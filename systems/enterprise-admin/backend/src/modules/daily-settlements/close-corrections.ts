@@ -3,7 +3,7 @@ import { AppError } from '../../lib/errors';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { requireCapability } from '../../platform/access/capabilities';
-import {activePolicy,guardPostingDay,policyOffice} from '../store-policy/repository';
+import {activePolicy,guardPostingDay,policyOffice} from '../store-policy/public';
 
 const action='STORE_DAY_CASH_COUNT_CORRECTION',resourceType='StoreDayClose';
 export const correction=z.strictObject({id:z.uuid(),expectedRevision:z.int().nonnegative(),

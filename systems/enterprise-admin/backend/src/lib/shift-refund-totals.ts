@@ -1,7 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { AppError } from './errors';
 
-type Reader = Pick<typeof import('./prisma').prisma, 'refundFact'>;
+type Reader = {refundFact:{
+  findFirst(query:{where:{tenantId:string;storeId:string;shiftId:null;occurredAt:{gte:Date;lte?:Date}};select:{id:true}}): PromiseLike<{id:string}|null>;
+  groupBy(query:{by:['method'];where:{tenantId:string;storeId:string;shiftId:string};_sum:{amount:true};_count:{_all:true}}):PromiseLike<{method:string;_sum:{amount:Prisma.Decimal|null};_count:{_all:number}}[]>;
+}};
 type Period = { id: string; storeId: string; openedAt: Date; closedAt: Date | null };
 
 // Use the same paid cohort in both till readers (including non-completed paid orders).

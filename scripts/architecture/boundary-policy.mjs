@@ -1,8 +1,11 @@
 // Paths are relative to backend/src. Public dependencies point from caller to owner.
 export const publicDependencies = {
-  pos: ['analytics', 'catalog', 'crm', 'inventory', 'orders', 'shifts', 'users'],
-  inventory: ['catalog', 'receiving-drafts'],
+  pos: ['analytics', 'catalog', 'crm', 'inventory', 'orders', 'shifts', 'store-policy', 'users'],
+  inventory: ['catalog', 'receiving-drafts', 'store-policy'],
   excel: ['inventory'],
+  'daily-settlements': ['store-policy'],
+  organization: ['store-policy'],
+  shifts: ['store-policy'],
 };
 
 // Remove an entry in the same change that removes its final import. New cross-module

@@ -529,3 +529,9 @@ owner can activate or revoke. A barcode session or a broad role is not a policy
 appointment. See [operator handoff](../scripts/recovery/README.md#operating-policy-officers).
 The persisted activation and original sale snapshots, not defaults, determine
 which formal operations are available. Test profiles are not production evidence.
+
+Formal day close requires completed, counted shifts. The same payment rows and
+refund-payout shift facts used in the till report determine each drawer's
+expected cash. Rejected counts leave the shift open; a day-close fingerprint is
+not a substitute for a physical count. Opening a new shift on an already
+closed business day is refused.

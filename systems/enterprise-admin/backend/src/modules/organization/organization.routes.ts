@@ -3,7 +3,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 
-import { changePolicy, history } from '../store-policy/repository';
+import { changePolicy, history } from '../store-policy/public';
 const router = Router();
 router.use(authMiddleware);
 router.get('/operating-policy', async (_req,res)=>{res.set('Cache-Control','no-store').json({success:true,data:await history(requireRequestScope())});});

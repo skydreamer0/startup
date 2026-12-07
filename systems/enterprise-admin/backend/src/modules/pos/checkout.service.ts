@@ -4,8 +4,8 @@ import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
 import type { Product } from '@prisma/client';
 import { requireRequestScope } from '../../platform/access/request-context';
-import { activePolicy, guardPostingDay, hasEnrolledBefore } from '../store-policy/repository';
-import { policyVersion } from '../store-policy/rules';
+import { activePolicy, guardPostingDay, hasEnrolledBefore } from '../store-policy/public';
+import { policyVersion } from '../store-policy/public';
 import { tenantContext } from '../../lib/tenant.context';
 import { priceExactSale } from './exact-sale';
 import { testFinanceEnabled } from '../../lib/test-finance-policy';
@@ -123,6 +123,9 @@ export class CheckoutService {
         if(taipeiBusinessDay(shift.openedAt).date !== businessDay.date)
           throw new AppError(409,'跨日請先交班後重新開班','SHIFT_CROSSED_MIDNIGHT');
         await guardPostingDay(tx,scope,businessDay.date);
+        const [stillOpen]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM shifts WHERE id=${shift.id} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND status='OPEN' FOR SHARE`;
+        if(!stillOpen)throw new AppError(409,'班別已交班，請重新確認','SHIFT_NOT_OPEN');
+        if(taipeiBusinessDay(clock()).date!==businessDay.date)throw new AppError(409,'營業日已切換，請重新確認');
       }
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
 

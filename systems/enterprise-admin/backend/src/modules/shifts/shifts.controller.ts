@@ -1,3 +1,4 @@
+import {requireRequestScope} from '../../platform/access/request-context';
 import { Request, Response, NextFunction } from 'express';
 import { ShiftService } from './shifts.service';
 
@@ -19,21 +20,21 @@ export class ShiftController {
 
   static async create(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await ShiftService.create(req.body);
+      const data = await ShiftService.create(req.body,requireRequestScope());
       res.status(201).json({ success: true, data });
     } catch (err) { next(err); }
   }
 
   static async close(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await ShiftService.close(req.params.id as string, req.body);
+      const data = await ShiftService.close(req.params.id as string, req.body,requireRequestScope());
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }
 
   static async delete(req: Request, res: Response, next: NextFunction) {
     try {
-      await ShiftService.delete(req.params.id as string);
+      await ShiftService.delete(req.params.id as string,requireRequestScope());
       res.json({ success: true, data: null });
     } catch (err) { next(err); }
   }

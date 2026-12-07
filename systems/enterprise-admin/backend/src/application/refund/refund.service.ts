@@ -6,8 +6,8 @@ import { allocationPolicy, CURRENCY, POLICY_VERSION, testFinanceEnabled } from '
 import { requireCapability } from '../../platform/access/capabilities';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { executeScopedCommand, readScopedCommand, type CommandScope, type CommandTransaction } from '../../platform/commands/unit-of-work';
-import { activePolicy,guardPostingDay,originalPolicy,policyOffice } from '../../modules/store-policy/repository';
-import { checkRefundWindow,policyVersion as versionOf } from '../../modules/store-policy/rules';
+import { activePolicy,guardPostingDay,originalPolicy,policyOffice } from '../../modules/store-policy/public';
+import { checkRefundWindow,policyVersion as versionOf } from '../../modules/store-policy/public';
 import {requireHeldReceiptScope,type RecoveryRuntime} from '../../platform/recovery/runtime-hold';
 import { refundBody, refundReceipt, type RefundRequest } from './refund.schema.generated';
 

@@ -135,7 +135,7 @@ export default function StoreDayPanel() {
             </button>
           )}
           {day.closedId&&<CloseCorrections key={user?.id+':'+day.closedId} path={path} closeId={day.closedId} fingerprint={day.fingerprint}/>}
-          {close.isError && <p role="alert">日結未獲確認。請重新查詢，核對權限、政策與當日明細。</p>}
+          {close.isError && <p role="alert">日結未獲確認。請先在班別管理完成各班現金實點並核對收款與退款，再重新查詢當日明細。</p>}
         </>
       )}
     </section>

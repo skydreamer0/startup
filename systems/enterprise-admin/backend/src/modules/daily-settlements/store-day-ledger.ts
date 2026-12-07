@@ -1,4 +1,5 @@
-import { activePolicy,guardPostingDay,policyOffice } from '../store-policy/repository';
+import {requireReconciledDrawers} from '../../lib/shift-cash-reconciliation';
+import { activePolicy,guardPostingDay,policyOffice } from '../store-policy/public';
 import { taipeiBusinessDay } from '../../lib/business-day';
 import { testFinanceEnabled } from '../../lib/test-finance-policy';
 import { randomUUID } from 'node:crypto';
@@ -98,6 +99,8 @@ export async function closeStoreDay(day: string, fingerprint: string) {
       if(!await activePolicy(tx,scope)||!await policyOffice(tx,scope)) throw new AppError(403,'須有生效政策並由門市主管關帳');
       if(date>taipeiBusinessDay().date) throw new AppError(409,'不得關閉未來營業日');
       await guardPostingDay(tx,scope,date,true);
+      const existing=await tx.storeDayClose.findFirst({where:{tenantId:scope.tenantId,storeId:scope.storeId,businessDate:new Date(date)}});
+      if(!existing)await requireReconciledDrawers(tx,scope,date);
     }
     await tx.$executeRaw`
       WITH live AS (${ledgerQuery(scope.tenantId, scope.storeId, date)})
