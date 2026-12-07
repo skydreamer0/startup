@@ -30,6 +30,14 @@ function Flow({ confirm = vi.fn(), authorize = vi.fn() }: { confirm?: () => void
 }
 
 describe('split-payment dialog keyboard ownership (synthetic JSDOM)', () => {
+  it('rejects a discount greater than the entire bill before any approval or payment',async()=>{
+    useCartStore.setState({orderDiscountAmount:500}); // gross 200
+    const confirm=vi.fn();render(<Flow confirm={confirm}/>);
+    const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'開啟拆單'}));
+    const pay=screen.getByRole('button',{name:'確認付款'});expect(pay).toBeDisabled();
+    await user.click(pay);expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog',{name:'管理員授權'})).toBeNull();
+  });
   it('keeps four-place accounting exact in split tender, including an automatic card remainder',()=>{
     const item=useCartStore.getState().items[0];
     useCartStore.setState({items:[{...item,quantity:1,discountRate:5,product:{...item.product,retailPrice:'199.0000'}}]});

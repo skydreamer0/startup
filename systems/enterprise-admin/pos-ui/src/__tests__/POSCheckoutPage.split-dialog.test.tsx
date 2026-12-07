@@ -121,7 +121,10 @@ describe('real-page split dialog ownership (independent review regression)', () 
 
 it.each(['split', 'payment', 'pin'])('blocks background shortcuts after focus escapes the %s modal', async (modal) => {
   const user = userEvent.setup();
-  if (modal === 'pin') useCartStore.setState({ orderDiscountAmount: 500 });
+  if (modal === 'pin') {
+    // The discount exceeds the PIN threshold, not the whole bill. Negative net must never reach a sale.
+    useCartStore.setState({items:[{product:{...existing,retailPrice:800},quantity:1,discountRate:0}],orderDiscountAmount:500});
+  }
   render(<QueryClientProvider client={client}><POSCheckoutPage /></QueryClientProvider>);
   await screen.findByTestId('product-card-p1');
   await user.click(screen.getByRole('button', { name: modal === 'payment' ? '開始一般付款' : '開啟拆單' }));
