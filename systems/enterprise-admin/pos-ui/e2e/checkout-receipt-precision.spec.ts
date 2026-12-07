@@ -85,7 +85,7 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
   await page.keyboard.press('Tab'); await expect(print).toBeFocused();
   // A physical keyboard-like burst should be swallowed even when Print
   // already owns focus, not just while the receipt summary is focused.
-  for (const code of [p.sku, 'A B']) {
+  for (const code of [p.sku, 'A B', '  ' + p.sku]) {
     await page.keyboard.type(code);
     await page.keyboard.press('Enter');
     await expect(print).toBeFocused();
@@ -93,25 +93,74 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
     expect(await hardwareEffects()).toEqual({ print: 0, drawer: 0 });
     expect(posts).toBe(1);
   }
-  // Intentionally using the controls still works; cover Enter on the normal
-  // receipt and Space on the ACK-unknown/recovered receipt.
-  await page.keyboard.press(recovery ? 'Space' : 'Enter');
+  await page.keyboard.type('471');
+  await page.keyboard.press('Control+BracketRight');
+  await page.keyboard.type('23');
+  await page.keyboard.press('Enter');
+  // It is necessary to wait beyond the scanner quiet window to assert absence
+  // of a late Space activation. There is no timer on the normal Enter path.
+  const afterQuietWindow = () => page.waitForTimeout(350);
+  const expectEffects = async (count: number) => {
+    expect(prints).toBe(count);
+    expect(await hardwareEffects()).toEqual({ print: count, drawer: count });
+    expect(posts).toBe(1);
+  };
+  await afterQuietWindow();
+  await expectEffects(0);
+  await expect(print).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(print).toBeFocused();
+  await afterQuietWindow();
+  await expectEffects(0);
+  await page.keyboard.press('Space');
+  // Exercise both page lifecycle signals; they cancel even when the short
+  // event sequence lets the same Print button regain focus.
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await afterQuietWindow();
+  await expectEffects(0);
+  await page.keyboard.press('Space');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await afterQuietWindow();
+  await expectEffects(0);
+
+  await page.keyboard.down('Space');
+  await afterQuietWindow();
+  await expectEffects(0); // Holding a key is not a completed action.
+  await page.keyboard.up('Space');
   await expect.poll(hardwareEffects).toEqual({ print: 1, drawer: 1 });
-  expect(prints).toBe(1);
-  await print.click();
+  await expectEffects(1);
+
+  await print.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter'); // immediately claims the action instead of double printing
   await expect.poll(hardwareEffects).toEqual({ print: 2, drawer: 2 });
-  expect(prints).toBe(2);
+  await afterQuietWindow();
+  await expectEffects(2);
+
+  await print.focus();
+  await page.keyboard.press('Space');
+  await print.click(); // pointer input also cancels the pending Space
+  await expect.poll(hardwareEffects).toEqual({ print: 3, drawer: 3 });
+  await afterQuietWindow();
+  await expectEffects(3);
+
   await print.focus();
   await page.keyboard.press('Tab'); await expect(next).toBeFocused();
-  await page.keyboard.type(p.sku);
+  await page.keyboard.type('  ' + p.sku);
   await page.keyboard.press('Enter');
   await expect(next).toBeFocused();
   await expect(dialog).toBeVisible();
-  expect(prints).toBe(2);
-  expect(await hardwareEffects()).toEqual({ print: 2, drawer: 2 });
+  await afterQuietWindow();
+  await expectEffects(3);
+  await page.keyboard.press('Space');
   await page.keyboard.press(recovery ? 'Escape' : 'Enter');
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId(recovery ? 'shift-opening-cash-input' : 'product-search-input')).toBeFocused();
   if (!recovery) await expect(page.getByTestId('cart-checkout-button')).toBeDisabled();
-  expect(posts).toBe(1); expect(prints).toBe(2); expect(unexpectedWrites).toEqual([]);
+  await afterQuietWindow();
+  await expectEffects(3);
+  expect(unexpectedWrites).toEqual([]);
 });

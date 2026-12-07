@@ -48,7 +48,7 @@ it('uses the same inclusive 300ms gap and minimum length as the scanner without 
     return fireEvent(print, event);
   }
   expect(press('Enter', 0)).toBe(true);
-  expect(press(' ', 5)).toBe(true);
+  expect(press(' ', 5)).toBe(false); // Native activation is deferred until after a genuine key release.
   for (const [at, char] of [[10, 'A'], [310, 'B'], [610, 'C']] as const) press(char, at);
   expect(press('Enter', 910)).toBe(false);
   expect(press('Enter', 911, true)).toBe(false);
@@ -56,4 +56,6 @@ it('uses the same inclusive 300ms gap and minimum length as the scanner without 
   expect(press('Enter', 1301)).toBe(true);
   for (const char of 'AB') press(char, 1600);
   expect(press('Enter', 1700)).toBe(true);
+  for (const [at, char] of [[2000, ' '], [2010, ' '], [2020, 'A'], [2030, 'Control'], [2040, ']'], [2050, 'B']] as const) press(char, at);
+  expect(press('Enter', 2060)).toBe(false);
 });
