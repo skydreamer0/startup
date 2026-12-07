@@ -79,7 +79,8 @@ export class CheckoutService {
         throw new AppError(422, '目前測試退款政策僅支援單一付款來源，請重新選擇付款方式', 'REFUND_SPLIT_TENDER_UNSUPPORTED');
       }
       // 1. Validate shift
-      const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId }) });
+      const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId, ...(enrolled&&scope ? {storeId:scope.storeId,staffId:scope.actorId} : {}) }) });
+      if(enrolled && (!shift||shift.status!=='OPEN'))throw new AppError(409,'請確認本人在本店的當班收銀櫃','SHIFT_NOT_OPEN');
       if (!shift) throw new AppError(404, 'Shift not found');
       if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open');
 
@@ -123,9 +124,9 @@ export class CheckoutService {
         if(taipeiBusinessDay(shift.openedAt).date !== businessDay.date)
           throw new AppError(409,'跨日請先交班後重新開班','SHIFT_CROSSED_MIDNIGHT');
         await guardPostingDay(tx,scope,businessDay.date);
-        const [stillOpen]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM shifts WHERE id=${shift.id} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND status='OPEN' FOR SHARE`;
+        const [stillOpen]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM shifts WHERE id=${shift.id} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND staff_id=${scope.actorId} AND status='OPEN' FOR SHARE`;
         if(!stillOpen)throw new AppError(409,'班別已交班，請重新確認','SHIFT_NOT_OPEN');
-        if(taipeiBusinessDay(clock()).date!==businessDay.date)throw new AppError(409,'營業日已切換，請重新確認');
+        if(taipeiBusinessDay(clock()).date!==businessDay.date)throw new AppError(409,'營業日已切換，請重新確認','SHIFT_CROSSED_MIDNIGHT');
       }
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
 

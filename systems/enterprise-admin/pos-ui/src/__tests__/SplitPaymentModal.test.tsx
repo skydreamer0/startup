@@ -30,6 +30,21 @@ function Flow({ confirm = vi.fn(), authorize = vi.fn() }: { confirm?: () => void
 }
 
 describe('split-payment dialog keyboard ownership (synthetic JSDOM)', () => {
+  it('keeps four-place accounting exact in split tender, including an automatic card remainder',()=>{
+    const item=useCartStore.getState().items[0];
+    useCartStore.setState({items:[{...item,quantity:1,discountRate:5,product:{...item.product,retailPrice:'199.0000'}}]});
+    const confirm=vi.fn();render(<SplitPaymentModal onConfirm={confirm} onClose={vi.fn()} loading={false}/>);
+    const cash=screen.getByRole('spinbutton',{name:'第 1 筆付款金額'});
+    expect(cash).toHaveValue(189.05);
+    fireEvent.change(cash,{target:{value:'100'}});
+    fireEvent.click(screen.getByRole('button',{name:/加入第二付款方式/}));
+    const card=screen.getByRole('spinbutton',{name:'第 2 筆付款金額'});
+    expect(card).toHaveValue(89.05);
+    fireEvent.change(card,{target:{value:'89.045'}});expect(screen.getByRole('button',{name:'確認付款'})).toBeDisabled();
+    fireEvent.change(card,{target:{value:'89.04999'}});expect(screen.getByRole('button',{name:'確認付款'})).toBeDisabled();
+    fireEvent.change(card,{target:{value:'89.05'}});fireEvent.click(screen.getByRole('button',{name:'確認付款'}));
+    expect(confirm).toHaveBeenCalledWith([{method:'CASH',amount:100},{method:'CARD',amount:89.05}]);
+  });
   it('names the dialog and fields, moves focus inside, and hides only the background', async () => {
     const user = userEvent.setup();
     render(<Flow />);

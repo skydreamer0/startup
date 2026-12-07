@@ -27,6 +27,10 @@ function rejectedCheckoutMessage(payload: CheckoutPayload, response?: CheckoutFa
         && failure.code === 'REFUND_SPLIT_TENDER_UNSUPPORTED') {
       return '拆單付款遭拒，購物車已保留。請選擇單一付款方式重新結帳。';
     }
+    if (response.status === 409 && command.code === 'CONFLICT' &&
+        ['SHIFT_CROSSED_MIDNIGHT','SHIFT_NOT_OPEN','DAY_ALREADY_CLOSED'].includes(failure.code??'')) {
+      return '本班或營業日不能過帳，購物車已保留。請核對本人收銀班別後再送出。';
+    }
     if (payload.payloadVersion === 2 && response.status === 409 && command.code === 'CONFLICT'
         && (failure.code === 'PACKAGE_REVISION_UNAVAILABLE' || failure.code === 'PACKAGE_QUANTITY_MISMATCH')) {
       return '包裝版本或換算已不適用，購物車已保留。請移除原包裝後重新選取。';

@@ -72,7 +72,9 @@ export class ShiftService {
             // password appointment and live shift-management permission authorize one exact check.
             if(!await policyOffice(tx,scope))throw new AppError(403,'僅獲委任主管可替他人開班');
             const [member]=await tx.$queryRaw<{allowed:boolean}[]>`SELECT pharmacy_may_open_colleague_shift(${data.staffId}::text) AS allowed`;
-            if(!member?.allowed)throw new AppError(404,'此門市沒有這名在職員工');
+            const eligible=member?.allowed && await tx.userRole.findFirst({where:{tenantId,userId:data.staffId,role:{tenantId,deletedAt:null,
+              rolePermissions:{some:{permission:{action:'manage',resource:'pos'}}}}},select:{roleId:true}});
+            if(!eligible)throw new AppError(404,'此門市沒有可排班的收銀員');
           }else{
             const member=await tx.storeMembership.findFirst({where:{tenantId,storeId:scope.storeId,userId:data.staffId,revokedAt:null},select:{id:true}});
             if(!member)throw new AppError(404,'此門市沒有這名在職員工');

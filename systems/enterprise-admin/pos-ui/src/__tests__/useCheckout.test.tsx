@@ -24,6 +24,17 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe('Frozen POS checkout recovery (synthetic API)', () => {
+  it.each(['SHIFT_CROSSED_MIDNIGHT','SHIFT_NOT_OPEN','DAY_ALREADY_CLOSED'])('keeps the cart after a confirmed first %s denial, but never releases a lost send',async code=>{
+    const response={status:409,data:{success:false,error:{code,command:{code:'CONFLICT',retryability:'NONE',outcomeStatus:'REJECTED',requestId:'synthetic'}}}};
+    const h=hook();await waitFor(()=>expect(h.result.current.contextReady).toBe(true));
+    vi.mocked(posApi.checkout).mockRejectedValueOnce({response});
+    await act(()=>h.result.current.handleCheckout());expect(h.result.current.pending).toBeNull();
+    expect(useCartStore.getState().items).toHaveLength(1);
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('lost')).mockRejectedValueOnce({response});
+    await act(()=>h.result.current.handleCheckout());const saved=h.result.current.pending?.payload;
+    await act(()=>h.result.current.handleCheckout());expect(h.result.current.pending?.payload).toEqual(saved);
+  });
+
   it.each(['PACKAGE_REVISION_UNAVAILABLE','PACKAGE_QUANTITY_MISMATCH'])('releases only a confirmed first package rejection: %s', async code => {
     const reply = {response:{status:409,data:{success:false,error:{code,
       command:{code:'CONFLICT',retryability:'NONE',outcomeStatus:'REJECTED',requestId:'test-package'}}}}};

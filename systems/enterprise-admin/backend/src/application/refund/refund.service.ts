@@ -151,13 +151,16 @@ export async function postRefund(scope: CommandScope, input: RefundRequest, cloc
         AND staff_id = ${scope.actorId} AND status = 'OPEN' ORDER BY id LIMIT 2 FOR SHARE`;
     if (shifts.length !== 1) throw new AppError(409, '收銀員需有唯一的當班紀錄', 'REFUND_SHIFT_REQUIRED');
     const shiftId = shifts[0].id;
-    const occurredAt = clock();
+    let occurredAt = clock();
     const businessDate = taipeiBusinessDay(occurredAt).date;
     if(!options.mode.test && options.rules && options.saleDate){
       if (!options.rules.closing.overnight && taipeiBusinessDay(shifts[0].opened_at).date!==businessDate) throw new AppError(409,'請先交班，不可跨日沿用原班別','REFUND_SHIFT_REQUIRED');
       const lateException=checkRefundWindow(options.rules,options.saleDate,occurredAt,options.mode.office,reason);
       if (!options.rules.refund.partial && remainingAmount!=='0') throw new AppError(409,'門市政策不開放部分退款','PARTIAL_REFUND_DISABLED');
       await guardPostingDay(tx,scope,businessDate);
+      occurredAt=clock(); // A blocked posting must not keep yesterday's drawer or refund-window decision.
+      if(taipeiBusinessDay(occurredAt).date!==businessDate)
+        throw new AppError(409,'退款等候期間已跨日，請核對當班後重新送出','REFUND_SHIFT_REQUIRED');
       if(lateException)await tx.auditLog.create({data:{tenantId:scope.tenantId,storeId:scope.storeId,userId:scope.actorId,commandId,
         action:'LATE_REFUND_APPROVED',resourceType:'Order',resourceId:orderId,reason,
         newValue:JSON.stringify({policyVersion,paymentId,amount,saleDate:options.saleDate,refundDate:businessDate})}});

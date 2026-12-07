@@ -66,6 +66,18 @@ async function fixture(){
  assert.equal(ownRole[0].allowed,true);
  const work=await post('/shifts',{staffId:employee.id,openingCash:0},201);
  assert.equal(work.staffId,employee.id);
+ const reader=await owner.user.create({data:{tenantId:st.id,fullName:'Synthetic read-only',email:'reader-store@example.test',passwordHash:await hashPassword(password)}});
+ await post('/shifts',{staffId:reader.id,openingCash:0},404);
+ assert.equal(await get('/pos/shift/active'),null); // A supervisor assigning someone must not inherit the cashier's drawer.
+ const ownerParallel=await post('/shifts',{staffId:actor.id,openingCash:0},201);
+ assert.equal((await get('/pos/shift/active')).id,ownerParallel.id); // Two different active tills.
+ const badSale={commandId:randomUUID(),shiftId:work.id,cartItems:[{productId:product.id,quantity:1}],paymentMethod:'CASH'};
+ await post('/pos/checkout',badSale,409);
+ assert.equal(await owner.checkoutCommand.count({where:{commandId:badSale.commandId}}),0);
+ token=(await request(app).post(base+'/auth/login').send({email:employee.email,password}).expect(200)).body.data.accessToken;
+ assert.equal((await get('/pos/shift/active')).id,work.id);await login();
+ const closeOwner=await request(app).patch(base+'/shifts/'+ownerParallel.id+'/close').set('Authorization','Bearer '+token).send({closingCash:0});
+ assert.equal(closeOwner.status,200);
  const closeStaff=await request(app).patch(base+'/shifts/'+work.id+'/close').set('Authorization','Bearer '+token).send({closingCash:0});
  assert.equal(closeStaff.status,200);
  await owner.storeMembership.updateMany({where:{tenantId:st.id,storeId:st.id,userId:actor.id},data:{revokedAt:new Date()}});
@@ -127,6 +139,29 @@ async function fixture(){
  const options=await get('/pos/orders/'+sale.id+'/refund-options');assert.equal(options.policyVersion,'RC1:'+pid);
  const refund={payloadVersion:2,expectedRevision:0,policyVersion:options.policyVersion,commandId:randomUUID(),orderId:sale.id,
  orderItemId:options.lines[0].orderItemId,paymentId:options.payments[0].paymentId,amount:'20',quantity:'1',reason:'Synthetic refund'};
+ // Wait on the actual store-day advisory lock while the production clock advances across Taipei midnight.
+ // Positive clock values are synthetic; postgres really blocks the restricted HTTP posting transaction.
+ const rolloverId=randomUUID();let closingRequest!:Promise<unknown>;
+ await owner.$transaction(async tx=>{
+   const today=taipeiBusinessDay(new Date(now));
+   await tx.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtextextended(${'day:'+st.id+':'+st.id+':'+today.date},0))`;
+   mock.timers.setTime(today.end.getTime()-1000);await login();
+   closingRequest=post('/pos/refund-commands',{...refund,commandId:rolloverId},409);
+   // Do not lose an early error while waiting for proof of the actual lock wait.
+   void closingRequest.catch(()=>{});
+   let blocked=false;
+   for(let i=0;i<50&&!blocked;i++){
+     const [locks]=await tx.$queryRaw<{waiting:boolean}[]>`SELECT EXISTS(SELECT FROM pg_catalog.pg_locks held JOIN pg_catalog.pg_locks w
+       ON (w.database,w.classid,w.objid,w.objsubid)=(held.database,held.classid,held.objid,held.objsubid)
+       WHERE held.locktype='advisory' AND held.pid=pg_backend_pid() AND held.granted AND NOT w.granted) AS waiting`;
+     blocked=locks.waiting;if(!blocked)await new Promise(resolve=>setTimeout(resolve,20));
+   }
+   assert.equal(blocked,true);mock.timers.setTime(today.end.getTime()+1000);
+ });
+ await closingRequest;
+ assert.equal(await owner.refundFact.count({where:{commandId:rolloverId}}),0);assert.equal(await owner.checkoutCommand.count({where:{commandId:rolloverId}}),0);
+ mock.timers.setTime(now);await login();
+ console.log('MIDNIGHT_REFUND_LOCK_PASS: confirmed actual wait across Taipei midnight; no refund facts or command persisted.');
  const before=(await workspace()).balances;
  const receipt=await post('/pos/refund-commands',refund,201);assert.equal(receipt.result.remainingAmount,'40');
  assert.deepEqual(await post('/pos/refund-commands',refund,201),receipt);assert.deepEqual((await workspace()).balances,before);
@@ -161,9 +196,12 @@ async function fixture(){
  const checkout=(cartItems:object[],extras={})=>post('/pos/checkout',{commandId:randomUUID(),shiftId:extraShift.id,
    cartItems,paymentMethod:'CASH',...extras},201);
  const unit={productId:product.id,quantity:1};
- const mixed=await checkout([unit],{payments:[{method:'CASH',amount:10},{method:'CARD',amount:10}]});
+ await owner.product.update({where:{id:product.id},data:{retailPrice:'199'}});
+ const mixed=await checkout([{...unit,discountRate:5}],{payments:[{method:'CASH',amount:100},{method:'CARD',amount:89.05}]});
+ await owner.product.update({where:{id:product.id},data:{retailPrice:'20'}});
  const mixBefore=await owner.order.findUniqueOrThrow({where:{id:mixed.id},include:{payments:{orderBy:{id:'asc'}}}});
- assert.equal(mixBefore.totalAmount.toFixed(),'20');assert.equal(mixBefore.payments.length,2);
+ assert.equal(mixBefore.totalAmount.toFixed(),'189.05');
+ assert.deepEqual(Object.fromEntries(mixBefore.payments.map(p=>[p.method,p.amount.toFixed()])),{CASH:'100',CARD:'89.05'});
  await get('/pos/orders/'+mixed.id+'/refund-options',409);
  await post('/pos/refund-commands',{...refund,commandId:randomUUID(),orderId:mixed.id},409);
  assert.deepEqual(await owner.order.findUnique({where:{id:mixed.id},include:{payments:{orderBy:{id:'asc'}}}}),mixBefore);
