@@ -1,8 +1,11 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
-import { PosOrderSummary } from '../api/pos';
+import type { ApiSuccess } from '@pharmasaas/types';
+import type { PosOrderSummary } from '../api/pos';
+import api from '../api/client';
+import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 import PendingRefundRecovery from './PendingRefundRecovery';
 import { useTodayOrders } from '../hooks/useTodayOrders';
 import { PAYMENT_LABELS, PaymentMethod } from '../constants';
@@ -28,6 +31,50 @@ const STATUS_COLOR: Record<string, string> = {
   pending: 'var(--warning)',
   cancelled: 'var(--text-muted)',
 };
+
+// A lookup is read-only. Opening the existing refund form does not post a refund.
+function HistoricalReceipt({ scope, onOpen }: { scope: string; onOpen: (order: PosOrderSummary) => void }) {
+  const [shown, setShown] = useState(false);
+  const [number, setNumber] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const pending = useRef<AbortController | null>(null);
+  const valid = /^POS-[0-9]{8}-[0-9]{5}$/.test(number);
+  useEffect(() => {
+    const clear = () => { pending.current?.abort(); pending.current = null; setBusy(false); setNotice(''); setNumber(''); setShown(false); };
+    const unwatch = useCheckoutRecoveryStore.subscribe((next, previous) => { if (next.scope !== previous.scope) clear(); });
+    const storage = (e: StorageEvent) => { if (!e.key || e.key === 'pos_accessToken') clear(); };
+    window.addEventListener('storage', storage);
+    return () => { pending.current?.abort(); unwatch(); window.removeEventListener('storage',storage); };
+  }, [scope]);
+  async function lookup(){
+    const token = localStorage.getItem('pos_accessToken');
+    if (!valid || !token || pending.current || useCheckoutRecoveryStore.getState().scope !== scope) return;
+    const ctrl = new AbortController(); pending.current=ctrl; setBusy(true); setNotice('');
+    const owns = () => !ctrl.signal.aborted && pending.current===ctrl && useCheckoutRecoveryStore.getState().scope===scope
+      && localStorage.getItem('pos_accessToken')===token;
+    try {
+      const response=await api.get<ApiSuccess<PosOrderSummary>>('/pos/refund-original', {
+        params:{orderNumber:number}, signal:ctrl.signal, headers:{'Cache-Control':'no-store'},
+      });
+      if(!owns())return;
+      const order=response.data?.data;
+      if(!response.data.success || order?.orderNumber!==number || !order.id || !Array.isArray(order.items))throw new Error();
+      onOpen(order);
+    }catch { if(owns())setNotice('查不到可核對的原單。請確認完整單號、目前門市及主管權限；未送出退款。'); }
+    finally { if(pending.current===ctrl){pending.current=null;if(!ctrl.signal.aborted)setBusy(false);} }
+  }
+  return <section aria-label="跨日退款原單核對">
+    <button type="button" aria-expanded={shown} disabled={busy} onClick={()=>{setShown(!shown);setNumber('');setNotice('');}}>跨日或其他班別的退款</button>
+    {shown && <form onSubmit={e=>{e.preventDefault();void lookup();}}>
+      <label>收據上的完整原單號 <input value={number} disabled={busy} autoComplete="off" maxLength={18} placeholder="POS-YYYYMMDD-00001"
+        onChange={e=>{setNumber(e.target.value.trim().toUpperCase());setNotice('');}} /></label>
+      <button type="submit" disabled={!valid||busy}>{busy?'查詢中…':'查原單並開啟核對'}</button>
+      <p>限有權限的主管，僅查本門市一筆原單。核對後仍須另行確認退款。</p>
+      {notice && <p role="alert">{notice}</p>}
+    </form>}
+  </section>;
+}
 
 export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onClose, returnFocus }: Props) {
   const [search, setSearch] = useState('');
@@ -60,6 +107,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
             placeholder="搜尋訂單號或商品名稱..."
             style={{ width: '100%', boxSizing: 'border-box', padding: '8px 14px', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-full)', fontSize: 13, background: 'var(--bg-app)' }}
           />
+          <HistoricalReceipt key={'lookup:'+checkoutScope} scope={checkoutScope} onOpen={onRefund} />
         </div>
 
         {/* List */}

@@ -79,6 +79,21 @@ async function balances(tx: CommandTransaction, scope: CommandScope, orderId: st
   };
 }
 
+/** Lookup by the entire printed receipt number only; do not expose customer, employee or account details. */
+export function findRefundOriginal(scope:CommandScope,orderNumber:string){
+  return withScopedTransaction(scope,async tx=>{
+    for(const permission of capability)await requireCapability(tx,scope,permission);
+    if(!await activePolicy(tx,scope)||!await policyOffice(tx,scope))throw new AppError(403,'限已登入之門市退款主管');
+    const store={tenantId:scope.tenantId,storeId:scope.storeId};
+    const order=await tx.order.findFirst({where:{...store,orderNumber,orderType:'WALK_IN',status:'completed',
+      financePolicyVersion:{startsWith:'RC1:'}},select:{id:true,orderNumber:true,status:true,financePolicyVersion:true,
+      totalAmount:true,discountAmount:true,paymentMethod:true,createdAt:true,
+      items:{where:{...store,product:{tenantId:scope.tenantId}},orderBy:{id:'asc'},select:{
+        id:true,productId:true,quantity:true,unitPrice:true,finalUnitPrice:true,product:{select:{id:true,name:true,sku:true}}}}}});
+    if(!order)throw new AppError(404,'此門市找不到此原單');
+    return order;
+  });
+}
 export function refundOptions(scope: CommandScope, orderId: string) {
   return withScopedTransaction(scope, async tx => {
     for (const permission of capability) await requireCapability(tx, scope, permission);

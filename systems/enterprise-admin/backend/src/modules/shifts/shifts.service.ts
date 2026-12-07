@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { activePolicy,guardPostingDay,hasEnrolledBefore } from '../store-policy/public';
+import { activePolicy,guardPostingDay,hasEnrolledBefore,policyOffice } from '../store-policy/public';
 import { type RequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { taipeiBusinessDay } from '../../lib/business-day';
@@ -67,8 +67,16 @@ export class ShiftService {
           const day=taipeiBusinessDay().date;
           await guardPostingDay(tx,scope,day);
           if(taipeiBusinessDay().date!==day)throw new AppError(409,'營業日已切換，請重新開班');
-          const member=await tx.storeMembership.findFirst({where:{tenantId,storeId:scope.storeId,userId:data.staffId,revokedAt:null},select:{id:true}});
-          if(!member)throw new AppError(404,'此門市沒有這名在職員工');
+          if(data.staffId!==scope.actorId){
+            // Other employees' membership rows remain invisible to the application. A personal
+            // password appointment and live shift-management permission authorize one exact check.
+            if(!await policyOffice(tx,scope))throw new AppError(403,'僅獲委任主管可替他人開班');
+            const [member]=await tx.$queryRaw<{allowed:boolean}[]>`SELECT pharmacy_may_open_colleague_shift(${data.staffId}::text) AS allowed`;
+            if(!member?.allowed)throw new AppError(404,'此門市沒有這名在職員工');
+          }else{
+            const member=await tx.storeMembership.findFirst({where:{tenantId,storeId:scope.storeId,userId:data.staffId,revokedAt:null},select:{id:true}});
+            if(!member)throw new AppError(404,'此門市沒有這名在職員工');
+          }
         }
       }
       // Serialize open requests for this employee even before the first shift exists.

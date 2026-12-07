@@ -32,6 +32,7 @@ ON CONFLICT (action, resource) DO NOTHING;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"runtime_role";
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.pharmacy_may_open_colleague_shift(text) TO :"runtime_role";
 GRANT INSERT, UPDATE, DELETE ON users, roles, role_permissions, user_roles, customers, tags, customer_tags,
   interactions, suppliers, product_categories, products, orders, order_items, order_payments, expenses,
   shifts, daily_settlements, accounting_sync_logs, message_broadcasts, receiving_drafts, product_batches TO :"runtime_role";

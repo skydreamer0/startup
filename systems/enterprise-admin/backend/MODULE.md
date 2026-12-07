@@ -535,3 +535,15 @@ refund-payout shift facts used in the till report determine each drawer's
 expected cash. Rejected counts leave the shift open; a day-close fingerprint is
 not a substitute for a physical count. Opening a new shift on an already
 closed business day is refused.
+
+For a sale from a different day or shift, use the POS order window and enter the
+entire number printed on the receipt (`POS-YYYYMMDD-NNNNN`). The read-only
+`GET /api/v1/admin/pos/refund-original?orderNumber=...` returns one current-store
+sale only to a password-authenticated officer with live refund authority; it
+returns no customer or employee details and does not create a refund. Confirmation
+and the original-sale policy snapshot still apply in the existing refund form.
+
+On a formally enrolled store, an appointed supervisor may open a drawer for
+another active operator of that store. The restricted database role can ask
+only about this single target, not list other people's memberships. Suspending
+the operator or revoking the supervisor blocks further assignments.

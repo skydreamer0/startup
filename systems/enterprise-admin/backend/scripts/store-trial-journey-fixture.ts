@@ -50,6 +50,36 @@ async function fixture(){
  const pid=randomUUID(), policy='/organization/operating-policy';
  await post(policy,{id:pid,expectedRevision:0,kind:'PROPOSE',rules:proposalDefaults,reason:'Synthetic default trial'});
  await post(policy,{id:randomUUID(),expectedRevision:1,kind:'ACTIVATE',proposalId:pid,reason:'Synthetic owner acceptance'});
+ // Product actors are distinct. The app must not list others' memberships; only the scoped officer
+ // may test this exact active colleague when opening a shift, and an inactive/other-store target stays hidden.
+ const employee=await owner.user.create({data:{tenantId:st.id,fullName:'Synthetic till operator',email:'fixture-till@example.test',
+   passwordHash:await hashPassword(password),userRoles:{create:{roleId:role.id}}}});
+ const outside=await owner.tenant.create({data:{name:'Synthetic other tenant',slug:'fixture-other',plan:'pro'}});
+ const otherEmployee=await owner.user.create({data:{tenantId:outside.id,fullName:'Synthetic other staff',email:'other-store@example.test',passwordHash:await hashPassword(password)}});
+ const otherCust=await owner.customer.create({data:{tenantId:outside.id,phone:'WALK_IN'}});
+ const otherOrderNum='POS-20000101-99999';
+ await owner.order.create({data:{tenantId:outside.id,customerId:otherCust.id,totalAmount:12,status:'completed',paymentStatus:'paid',orderNumber:otherOrderNum,financePolicyVersion:'RC1:'+pid}});
+ const [withoutScope]=await basePrisma.$queryRaw<{ok:boolean}[]>`SELECT pharmacy_may_open_colleague_shift(${employee.id}::text) AS ok`;
+ assert.equal(withoutScope.ok,false);
+ const ownRole=await owner.$queryRaw<{allowed:boolean}[]>`SELECT NOT EXISTS (SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) acl
+  WHERE p.oid='pharmacy_may_open_colleague_shift(text)'::regprocedure AND acl.grantee=0 AND acl.privilege_type='EXECUTE') AS allowed`;
+ assert.equal(ownRole[0].allowed,true);
+ const work=await post('/shifts',{staffId:employee.id,openingCash:0},201);
+ assert.equal(work.staffId,employee.id);
+ const closeStaff=await request(app).patch(base+'/shifts/'+work.id+'/close').set('Authorization','Bearer '+token).send({closingCash:0});
+ assert.equal(closeStaff.status,200);
+ await owner.storeMembership.updateMany({where:{tenantId:st.id,storeId:st.id,userId:actor.id},data:{revokedAt:new Date()}});
+ await post('/shifts',{staffId:employee.id,openingCash:0},403);
+ await owner.storeMembership.updateMany({where:{tenantId:st.id,storeId:st.id,userId:actor.id},data:{revokedAt:null}});
+ await post('/shifts',{staffId:otherEmployee.id,openingCash:0},404);
+ await owner.storeMembership.updateMany({where:{tenantId:st.id,storeId:st.id,userId:employee.id},data:{revokedAt:new Date()}});
+ await post('/shifts',{staffId:employee.id,openingCash:0},404);
+ await owner.storeMembership.updateMany({where:{tenantId:st.id,storeId:st.id,userId:employee.id},data:{revokedAt:null}});
+ token=(await request(app).post(base+'/auth/login').send({email:employee.email,password}).expect(200)).body.data.accessToken;
+ await post('/shifts',{staffId:actor.id,openingCash:0},403); // same grants, no office
+ await get('/pos/refund-original?orderNumber='+otherOrderNum,403);
+ await login();
+ console.log('SHIFT_TARGET_PASS: same-store second operator; unscoped, unappointed, revoked and other-store denied; no PUBLIC execute.');
  const shift=await post('/shifts',{staffId:actor.id,openingCash:100},201);
  const countDrawer=async(id:string,amount:number,status=200)=>{
    const res=await request(app).patch(base+'/shifts/'+id+'/close').set('Authorization','Bearer '+token).send({closingCash:amount});
@@ -86,6 +116,14 @@ async function fixture(){
  await post('/shifts',{staffId:actor.id,openingCash:100},409);
  mock.timers.setTime(now);await login();
  const refundShift=await post('/shifts',{staffId:actor.id,openingCash:100},201);
+ const lookup='/pos/refund-original?orderNumber=', selected=await get(lookup+sale.orderNumber);
+ assert.equal(selected.id,sale.id);assert.equal(selected.items.length,1);
+ assert.deepEqual(Object.keys(selected).sort(),['id','orderNumber','financePolicyVersion','status','totalAmount','discountAmount','paymentMethod','createdAt','items'].sort());
+ assert.equal(selected.items[0].product.sku,product.sku);
+ await get(lookup+otherOrderNum,404);await get(lookup+'POS-*',400);
+ token=(await request(app).post(base+'/pos/staff-login').send({employeeCode:actor.employeeCode}).expect(200)).body.data.accessToken;
+ await get(lookup+sale.orderNumber,403);await login();
+ console.log('EXACT_REFUND_LOOKUP_PASS: previous-day printed number returns only the scoped sale; foreign, partial number and barcode rejected.');
  const options=await get('/pos/orders/'+sale.id+'/refund-options');assert.equal(options.policyVersion,'RC1:'+pid);
  const refund={payloadVersion:2,expectedRevision:0,policyVersion:options.policyVersion,commandId:randomUUID(),orderId:sale.id,
  orderItemId:options.lines[0].orderItemId,paymentId:options.payments[0].paymentId,amount:'20',quantity:'1',reason:'Synthetic refund'};
