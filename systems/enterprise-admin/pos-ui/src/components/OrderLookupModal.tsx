@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
 import type { ApiSuccess } from '@pharmasaas/types';
+import { multiplyExactDecimals } from '../../../packages/contracts/src/common/exact-decimal';
 import type { PosOrderSummary } from '../api/pos';
 import api from '../api/client';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
@@ -31,6 +32,14 @@ const STATUS_COLOR: Record<string, string> = {
   pending: 'var(--warning)',
   cancelled: 'var(--text-muted)',
 };
+
+// Prisma returns decimals as strings; never round the persisted amount to a whole dollar.
+function receiptAmount(amount: number | string, quantity = 1) {
+  const raw = String(amount);
+  if (!/^\d+(?:\.\d+)?$/.test(raw) || raw.length > 64 || !Number.isSafeInteger(quantity) || quantity < 1) return '未知';
+  const canonical = raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') : raw;
+  try { return multiplyExactDecimals(canonical, String(quantity)); } catch { return '未知'; }
+}
 
 // A lookup is read-only. Opening the existing refund form does not post a refund.
 function HistoricalReceipt({ scope, onOpen }: { scope: string; onOpen: (order: PosOrderSummary) => void }) {
@@ -100,6 +109,8 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
             <button type="button" aria-label="關閉今日訂單" onClick={dialog.close} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--text-muted)', lineHeight: 1 }}>×</button>
           </div>
           <PendingRefundRecovery key={checkoutScope} scope={checkoutScope} onOpen={onRefund} />
+          {/* From the initially focused search, Tab keeps today’s row next; Shift+Tab reaches another receipt. */}
+          <HistoricalReceipt key={'lookup:'+checkoutScope} scope={checkoutScope} onOpen={onRefund} />
           <input
             aria-label="搜尋今日訂單"
             value={search}
@@ -107,7 +118,6 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
             placeholder="搜尋訂單號或商品名稱..."
             style={{ width: '100%', boxSizing: 'border-box', padding: '8px 14px', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-full)', fontSize: 13, background: 'var(--bg-app)' }}
           />
-          <HistoricalReceipt key={'lookup:'+checkoutScope} scope={checkoutScope} onOpen={onRefund} />
         </div>
 
         {/* List */}
@@ -150,7 +160,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
                   </span>
                 </span>
                 <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
-                  ${Number(order.totalAmount).toFixed(0)}
+                  ${receiptAmount(order.totalAmount)}
                 </span>
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{expanded === order.id ? '▲' : '▼'}</span>
               </button>
@@ -158,11 +168,11 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
               {/* Expanded detail */}
               {expanded === order.id && (
                 <div id={`${titleId}-${order.id}`} style={{ padding: '0 24px 14px', background: 'var(--bg-app)' }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>品項明細</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>品項明細（單價 × 數量，未分攤整單折扣）</div>
                   {order.items.map((item) => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
                       <span>{item.product.name} × {item.quantity}</span>
-                      <span>${(Number(item.finalUnitPrice) * item.quantity).toFixed(0)}</span>
+                      <span>${receiptAmount(item.finalUnitPrice, item.quantity)}</span>
                     </div>
                   ))}
                   {order.status === 'completed' && (
