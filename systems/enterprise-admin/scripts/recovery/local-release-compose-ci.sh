@@ -39,7 +39,7 @@ root=$(mktemp -d "$scratch/phrc.XXXXXX")
 mkdir "$root/private" "$root/extracted"
 product=systems/enterprise-admin
 source_kit="pharmacy-rc1-$sha-v2.tar.gz"
-node --test "$product/scripts/recovery/source-kit-gzip.test.mjs"
+node --test "$product/scripts/recovery/source-kit-gzip.test.mjs" "$product/scripts/recovery/local-release-identity.test.mjs"
 manifest=$(node "$product/scripts/recovery/package-local-release.mjs" "$sha" "$root")
 digests=$(node -e '
 const m=JSON.parse(process.argv[1]);
@@ -65,7 +65,9 @@ release=scripts/recovery/local-release.mjs
 keys="$root/private/keys.json"
 store="$root/private/store.json"
 attempted=0
+probe=
 finish() {
+  if [[ "$probe" =~ ^[a-f0-9]{64}$ ]]; then "${docker[@]}" stop --time 1 "$probe" >/dev/null; fi
   # The hosted runner is discarded; never delete volumes from the operator helper.
   if [[ "$attempted" == 1 ]]; then
     node "$release" stop "$keys" "$socket" >/dev/null || { echo 'Could not stop isolated services before runner disposal.' >&2; return 1; }
@@ -151,6 +153,19 @@ fi
 after=$(snapshot)
 running=$("${docker[@]}" ps -q --filter "label=$selector")
 [[ "$after" == "$before" && -z "$running" ]]
+# A real foreign attachment is unacceptable even when existing names and IDs
+# have not changed. This isolated probe listens on no ports.
+probe=$("${docker[@]}" run --rm -d --network pharmacy-rc1_default --entrypoint sh postgres:15-alpine -c 'sleep 120')
+[[ "$probe" =~ ^[a-f0-9]{64}$ ]]
+if node "$release" resume "$keys" "$socket"; then
+  echo 'Resume unexpectedly accepted a foreign network member.' >&2
+  exit 1
+fi
+running=$("${docker[@]}" ps -q --filter "label=$selector")
+[[ -z "$running" && "$(snapshot)" == "$before" ]]
+"${docker[@]}" stop --time 1 "$probe" >/dev/null
+probe=
+echo 'Resume rejected an unexpected live network member before starting any project container.'
 node "$release" resume "$keys" "$socket"
 after=$(snapshot)
 [[ "$after" == "$before" ]]

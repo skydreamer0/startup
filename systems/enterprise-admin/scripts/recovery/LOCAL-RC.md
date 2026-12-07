@@ -29,7 +29,11 @@ physical printers/scanners and low-spec performance require independent testing.
 4. On an authorized **unused local installation**, `start` with the same two
    arguments builds/starts the stack, applies guarded migrations/runtime grants,
    runs the existing reconciled inventory writer activation on an **empty**
-   tenant set, and verifies backend readiness. A previously populated site
+   tenant set, and verifies backend readiness. A private, non-overwriting
+   `keys.json.installation` witness seals the installed containers, images,
+   ports, network ID and named data-volume identity. Keep it in the same
+   private directory as the key file, never in the build context or the repo.
+   A previously populated site
    without the V2 writer is rejected; existing volume names are never accepted
    for a new install. The app, images and database use named local volumes.
 5. **Create the first, read-only setup login.** In a password manager or other
@@ -51,10 +55,17 @@ physical printers/scanners and low-spec performance require independent testing.
    existing tenant UUID; the shop's day-to-day operator permissions require an
    independent authorization procedure. **Do not** use the demo seed.
 6. Use `status` or `stop` with the same arguments. After an intentional stop,
-   `resume` starts only the already-created, project-labelled five long-lived
-   containers, in order. It never rebuilds images, recreates volumes, or reruns
-   owner jobs. On failed health/start, stop and inspect locally; don't delete
-   data, use `down -v`, or reuse an incomplete restore target. Containers have
+   `resume` checks the **actual** settings and identity of all five long-lived
+   containers before attempting any start. It refuses missing/untrusted
+   witnesses, another stack, a changed image, data-volume or network identity,
+   additional network attachments or published ports, and changed configuration.
+   It then starts only those verified IDs, in order; it never rebuilds images,
+   recreates volumes, or reruns owner jobs. If startup fails, it attempts to
+   stop only containers started by this invocation. Existing RC installs
+   without a witness must stay stopped until a separately reviewed recovery
+   plan; this helper cannot adopt them. Run one lifecycle operation at a time
+   on a trusted local engine; it is not a Docker-admin tampering boundary.
+   Do not delete data, use `down -v`, or reuse an incomplete restore target. Containers have
    restart-unless-stopped, but hardware power loss/OS restart is not inferred.
 7. **Update / rollback**: stop and drain writers; keep the old images, volume,
    keys and build; use the verified PostgreSQL + READY backup and **new held

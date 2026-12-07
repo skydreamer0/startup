@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import {dirname,isAbsolute,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {collectIdentity,InstallIdentityError,readWitness,resumeInstalled,writeWitness} from './local-release-identity.mjs';
 
 const keys=['PH_OWNER','PH_RUNTIME','PH_ACCESS','PH_REFRESH'];
 const product=fileURLToPath(new URL('../../',import.meta.url));
@@ -72,12 +73,26 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
       const k=await readSecrets(file),env=credentialsEnv(k);
       const run=(args,piped=false)=>execFileSync('docker',['--host','unix://'+socket,'compose',...composeArgs,...args],
         {cwd:product,env,encoding:'utf8',maxBuffer:8*1024*1024,stdio:piped?['ignore','pipe','pipe']:['ignore','inherit','pipe']});
-      const plan=verifyPlan(JSON.parse(run(['config','--format','json'],true)),k);
+      const model=JSON.parse(run(['config','--format','json'],true));
+      const plan=verifyPlan(model,k), witnessPath=file+'.installation';
+      const engine=(args)=>execFileSync('docker',['--host','unix://'+socket,...args],{
+        cwd:product,env,encoding:'utf8',timeout:20000,maxBuffer:1024*1024,stdio:['ignore','pipe','pipe'],
+      }).trim();
+      const collect=()=>collectIdentity({engine,model,cwd:resolve(product),
+        configFiles:[resolve(product,'docker-compose.yml'),resolve(product,'compose.rc1.yaml')].join(','),key:k.PH_OWNER});
       if(cmd==='check')console.log(JSON.stringify(plan));
       else if(cmd==='start'){
-        const prior=execFileSync('docker',['--host','unix://'+socket,'volume','ls','--format','{{.Name}}'],{env,encoding:'utf8',stdio:['ignore','pipe','pipe']});
-        requireThat(!prior.split(/\r?\n/).some(n=>['pharmacy-rc1_pgdata','pharmacy-rc1_originals'].includes(n)),'Existing RC data: refuse automatic upgrade or failed-install overwrite');
-        run(['up','-d','--build','--wait']);console.log('Local stack healthy: '+plan.endpoint+' (not approval to operate).');}
+        try{await lstat(witnessPath);fail('An installation witness already exists');}
+        catch(e){if(e.code!=='ENOENT')throw e;}
+        const prior=engine(['volume','ls','--format','{{.Name}}']);
+        requireThat(!prior.split(/\r?\n/).some(n=>['pharmacy-rc1_pgdata','pharmacy-rc1_originals'].includes(n))&&
+          !engine(['container','ls','--all','--quiet','--filter','label=com.docker.compose.project=pharmacy-rc1'])&&
+          !engine(['network','ls','--format','{{.Name}}']).split(/\r?\n/).includes('pharmacy-rc1_default'),
+          'Existing RC data: refuse automatic upgrade or failed-install overwrite');
+        run(['up','-d','--build','--wait']);
+        try{await writeWitness(witnessPath,(await collect()).witness);}
+        catch(error){try{run(['stop']);}catch{/* original failure remains */}throw error;}
+        console.log('Local stack healthy: '+plan.endpoint+' (not approval to operate).');}
       else if(cmd==='first-store'){
         requireThat(!process.stdin.isTTY,'Provide the setup credential document through protected stdin, never command arguments');
         const parts=[];let n=0;
@@ -92,25 +107,17 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
         } finally {input.fill(0);for(const p of parts)p.fill(0);}
       }
       else if(cmd==='resume'){
-        // Do not use up/build or restart migrations, grants or cutover during ordinary resume.
-        const engine=(args)=>execFileSync('docker',['--host','unix://'+socket,...args],{env,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
-        const services=['postgres','backend','admin-ui','pos-ui','nginx'];
-        const ids=services.map(n=>run(['ps','-a','-q',n],true).trim());
-        requireThat(ids.every(id=>/^[a-f0-9]{12,64}$/.test(id)),'Only previously installed containers can resume');
-        for(const [idx,id] of ids.entries()){
-          const expected='pharmacy-rc1/'+services[idx];
-          requireThat(engine(['inspect','--format','{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}',id])===expected,'Container identity mismatch');
-          engine(['start',id]);const end=Date.now()+75000;
-          let status;
-          do{status=engine(['inspect','--format','{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}',id]);
-            if(status==='healthy'||status==='running') break;await wait(400);
-          }while(Date.now()<end);
-          requireThat(status==='healthy'||status==='running','Service failed health check');
-        }
+        // No starts until the actual configurations of all five containers have
+        // passed preflight and equal the private fresh-install witness.
+        await resumeInstalled({collect,expected:await readWitness(witnessPath),engine,wait});
         console.log('Resumed existing services; no migration, grant change, build or data replacement.');
       }
       else if(cmd==='stop'){run(['stop']);console.log('Stopped; named data volumes retained.');}
       else run(['ps']);
     }
-  } catch {console.error('Local RC action refused or failed. Verify private paths, local engine, Compose >=2.24.4, version/ports, and required distinct keys. No secret-bearing config or command output is printed.');process.exitCode=1;}
+  } catch(error) {
+    if(error instanceof InstallIdentityError)console.error('Local RC identity check: '+error.code);
+    console.error('Local RC action refused or failed. Verify private paths, local engine, Compose >=2.24.4, version/ports, private installation witness, and required distinct keys. No secret-bearing config or command output is printed.');
+    process.exitCode=1;
+  }
 }
