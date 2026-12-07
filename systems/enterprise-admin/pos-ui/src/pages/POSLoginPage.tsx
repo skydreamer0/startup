@@ -1,3 +1,4 @@
+import { posLocation } from '../posLocation';
 import { useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import brandMarkLight from '../assets/brand/flow-capsule-v1/mark-light.svg?no-inline';
@@ -49,7 +50,7 @@ export default function POSLoginPage() {
         throw new Error('Invalid staff-login response');
       }
       localStorage.setItem('pos_accessToken', token);
-      window.location.href = '/';
+      window.location.href = posLocation('/');
     } catch {
       if (!ownsResult()) return;
       setError(manager?'登入失敗，請確認帳號與密碼':'登入失敗，請確認員工代碼後再試');
@@ -78,13 +79,13 @@ export default function POSLoginPage() {
         <h2 style={{ margin: '0 0 4px', fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>PharmaSaaS POS</h2>
         <p style={{ margin: '0 0 6px', color: 'var(--text-muted)', fontSize: 13 }}>健康生活藥局</p>
         <p style={{ margin: '0 0 28px', color: 'var(--text-muted)', fontSize: 13 }}>
-          {manager?'請用門市主管或負責人帳號及密碼登入':'請掃描員工條碼或輸入員工代碼登入'}
+          {manager?'請使用門市帳號及密碼登入':'請掃描員工條碼或輸入員工代碼登入'}
         </p>
 
         <input
           ref={inputRef}
           data-testid="login-employee-code-input"
-          aria-label="員工條碼 / 員工代碼"
+          aria-label={manager?'電子信箱':'員工條碼 / 員工代碼'}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -100,7 +101,7 @@ export default function POSLoginPage() {
         />
 
         {manager && <label>密碼 <input type="password" autoComplete="current-password" value={password} disabled={loading} onKeyDown={handleKeyDown} onChange={e=>setPassword(e.target.value)}/></label>}
-        <button type="button" disabled={loading} onClick={()=>{setManager(!manager);setCode('');setPassword('');setError('');}}>{manager?'改用員工條碼':'主管密碼登入（退款／關帳）'}</button>
+        <button type="button" disabled={loading} onClick={()=>{setManager(!manager);setCode('');setPassword('');setError('');}}>{manager?'改用員工條碼':'門市帳號密碼登入'}</button>
 
         {error && (
           <div role="alert" style={{ color: 'var(--danger)', fontSize: 13, marginTop: 10, background: 'var(--danger-bg)', padding: '8px 12px', borderRadius: 'var(--radius-xs)' }}>

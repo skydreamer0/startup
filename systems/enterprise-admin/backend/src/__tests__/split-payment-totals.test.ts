@@ -122,7 +122,7 @@ it('shift sums decimal tender and subtracts only the posted decimal payout', asy
     ],
   } as never);
   vi.mocked(prisma.refundFact.groupBy).mockResolvedValue([{ method: 'CASH',
-    _count: { _all: 1 }, _sum: { amount: new Prisma.Decimal('0.4') } }] as never);
+    commandId:'one-command', _sum: { amount: new Prisma.Decimal('0.4') } }] as never);
   expect(await ShiftService.getReport('shift-1')).toMatchObject({
     orderCount: 2, refundCount: 1, grossSales: 0.3, refundTotal: 0.4,
     netTotal: -0.1, discountTotal: 0,

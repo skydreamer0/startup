@@ -1,3 +1,4 @@
+import { posLocation } from '../posLocation';
 import PosToast, { PosToastMessage } from '../components/PosToast';
 
 interface Props {
@@ -51,7 +52,7 @@ export default function ShiftOpenScreen({
         </button>
         <button
           type="button"
-          onClick={() => { localStorage.removeItem('pos_accessToken'); window.location.href = '/login'; }}
+          onClick={() => { localStorage.removeItem('pos_accessToken'); window.location.href = posLocation('/login'); }}
           style={{ width: '100%', padding: '10px', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13 }}
         >
           登出

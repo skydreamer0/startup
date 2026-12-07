@@ -3,7 +3,7 @@ import { AppError } from './errors';
 
 type Reader = {refundFact:{
   findFirst(query:{where:{tenantId:string;storeId:string;shiftId:null;occurredAt:{gte:Date;lte?:Date}};select:{id:true}}): PromiseLike<{id:string}|null>;
-  groupBy(query:{by:['method'];where:{tenantId:string;storeId:string;shiftId:string};_sum:{amount:true};_count:{_all:true}}):PromiseLike<{method:string;_sum:{amount:Prisma.Decimal|null};_count:{_all:number}}[]>;
+  groupBy(query:{by:['method','commandId'];where:{tenantId:string;storeId:string;shiftId:string};_sum:{amount:true}}):PromiseLike<{method:string;commandId:string;_sum:{amount:Prisma.Decimal|null}}[]>;
 }};
 type Period = { id: string; storeId: string; openedAt: Date; closedAt: Date | null };
 
@@ -37,15 +37,16 @@ export async function shiftRefundTotals(tx: Reader, tenantId: string, shift: Per
     ...where, shiftId: null, occurredAt: { gte: shift.openedAt, ...(shift.closedAt ? { lte: shift.closedAt } : {}) },
   }, select: { id: true } });
   if (unknown) throw new AppError(409, '此時段有未歸班退款，請核對門店日結', 'UNATTRIBUTED_REFUND');
-  const facts = await tx.refundFact.groupBy({ by: ['method'], where: { ...where, shiftId: shift.id },
-    _sum: { amount: true }, _count: { _all: true } });
+  const facts = await tx.refundFact.groupBy({ by: ['method','commandId'], where: { ...where, shiftId: shift.id },
+    _sum: { amount: true } });
   const byMethod = new Map<string, Prisma.Decimal>();
-  let total = new Prisma.Decimal(0), count = 0;
+  let total = new Prisma.Decimal(0);
+  const commands = new Set<string>();
   for (const row of facts) {
     const method = group(row.method), amount = row._sum.amount!;
     byMethod.set(method, (byMethod.get(method) ?? new Prisma.Decimal(0)).plus(amount));
     total = total.plus(amount);
-    count += row._count._all;
+    commands.add(row.commandId);
   }
-  return { count, total, byMethod };
+  return { count: commands.size, total, byMethod };
 }

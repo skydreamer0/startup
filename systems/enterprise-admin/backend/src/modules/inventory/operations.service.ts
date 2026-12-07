@@ -169,6 +169,6 @@ export function disposePhysicalReturn(input:z.infer<typeof schemas.returnDisposa
   if(input.supplierId&&!await tx.supplier.findFirst({where:{tenantId:scope.tenantId,id:input.supplierId}}))throw new AppError(422,'供應商不屬本店');
   const movementId=await InventoryPostingService.disposeReturnedStock(tx,{...scope,stockLocationId:row.stockLocationId,productId:row.productId,batchId:row.batchId,
    sourceType:'RETURN_DISPOSITION',sourceId:row.id,sourceRevision:input.commandId,commandId:input.commandId,reason:input.reason},input.quantity);
-  return {returnId:row.id,movementId,quantity:input.quantity,outcome:input.outcome,supplierId:input.supplierId??null,evidenceRef:input.evidenceRef,remaining:row.quantity-row.releasedQuantity-removed-input.quantity};
+  return {id:movementId,returnId:row.id,movementId,quantity:input.quantity,outcome:input.outcome,supplierId:input.supplierId??null,evidenceRef:input.evidenceRef,remaining:row.quantity-row.releasedQuantity-removed-input.quantity};
  });
 }

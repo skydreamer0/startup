@@ -1,3 +1,4 @@
+import { posLocation } from './posLocation';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import POSLoginPage from './pages/POSLoginPage';
 import POSCheckoutPage from './pages/POSCheckoutPage';
@@ -9,7 +10,7 @@ function isAuthenticated() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={posLocation('/')}>
       <Routes>
         <Route path="/login" element={isAuthenticated() ? <Navigate to="/" replace /> : <POSLoginPage />} />
         <Route path="/" element={isAuthenticated() ? <POSCheckoutPage /> : <Navigate to="/login" replace />} />

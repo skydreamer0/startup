@@ -107,7 +107,7 @@ async function fixture(){
  assert.deepEqual(await get(dayPath(yest)),oldClose);
  const disposition={commandId:randomUUID(),returnId:ret.id,quantity:1,reason:'Synthetic physical disposal',outcome:'SCRAPPED',evidenceRef:'SYN-DISPOSAL-01'};
  const removed=await post(stock+'/return-dispositions',disposition);
- assert.equal(removed.remaining,0);assert.deepEqual(await post(stock+'/return-dispositions',disposition),removed);
+ assert.equal(removed.id,removed.movementId);assert.equal(removed.commandId,disposition.commandId);assert.equal(removed.remaining,0);assert.deepEqual(await post(stock+'/return-dispositions',disposition),removed);
  await post(stock+'/return-dispositions',{...disposition,commandId:randomUUID()},409);
  const reconciled=await get(stock+'/ledger-replay/'+product.id);assert.equal(reconciled.matches,true);
  const final=await workspace();assert.equal(final.returns[0].disposedQuantity,1);
@@ -138,6 +138,7 @@ async function fixture(){
  assert.equal(await owner.refundFact.count({where:{orderId:m.id}}),0);
  const mb=(await workspace()).balances,full=await post('/pos/refund-commands',whole,201);
  assert.deepEqual(await post('/pos/refund-commands',whole,201),full);assert.equal(full.result.revision,2);assert.equal(full.result.remainingAmount,'0');
+ const report=await get('/shifts/'+extraShift.id+'/report');assert.equal(report.refundCount,1);assert.equal(report.refundTotal,40);
  assert.equal(full.result.lines.length,2);assert.equal(await owner.refundFact.count({where:{commandId:whole.commandId}}),2);
  assert.deepEqual((await workspace()).balances,mb);assert.equal((await get('/pos/orders/'+m.id+'/refund-options')).remainingAmount,'0');
  const delayed=await checkout([unit],{paymentMethod:'CARD'}),dr=await get('/pos/orders/'+delayed.id+'/refund-options');
