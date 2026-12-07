@@ -59,10 +59,12 @@ async function main() {
   const http=(path:string,token:string,init:RequestInit={})=>fetch(`http://127.0.0.1:${address.port}/api/v1/admin/receiving-drafts${path}`,{
    ...init,headers:{authorization:'Bearer '+token,...init.headers},signal:AbortSignal.timeout(5_000),
   });
-  const draftId=randomUUID(), otherDraftId=randomUUID();
+  const draftId=randomUUID(), otherDraftId=randomUUID(), emptyLine={id:randomUUID(),reviewed:false,fields:{
+    productId:'',baseUnit:'',batchNumber:'',expiryDate:'',quantity:'',note:'',
+  }};
   for(const [id,expectedRevision] of [[draftId,0],[draftId,1],[otherDraftId,0]] as const) {
     const saved=await http('/'+id,submitter.token,{method:'PUT',headers:{'content-type':'application/json'},
-      body:JSON.stringify({expectedRevision,payload:{title:'Synthetic draft',lines:[]}})});
+      body:JSON.stringify({expectedRevision,payload:{title:'Synthetic draft',lines:process.env.AR14_RUN_VISION==='yes'?[emptyLine]:[]}})});
     assert.equal(saved.status,200,await saved.text());
   }
   const store=await LocalOriginalStore.open(process.env.PHARMACY_RECEIPT_ORIGINAL_ROOT!,8*1024*1024);

@@ -31,7 +31,13 @@ case-folding, O/0 correction, pharmacy lookup or unit/date conversion.
    unknown. There is no prefilled approval. Editing a checked field clears
    the check. Closing the panel discards notes. A completed set of checks
    still does **not** save a draft, approve receipt, dispense or mutate stock.
-   Normal manual receiving is unchanged and does not require the pilot.
+   With permission to edit, choose an **unreviewed** row and explicitly transfer
+   only the human-entered lot, full expiry and document (ordered) count. The
+   target row records the exact source asset, revision and SHA; existing
+   conflicting data is never replaced. Product, unit and physical count remain
+   manual. Choose **保存草稿** separately to persist a new private draft revision.
+   Neither transfer nor Save approves receiving or posts stock. Normal manual
+   receiving is unchanged and does not require the pilot.
 4. The pilot reuses the local Apple Vision experiment (`VisionOCR.swift`),
    now reproducible from source and pinned to VNRecognizeTextRequest revision
    3 with supported zh-Hant/en-US; no third-party model redistributed. It
