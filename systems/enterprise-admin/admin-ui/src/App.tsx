@@ -5,6 +5,7 @@ import { useAuth } from './hooks/authContext';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import UsersPage from './pages/UsersPage';
+import StorePolicyPage from './pages/StorePolicyPage';
 import RolesPage from './pages/RolesPage';
 import AuditLogsPage from './pages/AuditLogsPage';
 import CustomerListPage from './pages/CRM/CustomerListPage';
@@ -56,6 +57,7 @@ const router = createBrowserRouter(createRoutesFromElements(
                         <Route element={<AdminLayout />}>
                             <Route path="/dashboard" element={<DashboardPage />} />
                             <Route path="/users" element={<UsersPage />} />
+                            <Route path="/store-policy" element={<StorePolicyPage />} />
                             <Route path="/roles" element={<RolesPage />} />
                             <Route path="/audit-logs" element={<AuditLogsPage />} />
                             {/* CRM Phase 3 */}

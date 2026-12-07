@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { validate } from '../../middleware/validate.middleware';
 import * as schemas from './operations.schema';
-import { createPurchaseLine, approveReceipt, postDelivery, postPhysicalReturn, releaseReturn } from './operations.service';
+import { createPurchaseLine, approveReceipt, postDelivery, postPhysicalReturn, releaseReturn, disposePhysicalReturn } from './operations.service';
 import { stockWorkspace } from './operations.workspace';
 
 const router = Router();
@@ -29,5 +29,8 @@ router.post('/returns', requirePermission('read:orders'), requirePermission('cre
 });
 router.post('/return-releases', requirePermission('update:products'), requirePermission('release:product_batches'), validate({ body: schemas.returnRelease }), async (req, res) => {
   res.json({ success: true, data: await releaseReturn(req.body) });
+});
+router.post('/return-dispositions',requirePermission('read:orders'),requirePermission('update:products'),validate({body:schemas.returnDisposal}),async(req,res)=>{
+ res.json({success:true,data:await disposePhysicalReturn(req.body)});
 });
 export default router;

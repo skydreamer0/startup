@@ -54,6 +54,7 @@ const failure = z.object({ response: z.object({
 const refundRejections = new Set([
   'STALE_REVISION', 'REFUND_AMOUNT_EXCEEDED', 'REFUND_QUANTITY_EXCEEDED', 'REFUND_ALLOCATION_MISMATCH',
   'REFUND_SOURCE_MISMATCH', 'REFUND_INELIGIBLE', 'REFUND_POLICY_UNAVAILABLE', 'REFUND_SHIFT_REQUIRED',
+  'REFUND_SOURCE_UNSUPPORTED', 'REFUND_DATE_INVALID', 'PARTIAL_REFUND_DISABLED', 'DAY_ALREADY_CLOSED',
 ]);
 
 export function recordPostFailure(key: string, sent: PendingPost, replay: boolean, error: unknown): string {
@@ -75,8 +76,9 @@ export function recordPostFailure(key: string, sent: PendingPost, replay: boolea
   // A replay of an already committed command would have returned its saved receipt first.
   const receiptPackageRejection = ['receipt-approvals', 'deliveries'].includes(sent.path)
     && ['RECEIPT_PACKAGE_UNKNOWN', 'RECEIPT_PACKAGE_MISMATCH', 'PACKAGE_REVISION_UNAVAILABLE'].includes(code);
-  const rolledBack = status === 409 && (sent.path === '/pos/refund-commands'
-    ? refundRejections.has(code) : code === 'CONFLICT' || receiptPackageRejection);
+  const rolledBack = sent.path === '/pos/refund-commands'
+    ? (status === 409 && refundRejections.has(code)) || (status === 403 && code === 'REFUND_WINDOW_EXPIRED')
+    : status === 409 && (code === 'CONFLICT' || receiptPackageRejection);
   const invalidFirstSend = !replay && (
     (status === 400 && ['BAD_REQUEST', 'VALIDATION_FAILED'].includes(code)) ||
     (status === 404 && code === 'NOT_FOUND') ||
@@ -96,6 +98,10 @@ const receipts = {
   'receipt-approvals': stockReceipt.extend({ purchaseLineId: z.uuid(), lineRevision: revision }),
   deliveries: stockReceipt.extend({ purchaseLineId: z.uuid(), approvalId: z.uuid(), movementId: z.uuid().nullable(), revision }),
   returns: stockReceipt.extend({ movementId: z.uuid() }),
+  'return-dispositions':stockReceipt.extend({id:z.uuid().optional(),returnId:z.uuid(),movementId:z.uuid(),quantity:z.int().positive(),outcome:z.enum(['TO_SUPPLIER','SCRAPPED','OTHER_REMOVAL']),supplierId:z.uuid().nullable(),evidenceRef:z.string().min(1),remaining:z.int().nonnegative()})
+    .refine(data=>data.id===undefined||data.id===data.movementId,'處置收據與流水識別碼不符')
+    // A previous candidate recorded only the immutable movementId. Recover it without re-posting.
+    .transform(data=>({...data,id:data.movementId})),
   'return-releases': stockReceipt.extend({ returnId: z.uuid(), movementId: z.uuid() }),
 };
 
@@ -104,7 +110,8 @@ export function readStockReceipt(action: keyof typeof receipts, body: Record<str
   if (data.commandId !== body.commandId ||
       ('lineRevision' in data && (data.purchaseLineId !== body.purchaseLineId || data.lineRevision !== body.lineRevision)) ||
       ('approvalId' in data && data.approvalId !== body.approvalId) ||
-      ('returnId' in data && data.returnId !== body.returnId)) {
+      ('returnId' in data && data.returnId !== body.returnId) ||
+      ('outcome' in data && (data.outcome!==body.outcome||data.quantity!==body.quantity||data.evidenceRef!==body.evidenceRef||data.supplierId!==(body.supplierId??null)))) {
     throw new Error('收據與原命令不符');
   }
   return data.id;

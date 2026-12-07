@@ -448,12 +448,13 @@ export default function ShiftListPage() {
                         <form onSubmit={handleCloseShift}>
                             <div className="login-form">
                                 <div className="input-group">
-                                    <label className="input-label">收班金額</label>
+                                    <label className="input-label" htmlFor="shift-closing-cash">收班金額</label>
                                     <input
                                         className="input-field"
+                                        id="shift-closing-cash"
                                         type="number"
                                         min="0"
-                                        step="1"
+                                        step="0.0001"
                                         required
                                         placeholder="0"
                                         value={closeForm.closingCash}

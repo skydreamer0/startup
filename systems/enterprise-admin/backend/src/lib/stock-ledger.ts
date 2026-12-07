@@ -74,8 +74,9 @@ export async function writeMovement(tx: StockTransaction, source: MovementSource
 }
 
 export async function incrementPhysical(tx: StockTransaction, tenantId: string, productId: string, quantity: number) {
+  if (!Number.isSafeInteger(quantity) || Math.abs(quantity)>2_147_483_647) throw new AppError(422,'實物數量超出範圍');
   const result = await tx.product.updateMany({
-    where: { id: productId, tenantId, stockQuantity: { gte: 0, lte: 2_147_483_647 - quantity } },
+    where: { id: productId, tenantId, stockQuantity: { gte: Math.max(0,-quantity), lte: 2_147_483_647 - Math.max(0,quantity) } },
     data: { stockQuantity: { increment: quantity } },
   });
   if (result.count !== 1) throw new AppError(400, '商品庫存帳量異常或超出數量上限，請先核對');

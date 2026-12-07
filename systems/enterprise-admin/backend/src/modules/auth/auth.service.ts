@@ -61,13 +61,14 @@ export class AuthService {
         ];
 
         const accessToken = signAccessToken({
+            authentication:'PASSWORD',
             userId: user.id,
             email: user.email,
             tenantId: user.tenantId ?? undefined,
             plan: tenant?.plan ?? 'free',
             permissions,
         });
-        const refreshToken = signRefreshToken({ userId: user.id, type: 'refresh' });
+        const refreshToken = signRefreshToken({ userId: user.id, type: 'refresh', authentication:'PASSWORD' });
 
         return { accessToken, refreshToken, user: { id: user.id, email: user.email, fullName: user.fullName } };
     }
@@ -113,6 +114,7 @@ export class AuthService {
             ];
 
             const newAccessToken = signAccessToken({
+                ...(payload.authentication==='PASSWORD' ? {authentication:'PASSWORD' as const} : {}),
                 userId: user.id,
                 email: user.email,
                 tenantId: user.tenantId ?? undefined,

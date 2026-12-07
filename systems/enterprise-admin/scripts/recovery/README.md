@@ -215,3 +215,36 @@ the development Compose database or use its example passwords for a real store.
 starts and removes three owned socket-only clusters; previous migration → current,
 a contending publisher actually observed in pg_locks (not a sleep), corrupt bundle,
 original rollback inventory and held pending command checks. No real store data.
+
+### Operating policy officers
+
+This is an explicit, owner-operated, offline appointment for **one existing active
+member** of a single store. It does not create accounts, grant ordinary
+operating permissions, unlock a restored database or activate a policy.
+Do not turn the first-install read-only account into an operator implicitly.
+Bind a separately verified staff account to the intended store and ordinary
+roles first. No password, database connection or business data belongs in logs.
+Use the installed PostgreSQL owner's existing, restricted local `psql` connection
+to the intended normal database. Supply named `-v` variables to
+`scripts/recovery/appoint-store-policy-officer.sql`:
+
+| Variable | Required input |
+| --- | --- |
+| `tenant_id`, `store_id`, `actor_id` | Exact current UUIDs; this release supports the canonical single store only. |
+| `operation_id` | One new UUID for the authorized change; retain it for checking an ambiguous result. |
+| `expected_office`, `new_office` | Exact prior and desired values: `NONE`, `OWNER`, `SUPERVISOR`. To revoke, choose `NONE`. |
+| `reason` | Nonempty reason tied to the actual appointment, not a password. |
+
+The script rejects a runtime role, held/recovery database, stale expected office,
+and a missing/revoked member. Office change and audit record commit together.
+Replaying the same ID and same values is a no-op only while the desired office
+is still current. Do not retry with a new ID after an ambiguous result.
+
+In Admin, sign in **with password**, then open **門市營運政策**. Propose a version,
+check the exact saved values and reason, then have an appointed owner explicitly
+activate it. Defaults do not enable operations. Trial refund days (including
+purchase date), late-refund handling and partial refunds are configurable.
+The supported policy always keeps original tender, refunds independent of
+inventory, the Taipei midnight boundary, reconciliation, quarantine and the
+no-release gate. Revoke through the same screen; old records are retained.
+Unknown or old sale snapshots are never upgraded by inference.

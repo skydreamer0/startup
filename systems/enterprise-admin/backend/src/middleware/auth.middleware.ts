@@ -38,7 +38,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     // A deliberately attenuated legacy token stays attenuated. The live grant always sets the ceiling.
     const permissions = payload.permissions ? access.permissions.filter(p => payload.permissions!.includes(p)) : access.permissions;
     req.user = { userId: actor.id, email: access.email, permissions };
-    return tenantContext.run({ ...scope, plan: access.plan, requestPermissions: Object.freeze([...permissions]) }, next);
+    return tenantContext.run({ ...scope, plan: access.plan, passwordAuthenticated:payload.authentication==='PASSWORD', requestPermissions: Object.freeze([...permissions]) }, next);
   } catch (error) {
     const status = error instanceof AppError ? error.statusCode : 401;
     return res.status(status).json({ success: false, error: {

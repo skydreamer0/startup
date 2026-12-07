@@ -976,7 +976,7 @@ model RefundFact {
   occurredAt DateTime @default(now()) @db.Timestamptz(3) @map("occurred_at")
   businessDate DateTime @db.Date @map("business_date")
   @@unique([id, storeId, tenantId])
-  @@unique([tenantId, commandId])
+  @@unique([tenantId, commandId, orderItemId], map: "refund_facts_command_line_key")
   @@map("refund_facts")
 }
 

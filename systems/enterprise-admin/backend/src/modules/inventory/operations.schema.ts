@@ -18,3 +18,7 @@ export const physicalReturn = z.strictObject({ ...command, allocationId: uuid, s
   observedBatchId: uuid.nullable(), quantity: positive, reason });
 export const returnRelease = z.strictObject({ ...command, returnId: uuid, quantity: positive, reason });
 export const workspaceFilter = z.strictObject({ productId: uuid.optional(), orderId: uuid.optional() });
+
+export const returnDisposal=z.strictObject({...command,returnId:uuid,quantity:positive,reason,evidenceRef:z.string().trim().min(1).max(120),
+  outcome:z.enum(['TO_SUPPLIER','SCRAPPED','OTHER_REMOVAL']),supplierId:uuid.optional()})
+  .refine(v=>(v.outcome==='TO_SUPPLIER')===!!v.supplierId,'退供應商時須選擇同店供應商');

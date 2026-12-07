@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { addExactDecimals } from '../../../packages/contracts/src/common/exact-decimal';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../api/client';
 import type { PosOrderSummary } from '../api/pos';
@@ -14,9 +15,10 @@ function isAccessDenied(error: unknown): boolean {
   return status === 401 || status === 403;
 }
 
-export default function PartialRefundForm({ order, scope, intentSnapshot, recoveryOnly, onSnapshotChange, onPendingChange }: {
+export default function PartialRefundForm({ order, scope, intentSnapshot, recoveryOnly, startWhole=false, onSnapshotChange, onPendingChange }: {
   order: PosOrderSummary;
   scope: string;
+  startWhole?: boolean;
   intentSnapshot: string | null | undefined;
   recoveryOnly: boolean;
   onSnapshotChange: (snapshot: string | null) => void;
@@ -55,8 +57,10 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
   const [message, setMessage] = useState(''),
     [receiptMessage, setReceiptMessage] = useState(''),
     [busy, setBusy] = useState(false);
+  const [whole,setWhole] = useState(startWhole);
+  const fullAnchor=(d?:RefundOptions|null)=>d?.lines.find(l=>l.remainingAmount!=='0' && l.remainingQuantity!=='0');
   const posting = useRef(false);
-  const canPrepare = (data?: RefundOptions | null) => Boolean(
+  const canPrepare = (data?: RefundOptions | null) => whole ? Boolean(data?.policyVersion.startsWith("RC1:") && data.payments.length===1 && data.remainingAmount!=="0" && fullAnchor(data) && reason.trim()) : Boolean(
     data?.lines.some(item => item.orderItemId === line) &&
     data.payments.some(item => item.paymentId === payment) &&
     amount && qty && reason.trim(),
@@ -104,10 +108,11 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
           payloadVersion: 2,
           expectedRevision: verified.revision,
           orderId: order.id,
-          orderItemId: line,
-          paymentId: payment,
-          amount,
-          quantity: qty,
+          orderItemId: whole ? fullAnchor(verified)!.orderItemId : line,
+          paymentId: whole ? verified.payments[0].paymentId : payment,
+          amount: whole ? verified.remainingAmount : amount,
+          quantity: whole ? fullAnchor(verified)!.remainingQuantity : qty,
+          ...(whole?{wholeOrder:true}:{}),
           reason: reason.trim(),
           policyVersion: verified.policyVersion,
         });
@@ -118,7 +123,12 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
         receipt.status !== 'SUCCEEDED' || receipt.commandId !== intent.body.commandId ||
         receipt.result.orderId !== order.id || receipt.result.orderId !== intent.body.orderId ||
         receipt.result.policyVersion !== intent.body.policyVersion ||
-        typeof intent.body.expectedRevision !== 'number' || receipt.result.revision !== intent.body.expectedRevision + 1 ||
+        typeof intent.body.expectedRevision !== 'number' || receipt.result.revision !== intent.body.expectedRevision + (receipt.result.lines?.length ?? 1) ||
+        (intent.body.wholeOrder===true)!==Boolean(receipt.result.lines) ||
+        (receipt.result.lines && (receipt.result.remainingAmount!=='0' || receipt.result.lines[0].orderItemId!==intent.body.orderItemId ||
+          receipt.result.lines[0].refundId!==receipt.result.refundId ||
+          new Set(receipt.result.lines.map(l=>l.orderItemId)).size!==receipt.result.lines.length ||
+          receipt.result.lines.reduce((n,l)=>addExactDecimals(n,l.amount),'0')!==receipt.result.amount)) ||
         receipt.result.amount !== intent.body.amount ||
         receipt.result.quantity !== intent.body.quantity ||
         receipt.result.orderItemId !== intent.body.orderItemId ||
@@ -183,6 +193,10 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
           <p>
             可退款餘額 {available.remainingAmount} {available.currency}
           </p>
+          {available.policyVersion.startsWith('RC1:') && <label>
+            <input type="checkbox" checked={whole} onChange={e=>setWhole(e.target.checked)} />依原付款一次退清所有剩餘明細
+          </label>}
+          {whole ? <p>原付款方式：{available.payments[0]?.method}。只退金額，不變動庫存。</p> : <>
           <label>
             商品明細{' '}
             <select aria-label="商品明細" value={line} onChange={(e) => setLine(e.target.value)}>
@@ -212,8 +226,9 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
           <label>
             退款金額 <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </label>
+          </>}
           <label>
-            部分退款原因 <input value={reason} onChange={(e) => setReason(e.target.value)} />
+            {whole?'整單退款原因':'部分退款原因'} <input value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
         </fieldset>
       )}
@@ -228,7 +243,7 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
         disabled={busy || mismatched || (recoveryOnly && (denied || options.isFetching || options.isError)) || saved?.conflict || (!saved && (options.isError || options.isFetching || !canPrepare(available)))}
         onClick={() => void submit()}
       >
-        {mismatched && !receiptMessage ? '無法重送' : saved ? '重送原退款命令' : recoveryOnly ? '核對已結束' : '登記部分退款'}
+        {mismatched && !receiptMessage ? '無法重送' : saved ? '重送原退款命令' : recoveryOnly ? '核對已結束' : whole?'確認整單退款':'登記部分退款'}
       </button>
     </section>
   );
