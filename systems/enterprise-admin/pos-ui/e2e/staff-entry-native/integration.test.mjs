@@ -1,3 +1,4 @@
+import { assertNativeTableInventory } from '../native-table-inventory-check.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -27,7 +28,6 @@ test('actual native config and workflow retain selected checks and the bounded j
  assert.match(worker,/needs: plan\n    if: \$\{\{ needs.plan.outputs.pos == 'true' \}\}/);assert.match(worker,/timeout-minutes: 30/);assert.match(worker,/id: staff_entry_native\n        timeout-minutes: 3/);
  assert.ok(worker.includes('always() && steps.staff_entry_native.outputs.evidence_dir'));assert.ok(!worker.includes('continue-on-error:'));assert.ok(!worker.includes('include-hidden-files: true'));
 });
-test('raw table inventory matches all actual Prisma schema maps',()=>{
- assert.match(source('../../../backend/prisma/migrations/20261203014000_inventory_writer_cutover/migration.sql'), /CREATE TABLE inventory_writer_cutover\s*\(/);
- const schema=source('../../../backend/prisma/schema.prisma');assert.deepEqual([...schema.matchAll(/@@map\("([a-z_]+)"\)/g)].map(x=>x[1]).concat('inventory_writer_cutover').sort(),rawTables);
+test('raw inventory includes every mapped and SQL-only policy/control table', () => {
+  assertNativeTableInventory(rawTables);
 });
