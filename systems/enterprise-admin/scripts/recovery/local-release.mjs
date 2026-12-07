@@ -68,7 +68,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     const [cmd,file,socket]=process.argv.slice(2);
     if(cmd==='init'&&process.argv.length===4){await generate(file);console.log('Created private installation secrets; keep an independent encrypted backup.');}
     else {
-      requireThat(['check','start','resume','first-store','status','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|first-store|status|stop /private/keys.json /local/docker.sock');
+      requireThat(['check','start','resume','first-store','enroll-operator','suspend-operator','status','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|first-store|enroll-operator|suspend-operator|status|stop /private/keys.json /local/docker.sock');
       requireThat(!process.env.PHARMACY_RECOVERY_GENERATION&&!process.env.PHARMACY_RECOVERY_READ_GRANTS&&!process.env.PHARMACY_FINANCE_PROFILE&&!process.env.PHARMACY_RETURN_RELEASE_POLICY,'Do not use normal launch from a recovery or test policy context');
       const k=await readSecrets(file),env=credentialsEnv(k);
       const run=(args,piped=false)=>execFileSync('docker',['--host','unix://'+socket,'compose',...composeArgs,...args],
@@ -93,17 +93,28 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
         try{await writeWitness(witnessPath,(await collect()).witness);}
         catch(error){try{run(['stop']);}catch{/* original failure remains */}throw error;}
         console.log('Local stack healthy: '+plan.endpoint+' (not approval to operate).');}
-      else if(cmd==='first-store'){
+      else if(['first-store','enroll-operator','suspend-operator'].includes(cmd)){
+        const operational=cmd!=='first-store';
+        if(operational){
+          const {witness,selected}=await collect();
+          requireThat(witness===await readWitness(witnessPath)&&selected.every(x=>x.active),'Operator setup requires the known running installation');
+        }
         requireThat(!process.stdin.isTTY,'Provide the setup credential document through protected stdin, never command arguments');
         const parts=[];let n=0;
         for await(const p of process.stdin){n+=p.length;requireThat(n<=4096,'Input too large');parts.push(p);}
         const input=Buffer.concat(parts);
         try {
           const mount=resolve(product,'scripts/recovery/first-store-admin.cjs')+':/app/first-store-admin.cjs:ro';
+          const extra=operational?['--volume',resolve(product,'scripts/recovery/enroll-store-operator.cjs')+':/app/enroll-store-operator.cjs:ro']:[];
+          const entry=operational?['/app/enroll-store-operator.cjs',cmd==='enroll-operator'?'ENROLL':'SUSPEND']:['/app/first-store-admin.cjs'];
           const result=execFileSync('docker',['--host','unix://'+socket,'compose',...composeArgs,'run','--rm','-T','--no-deps',
-            '--volume',mount,'migrate','node','/app/first-store-admin.cjs'],{cwd:product,env,input,encoding:'utf8',maxBuffer:8192,timeout:30000,stdio:['pipe','pipe','pipe']});
-          const r=JSON.parse(result);requireThat(['CREATED','ALREADY_PROVISIONED'].includes(r.status)&&r.role==='LOCAL_SETUP_READER','Unconfirmed result');
-          console.log('First store: '+r.status+'; minimal read-only setup login. No POS or financial permissions.');
+            '--volume',mount,...extra,'migrate','node',...entry],{cwd:product,env,input,encoding:'utf8',maxBuffer:8192,timeout:30000,stdio:['pipe','pipe','pipe']});
+          const r=JSON.parse(result);
+          if(operational){
+            requireThat([cmd==='enroll-operator'?'ENROLLED':'SUSPENDED','ALREADY_APPLIED'].includes(r.status),'Unconfirmed operator change');
+            console.log(JSON.stringify({status:r.status,operationId:r.operationId,profile:r.profile}));
+          }else{requireThat(['CREATED','ALREADY_PROVISIONED'].includes(r.status)&&r.role==='LOCAL_SETUP_READER','Unconfirmed result');
+          console.log('First store: '+r.status+'; minimal read-only setup login. No POS or financial permissions.');}
         } finally {input.fill(0);for(const p of parts)p.fill(0);}
       }
       else if(cmd==='resume'){

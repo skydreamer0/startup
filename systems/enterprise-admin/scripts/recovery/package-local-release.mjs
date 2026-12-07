@@ -16,6 +16,15 @@ const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',std
 if(git('rev-parse','--verify',sha+'^{commit}')!==sha)throw Error('Commit missing');
 git('cat-file','-e',sha+':'+scope+'/compose.rc1.yaml');
 // No local attributes may override the immutable checkout's archived file selection.
+// A frozen target without the operator companion manifest keeps its historical bytes.
+const toolPolicy=scope+'/scripts/recovery/source-kit-ocr-files.txt';
+const ocrFiles=['README.md','VisionOCR.swift','prepare_review.py'].map(f=>'scripts/ocr-evaluation/vision/'+f);
+let companion=[];
+if(git('ls-tree','--name-only',sha,'--',toolPolicy)){
+ if(git('show',sha+':'+toolPolicy)!==ocrFiles.join('\n'))throw Error('Unreviewed operator OCR archive manifest');
+ for(const file of ocrFiles)if(!git('ls-tree',sha,'--',file).startsWith('100644 blob '))throw Error('Missing operator OCR file');
+ companion=ocrFiles;
+}
 const attr=resolve(repo,git('rev-parse','--git-path','info/attributes'));
 try {await lstat(attr);throw Error('Repository-local archive attributes are not supported');}
 catch(error){if(error.code!=='ENOENT')throw error;}
@@ -27,7 +36,7 @@ try {
  const source=spawn('git',['-C',repo,'-c','tar.umask=0002','-c',
    'core.attributesFile='+(process.platform==='win32'?'NUL':'/dev/null'),
    'archive','--format=tar','--prefix='+name+'/',sha,'--',
-   scope,'LICENSE','THIRD_PARTY_NOTICES.md',...excludes],
+   scope,'LICENSE','THIRD_PARTY_NOTICES.md',...companion,...excludes],
    {env:{...process.env,GIT_ATTR_NOSYSTEM:'1'},stdio:['ignore','pipe','pipe']});
  source.stderr.resume();
  const exit=once(source,'close'), hash=createHash('sha256'), tarHash=createHash('sha256');

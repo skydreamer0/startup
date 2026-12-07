@@ -1,0 +1,21 @@
+import {cleanup,render,screen} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+import App from '../App';
+import {posLocation} from '../posLocation';
+vi.mock('../pages/POSCheckoutPage',()=>({default:()=><h1>收銀工作區測試</h1>}));
+vi.mock('../pages/POSLoginPage',()=>({default:()=><h1>收銀登入測試</h1>}));
+vi.mock('../pages/CustomerDisplayPage',()=>({default:()=><h1>客顯測試</h1>}));
+afterEach(()=>{cleanup();vi.unstubAllEnvs();localStorage.clear();history.replaceState({},'', '/');});
+it.each(['/','/pos/'])('keeps authentication and hard navigation inside mounted POS base %s', async(base)=>{
+  vi.stubEnv('BASE_URL',base);
+  expect(posLocation('/login')).toBe(base+'login');
+  expect(posLocation('/customer-display')).toBe(base+'customer-display');
+  history.replaceState({},'',base);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'收銀登入測試'});
+  expect(location.pathname).toBe(base+'login');
+  cleanup(); localStorage.setItem('pos_accessToken','synthetic');history.replaceState({},'',posLocation('/'));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'收銀工作區測試'});
+  expect(location.pathname).toBe(base);
+});
