@@ -165,6 +165,24 @@ export class InventoryPostingService {
     return writeMovement(tx, source, 'PHYSICAL_RETURN', quantity, [entry]);
   }
 
+  // Only a documented physical removal from QUARANTINE; never moves stock into RELEASED.
+  static async disposeReturnedStock(tx:StockTransaction,source:MovementSource,quantity:number){
+    await markLedgerWriter(tx);
+    if(!Number.isSafeInteger(quantity)||quantity<=0)throw new AppError(422,'數量無效');
+    if(source.batchId){
+      const batch=await tx.productBatch.findFirst({where:{id:source.batchId,tenantId:source.tenantId,storeId:source.storeId,productId:source.productId}});
+      if(!batch)throw new AppError(409,'退貨批號不存在');
+      await checkLotProjection(tx,source,source.productId,source.batchId,batch.quantity);
+      const result=await tx.productBatch.updateMany({where:{id:batch.id,tenantId:source.tenantId,quantity:{gte:quantity}},data:{quantity:{decrement:quantity}}});
+      if(result.count!==1)throw new AppError(409,'批號實物數量不足');
+    }
+    const result=await tx.product.updateMany({where:{id:source.productId,tenantId:source.tenantId,stockQuantity:{gte:quantity}},data:{stockQuantity:{decrement:quantity}}});
+    if(result.count!==1)throw new AppError(409,'實物數量不足');
+    const entry={batchId:source.batchId,stockLocationId:source.stockLocationId,disposition:'QUARANTINE' as const,delta:-quantity};
+    await changeBalance(tx,{batchId:source.batchId,stockLocationId:source.stockLocationId,disposition:'QUARANTINE',tenantId:source.tenantId,storeId:source.storeId,productId:source.productId},-quantity);
+    return writeMovement(tx,source,'RETURN_DISPOSITION',-quantity,[entry]);
+  }
+
   static async transferDisposition(tx: StockTransaction, source: MovementSource,
     from: BatchStockStatus, to: BatchStockStatus, quantity: number) {
     await markLedgerWriter(tx);

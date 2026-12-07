@@ -96,6 +96,7 @@ const receipts = {
   'receipt-approvals': stockReceipt.extend({ purchaseLineId: z.uuid(), lineRevision: revision }),
   deliveries: stockReceipt.extend({ purchaseLineId: z.uuid(), approvalId: z.uuid(), movementId: z.uuid().nullable(), revision }),
   returns: stockReceipt.extend({ movementId: z.uuid() }),
+  'return-dispositions':stockReceipt.extend({returnId:z.uuid(),movementId:z.uuid(),quantity:z.int().positive(),outcome:z.enum(['TO_SUPPLIER','SCRAPPED','OTHER_REMOVAL']),supplierId:z.uuid().nullable(),evidenceRef:z.string().min(1),remaining:z.int().nonnegative()}),
   'return-releases': stockReceipt.extend({ returnId: z.uuid(), movementId: z.uuid() }),
 };
 
@@ -104,7 +105,8 @@ export function readStockReceipt(action: keyof typeof receipts, body: Record<str
   if (data.commandId !== body.commandId ||
       ('lineRevision' in data && (data.purchaseLineId !== body.purchaseLineId || data.lineRevision !== body.lineRevision)) ||
       ('approvalId' in data && data.approvalId !== body.approvalId) ||
-      ('returnId' in data && data.returnId !== body.returnId)) {
+      ('returnId' in data && data.returnId !== body.returnId) ||
+      ('outcome' in data && (data.outcome!==body.outcome||data.quantity!==body.quantity||data.evidenceRef!==body.evidenceRef||data.supplierId!==(body.supplierId??null)))) {
     throw new Error('收據與原命令不符');
   }
   return data.id;

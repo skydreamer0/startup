@@ -27,10 +27,10 @@ const options = { data: { success: true, data: {
     payments: [{ paymentId, method: 'CASH', remainingAmount: '60' }],
   } } };
 let client: QueryClient;
-function mount() {
+function mount(selected=order) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const close = vi.fn(), confirm = vi.fn().mockResolvedValue(undefined);
-  render(<QueryClientProvider client={client}><RefundModal order={order} scope={scope} onClose={close} onConfirm={confirm} loading={false}/></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><RefundModal order={selected} scope={scope} onClose={close} onConfirm={confirm} loading={false}/></QueryClientProvider>);
   return { close, confirm };
 }
 afterEach(() => { cleanup(); client?.clear(); sessionStorage.removeItem(key); vi.resetAllMocks(); });
@@ -389,4 +389,20 @@ it('keeps the same modal bound after its legitimate first partial refund has an 
   expect(screen.getByText(/原退款命令已變更/)).toBeVisible();
   expect(screen.getByRole('button', { name: '返回整單退款' })).toBeDisabled();
   expect(confirm).not.toHaveBeenCalled();
+});
+
+it('formal whole-order refund binds both remaining rows to one original payment and never calls legacy refund',async()=>{
+  const id2='66666666-6666-4666-8666-666666666666', rf2='77777777-7777-4777-8777-777777777777', policyVersion='RC1:'+productId;
+  get.mockResolvedValue({data:{success:true,data:{...options.data.data,policyVersion,remainingAmount:'40',
+    lines:[itemId,id2].map(orderItemId=>({orderItemId,productId,remainingQuantity:'1',remainingAmount:'20'})),
+    payments:[{paymentId,method:'CASH',remainingAmount:'40'}]}}});
+  post.mockImplementation(async (_path,b)=>({data:{success:true,data:{status:'SUCCEEDED',commandId:b.commandId,payloadHash:'a'.repeat(64),resultVersion:2,
+    result:{...b, refundId, method:'CASH',currency:'TWD',revision:2,remainingAmount:'0',occurredAt:'2026-12-03T02:00:00.000Z',businessDate:'2026-12-03',
+      lines:[{orderItemId:itemId,refundId,quantity:'1',amount:'20'},{orderItemId:id2,refundId:rf2,quantity:'1',amount:'20'}]}}}}));
+  const {confirm}=mount({...order,financePolicyVersion:policyVersion});
+  fireEvent.change(await screen.findByLabelText('整單退款原因'),{target:{value:'RC1 full'}});
+  fireEvent.click(screen.getByRole('button',{name:'確認整單退款'}));
+  expect(await screen.findByRole('status')).toHaveTextContent('已登記退款 40 元，可退款餘額 0');
+  expect(post).toHaveBeenCalledOnce(); expect(post.mock.calls[0][1]).toMatchObject({wholeOrder:true,amount:'40',paymentId,orderItemId:itemId});
+  expect(sessionStorage.getItem(key)).toBeNull();expect(confirm).not.toHaveBeenCalled();
 });

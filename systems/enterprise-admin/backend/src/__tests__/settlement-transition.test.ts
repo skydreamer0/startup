@@ -5,6 +5,9 @@ const database = vi.hoisted(() => ({
   shift: { findFirst: vi.fn(), update: vi.fn() },
   dailySettlement: { findFirst: vi.fn(), update: vi.fn() },
 }));
+vi.mock('../platform/access/request-context',() => ({requireRequestScope:()=>({tenantId:'tenant-1',storeId:'store-1',actorId:'actor-1'})}));
+vi.mock('../platform/access/scoped-db',() => ({withScopedTransaction:(_:unknown,fn:(db:typeof database)=>unknown)=>fn(database)}));
+vi.mock('../modules/store-policy/repository',()=>({activePolicy:()=>null,hasEnrolledBefore:()=>false}));
 vi.mock('../lib/prisma', () => ({ prisma: database }));
 vi.mock('../lib/tenant.context', () => ({ requireTenantId: () => 'tenant-1' }));
 

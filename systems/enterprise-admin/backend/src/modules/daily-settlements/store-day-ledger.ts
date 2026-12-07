@@ -1,3 +1,6 @@
+import { activePolicy,guardPostingDay,policyOffice } from '../store-policy/repository';
+import { taipeiBusinessDay } from '../../lib/business-day';
+import { testFinanceEnabled } from '../../lib/test-finance-policy';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../lib/errors';
@@ -87,13 +90,15 @@ export async function readStoreDay(day: string, page: number) {
 }
 
 export async function closeStoreDay(day: string, fingerprint: string) {
-  if (process.env.NODE_ENV !== 'test' || process.env.PHARMACY_FINANCE_PROFILE !== 'TEST_ONLY_V1') {
-    throw new AppError(403, '正式日結政策尚未核准');
-  }
   const date = parseBusinessDate(day);
   const scope = requireRequestScope();
   return withScopedTransaction(scope, async (tx) => {
     await requireCapability(tx, scope, 'manage:shifts');
+    if(!testFinanceEnabled()){
+      if(!await activePolicy(tx,scope)||!await policyOffice(tx,scope)) throw new AppError(403,'須有生效政策並由門市主管關帳');
+      if(date>taipeiBusinessDay().date) throw new AppError(409,'不得關閉未來營業日');
+      await guardPostingDay(tx,scope,date,true);
+    }
     await tx.$executeRaw`
       WITH live AS (${ledgerQuery(scope.tenantId, scope.storeId, date)})
       INSERT INTO store_day_closes (id,tenant_id,store_id,business_date,actor_id,snapshot,recorded_at)

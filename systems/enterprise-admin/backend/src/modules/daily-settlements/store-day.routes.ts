@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { validate } from '../../middleware/validate.middleware';
+import {closeCorrections,correction} from './close-corrections';
 import { readStoreDay, closeStoreDay } from './store-day-ledger';
 
 const router = Router();
@@ -47,4 +48,10 @@ router.post(
     }
   },
 );
+router.get('/:day/corrections',requirePermission('read:shifts'),validate({params}),async(req,res)=>{
+ res.set('Cache-Control','no-store').json({success:true,data:await closeCorrections(String(req.params.day))});
+});
+router.post('/:day/corrections',requirePermission('manage:shifts'),validate({params,body:correction}),async(req,res)=>{
+ res.json({success:true,data:await closeCorrections(String(req.params.day),req.body)});
+});
 export default router;

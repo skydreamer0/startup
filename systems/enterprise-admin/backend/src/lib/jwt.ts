@@ -3,6 +3,7 @@ import { env } from '../config/env';
 
 export interface AccessTokenPayload {
     userId: string;
+    authentication?: 'PASSWORD';
     email: string;
     tenantId?: string;
     plan?: string;
@@ -11,6 +12,7 @@ export interface AccessTokenPayload {
 
 export interface RefreshTokenPayload {
     userId: string;
+    authentication?: 'PASSWORD';
     type: 'refresh';
 }
 

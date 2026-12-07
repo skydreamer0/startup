@@ -39,7 +39,7 @@ GRANT INSERT, UPDATE ON product_packages, product_package_revisions, checkout_co
   order_number_counters, purchase_lines, stock_balances, physical_returns TO :"runtime_role";
 GRANT INSERT ON inventory_transactions, sale_batch_allocations, product_batch_changes, audit_logs,
   product_package_identifiers, receiving_draft_revisions, stock_entries, receipt_cost_layers, receipt_approvals,
-  receipt_deliveries, refund_facts, store_day_closes TO :"runtime_role";
+  receipt_deliveries, refund_facts, store_day_closes, store_policy_events TO :"runtime_role";
 GRANT INSERT (event_id,tenant_id,store_id,command_id),
   UPDATE (state,fence,lease_owner,lease_until) ON receipt_posted_events TO :"runtime_role";
 GRANT INSERT (event_id,tenant_id,store_id) ON receipt_posted_index TO :"runtime_role";

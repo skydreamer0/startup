@@ -106,6 +106,7 @@ export default function AdminLayout() {
                     <NavLink to="/users" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
                         <span className="icon">👥</span> <span>Users</span>
                     </NavLink>
+                    <NavLink to="/store-policy" className="sidebar-item">門市營運政策</NavLink>
                     <NavLink to="/roles" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
                         <span className="icon">🔐</span> <span>Roles</span>
                     </NavLink>

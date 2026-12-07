@@ -4,6 +4,9 @@ import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
 import type { Product } from '@prisma/client';
 import { requireRequestScope } from '../../platform/access/request-context';
+import { activePolicy, guardPostingDay, hasEnrolledBefore } from '../store-policy/repository';
+import { policyVersion } from '../store-policy/rules';
+import { tenantContext } from '../../lib/tenant.context';
 import { priceExactSale } from './exact-sale';
 import { testFinanceEnabled } from '../../lib/test-finance-policy';
 import { prisma } from '../../lib/prisma';
@@ -66,8 +69,13 @@ export class CheckoutService {
     const tenant = tenantPersistence();
 
     return CheckoutCommandService.execute(dto, async (tx, dto) => {
-      const exactFinance = testFinanceEnabled();
-      if (exactFinance && dto.payments && dto.payments.length > 1) {
+      const scope = tenantContext.getStore()?.actorId ? requireRequestScope() : null;
+      const test = testFinanceEnabled();
+      const enrolled = !test && scope ? await activePolicy(tx,scope) : null;
+      if(!test && scope && !enrolled && await hasEnrolledBefore(tx,scope))
+        throw new AppError(403,'門市政策已停用，請先由負責人重新核准','STORE_POLICY_REVOKED');
+      const exactFinance = test || !!enrolled;
+      if (test && dto.payments && dto.payments.length > 1) {
         throw new AppError(422, '目前測試退款政策僅支援單一付款來源，請重新選擇付款方式', 'REFUND_SPLIT_TENDER_UNSUPPORTED');
       }
       // 1. Validate shift
@@ -95,7 +103,7 @@ export class CheckoutService {
       // 4. Claim aggregate product demand before processing the original price lines.
       const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock);
       const { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion } =
-        (exactFinance ? priceExactSale : priceLegacySale)(dto, products, lines);
+        exactFinance ? priceExactSale(dto, products, lines, enrolled ? policyVersion(enrolled.id) : undefined) : priceLegacySale(dto, products, lines);
 
       const postedItems = [];
       for (const [index, item] of itemsData.entries()) {
@@ -111,6 +119,11 @@ export class CheckoutService {
       // 5. Allocate after stock waits, using the same clock as fresh FEFO checks.
       // This runs only for a new command and shares its entire transaction.
       const businessDay = taipeiBusinessDay(clock());
+      if(enrolled && scope){
+        if(taipeiBusinessDay(shift.openedAt).date !== businessDay.date)
+          throw new AppError(409,'跨日請先交班後重新開班','SHIFT_CROSSED_MIDNIGHT');
+        await guardPostingDay(tx,scope,businessDay.date);
+      }
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
 
       // 7. Create Order + OrderItems
@@ -168,7 +181,7 @@ export class CheckoutService {
         include: { items: true },
       });
       if (!order) throw new AppError(404, 'Order not found');
-      if (order.financePolicyVersion) throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
+      if (order.financePolicyVersion || (tenantContext.getStore()?.actorId && await hasEnrolledBefore(tx,requireRequestScope()))) throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
       if (order.status === 'refunded') throw new AppError(400, '此訂單已退款');
       if (order.status !== 'completed') throw new AppError(400, '只能退款已完成的訂單');
 

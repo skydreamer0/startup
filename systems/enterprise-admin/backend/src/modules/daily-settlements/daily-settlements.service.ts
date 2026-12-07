@@ -1,5 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { requireRequestScope } from '../../platform/access/request-context';
+import { withScopedTransaction } from '../../platform/access/scoped-db';
+import { activePolicy,hasEnrolledBefore } from '../store-policy/repository';
 import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { aggregateOrderPayments } from '../../lib/order-payment-totals';
@@ -16,6 +19,17 @@ export interface CreateDailySettlementDto {
   linePayAmount?: number;
   otherAmount?: number;
   notes?: string;
+}
+
+// Legacy shift settlements are not an alternate way to certify an enrolled store's day.
+// The same transaction/lock serializes enrollment and any final legacy write.
+function legacyWrite<T>(work:(tx:Prisma.TransactionClient)=>Promise<T>){
+  const scope=requireRequestScope();
+  return withScopedTransaction(scope,async tx=>{
+    if(await activePolicy(tx,scope) || await hasEnrolledBefore(tx,scope))
+      throw new AppError(409,'本門市請使用已對帳的營業日關帳','VERSIONED_CLOSE_REQUIRED');
+    return work(tx);
+  });
 }
 
 export class DailySettlementService {
@@ -114,11 +128,12 @@ export class DailySettlementService {
   static async create(data: CreateDailySettlementDto) {
     const tenantId = requireTenantId();
 
+    return legacyWrite(async tx=>{
     // Verify shift belongs to tenant
-    const shift = await prisma.shift.findFirst({ where: { id: data.shiftId, tenantId } });
+    const shift = await tx.shift.findFirst({ where: { id: data.shiftId, tenantId } });
     if (!shift) throw new AppError(404, 'Shift not found');
 
-    return prisma.dailySettlement.create({
+    return tx.dailySettlement.create({
       data: {
         tenantId,
         shiftId: data.shiftId,
@@ -142,17 +157,19 @@ export class DailySettlementService {
         },
       },
     });
+    });
   }
 
   static async confirm(id: string) {
     const tenantId = requireTenantId();
-    const settlement = await prisma.dailySettlement.findFirst({ where: { id, tenantId } });
+    return legacyWrite(async tx=>{
+    const settlement = await tx.dailySettlement.findFirst({ where: { id, tenantId } });
     if (!settlement) throw new AppError(404, 'Daily settlement not found');
     if (settlement.confirmedAt) throw new AppError(400, 'Settlement is already confirmed');
 
     try {
       // Confirmation is a one-way transition, not a replaceable timestamp.
-      return await prisma.dailySettlement.update({
+      return await tx.dailySettlement.update({
         where: { id, tenantId, confirmedAt: null },
         data: { confirmedAt: new Date() },
       });
@@ -162,5 +179,6 @@ export class DailySettlementService {
       }
       throw error;
     }
+    });
   }
 }

@@ -519,3 +519,13 @@ This slice does not implement operator-authorized redrive, generic OCR/report
 queues, external delivery, report UI, or hardware. External success followed by
 a lost acknowledgement must be held for reconciliation, never retried under this
 local-effect-only protocol.
+
+## Single-store RC.1 operating policy
+
+The operator uses Admin **門市營運政策** (`/store-policy`) for versioned proposals.
+The backend accepts `GET/POST /api/v1/admin/organization/operating-policy` only
+with a password-authenticated, currently appointed store officer. Only a store
+owner can activate or revoke. A barcode session or a broad role is not a policy
+appointment. See [operator handoff](../scripts/recovery/README.md#operating-policy-officers).
+The persisted activation and original sale snapshots, not defaults, determine
+which formal operations are available. Test profiles are not production evidence.

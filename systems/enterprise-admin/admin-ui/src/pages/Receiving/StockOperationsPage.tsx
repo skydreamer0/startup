@@ -17,14 +17,14 @@ import './StockOperations.css';
 import StockLedgerReplay from './StockLedgerReplay';
 import { useAuth } from '../../hooks/authContext';
 
-const actions = ['purchase-lines', 'receipt-approvals', 'deliveries', 'returns', 'return-releases'] as const;
+const actions = ['purchase-lines', 'receipt-approvals', 'deliveries', 'returns', 'return-releases','return-dispositions'] as const;
 type Action = (typeof actions)[number];
 const names: Record<Action, string> = {
   'purchase-lines': '建立訂購行',
   'receipt-approvals': '核准到貨分配',
   deliveries: '收貨過帳',
   returns: '實物退回隔離',
-  'return-releases': '檢查放行',
+  'return-releases': '檢查放行', 'return-dispositions':'隔離品處置',
 };
 const base = '/inventory/operations/';
 const numberField = (data: FormData, key: string) => {
@@ -71,6 +71,9 @@ function commandBody(action: Action, data: FormData, ws: StockWorkspace, product
         quantity: numberField(data, 'quantity'),
         reason: value('reason'),
       };
+    case 'return-dispositions':
+      return {returnId:value('returnId'),quantity:numberField(data,'quantity'),outcome:value('outcome'),reason:value('reason'),evidenceRef:value('evidenceRef'),
+        ...(value('outcome')==='TO_SUPPLIER'?{supplierId:value('supplierId')}:{})};
     case 'return-releases':
       return {
         returnId: value('returnId'),
@@ -125,7 +128,7 @@ export function OperationForm({
   const suppliers = useQuery({
     queryKey: ['stock-operation-suppliers', ws.scope],
     queryFn: ({ signal }) => inventoryApi.getSuppliers(signal),
-    enabled: action === 'purchase-lines' && hasPermission('read:suppliers'),
+    enabled: (action === 'purchase-lines'||action==='return-dispositions') && hasPermission('read:suppliers'),
   });
   let saved: PendingPost | null = null;
   try {
@@ -140,6 +143,7 @@ export function OperationForm({
       case 'purchase-lines':
       case 'deliveries': return ws.policy.canReceive;
       case 'returns': return ws.policy.canReceive && ws.policy.canSeeOrders;
+      case 'return-dispositions': return ws.policy.canDisposeReturn===true;
       case 'return-releases': return ws.policy.canInspectRelease;
       case 'receipt-approvals': return ws.policy.canApprove && (!Number(released) || ws.policy.canRelease);
     }
@@ -337,27 +341,29 @@ export function OperationForm({
                 </label>
               </>
             )}
-            {action === 'return-releases' && (
+            {action==='return-dispositions'&&<><label>處置方式 <select name="outcome"><option value="TO_SUPPLIER">退供應商</option><option value="SCRAPPED">報廢</option><option value="OTHER_REMOVAL">其他有憑據的實物移出</option></select></label>
+              <label>處置憑據編號 <input name="evidenceRef" required maxLength={120}/></label><label>退供應商時必選 <select name="supplierId"><option value="">選擇供應商</option>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label></>}
+            {(action === 'return-releases'||action==='return-dispositions') && (
               <label>
                 待檢退回{' '}
                 <select aria-label="待檢退回" name="returnId" required defaultValue="">
                   <option value="">選擇退回紀錄</option>
                   {ws.returns
-                    .filter((r) => r.batchId && r.quantity > r.releasedQuantity)
+                    .filter((r) => (r.batchId||action==='return-dispositions') && r.quantity > r.releasedQuantity+(r.disposedQuantity??0))
                     .map((r) => (
                       <option key={r.id} value={r.id}>
-                        {batches.get(r.batchId!) ?? r.batchId} · 待檢 {r.quantity - r.releasedQuantity} ·{' '}
+                        {batches.get(r.batchId!) ?? r.batchId} · 待處理 {r.quantity - r.releasedQuantity-(r.disposedQuantity??0)} ·{' '}
                         {r.id}
                       </option>
                     ))}
                 </select>
               </label>
             )}
-            {(action === 'returns' || action === 'return-releases') && (
+            {(action === 'returns' || action === 'return-releases'||action==='return-dispositions') && (
               <>
                 <Qty name="quantity" label="處理數量" />
                 <label>
-                  {action === 'returns' ? '退回原因' : '檢查結果與放行理由'} <input name="reason" required />
+                  {action === 'returns' ? '退回原因' : action==='return-dispositions'?'處置原因':'檢查結果與放行理由'} <input name="reason" required />
                 </label>
               </>
             )}

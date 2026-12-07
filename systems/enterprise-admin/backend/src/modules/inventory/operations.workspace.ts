@@ -4,6 +4,7 @@ import { requireRequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { currentAccess } from '../../platform/access/capabilities';
 import type { workspaceFilter } from './operations.schema';
+import {activePolicy,policyOffice} from '../store-policy/repository';
 import { releasePolicyEnabled } from './operations.service';
 
 export async function stockWorkspace(input: z.infer<typeof workspaceFilter>, tokenPermissions: readonly string[]) {
@@ -33,6 +34,9 @@ export async function stockWorkspace(input: z.infer<typeof workspaceFilter>, tok
       orderId: input.orderId, movement: store }, take: 100, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) : [];
     const returns = canSeeOrders ? await tx.physicalReturn.findMany({ where: { ...byProduct,
       ...(input.orderId ? { allocationId: { in: allocations.map(a => a.id) } } : {}) }, take: 100, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) : [];
+    const removed=returns.length?await tx.inventoryTransaction.groupBy({by:['sourceId'],where:{...store,sourceType:'RETURN_DISPOSITION',sourceId:{in:returns.map(r=>r.id)}},_sum:{quantity:true}}):[];
+    const disposed=new Map(removed.map(r=>[r.sourceId,-(r._sum.quantity??0)]));
+    const canDisposeReturn=canSeeOrders&&canApprove&&!!await policyOffice(tx,scope)&&!!await activePolicy(tx,scope);
     const totals = await tx.physicalReturn.groupBy({ by: ['allocationId'],
       where: { ...store, allocationId: { in: allocations.map(a => a.id) } }, _sum: { quantity: true } });
     const returned = new Map(totals.map(r => [r.allocationId, r._sum.quantity ?? 0]));
@@ -52,8 +56,8 @@ export async function stockWorkspace(input: z.infer<typeof workspaceFilter>, tok
     balances: balances.map(b => ({ ...b, batchNumber: b.batchId ? lots.get(b.batchId)?.batchNumber ?? null : null,
       lotStatus: b.batchId ? lots.get(b.batchId)?.status ?? null : null, expiryDate: b.batchId ? lots.get(b.batchId)?.expiryDate ?? null : null })),
     allocations: allocations.map(a => ({ ...a, batchNumber: lots.get(a.batchId)?.batchNumber ?? null, returnedQuantity: returned.get(a.id) ?? 0 })),
-    returns, costLayers: costLayers.map(c => ({ ...c, unitCost: c.unitCost.toFixed(4) })),
+    returns:returns.map(r=>({...r,disposedQuantity:disposed.get(r.id)??0})), costLayers: costLayers.map(c => ({ ...c, unitCost: c.unitCost.toFixed(4) })),
     movements: movements.map(m => ({ ...m, entries: entries.filter(e => e.movementId === m.id) })),
-    policy: { canInspectRelease: releasePolicyEnabled() && canApprove && canRelease, canReceive, canApprove, canRelease, canSeeCost, canSeeOrders } };
+    policy: { canDisposeReturn,canInspectRelease: releasePolicyEnabled() && canApprove && canRelease, canReceive, canApprove, canRelease, canSeeCost, canSeeOrders } };
   });
 }
