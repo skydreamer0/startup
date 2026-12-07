@@ -1,6 +1,7 @@
 import {useCallback, useLayoutEffect, useRef, useState} from 'react';
 import api from '../../api/client';
 import ReceiptOcrReview from './ReceiptOcrReview';
+import type {DraftHandoff} from '../../domain/reviewedOriginalHandoff';
 import type {Binding} from '../../domain/receiptOcrReview';
 import {saveBlob} from '../../api/requestLifecycle';
 import {useAuth} from '../../hooks/authContext';
@@ -9,7 +10,7 @@ type Row={id:string;byteLength:number;mediaType:string;readyAt:string};
 const hex=(input:ArrayBuffer)=>Array.from(new Uint8Array(input),v=>v.toString(16).padStart(2,'0')).join('');
 const digest=async (input:ArrayBuffer)=>hex(await crypto.subtle.digest('SHA-256',input));
 const v4=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-type Props={tenant:string;owner:string;draft:string;revision:number;onDenied:()=>void;readOnly?:boolean};
+type Props={handoff?:DraftHandoff;tenant:string;owner:string;draft:string;revision:number;onDenied:()=>void;readOnly?:boolean};
 
 export default function ReceiptOriginals({readOnly=false,...props}:Props){
   const {hasPermission}=useAuth();
@@ -21,7 +22,7 @@ export default function ReceiptOriginals({readOnly=false,...props}:Props){
     {...props} readOnly={readOnly} read={read} write={write} />;
 }
 
-function OriginalsPanel({tenant,owner,draft,revision,onDenied,readOnly,read,write}:Props & {read:boolean;write:boolean}){
+function OriginalsPanel({handoff,tenant,owner,draft,revision,onDenied,readOnly,read,write}:Props & {read:boolean;write:boolean}){
   const [file,setFile]=useState<File|null>(null),[rows,setRows]=useState<Row[]|null>(null);
   const [review,setReview]=useState<{binding:Binding;blob:Blob}|null>(null);
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
@@ -106,7 +107,7 @@ function OriginalsPanel({tenant,owner,draft,revision,onDenied,readOnly,read,writ
     {read&&rows!==null&&(rows.length===0?<p>此版本沒有已保存原圖。</p>:<ul>{rows.map(row=><li key={row.id}>
       <button type="button" disabled={busy} onClick={()=>void act(signal=>download(row,signal))}>下載原圖 · {new Date(row.readyAt).toLocaleString()} · {row.byteLength} bytes</button>
       {!readOnly&&row.mediaType==='image/png'&&<button type="button" disabled={busy} onClick={()=>void act(signal=>compare(row,signal))}>離線 OCR 核對</button>}</li>)}</ul>)}
-    {!readOnly&&read&&review&&<ReceiptOcrReview key={review.binding.assetId} binding={review.binding} blob={review.blob} reauthorize={confirmReviewAccess} onClose={()=>setReview(null)} />}
+    {!readOnly&&read&&review&&<ReceiptOcrReview key={review.binding.assetId} binding={review.binding} blob={review.blob} reauthorize={confirmReviewAccess} handoff={handoff} onClose={()=>setReview(null)} />}
     {notice&&<p role="status">{notice}</p>}
   </section>;
 }
