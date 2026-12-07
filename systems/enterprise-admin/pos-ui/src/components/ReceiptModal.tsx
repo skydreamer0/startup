@@ -1,25 +1,32 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useOrderDialog } from '../hooks/useOrderDialog';
+import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 import { CheckoutResult } from '../api/pos';
 import { PAYMENT_LABELS } from '../constants';
 
 interface Props {
   order: CheckoutResult;
+  returnFocus?: () => HTMLElement | null;
   onClose: () => void;
   onPrint: () => Promise<void>;
 }
 
-export default function ReceiptModal({ order, onClose, onPrint }: Props) {
+export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: Props) {
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState(false);
 
-  return (
-    <div data-testid="receipt-modal" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 400, boxShadow: 'var(--shadow-lg)', textAlign: 'center' }}>
+  const titleId = useId();
+  // Start on the summary, not Print: a scanner's stray Enter must not open the cash drawer.
+  const dialog = useOrderDialog(onClose, false, returnFocus, 'dialog');
+  return createPortal(
+    <div ref={dialog.overlayRef} data-pos-modal="receipt" onKeyDown={dialog.onKeyDown} onPointerDown={dialog.onPointerDown} data-testid="receipt-modal" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+      <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 400, boxShadow: 'var(--shadow-lg)', textAlign: 'center' }}>
         <div style={{ fontSize: 32, marginBottom: 8 }}>完成</div>
-        <h3 style={{ margin: '0 0 4px' }}>結帳完成</h3>
+        <h3 id={titleId} style={{ margin: '0 0 4px' }}>結帳完成</h3>
         <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 16 }}>{order.orderNumber}</div>
         <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--accent)', marginBottom: 8 }}>
-          ${Number(order.totalAmount).toFixed(0)} 元
+          ${checkoutDisplayAmount(order.totalAmount)} 元
         </div>
         <div style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 24 }}>
           付款方式：{PAYMENT_LABELS[order.paymentMethod as keyof typeof PAYMENT_LABELS] ?? order.paymentMethod}
@@ -58,6 +65,6 @@ export default function ReceiptModal({ order, onClose, onPrint }: Props) {
           </div>
         )}
       </div>
-    </div>
+    </div>, document.body,
   );
 }

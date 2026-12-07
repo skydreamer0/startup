@@ -87,3 +87,16 @@ describe('PaymentModal', () => {
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 });
+
+it('shows fractional subtotal, discount, total and change without posting or changing the underlying cart', async () => {
+  const user = userEvent.setup(), confirm = vi.fn();
+  useCartStore.setState({ items: [{ product: { ...product, retailPrice: 20.50 }, quantity: 3, discountRate: 0 }], orderDiscountAmount: 0.03 });
+  render(<PaymentModal onConfirm={confirm} onClose={vi.fn()} loading={false} />);
+  expect(screen.getByText('小計：$61.5 元')).toBeInTheDocument();
+  expect(screen.getByText('折扣：-$0.03 元')).toBeInTheDocument();
+  expect(screen.getByText('$61.47 元')).toBeInTheDocument();
+  await user.clear(screen.getByRole('spinbutton'));
+  await user.type(screen.getByRole('spinbutton'), '100');
+  expect(screen.getByText('找零：$38.53 元')).toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
+});

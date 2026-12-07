@@ -26,3 +26,12 @@ describe('ReceiptModal', () => {
     expect(screen.getByRole('button', { name: '下一筆交易' })).toBeInTheDocument();
   });
 });
+
+it.each([['61.4700', '$61.47 元'], ['0.0001', '$0.0001 元'], ['not-an-amount', '$未知 元']])(
+  'preserves the original decimal amount %s or shows unknown instead of inventing a value', (amount, display) => {
+    render(<ReceiptModal order={{ id: 'o', orderNumber: 'ORD-2', totalAmount: amount, paymentMethod: 'CASH', items: [] }}
+      onClose={vi.fn()} onPrint={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: '結帳完成' })).toHaveFocus();
+    expect(screen.getByText(display)).toBeInTheDocument();
+  },
+);

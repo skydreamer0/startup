@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 import { useCartStore } from '../store/cartStore';
 import { PAYMENT_LABELS, PaymentMethod } from '../constants';
 
@@ -81,16 +82,16 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
             品項數：{itemCount} 件
           </div>
           <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 8 }}>
-            小計：${subtotal().toFixed(0)} 元
+            小計：${checkoutDisplayAmount(subtotal())} 元
           </div>
           {orderDiscountAmount > 0 && (
             <div style={{ fontSize: 14, color: 'var(--danger)', marginBottom: 8 }}>
-              折扣：-${orderDiscountAmount.toFixed(0)} 元
+              折扣：-${checkoutDisplayAmount(orderDiscountAmount)} 元
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 10, marginTop: 10, borderTop: '1px solid var(--border)' }}>
             <span style={{ fontSize: 15, fontWeight: 700 }}>合計</span>
-            <span style={{ fontSize: 32, fontWeight: 700, color: 'var(--accent)' }}>${checkoutTotal.toFixed(0)} 元</span>
+            <span style={{ fontSize: 32, fontWeight: 700, color: 'var(--accent)' }}>${checkoutDisplayAmount(checkoutTotal)} 元</span>
           </div>
           {salesStaffName && (
             <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 10 }}>
@@ -140,7 +141,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
               style={{ width: '100%', boxSizing: 'border-box', padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-xs)', fontSize: 24, fontWeight: 700, textAlign: 'right' }}
             />
             <div style={{ marginTop: 10, fontSize: 22, fontWeight: 700, color: 'var(--accent)', textAlign: 'right' }}>
-              找零：${Math.max(0, tendered - checkoutTotal).toFixed(0)} 元
+              找零：${checkoutDisplayAmount(Math.max(0, tendered - checkoutTotal))} 元
             </div>
           </div>
         )}

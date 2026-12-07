@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 
-// This bounded hook owns only the order lookup/refund surfaces. Do not make
+// These POS order dialogs are portaled directly under the document body. Do not make
 // earlier modal cleanup release a later surface's background or scroll lock.
 const locks = new WeakMap<HTMLElement, { owners: number; inert: string | null; hidden: string | null }>();
 let scrollOwners = 0;
 let originalOverflow = '';
 const enabledControls = 'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)';
 
-export function useOrderDialog(onClose: () => void, loading = false, returnFocus?: HTMLElement | null) {
+export function useOrderDialog(onClose: () => void, loading = false, returnFocus?: HTMLElement | null | (() => HTMLElement | null), entry: 'control' | 'dialog' = 'control') {
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -16,12 +16,12 @@ export function useOrderDialog(onClose: () => void, loading = false, returnFocus
   useLayoutEffect(() => { closeRef.current = onClose; loadingRef.current = loading; }, [onClose, loading]);
   const controls = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(enabledControls) ?? []);
   const ownsFocus = () => dialogRef.current?.contains(document.activeElement) || document.activeElement === document.body;
-  const focusEntry = () => (loadingRef.current ? dialogRef.current : dialogRef.current?.querySelector<HTMLElement>('input:not(:disabled)') ?? controls()[0] ?? dialogRef.current)?.focus();
+  const focusEntry = () => (loadingRef.current || entry === 'dialog' ? dialogRef.current : dialogRef.current?.querySelector<HTMLElement>('input:not(:disabled)') ?? controls()[0] ?? dialogRef.current)?.focus();
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
     const overlay = overlayRef.current!;
-    const opener = returnRef.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const initialOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const backgrounds = Array.from(document.body.children).filter((element): element is HTMLElement => element instanceof HTMLElement && element !== overlay && !element.hasAttribute('data-pos-modal'));
     for (const element of backgrounds) {
       const lock = locks.get(element) ?? { owners: 0, inert: element.getAttribute('inert'), hidden: element.getAttribute('aria-hidden') };
@@ -47,6 +47,8 @@ export function useOrderDialog(onClose: () => void, loading = false, returnFocus
       queueMicrotask(() => {
         // The closing commit may enable the toolbar. StrictMode replay and a
         // newer modal must keep their focus rather than being stolen by cleanup.
+        const target = returnRef.current;
+        const opener = typeof target === 'function' ? target() : target ?? initialOpener;
         if (restore && !overlay.isConnected && opener?.isConnected && !opener.matches(':disabled') && !opener.closest('[inert]') && !document.activeElement?.closest('[data-pos-modal]')) opener.focus();
       });
     };

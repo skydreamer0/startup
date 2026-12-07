@@ -82,6 +82,8 @@ export default function POSCheckoutPage() {
     currentSalesStaffId, selectedCustomer, setCustomer, draftScope, draftRevision,
   } = useCartStore();
   const searchRef = useRef<HTMLInputElement>(null);
+  const openShiftPanel = useRef<HTMLFieldSetElement>(null);
+  const receiptReturnFocus = () => searchRef.current ?? openShiftPanel.current?.querySelector<HTMLInputElement>('input:not(:disabled)') ?? null;
 
   const showToast = useCallback((nextToast: PosToastMessage) => {
     setToast(nextToast);
@@ -250,6 +252,12 @@ export default function POSCheckoutPage() {
   }
 
   const handleKeydown = useCallback((event: KeyboardEvent) => {
+    if (checkoutResult) {
+      // Even a key targeted at the window must not operate the background POS.
+      if (/^F[2-8]$/.test(event.key) || ((event.key === 'Enter' || event.key === ' ')
+        && !(event.target instanceof HTMLElement && event.target.closest('[data-pos-modal="receipt"] button')))) event.preventDefault();
+      return;
+    }
     if (pending || showOrderLookup || refundTarget || showManualScan || showImageScan || showCameraScan || packageLookup) return;
     if (event.defaultPrevented) return;
     // Backstop modal ownership even if a removed control/backdrop lost focus.
@@ -340,8 +348,8 @@ export default function POSCheckoutPage() {
   if (!shift.activeShift) return (
     <>
       {recoveryPanel}
-      {checkoutResult && <ReceiptModal order={checkoutResult} onPrint={handlePrint} onClose={() => setCheckoutResult(null)} />}
-      <fieldset disabled={!!pending || !contextReady} style={{ border: 0, padding: 0, margin: 0 }}>
+      {checkoutResult && <ReceiptModal order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={() => setCheckoutResult(null)} />}
+      <fieldset ref={openShiftPanel} disabled={!!pending || !contextReady} style={{ border: 0, padding: 0, margin: 0 }}>
     <ShiftOpenScreen
       openingCash={shift.openingCash}
       onOpeningCashChange={shift.setOpeningCash}
@@ -508,6 +516,7 @@ export default function POSCheckoutPage() {
       )}
       {checkoutResult && (
         <ReceiptModal
+          returnFocus={receiptReturnFocus}
           order={checkoutResult}
           onPrint={handlePrint}
           onClose={() => setCheckoutResult(null)}
