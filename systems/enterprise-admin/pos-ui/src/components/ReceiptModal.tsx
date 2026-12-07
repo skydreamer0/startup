@@ -1,9 +1,10 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 import { CheckoutResult } from '../api/pos';
 import { PAYMENT_LABELS } from '../constants';
+import { BARCODE_KEY_GAP_MS, BARCODE_MIN_CODE_LENGTH } from '../services/barcodeService';
 
 interface Props {
   order: CheckoutResult;
@@ -19,8 +20,38 @@ export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: P
   const titleId = useId();
   // Start on the summary, not Print: a scanner's stray Enter must not open the cash drawer.
   const dialog = useOrderDialog(onClose, false, returnFocus, 'dialog');
+  const burst = useRef({ characters: 0, suffixSpaces: 0, lastKeyAt: 0 });
+  const resetBurst = () => { burst.current.characters = burst.current.suffixSpaces = 0; };
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const scan = burst.current;
+    if (event.timeStamp - scan.lastKeyAt > BARCODE_KEY_GAP_MS) resetBurst();
+    // Scan input belongs to neither receipt action. Keep only a bounded count;
+    // don't forward a code to the cart or interfere with an ordinary button click.
+    if (event.key === 'Enter') {
+      if (scan.characters >= BARCODE_MIN_CODE_LENGTH || event.repeat || event.nativeEvent.isComposing) event.preventDefault();
+      resetBurst();
+    } else if (event.key === ' ') {
+      if (scan.characters > 0) {
+        event.preventDefault();
+        scan.suffixSpaces = Math.min(scan.suffixSpaces + 1, BARCODE_MIN_CODE_LENGTH);
+        scan.lastKeyAt = event.timeStamp;
+      }
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey && !event.nativeEvent.isComposing) {
+      scan.characters = Math.min(scan.characters + scan.suffixSpaces + 1, BARCODE_MIN_CODE_LENGTH);
+      scan.suffixSpaces = 0;
+      scan.lastKeyAt = event.timeStamp;
+    } else if (event.key !== 'Shift') {
+      // Explicit focus navigation or cancelling ends the burst; Shift is also
+      // used by keyboard-wedge scanners to emit uppercase characters.
+      resetBurst();
+    }
+    dialog.onKeyDown(event);
+  }
+
   return createPortal(
-    <div ref={dialog.overlayRef} data-pos-modal="receipt" onKeyDown={dialog.onKeyDown} onPointerDown={dialog.onPointerDown} data-testid="receipt-modal" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+    <div ref={dialog.overlayRef} data-pos-modal="receipt" onKeyDown={onKeyDown} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) resetBurst();
+    }} onPointerDown={dialog.onPointerDown} data-testid="receipt-modal" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
       <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 400, boxShadow: 'var(--shadow-lg)', textAlign: 'center' }}>
         <div style={{ fontSize: 32, marginBottom: 8 }}>完成</div>
         <h3 id={titleId} style={{ margin: '0 0 4px' }}>結帳完成</h3>

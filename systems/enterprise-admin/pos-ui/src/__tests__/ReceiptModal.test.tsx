@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import ReceiptModal from '../components/ReceiptModal';
 
 describe('ReceiptModal', () => {
@@ -35,3 +35,25 @@ it.each([['61.4700', '$61.47 元'], ['0.0001', '$0.0001 元'], ['not-an-amount',
     expect(screen.getByText(display)).toBeInTheDocument();
   },
 );
+
+
+it('uses the same inclusive 300ms gap and minimum length as the scanner without changing native activation', () => {
+  render(<ReceiptModal order={{ id: 'o', orderNumber: 'ORD-3', totalAmount: '61.47', paymentMethod: 'CASH', items: [] }}
+    onClose={vi.fn()} onPrint={vi.fn()} />);
+  const print = screen.getByRole('button', { name: '列印收據' });
+  print.focus();
+  function press(key: string, timeStamp: number, repeat = false) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, repeat });
+    Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    return fireEvent(print, event);
+  }
+  expect(press('Enter', 0)).toBe(true);
+  expect(press(' ', 5)).toBe(true);
+  for (const [at, char] of [[10, 'A'], [310, 'B'], [610, 'C']] as const) press(char, at);
+  expect(press('Enter', 910)).toBe(false);
+  expect(press('Enter', 911, true)).toBe(false);
+  for (const char of 'ABC') press(char, 1000);
+  expect(press('Enter', 1301)).toBe(true);
+  for (const char of 'AB') press(char, 1600);
+  expect(press('Enter', 1700)).toBe(true);
+});

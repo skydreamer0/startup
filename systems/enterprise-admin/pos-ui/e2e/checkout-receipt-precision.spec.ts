@@ -11,6 +11,7 @@ const receipt = { id: '33333333-3333-4333-8333-333333333333', orderNumber: 'POS-
 for (const recovery of [false, true]) test(recovery ? 'recovered receipt without shift owns keys and restores opening focus' : 'fractional cash sale preserves receipt and returns to search', async ({ page }) => {
   let posts = 0, prints = 0, command = '', noShift = false;
   const unexpectedWrites: string[] = [];
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     let data: unknown = [];
@@ -28,10 +29,29 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
       const payloadHash = createHash('sha256').update(JSON.stringify({ version: 1, shiftId: shift.id, customerId: null, salesStaffId: scope.userId,
         cartItems: [{ productId: p.id, quantity: 3, discountRate: 0 }], paymentMethod: 'CASH', payments: [], orderDiscountAmount: 0, orderDiscountNote: '' })).digest('hex');
       data = { status: 'SUCCEEDED', commandId: command, payloadHash, result: receipt };
-    } else if (path.includes('receipt')) prints++;
+    } else if (path.includes('/pos/receipt/')) {
+      prints++; data = { buffer: Buffer.from('Synthetic RC.1 receipt').toString('base64') };
+    }
     return route.fulfill({ json: { success: true, data } });
   });
-  await page.addInitScript((userId: string) => { localStorage.setItem('pos_accessToken', 'header.' + btoa(JSON.stringify({ userId })) + '.signature'); }, scope.userId);
+  await page.addInitScript((userId: string) => {
+    localStorage.setItem('pos_accessToken', 'header.' + btoa(JSON.stringify({ userId })) + '.signature');
+    // Stub only the hardware boundary; track the exact print/drawer calls without
+    // enabling physical devices or invoking a native permission/print dialog.
+    const effects = { print: 0, drawer: 0 };
+    Object.defineProperty(window, 'receiptEffects', { value: effects });
+    const device = {
+      configuration: { interfaces: [{ alternates: [{ endpoints: [{ direction: 'out', endpointNumber: 1 }] }] }] },
+      open: async () => {}, claimInterface: async () => {}, close: async () => {},
+      transferOut: async (_endpoint: number, bytes: Uint8Array) => {
+        if (bytes[0] === 0x1b && bytes[1] === 0x70) effects.drawer++;
+        else effects.print++;
+      },
+    };
+    const usb = Object.assign(new EventTarget(), { getDevices: async () => [device] });
+    Object.defineProperty(navigator, 'usb', { value: usb });
+  }, scope.userId);
+  const hardwareEffects = () => page.evaluate(() => Reflect.get(window, 'receiptEffects'));
   await page.goto('/');
   for (let i=0; i<3; i++) await page.getByTestId('product-card-' + p.id).click();
   await expect(page.getByText('@$20.49', { exact: true })).toBeVisible();
@@ -63,10 +83,35 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
   const next = dialog.getByTestId('receipt-next-button'), print = dialog.getByRole('button', { name: '列印收據' });
   await page.keyboard.press('Shift+Tab'); await expect(next).toBeFocused();
   await page.keyboard.press('Tab'); await expect(print).toBeFocused();
+  // A physical keyboard-like burst should be swallowed even when Print
+  // already owns focus, not just while the receipt summary is focused.
+  for (const code of [p.sku, 'A B']) {
+    await page.keyboard.type(code);
+    await page.keyboard.press('Enter');
+    await expect(print).toBeFocused();
+    expect(prints).toBe(0);
+    expect(await hardwareEffects()).toEqual({ print: 0, drawer: 0 });
+    expect(posts).toBe(1);
+  }
+  // Intentionally using the controls still works; cover Enter on the normal
+  // receipt and Space on the ACK-unknown/recovered receipt.
+  await page.keyboard.press(recovery ? 'Space' : 'Enter');
+  await expect.poll(hardwareEffects).toEqual({ print: 1, drawer: 1 });
+  expect(prints).toBe(1);
+  await print.click();
+  await expect.poll(hardwareEffects).toEqual({ print: 2, drawer: 2 });
+  expect(prints).toBe(2);
+  await print.focus();
   await page.keyboard.press('Tab'); await expect(next).toBeFocused();
+  await page.keyboard.type(p.sku);
   await page.keyboard.press('Enter');
+  await expect(next).toBeFocused();
+  await expect(dialog).toBeVisible();
+  expect(prints).toBe(2);
+  expect(await hardwareEffects()).toEqual({ print: 2, drawer: 2 });
+  await page.keyboard.press(recovery ? 'Escape' : 'Enter');
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId(recovery ? 'shift-opening-cash-input' : 'product-search-input')).toBeFocused();
   if (!recovery) await expect(page.getByTestId('cart-checkout-button')).toBeDisabled();
-  expect(posts).toBe(1); expect(prints).toBe(0); expect(unexpectedWrites).toEqual([]);
+  expect(posts).toBe(1); expect(prints).toBe(2); expect(unexpectedWrites).toEqual([]);
 });
