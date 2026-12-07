@@ -56,7 +56,10 @@ if [[ -n "$expected" && "$expected" != "$archive_sha" ]]; then
   echo 'Rebuilt archive differs from the independently supplied SHA-256; no service started.' >&2
   exit 2
 fi
-tar -xzf "$root/$source_kit" -C "$root/extracted"
+# The parent and keys stay 0700/0600. Build context and bind-mounted shipped
+# files must retain normal readability for the non-root container runtime.
+(umask 022; tar --no-same-owner -xzf "$root/$source_kit" -C "$root/extracted")
+diagnostic="$(pwd)/$product/scripts/recovery/compose-smoke-diagnostic.mjs"
 cd "$root/extracted/pharmacy-rc1-$sha/$product"
 release=scripts/recovery/local-release.mjs
 keys="$root/private/keys.json"
@@ -81,7 +84,10 @@ writeFileSync(process.argv[2], JSON.stringify({
 }), { flag: 'wx', mode: 0o600 });
 NODE
 attempted=1
-node "$release" start "$keys" "$socket"
+if ! node "$release" start "$keys" "$socket"; then
+  node "$diagnostic" "$socket" || true # do not mask the original failure
+  exit 1
+fi
 node "$release" first-store "$keys" "$socket" < "$store"
 
 snapshot() {

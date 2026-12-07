@@ -107,3 +107,12 @@ entry pages and versioned assets, minimal first-account authorization,
 refusal to replace existing volumes, and stop/resume using the same container
 IDs and synthetic setup account. It does not test in-place upgrade, promote a
 held restore, open real cashier permissions, or prove production rollback.
+
+Unpack the reviewed git archive under a private parent. Preserve normal read and
+directory-search permission on the shipped application files (for example,
+extract with umask 022 inside that parent); the runtime container UID does not
+own the extracted build context. Keep the operator key directory 0700 and its
+files 0600 separately. Never loosen permissions on secrets, uploads or volumes.
+If the hosted synthetic smoke fails at startup, it prints only fixed service
+names, state/exit/health and predefined failure classes before shutdown. There
+is no output of raw Docker logs or configuration.
