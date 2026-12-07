@@ -52,8 +52,8 @@ physical printers/scanners and low-spec performance require independent testing.
    store's users and roles. No demo users, employee-code/POS access, refunds,
    policy grants, or default password are created. After the normalized tenant
    and role are saved, run [first-location provisioning](README.md) using the
-   existing tenant UUID; the shop's day-to-day operator permissions require an
-   independent authorization procedure. **Do not** use the demo seed.
+   existing tenant UUID; the shop's day-to-day operator permissions require the explicit offline operator
+   enrollment below. **Do not** use the demo seed.
 6. Use `status` or `stop` with the same arguments. After an intentional stop,
    `resume` checks the **actual** settings and identity of all five long-lived
    containers before attempting any start. It refuses missing/untrusted
@@ -74,6 +74,35 @@ physical printers/scanners and low-spec performance require independent testing.
    update/cutover to an existing operating shop, vault recovery, Compose-volume
    export, role re-provisioning and recovery-release approval remain separate
    gates. No real-store data or deployed services were used in these tests.
+
+### 建立操作帳戶（與首次安裝及政策核准分開）
+
+只在已核對、仍在執行的單店安裝上，由資料庫擁有者依門市已確認的人員授權執行。
+不變更首次安裝的唯讀帳戶，不授與管理帳號/角色的權限，不任命門市政策負責人，
+也不會啟用退款、日結或退貨放行。不可將這個設定入口暴露至網路。
+請在密碼管理工具建立唯一的強密碼；不要透過聊天、Git、shell 參數或快取交付。
+
+- 依步驟 5 的同一種受保護標準輸入，把物件交給
+  `node scripts/recovery/local-release.mjs enroll-operator /absolute/private/keys.json /absolute/docker.sock`。
+  物件欄位：`tenantId`、`storeId`（單店兩者相同）、`readerId`（原安裝唯讀帳戶）、
+  `userId`、`operationId`（兩個新的不同 UUIDv4）、`email`、`fullName`、`password`、
+  `profile`、`reason`（不要填個資或密碼）、`confirmation`。
+  確認字串為 `ENROLL:<storeId>:<userId>:<profile>`，不是通配符。
+- `CASHIER` 可進 POS、交班及檢視商品和交易。`SUPERVISOR` 另有採購、收退貨、
+  原圖及退款作業所需的一般權限。**兩者均不具有 policy office**；主管退款、日結和
+  負責人例外核准仍受正式政策和實際任命檢查。未封裝正式政策的版本不可作營運驗收。
+  這些帳號不設免密碼員工條碼；使用一般帳密登入。不要共用帳密。
+- 成功只回傳結果、操作 ID 與權限類型，交易內留下稽核。相同輸入重送只查核原件；
+  密碼或資料不一致不得重設。收回該帳號時，改用 `suspend-operator`，保留原租戶、
+  門市、讀者、使用者與 profile；提供新的 operationId、原因及
+  `SUSPEND:<storeId>:<userId>:<profile>`，不要提供 email、姓名或密碼。
+  帳戶和會員資格會停用、既有 token 不再可用；保留所有角色歷史、交易與稽核。
+  不用舊 enroll 指令復活，亦不可刪除帳本來回退。
+- 安裝機後台：**http://127.0.0.1:18770/**；收銀：**http://127.0.0.1:18770/pos/**。
+  這是該安裝機本機入口，不是對外網址。
+- 選配的 Mac 離線單據辨識與人工核對工具見封包內
+  [操作步驟](../../../../scripts/ocr-evaluation/vision/README.md)。初次編譯需既有 Command
+  Line Tools 與 Python 3；它不會自動過帳，也不代表已驗證 Windows OCR。
 
 ### Package and verify without deployment
 
