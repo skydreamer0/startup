@@ -6,8 +6,9 @@ const {randomUUID}=require('node:crypto');
 const {cleanInput}=require('./first-store-admin.cjs');
 const need=x=>{if(!x)throw Error('Operator change refused');};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const cashier=['manage:pos','manage:shifts','read:orders','read:products','read:shifts'];
-const grants={CASHIER:cashier,SUPERVISOR:[...cashier,'create:orders','create:products','read:receipt_originals',
+// /shifts also permits tenant-wide deletion; only a supervisor schedules/open-closes shifts.
+const cashier=['manage:pos'];
+const grants={CASHIER:cashier,SUPERVISOR:[...cashier,'manage:shifts','read:orders','read:products','read:shifts','create:orders','create:products','read:receipt_originals',
   'register:refund','release:product_batches','update:products','upload:receipt_originals'].sort()};
 const fields=['tenantId','storeId','readerId','userId','operationId','profile','reason','confirmation'];
 function validate(i,kind){
@@ -15,7 +16,7 @@ function validate(i,kind){
   need((enrolling||kind==='SUSPEND')&&i&&Object.keys(i).sort().join()===
     [...fields,...(enrolling?['email','fullName','password']:[])].sort().join());
   for(const id of [i.tenantId,i.storeId,i.readerId,i.userId,i.operationId])need(typeof id==='string'&&uuid.test(id));
-  need(i.tenantId===i.storeId&&new Set([i.tenantId,i.readerId,i.userId,i.operationId]).size===4&&Object.hasOwn(grants,i.profile));
+  need(i.tenantId===i.storeId&&new Set([i.tenantId,i.readerId,i.userId,i.operationId]).size===4&&typeof i.profile==='string'&&Object.hasOwn(grants,i.profile));
   need(i.confirmation===kind+':'+i.storeId+':'+i.userId+':'+i.profile&&typeof i.reason==='string'&&
     i.reason===i.reason.trim()&&i.reason.length>0&&i.reason.length<=240&&!/[\x00-\x1f\x7f]/.test(i.reason));
   if(enrolling)cleanInput({tenantId:i.tenantId,adminId:i.userId,adminEmail:i.email,adminName:i.fullName,password:i.password,storeName:'Single store operator'});

@@ -47,10 +47,11 @@ const report=await isolated(process.argv[2],async({cluster,backend})=>{
   const ch=await login(c.email,c.password),sh=await login(s.email,s.password),rh=await login(first.adminEmail,first.password);
   const me=async h=>{const r=await req('/auth/me',{headers:h});assert.equal(r.status,200);return (await r.json()).data.permissions.sort();};
   assert.deepEqual(await me(rh),['read:roles','read:users']);
-  const cash=['manage:pos','manage:shifts','read:orders','read:products','read:shifts'];
-  assert.deepEqual(await me(ch),cash);assert.deepEqual(await me(sh),[...cash,'create:orders','create:products','read:receipt_originals','register:refund','release:product_batches','update:products','upload:receipt_originals'].sort());
+  const cash=['manage:pos'];
+  assert.deepEqual(await me(ch),cash);assert.deepEqual(await me(sh),[...cash,'manage:shifts','read:orders','read:products','read:shifts','create:orders','create:products','read:receipt_originals','register:refund','release:product_batches','update:products','upload:receipt_originals'].sort());
   for(const headers of [ch,sh])assert.equal((await req('/roles',{method:'POST',headers})).status,403);
   assert.equal((await req('/pos/products',{headers:ch})).status,200);assert.equal((await req('/pos/products',{headers:rh})).status,403);
+  assert.equal((await req('/shifts/'+randomUUID(),{method:'DELETE',headers:ch})).status,403);
   const {email,fullName,password,...suspend}=c;suspend.operationId=randomUUID();suspend.confirmation='SUSPEND:'+t+':'+c.userId+':CASHIER';suspend.reason='Synthetic authorized offboarding';
   assert.equal(await change(suspend,'SUSPEND',runtime),'REFUSED');
   assert.equal(await change(suspend,'SUSPEND'),'SUSPENDED');assert.equal(await change(suspend,'SUSPEND'),'ALREADY_APPLIED');

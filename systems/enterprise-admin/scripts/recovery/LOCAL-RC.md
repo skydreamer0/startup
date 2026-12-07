@@ -88,7 +88,8 @@ physical printers/scanners and low-spec performance require independent testing.
   `userId`、`operationId`（兩個新的不同 UUIDv4）、`email`、`fullName`、`password`、
   `profile`、`reason`（不要填個資或密碼）、`confirmation`。
   確認字串為 `ENROLL:<storeId>:<userId>:<profile>`，不是通配符。
-- `CASHIER` 可進 POS、交班及檢視商品和交易。`SUPERVISOR` 另有採購、收退貨、
+- `CASHIER` 僅有 POS 操作權；其班別由主管在後台輸入該收銀員的使用者 ID 開班及交班。
+  因通用班表權限亦含整店刪除，普通收銀員不持有該權限。`SUPERVISOR` 另有採購、收退貨、
   原圖及退款作業所需的一般權限。**兩者均不具有 policy office**；主管退款、日結和
   負責人例外核准仍受正式政策和實際任命檢查。未封裝正式政策的版本不可作營運驗收。
   這些帳號不設免密碼員工條碼；使用一般帳密登入。不要共用帳密。

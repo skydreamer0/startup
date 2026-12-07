@@ -164,7 +164,7 @@ const api='http://127.0.0.1:18770/api/v1/admin', call=(p,o)=>fetch(api+p,{...o,r
 const login=await call('/auth/login',{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://127.0.0.1:18770'},body:JSON.stringify({email,password})});
 assert.equal(login.status,200);const headers={Authorization:'Bearer '+(await login.json()).data.accessToken};
 const proof=await call('/auth/me',{headers});assert.equal(proof.status,200);
-assert.deepEqual((await proof.json()).data.permissions.sort(),['manage:pos','manage:shifts','read:orders','read:products','read:shifts']);
+assert.deepEqual((await proof.json()).data.permissions.sort(),['manage:pos']);
 const {email:unusedEmail,fullName:unusedName,password:unusedPW,...revoke}=input;
 Object.assign(revoke,{operationId:randomUUID(),reason:'Complete hosted proof',confirmation:'SUSPEND:'+store.tenantId+':'+userId+':'+profile});
 assert.equal(operate('suspend-operator',revoke),'SUSPENDED');const former=await call('/auth/me',{headers});assert.equal(former.status,401);await former.body.cancel();
