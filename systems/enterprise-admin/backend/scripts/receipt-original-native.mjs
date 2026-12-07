@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [pgBin, psql, sha, chrome] = process.argv.slice(2);
-assert.ok((process.argv.length === 5 || (process.argv.length===6 && isAbsolute(chrome))) && isAbsolute(pgBin) && isAbsolute(psql) && /^[a-f0-9]{40}$/.test(sha));
+const [pgBin, psql, sha, chrome, mode] = process.argv.slice(2);
+assert.ok((process.argv.length === 5 || (process.argv.length===6 && isAbsolute(chrome)) || (process.argv.length===7 && isAbsolute(chrome) && mode==='--vision-test' && process.platform==='darwin')) && isAbsolute(pgBin) && isAbsolute(psql) && /^[a-f0-9]{40}$/.test(sha));
 assert.notEqual(process.getuid?.(), 0);
 const backend=fileURLToPath(new URL('../', import.meta.url));
 const readGit=(...args)=>execFileSync('git',args,{cwd:backend,encoding:'utf8',timeout:5_000}).trim();
@@ -25,7 +25,7 @@ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.st
 Object.assign(env,{NODE_ENV:'test',PGCONNECT_TIMEOUT:'5',
  JWT_ACCESS_SECRET:randomBytes(32).toString('hex'),JWT_REFRESH_SECRET:randomBytes(32).toString('hex')});
 const run=(bin,args,overrides={},input)=>execFileSync(bin,args,{cwd:backend,env:{...env,...overrides},input,
- encoding:'utf8',timeout:45_000,maxBuffer:4*1024*1024});
+ encoding:'utf8',timeout:mode==='--vision-test'?150_000:45_000,maxBuffer:4*1024*1024});
 let report;
 try {
  const reserve=createServer();
@@ -72,7 +72,7 @@ try {
  console.log('PASS prior schema upgrade, distinct catalog capability, unchanged old role and exact '+tables.length+' application table identities');
  sql('ar14_ready',readFileSync(join(backend,'prisma/roles/runtime-grants.sql'),'utf8'),['-v','runtime_role=ar14_runtime']);
  const result=run(process.execPath,['--import','tsx','scripts/receipt-original-fixture.ts'],{DATABASE_URL:runtime,
-   AR14_TEST_OWNER:owner,AR14_TEST_OWNED:data,PHARMACY_RECEIPT_ORIGINAL_ROOT:photos,...(chrome?{AR14_CHROME:chrome}:{})});
+   AR14_TEST_OWNER:owner,AR14_TEST_OWNED:data,PHARMACY_RECEIPT_ORIGINAL_ROOT:photos,...(chrome?{AR14_CHROME:chrome}:{}),AR14_RUN_VISION:mode==='--vision-test'?'yes':'no'});
  console.log(result.trim());
  report={status:'PASS',sourceSha:sha};
 } finally {

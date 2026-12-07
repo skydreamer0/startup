@@ -116,6 +116,7 @@ describe('historical receipt originals', () => {
    expect(latest.getByLabelText('選擇 PNG 原圖')).toBeDefined();
    fireEvent.click(history.getByRole('button', { name: '查詢已保存原圖' }));
    expect(await history.findByRole('button', { name: /下載原圖/ })).toBeDefined();
+   expect(history.queryByRole('button', { name: '離線 OCR 核對' })).toBeNull();
    expect(api.get).toHaveBeenCalledWith(oldRequest, { signal: expect.any(AbortSignal) });
    fireEvent.click(latest.getByRole('button', { name: '查詢已保存原圖' }));
    expect(await latest.findByText('此版本沒有已保存原圖。')).toBeDefined();

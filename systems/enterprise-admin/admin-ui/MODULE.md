@@ -215,3 +215,6 @@ The owned browser runner is `../pos-ui/e2e/batch-entry-native/run.mjs`, with the
 「班別管理與日結」的「日結報表」新增逐筆檢視，採台北營業日與後端實際付款、退款事實。確認保存指紋對應的明細，結算後事實改變時保留原快照並提示；未知歷史阻擋確認。讀取被拒絕時移除該讀者所有日期與頁碼的日結快取；重開、暫時錯誤或再授權本身不恢復明細，直到對應日期與頁碼讀取成功。
 
 選定商品後，「比對此商品流水」以本店庫位、批次與處置逐組顯示帳存、流水重建及其差額。無資料標示 UNKNOWN。舊差異頁收到 RECONCILIATION_SCOPE_UNKNOWN 時會隱藏前次快照，提供本店流水比對入口。
+
+### Receiving original OCR review (local pilot)
+On a current saved draft, staff with original-read authority may compare a bounded, unsigned proposal against the exact READY PNG. Opening a proposal, confirming a field, and exporting the binding all verify original-read access and the current draft revision again. On restored page visibility, revalidate before redisplaying original pixels or proposal notes; this is not real-time revocation in an already visible, idle tab. Historical originals remain view/download only. Per-field notes and checkmarks are transient, never prefilled or saved as stock or receipts. See [local Vision workflow and acceptance limits](../../../scripts/ocr-evaluation/vision/README.md).

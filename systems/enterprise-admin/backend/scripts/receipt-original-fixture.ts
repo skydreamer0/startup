@@ -132,6 +132,10 @@ async function main() {
 
   const {originalUploadProof}=await import('./original-upload-fixture');
   await originalUploadProof(owner,http,submitter,coworker,foreign,draftId,'http://127.0.0.1:'+address.port);
+  if(process.env.AR14_RUN_VISION==='yes'){
+    const {macVisionReviewProof}=await import('./original-ocr-browser');
+    await macVisionReviewProof(owner,'http://127.0.0.1:'+address.port,submitter.token,draftId);
+  }
   const before=await owner.$queryRaw`SELECT id,state,sha256,ready_at FROM receipt_original_revisions ORDER BY id`;
   const generation=randomBytes(32).toString('hex');
   await owner.$executeRawUnsafe("COMMENT ON DATABASE ar14_ready IS 'pharmacy-recovery-hold:v1:"+generation+"'");
