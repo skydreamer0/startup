@@ -1,0 +1,55 @@
+# Compose 2.24.4+. Merge ONLY through scripts/recovery/local-release.mjs (fail-closed verifier).
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${PH_OWNER:?explicit strong owner secret required}
+  migrate:
+    environment:
+      DATABASE_URL: postgresql://admin:${PH_OWNER:?required}@postgres:5432/enterprise_admin
+  runtime-grants:
+    command: ["psql","-X","-v","ON_ERROR_STOP=1","-v","runtime_role=pharmacy_runtime","-f","/roles/local-compose-login.sql","-f","/roles/runtime-grants.sql","-f","/setup/rc1-clean-writer.sql"]
+    volumes:
+      - ./scripts/recovery/rc1-clean-writer.sql:/setup/rc1-clean-writer.sql:ro
+      - ./backend/prisma/roles/activate-inventory-ledger.sql:/setup/activate-inventory-ledger.sql:ro
+    environment:
+      PGPASSWORD: ${PH_OWNER:?required}
+      PHARMACY_RUNTIME_PASSWORD: ${PH_RUNTIME:?required}
+  originals-init:
+    image: postgres:15-alpine
+    network_mode: none
+    restart: "no"
+    # Refuse links or incompatible ownership/mode on an existing root; don't repair unknown stores.
+    command: ["sh","-ec","test ! -L /data/originals; if ! test -e /data/originals; then mkdir -m 0700 /data/originals && chown 1000:1000 /data/originals; fi; test -d /data/originals; test \"$$(stat -c '%u:%g:%a' /data/originals)\" = '1000:1000:700'"]
+    volumes:
+      - originals:/data
+  backend:
+    restart: unless-stopped
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      URL: http://127.0.0.1:18770
+      FRONTEND_URL: http://127.0.0.1:18770
+      CORS_ORIGIN: http://127.0.0.1:18770
+      DATABASE_URL: postgresql://pharmacy_runtime:${PH_RUNTIME:?required}@postgres:5432/enterprise_admin
+      JWT_ACCESS_SECRET: ${PH_ACCESS:?required}
+      JWT_REFRESH_SECRET: ${PH_REFRESH:?required}
+      PHARMACY_RECEIPT_ORIGINAL_ROOT: /var/lib/pharmacy/originals
+    volumes: !override
+      - originals:/var/lib/pharmacy
+    depends_on:
+      originals-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL","wget -qO- http://127.0.0.1:3000/ready || exit 1"]
+  admin-ui:
+    restart: unless-stopped
+  pos-ui:
+    restart: unless-stopped
+  nginx:
+    restart: unless-stopped
+    ports: !override ["127.0.0.1:18770:80"]
+volumes:
+  originals:
