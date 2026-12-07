@@ -60,13 +60,14 @@ export class ShiftService {
   static async create(data: CreateShiftDto, scope:RequestScope) {
     const tenantId = requireTenantId();
     const open=async(tx:Prisma.TransactionClient) => {
+      let lockedDay: string | undefined;
       if(scope&&!testFinanceEnabled()){
         const policy=await activePolicy(tx,scope);
         if(!policy&&await hasEnrolledBefore(tx,scope))throw new AppError(403,'門市政策已停用');
         if(policy){
-          const day=taipeiBusinessDay().date;
-          await guardPostingDay(tx,scope,day);
-          if(taipeiBusinessDay().date!==day)throw new AppError(409,'營業日已切換，請重新開班');
+          lockedDay=taipeiBusinessDay().date;
+          await guardPostingDay(tx,scope,lockedDay);
+          if(taipeiBusinessDay().date!==lockedDay)throw new AppError(409,'營業日已切換，請重新開班','SHIFT_CROSSED_MIDNIGHT');
           if(data.staffId!==scope.actorId){
             // Other employees' membership rows remain invisible to the application. A personal
             // password appointment and live shift-management permission authorize one exact check.
@@ -89,8 +90,13 @@ export class ShiftService {
 
       const openShift = await tx.shift.findFirst({ where: { tenantId, staffId: data.staffId, status: 'OPEN' } });
       if (openShift) throw new AppError(400, 'Staff already has an open shift');
+      // Both the day and employee locks may have waited. Persist only a timestamp
+      // covered by the already-checked day lock, even if the database insert waits again.
+      const openedAt=new Date();
+      if(lockedDay && taipeiBusinessDay(openedAt).date!==lockedDay)
+        throw new AppError(409,'營業日已切換，請重新開班','SHIFT_CROSSED_MIDNIGHT');
       return tx.shift.create({
-        data: { tenantId, storeId:scope.storeId,openedAt:new Date(), staffId: data.staffId, openingCash: data.openingCash ?? 0, notes: data.notes, status: 'OPEN' },
+        data: { tenantId, storeId:scope.storeId,openedAt, staffId: data.staffId, openingCash: data.openingCash ?? 0, notes: data.notes, status: 'OPEN' },
         include: { staff: { select: { id: true, fullName: true, email: true } } },
       });
     };

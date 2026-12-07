@@ -17,6 +17,26 @@ beforeEach(() => {
 });
 
 describe('POSLoginPage', () => {
+  it('keeps kiosk submit one Tab after the code and the other sign-in mode keyboard accessible', async () => {
+    const user=userEvent.setup();render(<POSLoginPage/>);
+    const code=screen.getByRole('textbox',{name:'員工條碼 / 員工代碼'});
+    await user.type(code,'SYNTHETIC');
+    await user.tab();
+    const submit=screen.getByTestId('login-submit-button');
+    expect(submit).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button',{name:'門市帳號密碼登入'})).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const email=screen.getByRole('textbox',{name:'電子信箱'});
+    await user.type(email,'cashier@example.test');
+    await user.tab();
+    const password=screen.getByLabelText('密碼');
+    expect(password).toHaveFocus();
+    await user.type(password,'synthetic');
+    await user.tab();expect(submit).toHaveFocus();
+    await user.tab();expect(screen.getByRole('button',{name:'改用員工條碼'})).toHaveFocus();
+  });
+
   it('shows readable login copy and input label', () => {
     render(<POSLoginPage />);
 

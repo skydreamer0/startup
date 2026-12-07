@@ -242,6 +242,39 @@ async function fixture(){
  const a=await owner.auditLog.findFirstOrThrow({where:{commandId:late.commandId,action:'LATE_REFUND_APPROVED'}});
  assert.equal(a.reason,late.reason);assert.equal(a.userId,actor.id);
  assert.equal((await get(dayPath(lateDay))).netCash,'0');
+ // A late opening POST really waits on PostgreSQL's employee-row lock. The
+ // clock crosses Taipei midnight after the existing day check and before insert.
+ const beforeShift=await owner.shift.count({where:{tenantId:st.id,staffId:employee.id}});
+ const openingDay=taipeiBusinessDay(new Date(lateDay+2*86400000));
+ mock.timers.setTime(openingDay.end.getTime()-1000);await login();
+ let delayedOpen!:Promise<request.Response>;
+ await owner.$transaction(async tx=>{
+   const [holding]=await tx.$queryRaw<{pid:number}[]>`SELECT pg_backend_pid() AS pid FROM users WHERE id=${employee.id} FOR UPDATE`;
+   delayedOpen=request(app).post(base+'/shifts').set('Authorization','Bearer '+token)
+     .send({staffId:employee.id,openingCash:0}).then(res=>res);
+   void delayedOpen.catch(()=>{});
+   let blocked=false;
+   for(let i=0;i<50&&!blocked;i++){
+     const [locks]=await owner.$queryRaw<{waiting:boolean}[]>`SELECT EXISTS(SELECT FROM pg_stat_activity
+       WHERE usename='policy_runtime' AND wait_event_type='Lock' AND ${holding.pid}::integer=ANY(pg_blocking_pids(pid))
+         AND query LIKE '%SELECT id FROM users WHERE tenant_id =%FOR UPDATE%') AS waiting`;
+     blocked=locks.waiting;if(!blocked)await new Promise(resolve=>setTimeout(resolve,20));
+   }
+   assert.equal(blocked,true);mock.timers.setTime(openingDay.end.getTime()+1000);
+ });
+ const lateOpen=await delayedOpen;
+ assert.equal(lateOpen.status,409,JSON.stringify(lateOpen.body));assert.equal(lateOpen.body.error.code,'SHIFT_CROSSED_MIDNIGHT');
+ assert.equal(await owner.shift.count({where:{tenantId:st.id,staffId:employee.id}}),beforeShift);
+ console.log('MIDNIGHT_SHIFT_LOCK_PASS: actual employee-lock wait crossed midnight; zero new drawer rows.');
+ const decimalShift=await post('/shifts',{staffId:employee.id,openingCash:0},201);
+ await owner.product.update({where:{id:product.id},data:{retailPrice:'199'}});
+ token=(await request(app).post(base+'/auth/login').send({email:employee.email,password}).expect(200)).body.data.accessToken;
+ const decimalSale=await post('/pos/checkout',{commandId:randomUUID(),shiftId:decimalShift.id,cartItems:[{...unit,discountRate:5}],paymentMethod:'CASH'},201);
+ assert.equal(decimalSale.totalAmount,'189.05');await login();
+ await countDrawer(decimalShift.id,189,409);await countDrawer(decimalShift.id,189.05);
+ const counted=await owner.shift.findUniqueOrThrow({where:{id:decimalShift.id}});
+ assert.equal(counted.status,'CLOSED');assert.equal(counted.closingCash?.toFixed(),'189.05');
+ console.log('FRACTIONAL_DRAWER_PASS: formal cash sale 189.05, integer close refused, exact 189.05 count committed.');
  const updated=await get(policy);
  await post(policy,{id:randomUUID(),expectedRevision:updated.events[0].revision,kind:'REVOKE',proposalId:pid,reason:'Synthetic end of trial'});
  await tryDelete(empty.id);assert.equal((await owner.shift.findUniqueOrThrow({where:{id:empty.id}})).closingCash?.toFixed(),'7');
