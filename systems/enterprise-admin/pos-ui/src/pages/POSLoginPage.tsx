@@ -1,9 +1,12 @@
+import { posLocation } from '../posLocation';
 import { useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import brandMarkLight from '../assets/brand/flow-capsule-v1/mark-light.svg?no-inline';
 
 export default function POSLoginPage() {
   const [code, setCode] = useState('');
+  const [manager,setManager] = useState(false);
+  const [password,setPassword]=useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -25,7 +28,7 @@ export default function POSLoginPage() {
   }, []);
 
   async function handleLogin(employeeCode: string) {
-    if (!employeeCode.trim() || !mounted.current || activeRequest.current) return;
+    if (!employeeCode.trim() || (manager&&!password) || !mounted.current || activeRequest.current) return;
     if (focusTimer.current !== null) clearTimeout(focusTimer.current);
     focusTimer.current = null;
     const request = { controller: new AbortController(), previousToken: localStorage.getItem('pos_accessToken') };
@@ -37,8 +40,8 @@ export default function POSLoginPage() {
     setError('');
     try {
       const res = await api.post<{ success: boolean; data: { accessToken: string } }>(
-        '/pos/staff-login',
-        { employeeCode: employeeCode.trim() },
+        manager ? '/auth/login' : '/pos/staff-login',
+        manager ? {email:employeeCode.trim(),password} : { employeeCode: employeeCode.trim() },
         { signal: request.controller.signal },
       );
       if (!ownsResult()) return;
@@ -47,11 +50,11 @@ export default function POSLoginPage() {
         throw new Error('Invalid staff-login response');
       }
       localStorage.setItem('pos_accessToken', token);
-      window.location.href = '/';
+      window.location.href = posLocation('/');
     } catch {
       if (!ownsResult()) return;
-      setError('登入失敗，請確認員工代碼後再試');
-      setCode('');
+      setError(manager?'登入失敗，請確認帳號與密碼':'登入失敗，請確認員工代碼後再試');
+      setCode('');setPassword('');
       focusTimer.current = setTimeout(() => {
         focusTimer.current = null;
         if (mounted.current && !activeRequest.current
@@ -76,17 +79,17 @@ export default function POSLoginPage() {
         <h2 style={{ margin: '0 0 4px', fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>PharmaSaaS POS</h2>
         <p style={{ margin: '0 0 6px', color: 'var(--text-muted)', fontSize: 13 }}>健康生活藥局</p>
         <p style={{ margin: '0 0 28px', color: 'var(--text-muted)', fontSize: 13 }}>
-          請掃描員工條碼或輸入員工代碼登入
+          {manager?'請使用門市帳號及密碼登入':'請掃描員工條碼或輸入員工代碼登入'}
         </p>
 
         <input
           ref={inputRef}
           data-testid="login-employee-code-input"
-          aria-label="員工條碼 / 員工代碼"
+          aria-label={manager?'電子信箱':'員工條碼 / 員工代碼'}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="員工條碼 / 員工代碼"
+          placeholder={manager?'電子信箱':'員工條碼 / 員工代碼'}
           disabled={loading}
           style={{
             width: '100%', padding: '13px 16px', fontSize: 15,
@@ -96,6 +99,9 @@ export default function POSLoginPage() {
             outline: 'none',
           }}
         />
+
+        {manager && <label>密碼 <input type="password" autoComplete="current-password" value={password} disabled={loading} onKeyDown={handleKeyDown} onChange={e=>setPassword(e.target.value)}/></label>}
+        <button type="button" disabled={loading} onClick={()=>{setManager(!manager);setCode('');setPassword('');setError('');}}>{manager?'改用員工條碼':'門市帳號密碼登入'}</button>
 
         {error && (
           <div role="alert" style={{ color: 'var(--danger)', fontSize: 13, marginTop: 10, background: 'var(--danger-bg)', padding: '8px 12px', borderRadius: 'var(--radius-xs)' }}>
@@ -107,7 +113,7 @@ export default function POSLoginPage() {
           type="button"
           data-testid="login-submit-button"
           onClick={() => handleLogin(code)}
-          disabled={loading || !code.trim()}
+          disabled={loading || !code.trim() || (manager&&!password)}
           style={{
             marginTop: 14, width: '100%', padding: '14px', border: 'none',
             borderRadius: 'var(--radius-full)',

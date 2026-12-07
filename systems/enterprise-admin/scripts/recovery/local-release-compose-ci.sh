@@ -171,6 +171,12 @@ assert.equal(operate('suspend-operator',revoke),'SUSPENDED');const former=await 
 console.log('Installed-kit operator password login and old-token suspension verified. No policy was activated.');
 NODE
 fi
+# Browser dependency lives in the CI checkout, not in the immutable kit or operator container.
+if [[ -f scripts/recovery/installed-pos-browser-ci.mjs ]]; then
+  dbid=$("${docker[@]}" ps --no-trunc -q --filter "label=$selector" --filter label=com.docker.compose.service=postgres)
+  [[ "$dbid" =~ ^[a-f0-9]{64}$ ]]
+  node scripts/recovery/installed-pos-browser-ci.mjs "$release" "$store" "$keys" "$socket" "$GITHUB_WORKSPACE/$product/pos-ui/package.json" "$dbid"
+fi
 node "$release" stop "$keys" "$socket"
 # A present volume must block another install before touching the stopped containers.
 if node "$release" start "$keys" "$socket"; then

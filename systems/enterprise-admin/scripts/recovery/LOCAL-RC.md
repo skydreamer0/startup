@@ -92,7 +92,7 @@ physical printers/scanners and low-spec performance require independent testing.
   因通用班表權限亦含整店刪除，普通收銀員不持有該權限。`SUPERVISOR` 另有採購、收退貨、
   原圖及退款作業所需的一般權限。**兩者均不具有 policy office**；主管退款、日結和
   負責人例外核准仍受正式政策和實際任命檢查。未封裝正式政策的版本不可作營運驗收。
-  這些帳號不設免密碼員工條碼；使用一般帳密登入。不要共用帳密。
+  這些帳號不設免密碼員工條碼；從本機 [POS 入口](http://127.0.0.1:18770/pos/) 點「門市帳號密碼登入」輸入自己的電子信箱和密碼。不要共用帳密；Admin 登入也不會代替 POS 登入。
 - 成功只回傳結果、操作 ID 與權限類型，交易內留下稽核。相同輸入重送只查核原件；
   密碼或資料不一致不得重設。收回該帳號時，改用 `suspend-operator`，保留原租戶、
   門市、讀者、使用者與 profile；提供新的 operationId、原因及

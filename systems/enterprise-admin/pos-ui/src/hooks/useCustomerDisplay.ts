@@ -1,3 +1,4 @@
+import { posLocation } from '../posLocation';
 import { useEffect } from 'react';
 import { useCartStore } from '../store/cartStore';
 
@@ -16,7 +17,7 @@ let displayWindow: Window | null = null;
 
 export function openCustomerDisplay() {
   if (!displayWindow || displayWindow.closed) {
-    displayWindow = window.open('/customer-display', '_blank', 'width=1024,height=768');
+    displayWindow = window.open(posLocation('/customer-display'), '_blank', 'width=1024,height=768');
   } else {
     displayWindow.focus();
   }
