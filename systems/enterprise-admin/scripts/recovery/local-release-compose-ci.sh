@@ -144,6 +144,39 @@ boot_volumes=$("${docker[@]}" volume ls -q --filter "label=$selector" | sort)
 [[ "$boot_volumes" == $'pharmacy-rc1_originals
 pharmacy-rc1_pgdata' ]]
 verify_http
+# Older pinned kits do not contain the new operator entry. For newer ones,
+# exercise the real extracted program with protected stdin and a synthetic identity.
+if [[ -f "$(dirname "$release")/source-kit-ocr-files.txt" ]]; then
+  node --input-type=module - "$release" "$store" "$keys" "$socket" <<'NODE'
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+const [release,storeFile,keys,socket]=process.argv.slice(2), store=JSON.parse(await readFile(storeFile,'utf8')),
+  userId=randomUUID(), email='synthetic.clerk@example.test',password=randomBytes(32).toString('base64url'),profile='CASHIER';
+const input={tenantId:store.tenantId,storeId:store.tenantId,readerId:store.adminId,userId,profile,
+  operationId:randomUUID(),email,password,fullName:'Synthetic archive clerk',reason:'Hosted clean installation proof',
+  confirmation:'ENROLL:'+store.tenantId+':'+userId+':'+profile};
+const operate=(cmd,data)=>JSON.parse(execFileSync(process.execPath,[release,cmd,keys,socket],
+  {input:JSON.stringify(data),encoding:'utf8',timeout:60000,stdio:['pipe','pipe','pipe']})).status;
+assert.equal(operate('enroll-operator',input),'ENROLLED');assert.equal(operate('enroll-operator',input),'ALREADY_APPLIED');
+const api='http://127.0.0.1:18770/api/v1/admin', call=(p,o)=>fetch(api+p,{...o,redirect:'error',signal:AbortSignal.timeout(10000)});
+const login=await call('/auth/login',{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://127.0.0.1:18770'},body:JSON.stringify({email,password})});
+assert.equal(login.status,200);const headers={Authorization:'Bearer '+(await login.json()).data.accessToken};
+const proof=await call('/auth/me',{headers});assert.equal(proof.status,200);
+assert.deepEqual((await proof.json()).data.permissions.sort(),['manage:pos']);
+const {email:unusedEmail,fullName:unusedName,password:unusedPW,...revoke}=input;
+Object.assign(revoke,{operationId:randomUUID(),reason:'Complete hosted proof',confirmation:'SUSPEND:'+store.tenantId+':'+userId+':'+profile});
+assert.equal(operate('suspend-operator',revoke),'SUSPENDED');const former=await call('/auth/me',{headers});assert.equal(former.status,401);await former.body.cancel();
+console.log('Installed-kit operator password login and old-token suspension verified. No policy was activated.');
+NODE
+fi
+# Browser dependency lives in the CI checkout, not in the immutable kit or operator container.
+if [[ -f scripts/recovery/installed-pos-browser-ci.mjs ]]; then
+  dbid=$("${docker[@]}" ps --no-trunc -q --filter "label=$selector" --filter label=com.docker.compose.service=postgres)
+  [[ "$dbid" =~ ^[a-f0-9]{64}$ ]]
+  node scripts/recovery/installed-pos-browser-ci.mjs "$release" "$store" "$keys" "$socket" "$GITHUB_WORKSPACE/$product/pos-ui/package.json" "$dbid"
+fi
 node "$release" stop "$keys" "$socket"
 # A present volume must block another install before touching the stopped containers.
 if node "$release" start "$keys" "$socket"; then

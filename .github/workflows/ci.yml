@@ -42,6 +42,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22.23.4
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.6
+      - name: Prepare locked browser driver (no credentials)
+        working-directory: systems/enterprise-admin
+        run: |
+          pnpm --filter pos-ui... install --frozen-lockfile --ignore-scripts
+          google-chrome --version
       - name: Verify exact archive on the stock runner engine
         env:
           PHARMACY_CI_CANDIDATE_SHA: ${{ inputs.rc1_candidate_sha }}
