@@ -7,6 +7,17 @@ on:
   pull_request:
   # Manual runs on any branch, so CI can be re-run without pushing empty commits.
   workflow_dispatch:
+    inputs:
+      rc1_archive_smoke:
+        description: 'Also test a fresh RC.1 source archive in isolated Docker (no deployment)'
+        type: boolean
+        default: false
+      rc1_candidate_sha:
+        description: 'Optional full ancestor Git SHA for a previously generated RC.1 kit'
+        type: string
+      rc1_archive_sha256:
+        description: 'Required archive SHA-256 when selecting a previous RC.1 kit'
+        type: string
 
 permissions:
   contents: read
@@ -17,6 +28,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+
+  rc1-archive-smoke:
+    name: RC.1 archived source clean boot smoke
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rc1_archive_smoke }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.23.4
+      - name: Verify exact archive on the stock runner engine
+        env:
+          PHARMACY_CI_CANDIDATE_SHA: ${{ inputs.rc1_candidate_sha }}
+          PHARMACY_CI_ARCHIVE_SHA256: ${{ inputs.rc1_archive_sha256 }}
+        run: bash systems/enterprise-admin/scripts/recovery/local-release-compose-ci.sh
+
 
   plan:
     name: CI change plan

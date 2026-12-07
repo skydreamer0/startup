@@ -1,0 +1,129 @@
+# Single-store RC installation (local operator, no deployment approval implied)
+
+This is a **source-deployment kit**, not a prebuilt offline image or a complete
+approved pharmacy release. The browser endpoint on the installation machine is
+**http://127.0.0.1:18770** (Admin) and **http://127.0.0.1:18770/pos/** (POS).
+Never publish the DB, bind to a LAN address, expose patient data, run the demo
+seed, enable TEST_ONLY policies, or use just the development docker-compose.yml.
+
+Requirements: a local, approved POSIX Docker Engine / Compose 2.24.4+ (Linux or
+macOS Docker Desktop already configured), a canonical absolute path to its
+local Unix socket, Node 22.12+, free disk space and an Internet connection for
+the initial image/dependency build. Secrets are on disk as private files; protect
+them with host encryption and an independent encrypted backup. Membership in
+the local Docker operator group remains privileged. Windows-native installation,
+physical printers/scanners and low-spec performance require independent testing.
+
+1. Validate the supplied archive SHA-256 against an independent record, or
+   verify the exact Git commit before building. Unpack the archive to one product
+   directory. Open **systems/enterprise-admin**. Make a **separate** private 0700
+   directory outside the checkout/build context; never share the key file.
+2. Run `node scripts/recovery/local-release.mjs init /absolute/private/keys.json`
+   **once**. It creates, without replacement, four unrelated random keys (DB
+   owner, runtime, access JWT and refresh JWT). Never use the example env file.
+3. Run `node scripts/recovery/local-release.mjs check /absolute/private/keys.json /absolute/docker.sock`.
+   This normalizes and validates the actual full Compose model without starting
+   an engine or echoing secrets. Private owner/runtime login separation, original
+   volume and backend non-root UID 1000 are checked. No shell-provided provider
+   tokens or business-policy bypasses are propagated by the wrapper.
+4. On an authorized **unused local installation**, `start` with the same two
+   arguments builds/starts the stack, applies guarded migrations/runtime grants,
+   runs the existing reconciled inventory writer activation on an **empty**
+   tenant set, and verifies backend readiness. A private, non-overwriting
+   `keys.json.installation` witness seals the installed containers, images,
+   ports, network ID and named data-volume identity. Keep it in the same
+   private directory as the key file, never in the build context or the repo.
+   A previously populated site
+   without the V2 writer is rejected; existing volume names are never accepted
+   for a new install. The app, images and database use named local volumes.
+5. **Create the first, read-only setup login.** In a password manager or other
+   private local input source prepare a JSON document with exactly these fields:
+   `tenantId` and `adminId` (distinct new UUIDv4), `storeName`, `adminName`,
+   `adminEmail` (lowercase, not the demo address), `password` (unique strong
+   password, 16–128 chars). Pipe it through **protected stdin** to
+   `node scripts/recovery/local-release.mjs first-store /absolute/private/keys.json /absolute/docker.sock`.
+   Never type a literal secret in a shell command or allow the JSON to be
+   committed, printed or copied into an Issue. The helper refuses terminal
+   echo, connects with the existing owner inside the local Compose project,
+   and runs in one DB transaction. It refuses Hold, a not-yet-activated V2
+   writer, conflicting inputs or an existing populated/adopted shop. Identical
+   replays neither add permissions nor reset credentials. Sign in on Admin's
+   normal login with that email/password: this identity can view **only** the
+   store's users and roles. No demo users, employee-code/POS access, refunds,
+   policy grants, or default password are created. After the normalized tenant
+   and role are saved, run [first-location provisioning](README.md) using the
+   existing tenant UUID; the shop's day-to-day operator permissions require an
+   independent authorization procedure. **Do not** use the demo seed.
+6. Use `status` or `stop` with the same arguments. After an intentional stop,
+   `resume` checks the **actual** settings and identity of all five long-lived
+   containers before attempting any start. It refuses missing/untrusted
+   witnesses, another stack, a changed image, data-volume or network identity,
+   additional network attachments or published ports, and changed configuration.
+   It then starts only those verified IDs, in order; it never rebuilds images,
+   recreates volumes, or reruns owner jobs. If startup fails, it attempts to
+   stop only containers started by this invocation. Existing RC installs
+   without a witness must stay stopped until a separately reviewed recovery
+   plan; this helper cannot adopt them. Run one lifecycle operation at a time
+   on a trusted local engine; it is not a Docker-admin tampering boundary.
+   Do not delete data, use `down -v`, or reuse an incomplete restore target. Containers have
+   restart-unless-stopped, but hardware power loss/OS restart is not inferred.
+7. **Update / rollback**: stop and drain writers; keep the old images, volume,
+   keys and build; use the verified PostgreSQL + READY backup and **new held
+   restore target** in the [runbook](README.md). This wrapper deliberately
+   refuses implicit replacement/migration of an existing volume. End-to-end
+   update/cutover to an existing operating shop, vault recovery, Compose-volume
+   export, role re-provisioning and recovery-release approval remain separate
+   gates. No real-store data or deployed services were used in these tests.
+
+### Package and verify without deployment
+
+From a Git checkout, `node scripts/recovery/package-local-release.mjs FULL_SHA /existing/artifact-dir`
+emits exactly one `pharmacy-rc1-FULL_SHA-v2.tar.gz` and prints its SHA-256 and
+size plus the uncompressed tar SHA-256. V2 has a fixed gzip header and explicit
+uncompressed deflate blocks, making the gzip bytes independent of platform
+headers or the local compression library. It is larger than the legacy v1
+archive, which keeps its original name and checksum. Packaging requires
+Node 22.12+.
+Its tree comes from tracked build/operator inputs of that commit, not the
+local working copy. Historical verification artifacts and the example
+deployment environment are excluded; the licenses remain included.
+It will not replace an existing package. Build-host images from upstream tags
+are **not** binaries pinned by this archive: offline/image reproducibility and
+production install acceptance need their own image digests and clean-host run.
+
+`node --test scripts/recovery/local-release-config.test.mjs` invokes the real
+Docker Compose parser without an engine. Set `PHARMACY_TEST_COMPOSE` to a pinned
+standalone Compose binary for this test only. `node scripts/recovery/clean-writer-native.mjs /pg/bin`
+tests the boot-time V2/Recovery Hold decisions against an owned PostgreSQL 15
+cluster after the actual migrations. No DB/network service is provisioned on
+the operator host by either check.
+
+First-identity native regression: `node scripts/recovery/first-store-native.mjs /pg/bin`
+uses the built backend, restricted PG runtime, genuine HTTP login/read and denied
+write endpoints. Set `PHARMACY_TEST_BUILT_BACKEND` only to an actual compatible
+built checkout. Test data and random passwords remain in the owned fixture.
+
+### Optional hosted source-archive smoke (engineering only)
+
+On a review branch containing this CI harness, manually run the existing
+**CI/CD Pipeline** with the `rc1_archive_smoke` checkbox. This extra job runs on
+a stock GitHub-hosted Linux runner, never as an installation on a workstation.
+The run logs both the archive and raw tar SHA-256 before starting. To test an already generated
+kit, supply both `rc1_candidate_sha` (full ancestor commit) and
+`rc1_archive_sha256` (independently recorded canonical v2 archive digest); a mismatch
+fails before boot. Regular CI events do not run this job.
+
+It checks actual clean boot from the extracted tarball, loopback Admin and POS
+entry pages and versioned assets, minimal first-account authorization,
+refusal to replace existing volumes, and stop/resume using the same container
+IDs and synthetic setup account. It does not test in-place upgrade, promote a
+held restore, open real cashier permissions, or prove production rollback.
+
+Unpack the reviewed git archive under a private parent. Preserve normal read and
+directory-search permission on the shipped application files (for example,
+extract with umask 022 inside that parent); the runtime container UID does not
+own the extracted build context. Keep the operator key directory 0700 and its
+files 0600 separately. Never loosen permissions on secrets, uploads or volumes.
+If the hosted synthetic smoke fails at startup, it prints only fixed service
+names, state/exit/health and predefined failure classes before shutdown. There
+is no output of raw Docker logs or configuration.
