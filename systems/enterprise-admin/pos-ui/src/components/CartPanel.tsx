@@ -1,3 +1,4 @@
+import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 import { useEffect, useRef, useState } from 'react';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
@@ -149,18 +150,18 @@ export default function CartPanel({ currentStaffName, onCheckout, onSplitCheckou
         {/* Totals */}
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
           <span>小計</span>
-          <span>${subtotal().toFixed(0)}</span>
+          <span>${checkoutDisplayAmount(subtotal())}</span>
         </div>
         {orderDiscountAmount > 0 && (
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--danger)', marginBottom: 4 }}>
             <span>折扣</span>
-            <span>−${orderDiscountAmount.toFixed(0)}</span>
+            <span>−${checkoutDisplayAmount(orderDiscountAmount)}</span>
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14 }}>
           <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>總計金額</span>
           <span data-testid="cart-total" style={{ fontSize: 24, fontWeight: 900, color: 'var(--accent)', letterSpacing: '-0.02em' }}>
-            ${total().toFixed(0)}
+            ${checkoutDisplayAmount(total())}
           </span>
         </div>
 

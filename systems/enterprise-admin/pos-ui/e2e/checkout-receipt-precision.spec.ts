@@ -34,6 +34,8 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
   await page.addInitScript((userId: string) => { localStorage.setItem('pos_accessToken', 'header.' + btoa(JSON.stringify({ userId })) + '.signature'); }, scope.userId);
   await page.goto('/');
   for (let i=0; i<3; i++) await page.getByTestId('product-card-' + p.id).click();
+  await expect(page.getByText('@$20.49', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('cart-total')).toHaveText('$61.47');
   await page.getByTestId('cart-checkout-button').click();
   const payment = page.getByRole('dialog', { name: '確認結帳' });
   await expect(payment.getByText('$61.47 元', { exact: true })).toBeVisible();
