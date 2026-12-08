@@ -29,6 +29,11 @@ func form(_ title: String, _ fields: [(String, String, Bool)]) -> [String: Strin
     return result
 }
 func uuid() -> String { UUID().uuidString.lowercased() }
+func canonical(_ url: URL) -> URL? {
+    guard let path = realpath(url.path, nil) else { return nil }
+    defer { free(path) }
+    return URL(fileURLWithPath: String(cString: path))
+}
 
 final class Controller: NSObject, NSApplicationDelegate {
     var window: NSWindow!
@@ -38,7 +43,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     var buttons: [NSButton] = []
     var busy = false
     func applicationDidFinishLaunching(_ notification: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 520), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Pharmacy RC.1 — 本機試用"
         window.center(); window.delegate = self
         let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
@@ -50,9 +55,13 @@ final class Controller: NSObject, NSApplicationDelegate {
         for (label, input, selector) in [("私密金鑰檔", keys, #selector(selectKeys)), ("Docker Unix socket", socket, #selector(selectSocket))] {
             let row = NSStackView(); row.orientation = .horizontal; row.spacing = 8
             let title = NSTextField(labelWithString: label); title.widthAnchor.constraint(equalToConstant: 110).isActive = true
-            input.widthAnchor.constraint(equalToConstant: 450).isActive = true
+            input.widthAnchor.constraint(equalToConstant: 400).isActive = true
             row.addArrangedSubview(title); row.addArrangedSubview(input)
             let b = NSButton(title: "選擇…", target: self, action: selector); row.addArrangedSubview(b); buttons.append(b)
+            if input === keys {
+                let create = NSButton(title: "建立私密資料夾…", target: self, action: #selector(createPrivateFolder))
+                row.addArrangedSubview(create); buttons.append(create)
+            }
             stack.addArrangedSubview(row)
         }
         let labels = [["建立金鑰", "檢查設定", "首次安裝"], ["建立唯讀帳戶", "登記主管", "登記收銀員"], ["狀態", "啟動既有安裝", "停止"], ["開啟後台", "開啟收銀", "安裝說明"], ["設定第一庫位（需先停止）"]]
@@ -68,8 +77,23 @@ final class Controller: NSObject, NSApplicationDelegate {
         status.lineBreakMode = .byWordWrapping; status.maximumNumberOfLines = 3; stack.addArrangedSubview(status)
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
-    @objc func selectKeys() { let p = NSSavePanel(); p.nameFieldStringValue = "keys.json"; if p.runModal() == .OK, let u = p.url { keys.stringValue = u.path } }
-    @objc func selectSocket() { let p = NSOpenPanel(); if p.runModal() == .OK, let u = p.url { socket.stringValue = u.path } }
+    @objc func selectKeys() { let p = NSOpenPanel(); p.canChooseFiles = true; p.canChooseDirectories = false; if p.runModal() == .OK, let u = p.url { keys.stringValue = canonical(u)?.path ?? u.path } }
+    @objc func createPrivateFolder() {
+        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
+        panel.message = "選擇安裝檔案以外的資料夾；將建立新的私密子資料夾。"
+        guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        guard let parent = canonical(chosen) else { alert("路徑不適用", "無法解析所選資料夾。 "); return }
+        let target = parent.appendingPathComponent("Pharmacy-RC1-secrets", isDirectory: true)
+        let repo = root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path
+        guard target.path != repo && !target.path.hasPrefix(repo + "/") else { alert("路徑不適用", "請選擇安裝檔案以外的資料夾。"); return }
+        do {
+            // mkdir creates exactly one new directory and refuses any existing entry or symlink.
+            guard mkdir(target.path, 0o700) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            keys.stringValue = target.appendingPathComponent("keys.json").path
+            status.stringValue = "已建立新的私密資料夾；請接著建立金鑰。"
+        } catch { alert("無法建立資料夾", "名稱已存在或沒有權限。請選擇其他位置；未變更既有資料夾。") }
+    }
+    @objc func selectSocket() { let p = NSOpenPanel(); if p.runModal() == .OK, let u = p.url { socket.stringValue = canonical(u)?.path ?? u.path } }
     @objc func clicked(_ sender: NSButton) {
         let tag = sender.tag
         if (9...11).contains(tag) {

@@ -9,14 +9,15 @@ seed, enable TEST_ONLY policies, or use just the development docker-compose.yml.
 ### Graphical launcher (macOS candidate)
 
 After verifying and extracting the exact source archive, install Node 22.12+,
-Apple Command Line Tools (including Swift), and start Docker Desktop. Create a
-private directory outside the extracted tree (owner-only mode 0700); keep its
-key file and installation witness with an independent encrypted backup.
+Apple Command Line Tools (including Swift), and start Docker Desktop. Keep the
+private key file and installation witness with an independent encrypted backup.
 Double-click `scripts/recovery/Launch-Pharmacy.command` from
 `systems/enterprise-admin`. It compiles a temporary native AppKit application
 and removes it when closed. macOS may require the
-normal security approval for an unnotarized local script. Select the private
-folder to create keys once; choose the canonical Docker Unix socket, then use
+normal security approval for an unnotarized local script. Use “建立私密資料夾” to choose a parent outside the extracted tree; the
+launcher creates a new owner-only subfolder and refuses an existing name. Use
+“建立金鑰” once. On later runs select the existing keys file with “選擇”.
+Choose the canonical Docker Unix socket, then use
 Check, First install, and Create read-only account in order. The window displays
 the tenant and admin IDs for private recording. Password is sent on stdin, not
 in command arguments or logs. Subsequent operation uses Resume, Status, Stop,
