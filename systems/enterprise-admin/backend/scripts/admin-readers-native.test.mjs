@@ -343,12 +343,12 @@ test('replaying a completed subject cannot overwrite any immutable evidence or f
 
 // Deterministic Playwright adapter: URL changes before React replaces the old page.
 // These controls are driver tests, not native browser evidence.
-function navigationAdapter(subject, { lateRoute = false, lateHeading = false, ignoresFill = false, noLink = false } = {}) {
+function navigationAdapter(subject, { lateRoute = false, lateHeading = false, ignoresFill = false, noLink = false, mobile = false } = {}) {
     const state = { route: '/reports/cashflow', mounted: 'Cash Flow Statement（估算）', oldMonth: '2026-01', targetMonth: '2026-10', fills: [], events: [] };
     const link = { kind: 'link', count: async () => noLink ? 0 : 1, click: async () => { state.events.push('click'); } };
     const month = scoped => ({ kind: 'month', scoped, fill: async value => { state.fills.push({ scoped, mounted: state.mounted, value }); if (!ignoresFill) { if (scoped) state.targetMonth = value; else state.oldMonth = value; } } });
     const root = { kind: 'root', heading: null, locator: selector => { assert.equal(selector, 'input[type="month"]'); return month(true); }, filter: ({ has }) => { root.heading = has.name; return root; } };
-    const page = { kind: 'page', goto: async () => { state.events.push('goto'); }, locator: selector => selector.startsWith('a[') ? link : selector === '.admin-reader-page' ? root : month(false), getByRole: (role, options) => { assert.equal(role, 'heading'); assert.equal(options.level, 1); assert.equal(options.exact, true); return { kind: 'heading', name: options.name }; } };
+    const page = { kind: 'page', viewportSize: () => ({ width: mobile ? 390 : 1366 }), goto: async () => { state.events.push('goto'); }, locator: selector => selector.startsWith('a[') ? link : selector === '.admin-reader-page' ? root : month(false), getByRole: (role, options) => { if (role === 'button' && options.name === '開啟後台導覽') return { click: async () => { state.events.push('drawer'); } }; assert.equal(role, 'heading'); assert.equal(options.level, 1); assert.equal(options.exact, true); return { kind: 'heading', name: options.name }; } };
     const expect = value => ({
         toHaveURL: async url => { assert.equal(value, page); assert.equal(url, 'http://127.0.0.1:12345' + subject.route); if (lateRoute) throw Error('route wait expired'); state.route = subject.route; state.events.push('url'); },
         toBeVisible: async () => { if (value.kind === 'root') { assert.equal(state.route, subject.route); assert.equal(value.heading, subject.heading); if (lateHeading) throw Error('heading wait expired'); state.mounted = subject.heading; state.events.push('heading'); } },
@@ -370,6 +370,11 @@ for (const subject of navigationSubjects) test(`navigation ${subject.id} waits f
     if (subject.id !== 'suppliers') { assert.equal(adapter.state.targetMonth, '2026-01'); assert.deepEqual(adapter.state.fills, [{ scoped: true, mounted: subject.heading, value: '2026-01' }]); }
     else assert.equal(adapter.state.fills.length, 0);
     assert.deepEqual(receipt, { route: subject.route, heading: subject.heading, period: subject.id === 'suppliers' ? null : '2026-01' });
+});
+test('mobile reader navigation opens the drawer before following its link', async () => {
+    const subject = navigationSubjects[1], adapter = navigationAdapter(subject, { mobile: true });
+    await navigateReader({ ...adapter, subject, adminOrigin: 'http://127.0.0.1:12345' });
+    assert.deepEqual(adapter.state.events.slice(0, 2), ['drawer', 'click']);
 });
 for (const scenario of ['lateRoute', 'lateHeading', 'ignoresFill']) test(`navigation ${scenario} fails closed instead of accepting the still-mounted old page`, async () => {
     const subject = navigationSubjects[1], adapter = navigationAdapter(subject, { [scenario]: true });
