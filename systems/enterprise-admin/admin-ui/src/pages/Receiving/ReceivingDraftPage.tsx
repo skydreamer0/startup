@@ -164,12 +164,12 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
   }
   const handoff: DraftHandoff | undefined = view && editable && !dirty && !remote && !uncertain && !pending && !blocked && scope ? {
     lines:view.draft.lines,
-    apply:(lineId,binding,notes,checked)=>{
+    apply:(lineId,binding,notes,checked,sourceRow)=>{
       if(!live.current||writing.current||workspace.current.getSnapshot()!==view||binding.draftId!==view.draft.id||binding.revision!==serverRevision)return;
       const line=view.draft.lines.find(row=>row.id===lineId);
       if(!line)return;
       try{
-        const patch=reviewedDraftPatch(line,binding,notes,checked);
+        const patch=reviewedDraftPatch(line,binding,notes,checked,sourceRow);
         setView(workspace.current.dispatch(view,{type:'update',lineId,patch}));
         setMessage('已帶入人工核對值，尚未保存或入庫。請選取商品、核對單位與實到數量後保存。');
       }catch{setMessage('草稿或核對內容已變更，沒有帶入。');}

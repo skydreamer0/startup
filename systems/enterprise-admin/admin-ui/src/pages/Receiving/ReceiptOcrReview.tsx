@@ -1,12 +1,12 @@
 import {useCallback,useState,useLayoutEffect,useRef} from 'react';
-import {fieldKeys,fieldNames,readProposal,type Binding,type Field,type Proposal} from '../../domain/receiptOcrReview';
+import {fieldKeys,fieldNames,readReviewFile,type Binding,type Field,type Proposal,type ProposalV2} from '../../domain/receiptOcrReview';
 import {reviewedDraftPatch, type DraftHandoff} from '../../domain/reviewedOriginalHandoff';
 import {saveBlob} from '../../api/requestLifecycle';
 
 export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,handoff}:{handoff?:DraftHandoff;binding:Binding;blob:Blob;onClose:()=>void;reauthorize:(signal:AbortSignal)=>Promise<void>}){
-  const [url,setUrl]=useState(''),[data,setData]=useState<Proposal|null>(null),[error,setError]=useState(''),[focus,setFocus]=useState<{field:Field;i:number}|null>(null);
+  const [url,setUrl]=useState(''),[data,setData]=useState<Proposal|ProposalV2|null>(null),[error,setError]=useState(''),[focus,setFocus]=useState<{field:Field;i:number}|null>(null);
   const [notes,setNotes]=useState<Partial<Record<Field,string>>>({}),[checked,setChecked]=useState<Partial<Record<Field,boolean>>>({});
-  const [lineId,setLineId]=useState('');
+  const [lineId,setLineId]=useState(''),[sourceRow,setSourceRow]=useState('');
   const [verifying,setVerifying]=useState(false),[suspended,setSuspended]=useState(false);
   const pending=useRef<AbortController|null>(null);
   const verify=useCallback(async (prepare?:()=>Promise<()=>void>|(()=>void))=>{
@@ -48,18 +48,20 @@ export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,hando
   },[verify]);
   function open(file:File|undefined){
     if(!file)return;
-    setData(null);setLineId('');setNotes({});setChecked({});setFocus(null);setError('');
+    setData(null);setSourceRow('');setLineId('');setNotes({});setChecked({});setFocus(null);setError('');
     void verify(async ()=>{
       try{
         if(file.size>256*1024)throw new Error();
-        const next=readProposal(await file.text(),binding);
+        const next=readReviewFile(await file.text(),binding);
         return ()=>setData(next);
       }catch{
         return ()=>setError('建議檔格式錯誤，或不屬於這張原圖／草稿版本。沒有帶入任何欄位。');
       }
     });
   }
-  const picked=focus&&data?.fields[focus.field][focus.i]?.bbox;
+  const selected=data?.schema==='receipt-ocr-review/v2'&&sourceRow!==''?data.rows[Number(sourceRow)]:undefined;
+  const fields=data?.schema==='receipt-ocr-review/v1'?data.fields:selected?.fields;
+  const picked=(focus&&fields?.[focus.field][focus.i]?.bbox)||selected?.bbox;
   return <section aria-label="離線 OCR 人工核對"><h3>離線 OCR 人工核對（試用）</h3>
     <p>目前為草稿 v{binding.revision}。建議檔不是簽章憑證，也不是已核准的收貨內容。請逐欄對照原圖；核對不會自動修改草稿、庫存或付款。離開後不保留未帶入的筆記。</p>
     {suspended?<p role="status">重新確認原圖與草稿版本中，暫不顯示核對內容。</p>:<>
@@ -71,10 +73,14 @@ export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,hando
       {picked&&<span aria-label="來源文字範圍" style={{position:'absolute',pointerEvents:'none',boxSizing:'border-box',border:'2px solid #b42318',
         left:picked.x*100+'%',top:picked.y*100+'%',width:picked.width*100+'%',height:picked.height*100+'%'}}/>}
     </div>}
-    {data&&<>{fieldKeys.map(f=><fieldset key={f} disabled={verifying}><legend>{fieldNames[f]}</legend>
-      {data.fields[f].length===0?<p>未辨識。請看原圖；無證據可保留未知。</p>:<>
-      {data.fields[f].length>1&&<p>有多筆辨識，不會自動選擇或合併。</p>}
-      {data.fields[f].map((obs,i)=><button type="button" key={i} onClick={()=>setFocus({field:f,i})}>看原圖位置：{obs.literal}</button>)}</>}
+    {data?.schema==='receipt-ocr-review/v2'&&<><p>辨識來源：{data.engineIdentity.engine} {data.engineIdentity.engineVersion}。辨識結果未核准，信心值不代表正確。</p>
+      {data.rows.length===0?<p>未找到可安全區分的商品列，請回草稿人工登錄。</p>:<label>原圖商品列<select value={sourceRow} disabled={verifying} onChange={e=>{
+        setSourceRow(e.target.value);setChecked({});setNotes({});setFocus(null);setLineId('');setError('');
+      }}><option value="">先選擇要核對的原圖商品列</option>{data.rows.map((_,i)=><option key={i} value={i}>候選列 {i+1}（請對照原圖）</option>)}</select></label>}</>}
+    {fields&&<>{fieldKeys.map(f=><fieldset key={f} disabled={verifying}><legend>{fieldNames[f]}</legend>
+      {fields[f].length===0?<p>未辨識。請看原圖；無證據可保留未知。</p>:<>
+      {fields[f].length>1&&<p>有多筆辨識，不會自動選擇或合併。</p>}
+      {fields[f].map((obs,i)=><button type="button" key={i} onClick={()=>setFocus({field:f,i})}>看原圖位置：{obs.literal}</button>)}</>}
       <label>人工核對值（可空白）<input aria-label={fieldNames[f]+'人工核對值'} value={notes[f]??''} maxLength={192} onChange={e=>{setNotes({...notes,[f]:e.target.value});setChecked({...checked,[f]:false});}}/></label>
       <label><input type="checkbox" checked={!!checked[f]} onChange={e=>{const value=e.target.checked;if(!value){setChecked(current=>({...current,[f]:false}));return;}void verify(()=>()=>setChecked(current=>({...current,[f]:true})));}}/>已對照原圖{!notes[f]?'，此欄保留未知':''}</label>
     </fieldset>)}<p role="status">已逐欄核對 {fieldKeys.filter(f=>checked[f]).length}/6；未寫入草稿或過帳。</p>
@@ -85,8 +91,8 @@ export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,hando
         <button type="button" disabled={!lineId||!fieldKeys.every(f=>checked[f])} onClick={()=>{
           const line=handoff.lines.find(row=>row.id===lineId);
           if(!line)return;
-          try{reviewedDraftPatch(line,binding,notes,checked);}catch(e){setError((e as Error).message);return;}
-          void verify(()=>()=>handoff.apply(lineId,binding,notes,checked));
+          try{reviewedDraftPatch(line,binding,notes,checked,selected?.bbox);}catch(e){setError((e as Error).message);return;}
+          void verify(()=>()=>handoff.apply(lineId,binding,notes,checked,selected?.bbox));
         }}>將已核對值帶入草稿（不保存）</button>
       </fieldset>}
     </>}</>}

@@ -18,3 +18,38 @@ describe('local OCR proposals',()=>{
       {...data,fields:{...data.fields,lot:Array.from({length:121},()=>obs)}}])expect(()=>readProposal(JSON.stringify(bad),binding)).toThrow();
   });
 });
+
+import {readReviewFile,type EngineIdentity} from './receiptOcrReview';
+const engine={engine:'rapidocr',engineVersion:'0.0-fixture',modelManifestSha256:'a'.repeat(64)} as const;
+const row={bbox:{x:0,y:.05,width:1,height:.2},fields:data.fields};
+const second= {bbox:{x:0,y:.65,width:1,height:.2},fields:{...data.fields,lot:[{...obs,bbox:{...obs.bbox,y:.7},literal:'L2'}]}};
+const v2={schema:'receipt-ocr-review/v2',engineIdentity:engine,binding,coordinates:data.coordinates,reviewRequired:true,rows:[row,second]};
+const read=(v:unknown,list:readonly EngineIdentity[]=[engine])=>readReviewFile(JSON.stringify(v),binding,list);
+describe('v2 file import: bounded, pinned, row scoped, literal only',()=>{
+  it('denies all unapproved engines by default; a claim is not its own trust anchor',()=>{
+    expect(()=>readReviewFile(JSON.stringify(v2),binding)).toThrow();
+    for(const id of [{...engine,engineVersion:'0.1-fixture'},{...engine,modelManifestSha256:'b'.repeat(64)},{...engine,engine:'paddleocr'},{...engine,approved:true}]){
+      expect(()=>read({...v2,engineIdentity:id})).toThrow();
+    }
+    expect(()=>read({...v2,trusted:[engine]})).toThrow();
+    expect(()=>read({...v2,engineIdentity:{...engine,modelManifestSha256:'x'}},[{...engine,modelManifestSha256:'x'}])).toThrow();
+    expect(read(data)).toEqual(data);
+    expect(()=>readProposal(JSON.stringify(v2),binding)).toThrow();
+  });
+  it('preserves row-scoped conflicting, low-confidence and missing candidates; no preselection',()=>{
+    const weak={...obs,confidence:0};
+    const candidate={...v2,rows:[{...row,fields:{...row.fields,lot:[weak,obs]}},second]};
+    expect(read(candidate)).toEqual(candidate);
+    for(const name of ['rapidocr','tesseract','paddleocr','apple-vision'] as const){
+      expect(read({...v2,engineIdentity:{...engine,engine:name}},[{...engine,engine:name}])).toBeTruthy();
+    }
+  });
+  it('refuses overlaps, wrong row, stale binding, incorrect digest, excessive observations and flattened multirow',()=>{
+    for(const bad of [
+      {...v2,rows:[second,row]}, {...v2,rows:[row,row]}, {...v2,rows:[{...row,fields:second.fields}]},
+      {...v2,rows:[{...row,bbox:{...row.bbox,width:-1}}]}, {...v2,fields:data.fields}, {...v2,binding:{...binding,revision:1}},
+      {...v2,binding:{...binding,sha256:'0'.repeat(64)}}, {...v2,reviewRequired:false}, {...v2,coordinates:'deskewed'},
+      {...v2,rows:[{...row,fields:{...row.fields,lot:Array(120).fill(obs)}},second]},
+    ])expect(()=>read(bad)).toThrow();
+  });
+});
