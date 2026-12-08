@@ -11,6 +11,7 @@ import PlanGate from '../../components/PlanGate';
 import ImportProductsModal from '../../components/ImportProductsModal';
 import MedicineLabelDialog from '../../components/MedicineLabelDialog';
 import './ProductListPage.css';
+import { WorkstationIcon } from '../../components/WorkstationIcon';
 
 type ProductForm = {
     sku: string;
@@ -291,7 +292,7 @@ export default function ProductListPage() {
                             Import Products
                         </button>
                     </PlanGate>
-                    <button className="btn btn-primary" onClick={openCreate}>新增商品</button>
+                    <button className="btn btn-primary" onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
                 </div>
             </header>
             {showImport && (
@@ -337,7 +338,7 @@ export default function ProductListPage() {
                                                 <div className="product-name-text">{p.name}</div>
                                                 <div className="product-sku">{p.sku}</div>
                                                 <div className="product-stock-at-a-glance">帳面庫存 {p.stockQuantity} / 安全庫存 {p.safetyStock}</div>
-                                                <div>{isLowStock ? <span className="badge badge-danger">低庫存</span> : <span className="badge badge-success">正常</span>}</div>
+                                                <div>{isLowStock ? <span className="badge badge-danger"><WorkstationIcon name="warning" size={15} /> 低庫存</span> : <span className="badge badge-success">正常</span>}</div>
                                                 <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                             </td>
                                             <td className="text-muted product-supplier" data-label="供應商">{p.supplier?.name || '未提供'}</td>
@@ -358,7 +359,7 @@ export default function ProductListPage() {
                                             </td>
                                             <td className="product-status" data-label="補貨狀態">
                                                 {isLowStock ? (
-                                                    <span className="badge badge-danger">低庫存</span>
+                                                    <span className="badge badge-danger"><WorkstationIcon name="warning" size={15} /> 低庫存</span>
                                                 ) : (
                                                     <span className="badge badge-success">正常</span>
                                                 )}
