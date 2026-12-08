@@ -42,7 +42,7 @@ function fakeExpect(actual) {
 fakeExpect.poll=(read)=>({toBe:async expected=>{for(let i=0;i<200;i++){if(await read()===expected)return;await delay(1);}assert.fail('adapter bounded poll exhausted');},not:{toBeNull:async()=>{for(let i=0;i<200;i++){if(await read()!==null)return;await delay(1);}assert.fail('adapter bounded nonnull poll exhausted');}}});
 
 function modelBrowser(database,options={}) {
-    const contexts=[],tokens=new Map(),requests=[],apiLedger=[];let tokenNumber=0;
+    const contexts=[],tokens=new Map(),requests=[],apiLedger=[],navigation=[];let tokenNumber=0;
     const actor=user=>user.fullName.split(' ').at(-1);
     const permissions=user=>{const roles=database.data.userRole.filter(x=>x.userId===user.id).map(x=>x.roleId);const ids=database.data.rolePermission.filter(x=>roles.includes(x.roleId)).map(x=>x.permissionId);return database.data.permission.filter(x=>ids.includes(x.id)).map(x=>`${x.action}:${x.resource}`);};
     async function server(endpoint,body,authorization){
@@ -62,7 +62,11 @@ function modelBrowser(database,options={}) {
     }
     async function newContext({viewport}) {
         const context={closed:false,viewport,handler:null,route:async(_glob,handler)=>{context.handler=handler;},close:async()=>{context.closed=true;}};contexts.push(context);
-        const listeners=new Map();const page={url:origin+'/login',access:null,refresh:null,email:'',password:'',month:'2026-10',error:'',focus:null,closed:false};
+        const listeners=new Map();const page={url:origin+'/login',access:null,refresh:null,email:'',password:'',month:'2026-10',error:'',focus:null,closed:false,denied:false,drawerOpen:false};
+        const narrow=viewport.width<=800;
+        const navVisible=()=>!!page.access&&(!narrow||page.drawerOpen);
+        const hasReportLink=()=>!!page.access&&permissions(tokens.get(page.access)).includes('read:reports');
+        const reportVisible=()=>page.url.endsWith('/reports/cashflow')&&!page.denied;
         async function request(endpoint,{method='GET',body=null}={}){
             const authorization=page.access?'Bearer '+page.access:undefined;const req={url:()=>origin+'/api/v1/admin'+endpoint,method:()=>method,resourceType:()=> 'fetch',headers:()=>authorization?{authorization}:{},postDataJSON:()=>body,failure:()=>context.closed?{errorText:'closed'}:null};
             let reply;requests.push({endpoint,method,actor:tokens.get(page.access)?actor(tokens.get(page.access)):null});
@@ -71,25 +75,27 @@ function modelBrowser(database,options={}) {
             return reply;
         }
         async function signedIn(){const res=await request('/auth/login',{method:'POST',body:{email:page.email,password:page.password}});if(res.status!==200){page.error='Invalid credentials';return;}page.error='';page.access=res.body.data.accessToken;page.refresh=res.body.data.refreshToken;await request('/auth/me');page.url=origin+'/dashboard';}
+        async function visitReport(){page.url=origin+'/reports/cashflow';page.drawerOpen=false;const reply=await request('/reports/cashflow?period=2026-01');page.denied=reply.status===403;}
         function locator(kind,name){return{
-            visible:()=>kind==='alert'?!!page.error:kind==='denied'?page.denied:kind==='heading'||kind==='root'?page.url.endsWith('/reports/cashflow')&&!page.denied:name==='Logout'?!!page.access:page.url.endsWith('/login'),
-            enabled:()=>true,count:()=>page.url.endsWith('/reports/cashflow')&&!page.denied?1:0,value:()=>page.month,text:()=>page.error,
+            visible:()=>kind==='alert'?!!page.error:kind==='denied'?page.denied:kind==='heading'||kind==='root'?reportVisible():kind==='nav-link'||kind==='visible-nav-link'?hasReportLink()&&navVisible():name==='登出'?navVisible():name==='開啟後台導覽'?!!page.access&&narrow&&!page.drawerOpen:page.url.endsWith('/login'),
+            enabled:()=>true,count:()=>kind==='nav-link'?Number(hasReportLink()):kind==='visible-nav-link'?Number(hasReportLink()&&navVisible()):Number(reportVisible()),value:()=>page.month,text:()=>page.error,
             first(){return this;},filter(){return this;},locator(selector){assert.equal(selector,'input[type="month"]');return locator('month');},getByRole(role,args){return locator(role,args.name);},
             fill:async value=>{if(name==='Email')page.email=value;else if(name==='Password')page.password=value;else{assert.equal(kind,'month');page.month=value;await request('/reports/cashflow?period='+value);}},
             focus:async()=>{page.focus=name;},
             click:async()=>{
                 if(name==='Sign In')return signedIn();
-                if(name==='Logout'){if(options.failLogoutDuringHold&&page.pendingRefresh)throw new Error('SYNTHETIC_PRIVATE_LOGOUT');await request('/auth/logout',{method:'POST'});page.access=null;page.refresh=null;page.url=origin+'/login';page.denied=false;return;}
-                if(kind==='link'){page.url=origin+'/reports/cashflow';const reply=await request('/reports/cashflow?period=2026-01');page.denied=reply.status===403;return;}
+                if(name==='開啟後台導覽'){assert.ok(narrow&&page.access&&!page.drawerOpen);page.drawerOpen=true;navigation.push({width:viewport.width,action:'open-drawer'});return;}
+                if(name==='登出'){assert.ok(navVisible());if(options.failLogoutDuringHold&&page.pendingRefresh)throw new Error('SYNTHETIC_PRIVATE_LOGOUT');await request('/auth/logout',{method:'POST'});page.access=null;page.refresh=null;page.url=origin+'/login';page.denied=false;page.drawerOpen=false;return;}
+                if(kind==='visible-nav-link'){assert.ok(hasReportLink()&&navVisible());navigation.push({width:viewport.width,action:'report-link'});return visitReport();}
                 if(name==='Refresh'){page.pendingRefresh=(async()=>{const reply=await request('/reports/cashflow?period=2026-01');if(reply.status===401){const prior=page.refresh;const refreshed=await request('/auth/refresh',{method:'POST',body:{refreshToken:prior}});if(page.refresh===prior&&refreshed?.status===200)page.access=refreshed.body.data.accessToken;}})();return;}
                 assert.fail('unexpected click '+kind+'/'+name);
             },
             evaluate:async()=>{if(options.geometryReadFailure)throw new Error('synthetic-private geometry read');return{x:24,y:200,width:viewport.width-48,height:44,outline:2,offset:2,color:'rgb(10, 90, 180)',focused:page.focus==='Sign In',centerHit:true,viewport:viewport.width,viewportHeight:viewport.height,pageWidth:viewport.width,...options.geometry};},
         };}
-        Object.assign(page,{qaRequest:request,on:(event,callback)=>{const set=listeners.get(event)??new Set();set.add(callback);listeners.set(event,set);},off:(event,callback)=>listeners.get(event)?.delete(callback),goto:async url=>{page.url=!page.access&&url.endsWith('/reports/cashflow')?origin+'/login':url;},getByRole:(role,args={})=>locator(role,args.name),getByLabel:(name)=>locator('label',name),getByText:()=>locator('denied'),locator:selector=>{assert.ok(['a[href="/reports/cashflow"]','.admin-reader-page'].includes(selector));return locator(selector.startsWith('a[')?'link':'root');},evaluate:async()=>page.access===null&&page.refresh===null,isClosed:()=>context.closed,keyboard:{press:async key=>{assert.equal(key,'Tab');assert.equal(page.focus,'Password');page.focus='Sign In';}}});
+        Object.assign(page,{qaRequest:request,on:(event,callback)=>{const set=listeners.get(event)??new Set();set.add(callback);listeners.set(event,set);},off:(event,callback)=>listeners.get(event)?.delete(callback),goto:async url=>{if(url.endsWith('/reports/cashflow')&&page.access){navigation.push({width:viewport.width,action:'direct-report'});return visitReport();}page.url=url.endsWith('/reports/cashflow')?origin+'/login':url;page.denied=false;page.drawerOpen=false;},getByRole:(role,args={})=>locator(role,args.name),getByLabel:(name)=>locator('label',name),getByText:()=>locator('denied'),locator:selector=>{const supported={'a[href="/reports/cashflow"]':'nav-link','a[href="/reports/cashflow"]:visible':'visible-nav-link','.admin-reader-page':'root'};assert.ok(Object.hasOwn(supported,selector),'unsupported locator: '+selector);return locator(supported[selector]);},evaluate:async()=>page.access===null&&page.refresh===null,isClosed:()=>context.closed,keyboard:{press:async key=>{assert.equal(key,'Tab');assert.equal(page.focus,'Password');page.focus='Sign In';}}});
         context.newPage=async()=>page;context.page=page;return context;
     }
-    return{newContext,contexts,requests,apiLedger};
+    return{newContext,contexts,requests,apiLedger,navigation};
 }
 
 async function integrated(options={}) {
@@ -115,6 +121,8 @@ function checkCleanup(x){assert.ok(Object.values(x.database.data).every(rows=>ro
 test('actual complete auth driver and exclusive writers produce one final report after owned cleanup',async()=>{
     const x=await integrated();try{
         assert.ifError(x.error);assertAuthNativeAcceptance(x.result);checkCleanup(x);
+        assert.deepEqual(x.browser.navigation.filter(row=>row.width===390),[{width:390,action:'open-drawer'},{width:390,action:'report-link'}]);
+        assert.deepEqual(x.browser.navigation.filter(row=>row.action==='direct-report'),[{width:1366,action:'direct-report'}]);
         assert.equal(x.result.mutations.auditCount,8);assert.equal(x.result.coldEntries.length,3);assert.equal(x.captures.length,12);assert.equal(new Set(x.captures.map(row=>row.name)).size,12);
         const files=fs.readdirSync(x.output);assert.equal(files.length,20);assert.equal(files.filter(x=>x==='admin-auth-native.json').length,1);
         for(const name of files.filter(name=>name.endsWith('.json'))){const bytes=fs.readFileSync(path.join(x.output,name),'utf8');assert.ok(!bytes.includes('$argon2id$'));assert.ok(!bytes.includes('adapter-access-'));assert.ok(!bytes.includes('adapter-refresh-'));}
