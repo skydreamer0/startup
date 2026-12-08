@@ -6,6 +6,39 @@ approved pharmacy release. The browser endpoint on the installation machine is
 Never publish the DB, bind to a LAN address, expose patient data, run the demo
 seed, enable TEST_ONLY policies, or use just the development docker-compose.yml.
 
+### Graphical launcher (macOS candidate)
+
+After verifying and extracting the exact source archive, install Node 22.12+,
+Python 3 with Tk, and start Docker Desktop. Create a private directory outside
+the extracted tree (owner-only mode 0700); keep its key file and installation
+witness with an independent encrypted backup. Double-click
+`scripts/recovery/Launch-Pharmacy.command` from `systems/enterprise-admin`
+(or run `python3 scripts/recovery/trial-launcher.py`). macOS may require the
+normal security approval for an unnotarized local script. Select the private
+folder to create keys once; choose the canonical Docker Unix socket, then use
+Check, First install, and Create read-only account in order. The window displays
+the tenant and admin IDs for private recording. Password is sent on stdin, not
+in command arguments or logs. Subsequent operation uses Resume, Status, Stop,
+Admin and POS buttons; closing the window does not stop the stack.
+
+If first-account setup is interrupted or its outcome is uncertain, do not
+submit a new account from the form (which generates new IDs). Reconcile using
+the recorded IDs and the protected-stdin procedure below. First-location and
+operator enrollment remain separate documented steps. Do not use an existing
+installation as a first-install target. The GUI does not install Docker, Node,
+or Python, automatically update, restore, or approve use. macOS execution is
+unverified; Windows native installation is unsupported by the POSIX wrapper.
+
+On Windows, `scripts/recovery/Open-Pharmacy-Windows.ps1` opens a small graphical
+Admin/POS chooser (right-click and choose Run with PowerShell, subject to the
+site execution policy). It only opens the fixed local addresses. It does not
+install, start or verify a service. A separately provisioned, trusted service
+must already be reachable on the same Windows loopback address; check its
+identity before signing in. WSL forwarding and installation have not been
+validated. The separate cashier enrollment below is required before POS login;
+the first read-only account is not a cashier. See the
+[device and platform NOT_RUN register](TRIAL-DEVICES.md).
+
 Requirements: a local, approved POSIX Docker Engine / Compose 2.24.4+ (Linux or
 macOS Docker Desktop already configured), a canonical absolute path to its
 local Unix socket, Node 22.12+, free disk space and an Internet connection for
