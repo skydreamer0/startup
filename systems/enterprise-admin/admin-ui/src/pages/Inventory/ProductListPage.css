@@ -91,19 +91,19 @@
 .inventory-product-page.product-batches-view .product-batches-button:focus-visible { outline: 3px solid var(--text-primary); outline-offset: 3px; }
 
 /* Cool ledger treatment stays within the existing product reader. */
-.inventory-product-page .product-heading .page-title { color: #192a36; letter-spacing: -.02em; }
-.inventory-product-page .product-heading .page-subtitle { color: #465766; }
-.inventory-product-page .product-table-scroll { border: 1px solid #ccd7dd; border-radius: 6px; background: #fff; }
-.inventory-product-page .product-table-scroll th { background: #f1f5f7; color: #465766; font-size: 14px; }
+.inventory-product-page .product-heading .page-title { color: var(--pilot-ink); letter-spacing: -.02em; }
+.inventory-product-page .product-heading .page-subtitle { color: var(--pilot-muted); }
+.inventory-product-page .product-table-scroll { border: 1px solid var(--pilot-border); border-radius: 6px; background: #fff; }
+.inventory-product-page .product-table-scroll th { background: var(--pilot-table-head); color: var(--pilot-muted); font-size: 14px; }
 .inventory-product-page .product-table-scroll td { font-size: 14px; }
 .inventory-product-page .product-table-scroll td:nth-child(3),
 .inventory-product-page .product-table-scroll td:nth-child(4) { font-variant-numeric: tabular-nums; }
 .inventory-product-page .product-table-scroll .btn { min-height: 44px; }
 
 .inventory-product-page .product-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 300px; min-width: 0; }
-.inventory-product-page .product-search label { color: #465766; font-size: 14px; }
+.inventory-product-page .product-search label { color: var(--pilot-muted); font-size: 14px; }
 .inventory-product-page .product-search input { flex: 1 1 150px; min-width: 0; min-height: 44px; }
 
-.inventory-product-page .product-stock-at-a-glance { margin: 6px 0; color: #465766; font-size: 13px; font-variant-numeric: tabular-nums; }
+.inventory-product-page .product-stock-at-a-glance { margin: 6px 0; color: var(--pilot-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 .inventory-product-page .product-table-scroll th { white-space: nowrap; overflow-wrap: normal; }

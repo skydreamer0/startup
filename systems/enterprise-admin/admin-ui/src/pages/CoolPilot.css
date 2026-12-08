@@ -1,16 +1,19 @@
 /* Pilot tokens apply only while the inventory or shift reader is mounted. */
 .admin-layout:has(.inventory-product-page), .admin-layout:has(.shift-list-page) {
-  --bg-app: #f4f6f7; --bg-card: #fff; --bg-input: #fff; --bg-elevated: #fff;
-  --bg-hover: #e8eff3; --border: #ccd7dd; --border-color: #ccd7dd;
-  --text-primary: #192a36; --text-secondary: #465766; --text-muted: #526674;
-  --accent: #245275; --accent-hover: #193f5c; --accent-subtle: #e5eef4; --accent-text: #245275;
-  --admin-accent: #245275; --admin-shell: #192a36;
-  background: #f4f6f7;
+  --pilot-ink: #192a36; --pilot-muted: #465766; --pilot-action: #245275;
+  --pilot-action-hover: #193f5c; --pilot-canvas: #f4f6f7; --pilot-border: #ccd7dd;
+  --pilot-selected: #e5eef4; --pilot-table-head: #f1f5f7; --pilot-divider: #d9e2e6;
+  --bg-app: var(--pilot-canvas); --bg-card: #fff; --bg-input: #fff; --bg-elevated: #fff;
+  --bg-hover: #e8eff3; --border: var(--pilot-border); --border-color: var(--pilot-border);
+  --text-primary: var(--pilot-ink); --text-secondary: var(--pilot-muted); --text-muted: #526674;
+  --accent: var(--pilot-action); --accent-hover: var(--pilot-action-hover); --accent-subtle: var(--pilot-selected); --accent-text: var(--pilot-action);
+  --admin-accent: var(--pilot-action); --admin-shell: var(--pilot-ink);
+  background: var(--pilot-canvas);
 }
-.admin-layout:has(.inventory-product-page) .sidebar, .admin-layout:has(.shift-list-page) .sidebar { background: #192a36; border-color: #344b5b; }
+.admin-layout:has(.inventory-product-page) .sidebar, .admin-layout:has(.shift-list-page) .sidebar { background: var(--pilot-ink); border-color: #344b5b; }
 .admin-layout:has(.inventory-product-page) .sidebar-item.active, .admin-layout:has(.shift-list-page) .sidebar-item.active { background: #31566f; color: #fff; box-shadow: inset 3px 0 0 #87b9d5; }
-.admin-layout:has(.inventory-product-page) .btn-primary, .admin-layout:has(.shift-list-page) .btn-primary { background: #245275; border-color: #245275; color: #fff; }
-.admin-layout:has(.inventory-product-page) .btn-primary:hover, .admin-layout:has(.shift-list-page) .btn-primary:hover { background: #193f5c; }
+.admin-layout:has(.inventory-product-page) .btn-primary, .admin-layout:has(.shift-list-page) .btn-primary { background: var(--pilot-action); border-color: var(--pilot-action); color: #fff; }
+.admin-layout:has(.inventory-product-page) .btn-primary:hover, .admin-layout:has(.shift-list-page) .btn-primary:hover { background: var(--pilot-action-hover); }
 .admin-layout:has(.inventory-product-page) .main-content, .admin-layout:has(.shift-list-page) .main-content { min-width: 0; animation: none; }
 @media (max-width: 1024px) {
   .admin-layout:has(.inventory-product-page) .sidebar-item:not(:has(.icon)), .admin-layout:has(.shift-list-page) .sidebar-item:not(:has(.icon)) { white-space: normal; overflow-wrap: anywhere; font-size: 10px; padding: 8px 2px; text-align: center; }
