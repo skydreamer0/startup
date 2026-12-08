@@ -5,6 +5,9 @@ import { captureKeyboardScan } from './scanInput';
 // trimmed codes with at least three characters. Sequence events only describe
 // input ownership so consumers can defer effects while input is unfinished.
 
+export const BARCODE_KEY_GAP_MS = 300;
+export const BARCODE_MIN_CODE_LENGTH = 3;
+
 let buffer = '';
 let lastKeyTime = 0;
 
@@ -31,7 +34,7 @@ function endSequence(kind: 'completed' | 'cancelled') {
 }
 
 function expireSequence() {
-  const remaining = 301 - (Date.now() - lastKeyTime);
+  const remaining = BARCODE_KEY_GAP_MS + 1 - (Date.now() - lastKeyTime);
   if (remaining > 0) sequenceTimer = setTimeout(expireSequence, remaining);
   else endSequence('cancelled');
 }
@@ -59,7 +62,7 @@ function handleKeydown(e: KeyboardEvent) {
     return;
   }
   const now = Date.now();
-  if (now - lastKeyTime > 300) {
+  if (now - lastKeyTime > BARCODE_KEY_GAP_MS) {
     endSequence('cancelled');
     buffer = '';
   }
@@ -70,9 +73,9 @@ function handleKeydown(e: KeyboardEvent) {
     const code = buffer.trim();
     buffer = '';
     // Mark a completed scan as consumed before page-wide Enter shortcuts run.
-    if (code.length >= 3) e.preventDefault();
-    endSequence(code.length >= 3 ? 'completed' : 'cancelled');
-    if (code.length >= 3) {
+    if (code.length >= BARCODE_MIN_CODE_LENGTH) e.preventDefault();
+    endSequence(code.length >= BARCODE_MIN_CODE_LENGTH ? 'completed' : 'cancelled');
+    if (code.length >= BARCODE_MIN_CODE_LENGTH) {
       // Isolate observers without logging raw scan data or callback error details.
       subscribers.forEach((cb) => {
         try { cb(code); }
@@ -97,7 +100,7 @@ function handleKeydown(e: KeyboardEvent) {
     buffer += e.key;
     if (sequence) {
       clearTimeout(sequenceTimer);
-      sequenceTimer = setTimeout(expireSequence, 301);
+      sequenceTimer = setTimeout(expireSequence, BARCODE_KEY_GAP_MS + 1);
     }
   } else if (e.key === 'Backspace' || e.key === 'Delete') {
     endSequence('cancelled');

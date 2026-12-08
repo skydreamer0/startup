@@ -1,3 +1,4 @@
+import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 import { packagedUnits } from '../services/packageCheckout';
 import { draftStockLimit } from '../lib/product-stock';
 import { useState, useEffect } from 'react';
@@ -96,9 +97,9 @@ export default function CartItem({ item }: Props) {
         >
           +
         </button>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>@${unitPrice.toFixed(0)}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>@${checkoutDisplayAmount(cur.product.retailPrice)}</span>
         <span style={{ marginLeft: 'auto', fontWeight: 800, fontSize: 15, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
-          ${lineTotal.toFixed(0)}
+          ${checkoutDisplayAmount(lineTotal)}
         </span>
       </div>
 
@@ -120,7 +121,7 @@ export default function CartItem({ item }: Props) {
         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>%</span>
         {cur.discountRate > 0 && (
           <span style={{ fontSize: 11, color: 'var(--danger)', marginLeft: 2 }}>
-            −${(unitPrice * (cur.discountRate / 100) * cur.quantity).toFixed(0)}
+            −${checkoutDisplayAmount(unitPrice * (cur.discountRate / 100) * cur.quantity)}
           </span>
         )}
         {cur.discountRate >= DISCOUNT_WARN_THRESHOLD && (

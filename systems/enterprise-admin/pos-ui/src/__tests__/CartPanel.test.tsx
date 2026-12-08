@@ -67,6 +67,15 @@ describe('CartPanel subtotal display', () => {
 });
 
 describe('CartPanel total display', () => {
+  it('shows fractional unit price, line amount, discount and total without whole-dollar rounding', () => {
+    useCartStore.setState({ items: [{ product: { ...product, retailPrice: '20.50' }, quantity: 3, discountRate: 0 }], orderDiscountAmount: 0.03 });
+    render(<CartPanel {...defaultProps} />);
+    expect(screen.getByText('@$20.5')).toBeVisible();
+    expect(screen.getAllByText('$61.5')).toHaveLength(2);
+    expect(screen.getByText('−$0.03')).toBeVisible();
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('$61.47');
+  });
+
   it('shows total = subtotal when no order discount', () => {
     setupCart(3);
     render(<CartPanel {...defaultProps} />);
