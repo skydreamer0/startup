@@ -15,3 +15,8 @@
 @media (max-width: 1024px) {
   .admin-layout:has(.inventory-product-page) .sidebar-item:not(:has(.icon)), .admin-layout:has(.shift-list-page) .sidebar-item:not(:has(.icon)) { white-space: normal; overflow-wrap: anywhere; font-size: 10px; padding: 8px 2px; text-align: center; }
 }
+
+.admin-layout:has(.inventory-product-page) .sidebar-footer .btn, .admin-layout:has(.shift-list-page) .sidebar-footer .btn { color: #f1f6f9; border-color: #91a8b8; }
+@media (max-width: 640px) {
+  .admin-layout:has(.inventory-product-page) .main-content, .admin-layout:has(.shift-list-page) .main-content { padding: 16px 12px; }
+}

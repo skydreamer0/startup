@@ -317,10 +317,10 @@ export default function ProductListPage() {
                         <thead>
                             <tr>
                                 <th>SKU / Name</th>
-                                <th>Supplier</th>
+                                <th>供應商</th>
                                 <th>Cost / Retail</th>
-                                <th>Stock Qty</th>
-                                <th>Status</th>
+                                <th>帳面庫存</th>
+                                <th>狀態</th>
                                 <th style={{ textAlign: 'right' }}>Actions</th>
                             </tr>
                         </thead>
@@ -340,7 +340,7 @@ export default function ProductListPage() {
                                                 <div style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>{p.sku}</div>
                                                 <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</div>
                                                 <div className="product-stock-at-a-glance">帳面庫存 {p.stockQuantity} / 安全庫存 {p.safetyStock}</div>
-                                                <div>{isLowStock ? <span className="badge badge-danger">Low Stock</span> : <span className="badge badge-success">Healthy</span>}</div>
+                                                <div>{isLowStock ? <span className="badge badge-danger">低庫存</span> : <span className="badge badge-success">正常</span>}</div>
                                                 <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                             </td>
                                             <td className="text-muted">{p.supplier?.name || '--'}</td>
@@ -361,9 +361,9 @@ export default function ProductListPage() {
                                             </td>
                                             <td>
                                                 {isLowStock ? (
-                                                    <span className="badge badge-danger">Low Stock</span>
+                                                    <span className="badge badge-danger">低庫存</span>
                                                 ) : (
-                                                    <span className="badge badge-success">Healthy</span>
+                                                    <span className="badge badge-success">正常</span>
                                                 )}
                                             </td>
                                             <td style={{ textAlign: 'right' }}>
