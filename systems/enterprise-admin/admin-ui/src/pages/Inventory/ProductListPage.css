@@ -147,3 +147,8 @@
 .inventory-product-page .product-actions-toggle { border: 1px solid var(--ws-line, #d7e0e7); }
 .inventory-product-page .product-action-list:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 8px; min-width: 0; }
 @media (max-width: 800px) { .inventory-product-page .product-action-list:not([hidden]) { justify-content: flex-start; } }
+
+/* These are account-stock indicators, not a saleability or expiry decision. */
+.inventory-product-page .product-stock-note { margin: 6px 0 0; color: var(--ws-muted, #4e6276); font-size: 14px; line-height: 1.5; }
+.inventory-product-page .product-category { margin-top: 3px; color: var(--ws-muted, #4e6276); font-size: 14px; overflow-wrap: anywhere; }
+.inventory-product-page .product-status .badge { white-space: normal; }

@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { ApiFailure, ApiSuccess, InventoryProductPage, Product } from '@pharmasaas/types';
@@ -84,6 +84,34 @@ describe('product list pagination through the real inventory client', () => {
         httpGet.mockResolvedValueOnce({ data: { success: true, data: payload } });
         expectTypeOf<ReturnType<typeof inventoryApi.getProducts>>().toEqualTypeOf<Promise<InventoryProductPage>>();
         expect(await inventoryApi.getProducts({ page: '1', lowStock: 'true' })).toEqual(payload);
+    });
+
+    it('labels ledger stock and category without asserting saleability or hiding anomalies', async () => {
+        const response = envelope(1, 6);
+        response.data.data.data = [
+            { ...product(1), category: { id: 'cat-a', name: '口服藥品' }, stockQuantity: 0, safetyStock: 0 },
+            { ...product(2), category: null, stockQuantity: -1, safetyStock: 3 },
+            { ...product(3), stockQuantity: 3, safetyStock: 3 },
+            { ...product(4), stockQuantity: 4, safetyStock: 3 },
+            { ...product(5), stockQuantity: null as unknown as number, safetyStock: 3 },
+            { ...product(6), stockQuantity: 4, safetyStock: null as unknown as number },
+        ];
+        productsRequest.mockResolvedValueOnce(response);
+        setup();
+        await screen.findByText('Synthetic product 1');
+        expect(screen.getByText('帳面庫存不等於可售量；批號、效期與隔離狀態請查看批次。')).toBeVisible();
+        const rows = [1, 2, 3, 4, 5, 6].map(n => screen.getByText(`Synthetic product ${n}`).closest('tr')!);
+        expect(within(rows[0]).getByText('分類：口服藥品')).toBeVisible();
+        expect(within(rows[0]).getByText('帳面為零')).toBeVisible();
+        expect(within(rows[1]).getByText('分類：未分類')).toBeVisible();
+        expect(within(rows[1]).getByText('帳面負數・請對帳')).toBeVisible();
+        expect(within(rows[2]).getByText('低於或等於門檻')).toBeVisible();
+        expect(within(rows[3]).getByText('高於門檻')).toBeVisible();
+        expect(within(rows[4]).getByText('帳面量未確認')).toBeVisible();
+        expect(within(rows[5]).getByText('門檻未確認')).toBeVisible();
+        expect(screen.queryByText('正常')).not.toBeInTheDocument();
+        expect(httpPost).not.toHaveBeenCalled();
+        expect(httpPut).not.toHaveBeenCalled();
     });
 
     it('submits a catalog search and resets pagination', async () => {

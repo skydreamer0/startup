@@ -263,7 +263,8 @@ export default function ProductListPage() {
                 <div className="product-heading">
                     <p className="product-eyebrow">INVENTORY / 02</p>
                     <h1 id="inventory-products-title" className="page-title" tabIndex={-1}>商品庫存</h1>
-                    <p className="product-intro">核對單品的庫存、成本、售價與補貨狀態。</p>
+                    <p className="product-intro">核對單品的帳面庫存、成本、售價與補貨門檻。</p>
+                    <p className="product-stock-note">帳面庫存不等於可售量；批號、效期與隔離狀態請查看批次。</p>
                     <p className="page-subtitle">{loading ? '載入商品目錄中…' : productsFailed ? '無法取得商品目錄' : confirmedProducts ? search || filter.lowStock ? `符合條件：${confirmedProducts.total} 項商品` : `共 ${confirmedProducts.total} 項商品` : '載入商品目錄中…'}</p>
                 </div>
                 <div className="product-toolbar">
@@ -334,12 +335,21 @@ export default function ProductListPage() {
                                 </tr>
                             ) : (
                                 products.map((p) => {
-                                    const isLowStock = p.stockQuantity <= p.safetyStock;
+                                    const validQuantity = Number.isSafeInteger(p.stockQuantity);
+                                    const validThreshold = Number.isSafeInteger(p.safetyStock) && p.safetyStock >= 0;
+                                    const isLowStock = validQuantity && validThreshold && p.stockQuantity <= p.safetyStock;
+                                    const needsAttention = !validQuantity || !validThreshold || p.stockQuantity < 0 || isLowStock;
+                                    const stockStatus = !validQuantity ? '帳面量未確認'
+                                        : p.stockQuantity < 0 ? '帳面負數・請對帳'
+                                            : p.stockQuantity === 0 ? '帳面為零'
+                                                : !validThreshold ? '門檻未確認'
+                                                    : isLowStock ? '低於或等於門檻' : '高於門檻';
                                     return (
                                         <tr key={p.id}>
                                             <td className="product-name">
                                                 <div className="product-name-text">{p.name}</div>
                                                 <div className="product-sku">{p.sku}</div>
+                                                <div className="product-category">分類：{p.category?.name || '未分類'}</div>
                                                 {(p.strength || p.dosageForm) && <div className="product-spec">{[p.strength, p.dosageForm].filter(Boolean).join(' · ')}</div>}
                                             </td>
                                             <td className="text-muted product-supplier" data-label="供應商">{p.supplier?.name || '未提供'}</td>
@@ -353,17 +363,15 @@ export default function ProductListPage() {
                                                 </div>
                                             </td>
                                             <td className="product-quantity" data-label="帳面庫存">
-                                                <span style={{ fontWeight: 700, color: isLowStock ? 'var(--ws-alert)' : 'var(--text-primary)' }}>
-                                                    {p.stockQuantity}
+                                                <span style={{ fontWeight: 700, color: needsAttention ? 'var(--ws-alert)' : 'var(--text-primary)' }}>
+                                                    {validQuantity ? p.stockQuantity : '未確認'}
                                                 </span>
-                                                <span className="text-muted" style={{ fontSize: '11px', marginLeft: '4px' }}>/ 門檻 {p.safetyStock}</span>
+                                                <span className="text-muted" style={{ fontSize: '14px', marginLeft: '4px' }}>/ 門檻 {validThreshold ? p.safetyStock : '未確認'}</span>
                                             </td>
                                             <td className="product-status" data-label="補貨狀態">
-                                                {isLowStock ? (
-                                                    <span className="badge badge-danger"><WorkstationIcon name="warning" size={15} /> 低庫存</span>
-                                                ) : (
-                                                    <span className="badge badge-success">正常</span>
-                                                )}
+                                                <span className={`badge ${needsAttention ? 'badge-danger' : 'badge-success'}`}>
+                                                    {needsAttention && <WorkstationIcon name="warning" size={15} />} {stockStatus}
+                                                </span>
                                             </td>
                                             <td className="product-actions">
                                                 <div className="product-actions-group" onKeyDown={event => {
