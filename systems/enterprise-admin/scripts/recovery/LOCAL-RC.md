@@ -9,7 +9,11 @@ seed, enable TEST_ONLY policies, or use just the development docker-compose.yml.
 ### Graphical launcher (macOS candidate)
 
 After verifying and extracting the exact source archive, install Node 22.12+,
-Python 3 with Tk, and start Docker Desktop. Create a private directory outside
+Python 3 with a working Tk installation, and start Docker Desktop. The macOS
+system Python/Tk 8.5 produced a blank window in a local test on Darwin 25; use
+a separately verified modern Python/Tk installation and verify the controls
+render before proceeding. No alternative Python/Tk configuration has yet been
+tested for this kit. Create a private directory outside
 the extracted tree (owner-only mode 0700); keep its key file and installation
 witness with an independent encrypted backup. Double-click
 `scripts/recovery/Launch-Pharmacy.command` from `systems/enterprise-admin`
@@ -21,10 +25,14 @@ the tenant and admin IDs for private recording. Password is sent on stdin, not
 in command arguments or logs. Subsequent operation uses Resume, Status, Stop,
 Admin and POS buttons; closing the window does not stop the stack.
 
-If first-account setup is interrupted or its outcome is uncertain, do not
-submit a new account from the form (which generates new IDs). Reconcile using
-the recorded IDs and the protected-stdin procedure below. First-location and
-operator enrollment remain separate documented steps. Do not use an existing
+If first-account setup is interrupted or its outcome is uncertain, reopen the
+form and enter the same recorded UUIDs and identical fields, including the
+original password; do not generate a new identity. The supervisor and cashier
+forms likewise require the same recorded IDs, reason, profile and original
+credentials for a safe retry. Provision the first location using the owner-only
+procedure below before operational use; the GUI does not yet provision it.
+The enrollment forms call the existing guarded owner operation and do not
+create policy approvals. These new forms are not yet tested against a live kit. Do not use an existing
 installation as a first-install target. The GUI does not install Docker, Node,
 or Python, automatically update, restore, or approve use. macOS execution is
 unverified; Windows native installation is unsupported by the POSIX wrapper.

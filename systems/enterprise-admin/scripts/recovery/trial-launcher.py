@@ -33,7 +33,7 @@ class Launcher:
             ttk.Button(frame, text='選擇…', command=lambda v=var: self.choose(v)).grid(row=row, column=2)
         self.status = tk.StringVar(value='依序建立金鑰、檢查設定、首次安裝，再建立唯讀帳戶。')
         ttk.Label(frame, textvariable=self.status, wraplength=600).grid(row=4, column=0, columnspan=3, sticky='w', pady=10)
-        actions = [('1 建立金鑰', 'init'), ('2 檢查設定', 'check'), ('3 首次安裝', 'start'), ('4 建立唯讀帳戶', 'first-store'),
+        actions = [('1 建立金鑰', 'init'), ('2 檢查設定', 'check'), ('3 首次安裝', 'start'), ('4 建立唯讀帳戶', 'first-store'), ('5 登記主管', 'SUPERVISOR'), ('6 登記收銀員', 'CASHIER'),
                    ('狀態', 'status'), ('啟動既有安裝', 'resume'), ('停止', 'stop')]
         buttons = ttk.Frame(frame); buttons.grid(row=5, column=0, columnspan=3, sticky='w')
         self.buttons = []
@@ -67,27 +67,54 @@ class Launcher:
         payload = None
         if action == 'first-store':
             self.first_store(); return
+        if action in ('SUPERVISOR', 'CASHIER'):
+            self.enroll(action); return
         self.run(action, key, socket, payload)
 
     def first_store(self):
         dialog = tk.Toplevel(self.window); dialog.title('建立唯讀設定帳戶'); dialog.transient(self.window); dialog.grab_set()
         ttk.Label(dialog, text='建立新門市及唯讀設定帳戶；此帳戶不能結帳。').grid(row=0, column=0, columnspan=2, padx=12, pady=8)
         fields = {}
-        for i, (key, label) in enumerate([('storeName','門市名稱'), ('adminName','姓名'), ('adminEmail','電子郵件'), ('password','密碼（16–128 字元）')], 1):
+        for i, (key, label) in enumerate([('tenantId','門市 UUID（同 storeId）'), ('adminId','設定帳戶 UUID'), ('storeName','門市名稱'), ('adminName','姓名'), ('adminEmail','電子郵件'), ('password','密碼（16–128 字元）')], 1):
             ttk.Label(dialog, text=label).grid(row=i, column=0, sticky='w', padx=12)
             entry = ttk.Entry(dialog, width=36, show='•' if key == 'password' else ''); entry.grid(row=i, column=1, padx=12, pady=4); fields[key] = entry
+            if key in ('tenantId', 'adminId'): entry.insert(0, str(uuid4()))
         def submit():
             data = {k: v.get() for k, v in fields.items()}
             if not all(data.values()) or not 16 <= len(data['password']) <= 128:
                 messagebox.showerror('資料不完整', '請填寫全部欄位及 16–128 字元密碼。', parent=dialog); return
-            data.update(tenantId=str(uuid4()), adminId=str(uuid4()))
             # Retain IDs privately: subsequent location/operator provisioning needs them.
             ids = 'tenantId: ' + data['tenantId'] + '\nadminId: ' + data['adminId']
             if not messagebox.askokcancel('保存識別碼', '請先安全保存以下識別碼；後續設定需要。\n\n' + ids, parent=dialog): return
             payload = json.dumps(data, ensure_ascii=False).encode('utf-8')
             for entry in fields.values(): entry.delete(0, tk.END)
             dialog.destroy(); self.run('first-store', self.keys.get().strip(), self.socket.get().strip(), payload)
-        ttk.Button(dialog, text='建立', command=submit).grid(row=5, column=1, sticky='e', padx=12, pady=12)
+        ttk.Button(dialog, text='建立', command=submit).grid(row=7, column=1, sticky='e', padx=12, pady=12)
+
+    def enroll(self, profile):
+        dialog = tk.Toplevel(self.window); dialog.title('登記 ' + profile); dialog.transient(self.window); dialog.grab_set()
+        ttk.Label(dialog, text='依授權登記人員；重試須填寫完全相同資料。', wraplength=500).grid(row=0, column=0, columnspan=2, padx=12, pady=8)
+        fields = {}
+        labels = [('tenantId','門市 UUID'), ('readerId','唯讀設定帳戶 UUID'), ('userId','新使用者 UUID'),
+                  ('operationId','操作 UUID'), ('email','電子郵件'), ('fullName','姓名'),
+                  ('password','密碼（16–128 字元）'), ('reason','授權原因（勿填個資）')]
+        for i, (key, label) in enumerate(labels, 1):
+            ttk.Label(dialog, text=label).grid(row=i, column=0, sticky='w', padx=12)
+            entry = ttk.Entry(dialog, width=40, show='•' if key == 'password' else '')
+            entry.grid(row=i, column=1, padx=12, pady=3); fields[key] = entry
+            if key in ('userId', 'operationId'): entry.insert(0, str(uuid4()))
+        def submit():
+            data = {k: v.get() for k, v in fields.items()}
+            if not all(data.values()) or not 16 <= len(data['password']) <= 128:
+                messagebox.showerror('資料不完整', '請填寫全部欄位及 16–128 字元密碼。', parent=dialog); return
+            data.update(storeId=data['tenantId'], profile=profile,
+                        confirmation='ENROLL:' + data['tenantId'] + ':' + data['userId'] + ':' + profile)
+            ids = '\n'.join(k + ': ' + data[k] for k in ('tenantId', 'readerId', 'userId', 'operationId'))
+            if not messagebox.askokcancel('保存識別碼', '請安全保存識別碼及原因；若中斷，須用完全相同資料重試。\n\n' + ids, parent=dialog): return
+            payload = json.dumps(data, ensure_ascii=False).encode('utf-8')
+            for entry in fields.values(): entry.delete(0, tk.END)
+            dialog.destroy(); self.run('enroll-operator', self.keys.get().strip(), self.socket.get().strip(), payload)
+        ttk.Button(dialog, text='登記', command=submit).grid(row=len(labels)+1, column=1, sticky='e', padx=12, pady=12)
 
     def run(self, action, key, socket, payload):
         self.busy = True
