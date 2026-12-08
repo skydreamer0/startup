@@ -100,3 +100,56 @@ it('shows fractional subtotal, discount, total and change without posting or cha
   expect(screen.getByText('找零：$38.53 元')).toBeInTheDocument();
   expect(confirm).not.toHaveBeenCalled();
 });
+
+it('accepts exact four-place cash units without accepting even a rounded-up or over-precise underpayment', async () => {
+  const user = userEvent.setup(), onConfirm = vi.fn();
+  useCartStore.setState({ items: [{ product: { ...product, retailPrice: '1.10' }, quantity: 3, discountRate: 0 }] });
+  render(<PaymentModal onConfirm={onConfirm} onClose={vi.fn()} loading={false} />);
+  const field = screen.getByRole('spinbutton'), confirm = screen.getByRole('button', { name: '確認付款' });
+  expect(screen.getByText('$3.3 元')).toBeInTheDocument();
+  for (const value of ['3.29', '3.2999', '3.299999999999999999', '']) {
+    await user.clear(field);
+    if (value) await user.type(field, value);
+    expect(confirm).toBeDisabled();
+  }
+  await user.type(field, '3.30');
+  expect(confirm).toBeEnabled();
+  expect(screen.getByText('找零：$0 元')).toBeInTheDocument();
+  await user.click(confirm);
+  expect(onConfirm).toHaveBeenCalledOnce();
+});
+
+it('uses the exact discounted total and rejects one unit below it at storage scale', async () => {
+  const user = userEvent.setup();
+  useCartStore.setState({
+    items: [{ product: { ...product, retailPrice: '2.50' }, quantity: 3, discountRate: 1.24 }],
+    orderDiscountAmount: 0.0013,
+  });
+  // 2.50 × (1 − 0.0124) × 3 − 0.0013 = 7.4057 at decimal(12,4).
+  render(<PaymentModal onConfirm={vi.fn()} onClose={vi.fn()} loading={false} />);
+  const field = screen.getByRole('spinbutton'), confirm = screen.getByRole('button', { name: '確認付款' });
+  expect(screen.getByText('$7.4057 元')).toBeInTheDocument();
+  await user.clear(field);
+  await user.type(field, '7.4056');
+  expect(confirm).toBeDisabled();
+  await user.clear(field);
+  await user.type(field, '7.4057');
+  expect(confirm).toBeEnabled();
+  expect(screen.getByText('找零：$0 元')).toBeInTheDocument();
+  await user.clear(field);
+  await user.type(field, '8.0058');
+  expect(screen.getByText('找零：$0.6001 元')).toBeInTheDocument();
+});
+
+it('does not infer a lower payable total from a rounded display for a legacy unrepresentable draft', async () => {
+  const user = userEvent.setup();
+  useCartStore.setState({
+    items: [{ product: { ...product, retailPrice: '1.0001' }, quantity: 1, discountRate: 0.005 }],
+  });
+  render(<PaymentModal onConfirm={vi.fn()} onClose={vi.fn()} loading={false} />);
+  expect(screen.getByText('$1 元')).toBeInTheDocument();
+  const field = screen.getByRole('spinbutton'), confirm = screen.getByRole('button', { name: '確認付款' });
+  await user.clear(field);
+  await user.type(field, '1');
+  expect(confirm).toBeDisabled();
+});

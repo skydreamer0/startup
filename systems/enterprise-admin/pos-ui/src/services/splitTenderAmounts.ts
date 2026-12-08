@@ -22,7 +22,7 @@ export function splitCartUnits(items:readonly CartItem[],discount:number){
     return total<0n||total>max?null:{subtotal,total};
   }catch{return null;}
 }
-export function tenderUnits(values:readonly number[]){
+export function tenderUnits(values:readonly (number|string)[]){
   try{return values.reduce((sum,value)=>sum+amount(value),0n);}catch{return null;}
 }
 export function humanAmount(units:bigint){return decimalFromInteger(units,4);}

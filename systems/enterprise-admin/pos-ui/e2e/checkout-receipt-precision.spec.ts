@@ -4,12 +4,21 @@ import { expect, test } from '@playwright/test';
 // Real browser against the built POS. All API responses are synthetic.
 // No store, live checkout, payment terminal, printer or physical scanner.
 const scope = { tenantId: 'test-tenant', userId: 'test-cashier' };
-const p = { id: '11111111-1111-4111-8111-111111111111', name: '合成商品', sku: '4711234', retailPrice: '20.49', stockQuantity: 10 };
+const product = { id: '11111111-1111-4111-8111-111111111111', name: '合成商品', sku: '4711234', retailPrice: '20.49', stockQuantity: 10 };
 const shift = { id: '22222222-2222-4222-8222-222222222222', status: 'OPEN', openedAt: '2026-10-06T00:00:00Z', staff: { id: scope.userId, fullName: '合成收銀員' } };
-const receipt = { id: '33333333-3333-4333-8333-333333333333', orderNumber: 'POS-20261006-00001', totalAmount: '61.47', paymentMethod: 'CASH', items: [{ productId: p.id, quantity: 3, unitPrice: '20.49', finalUnitPrice: '20.49' }] };
 
-for (const recovery of [false, true]) test(recovery ? 'recovered receipt without shift owns keys and restores opening focus' : 'fractional cash sale preserves receipt and returns to search', async ({ page }) => {
+for (const [title, recovery, exactTender] of [
+  ['fractional cash sale preserves receipt and returns to search', false, false],
+  ['recovered receipt without shift owns keys and restores opening focus', true, false],
+  ['three 1.10 items accept exact cash, not a real underpayment', false, true],
+] as const) test(title, async ({ page }) => {
+  const p = exactTender ? { ...product, retailPrice: '1.10' } : product;
+  const receipt = { id: '33333333-3333-4333-8333-333333333333', orderNumber: 'POS-20261006-00001',
+    totalAmount: exactTender ? '3.3' : '61.47', paymentMethod: 'CASH',
+    items: [{ productId: p.id, quantity: 3, unitPrice: p.retailPrice, finalUnitPrice: p.retailPrice }] };
   let posts = 0, prints = 0, command = '', noShift = false;
+  const commands: string[] = [];
+  const successfulPostCount = exactTender ? 2 : 1;
   const unexpectedWrites: string[] = [];
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
   await page.route('**/api/**', async route => {
@@ -17,6 +26,13 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
     let data: unknown = [];
     if (path.endsWith('/pos/checkout') && route.request().method() === 'POST') {
       posts++; command = route.request().postDataJSON().commandId;
+      commands.push(command);
+      if (exactTender && posts === 1) return route.fulfill({
+        status: 422,
+        json: { success: false, error: { code: 'INVALID_EXACT_AMOUNT', command: {
+          code: 'VALIDATION', requestId: 'synthetic-invalid-amount', retryability: 'NONE', outcomeStatus: 'REJECTED',
+        } } },
+      });
       if (recovery) { noShift = true; return route.abort('connectionreset'); }
       data = receipt;
     } else if (route.request().method() !== 'GET') unexpectedWrites.push(path);
@@ -54,14 +70,47 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
   const hardwareEffects = () => page.evaluate(() => Reflect.get(window, 'receiptEffects'));
   await page.goto('/');
   for (let i=0; i<3; i++) await page.getByTestId('product-card-' + p.id).click();
-  await expect(page.getByText('@$20.49', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('cart-total')).toHaveText('$61.47');
+  await expect(page.getByText(exactTender ? '@$1.1' : '@$20.49', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('cart-total')).toHaveText('$' + receipt.totalAmount);
   await page.getByTestId('cart-checkout-button').click();
   const payment = page.getByRole('dialog', { name: '確認結帳' });
-  await expect(payment.getByText('$61.47 元', { exact: true })).toBeVisible();
-  await payment.getByRole('spinbutton').fill('100');
-  await expect(payment.getByText('找零：$38.53 元')).toBeVisible();
-  await payment.getByTestId('payment-confirm-button').click();
+  await expect(payment.getByText('$' + receipt.totalAmount + ' 元', { exact: true })).toBeVisible();
+  const tendered = payment.getByRole('spinbutton'), confirm = payment.getByTestId('payment-confirm-button');
+  if (exactTender) {
+    await tendered.fill('4');
+    await expect(payment.getByText('找零：$0.7 元')).toBeVisible();
+    for (const underpayment of ['3.29', '3.2999', '3.299999999999999999']) {
+      await tendered.fill(underpayment);
+      await expect(confirm).toBeDisabled();
+      expect(posts).toBe(0);
+    }
+  }
+  await tendered.fill(exactTender ? '3.30' : '100');
+  await expect(payment.getByText(exactTender ? '找零：$0 元' : '找零：$38.53 元')).toBeVisible();
+  await expect(confirm).toBeEnabled();
+  if (exactTender) {
+    // Check the active confirmation button, where a scan suffix could trigger a native click.
+    await confirm.focus();
+    await page.keyboard.type('  ' + p.sku);
+    await page.keyboard.press('Enter');
+    await expect(confirm).toBeFocused();
+    await expect(payment).toBeVisible();
+    expect(posts).toBe(0);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('金額或折扣無法精確入帳，購物車已保留。請調整折扣或付款金額後再送出。')).toBeVisible();
+    await expect(page.getByTestId('cart-total')).toHaveText('$3.3');
+    await expect(page.getByRole('dialog', { name: '結帳完成' })).toHaveCount(0);
+    await expect(page.getByTestId('checkout-recovery')).toHaveCount(0);
+    expect(prints).toBe(0);
+    expect(await hardwareEffects()).toEqual({ print: 0, drawer: 0 });
+    await page.getByTestId('cart-checkout-button').click();
+    await tendered.fill('3.30');
+  }
+  await confirm.click();
+  if (exactTender) {
+    await expect.poll(() => posts).toBe(2);
+    expect(new Set(commands).size).toBe(2);
+  }
   if (recovery) {
     await expect.poll(() => posts).toBe(1);
     await expect(page.getByTestId('checkout-recovery')).toContainText('尚未確認結帳結果');
@@ -91,7 +140,7 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
     await expect(print).toBeFocused();
     expect(prints).toBe(0);
     expect(await hardwareEffects()).toEqual({ print: 0, drawer: 0 });
-    expect(posts).toBe(1);
+    expect(posts).toBe(successfulPostCount);
   }
   await page.keyboard.type('471');
   await page.keyboard.press('Control+BracketRight');
@@ -103,7 +152,7 @@ for (const recovery of [false, true]) test(recovery ? 'recovered receipt without
   const expectEffects = async (count: number) => {
     expect(prints).toBe(count);
     expect(await hardwareEffects()).toEqual({ print: count, drawer: count });
-    expect(posts).toBe(1);
+    expect(posts).toBe(successfulPostCount);
   };
   await afterQuietWindow();
   await expectEffects(0);
