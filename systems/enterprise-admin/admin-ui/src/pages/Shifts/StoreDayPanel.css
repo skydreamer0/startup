@@ -13,3 +13,11 @@
 .store-day-table-scroll th:nth-child(5), .store-day-table-scroll td:nth-child(5) { text-align: right; }
 .store-day-panel button { min-height: 44px; }
 @media (max-width: 600px) { .store-day-panel { padding: 16px; } }
+
+.store-day-summary { margin: 16px 0; border: 1px solid #ccd7dd; border-radius: 6px; background: #f4f7f8; }
+.store-day-summary dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.store-day-summary dl > div { min-width: 0; padding: 14px; border-right: 1px solid #d9e2e6; }
+.store-day-summary dt { color: #465766; font-size: 13px; }
+.store-day-summary dd { margin: 4px 0 0; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.store-day-summary > p { margin: 0; padding: 10px 14px; border-top: 1px solid #d9e2e6; color: #465766; }
+@media (max-width: 500px) { .store-day-summary dl { grid-template-columns: 1fr; } .store-day-summary dl > div { display: flex; justify-content: space-between; gap: 12px; border-right: 0; border-bottom: 1px solid #d9e2e6; } .store-day-summary dd { margin: 0; text-align: right; } }

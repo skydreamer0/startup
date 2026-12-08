@@ -118,7 +118,7 @@ describe('product list pagination through the real inventory client', () => {
         await screen.findByText('Synthetic product 51');
         fireEvent.change(screen.getByRole('combobox'), { target: { value: 'true' } });
         await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '1', lowStock: 'true' } }));
-        expect(await screen.findByText('1 SKUs in catalog')).toBeInTheDocument();
+        expect(await screen.findByText('1 matching SKUs')).toBeInTheDocument();
         expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
@@ -211,7 +211,7 @@ describe('product list pagination through the real inventory client', () => {
         await waitFor(() => expect(client.isFetching()).toBe(0));
         expect(screen.getByText('Current filtered product')).toBeInTheDocument();
         expect(screen.queryByText('Late page two')).not.toBeInTheDocument();
-        expect(screen.getByText('1 SKUs in catalog')).toBeInTheDocument();
+        expect(screen.getByText('1 matching SKUs')).toBeInTheDocument();
         expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Inventory filter' })).toHaveValue('true');
         expect(httpPost).not.toHaveBeenCalled();

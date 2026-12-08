@@ -76,9 +76,14 @@ export default function StoreDayPanel() {
         hasData={day != null} isFetching={query.isFetching} onRetry={() => { if (ready) void query.refetch({ cancelRefetch: false }); }} />}
       {day && (
         <>
-          <p>
-            收款 {day.paid} 元 · 退款 {day.refunded} 元 · 淨現金 {day.netCash ?? '待核對'} 元
-          </p>
+          <div className="store-day-summary" aria-label="營業日摘要">
+            <dl>
+              <div><dt>收款</dt><dd>{day.paid} 元</dd></div>
+              <div><dt>退款</dt><dd>{day.refunded} 元</dd></div>
+              <div><dt>淨現金</dt><dd>{day.netCash == null ? '待核對' : `${day.netCash} 元`}</dd></div>
+            </dl>
+            <p>{day.closedAt ? '已確認日結' : day.unresolved > 0 ? '有待核對紀錄，暫不能確認日結' : '尚未確認日結'}</p>
+          </div>
           {day.unresolved > 0 && <p role="alert">{day.unresolved} 筆歷史訂單缺少可對帳的交易事實。</p>}
           {day.closedAt && (
             <p>

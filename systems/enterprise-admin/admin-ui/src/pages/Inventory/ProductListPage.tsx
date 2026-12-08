@@ -257,7 +257,7 @@ export default function ProductListPage() {
             <header className="page-header product-header">
                 <div className="product-heading">
                     <h1 id="inventory-products-title" className="page-title" tabIndex={-1}>Inventory (Products)</h1>
-                    <p className="page-subtitle">{loading ? 'Loading catalog...' : productsFailed ? 'Catalog unavailable' : confirmedProducts ? `${confirmedProducts.total} SKUs in catalog` : 'Loading catalog...'}</p>
+                    <p className="page-subtitle">{loading ? 'Loading catalog...' : productsFailed ? 'Catalog unavailable' : confirmedProducts ? search || filter.lowStock ? `${confirmedProducts.total} matching SKUs` : `${confirmedProducts.total} SKUs in catalog` : 'Loading catalog...'}</p>
                 </div>
                 <div className="product-toolbar">
                     <form className="product-search" onSubmit={e => { e.preventDefault(); submitSearch(); }}>
@@ -338,6 +338,8 @@ export default function ProductListPage() {
                                             <td>
                                                 <div style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>{p.sku}</div>
                                                 <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</div>
+                                                <div>{isLowStock ? <span className="badge badge-danger">Low Stock</span> : <span className="badge badge-success">Healthy</span>}</div>
+                                                <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                             </td>
                                             <td className="text-muted">{p.supplier?.name || '--'}</td>
                                             <td>
@@ -363,7 +365,6 @@ export default function ProductListPage() {
                                                 )}
                                             </td>
                                             <td style={{ textAlign: 'right' }}>
-                                                <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                                 <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
                                                 <button className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>Edit</button>
                                                 <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>
