@@ -1,6 +1,6 @@
 import { rawTables } from './native-table-coverage.mjs';
 // Driver/writer integration only. In-memory DB/HTTP/DOM and PNG-header adapters
-// are explicit; this does not simulate Argon2 verification or certify Chrome.
+// are explicit. The adapter reuses locked Argon2 but does not certify the production HTTP path or Chrome.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,6 +9,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const express = require('express');
+const argon2 = require('argon2');
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { runAdminAuthNative, assertAuthNativeAcceptance } from './admin-auth-native.mjs';
@@ -16,7 +17,9 @@ import { buildAuthFixture } from './admin-auth-fixture.mjs';
 import { createAuthRouteHandler, createAuthBudget } from './admin-auth-transport.mjs';
 
 const origin='http://127.0.0.1:4321';
-const hashPassword=async value=>'$argon2id$v=19$adapter$'+createHash('sha256').update(value).digest('hex');
+// Match the production default: Argon2id with a fresh salt, even for synthetic credentials.
+const hashPassword=value=>argon2.hash(value);
+const verifyPassword=(hash,value)=>argon2.verify(hash,value);
 const tables={tenant:'tenants',user:'users',role:'roles',expense:'expenses',permission:'permissions',auditLog:'audit_logs',rolePermission:'role_permissions',userRole:'user_roles'};
 const snake=value=>value.replace(/[A-Z]/g,x=>'_'+x.toLowerCase());
 const matches=(row,where={})=>Object.entries(where).every(([key,value])=>value&&typeof value==='object'?value.in.includes(row[key]):row[key]===value);
@@ -50,7 +53,7 @@ function modelBrowser(database,options={}) {
         if(endpoint==='/auth/login'){
             const selected=database.data.user.find(x=>x.email===body.email);
             if(!selected||selected.status!=='active')return{status:401,body:{error:{code:'AUTH_FAILED',message:'Invalid credentials'}}};
-            if(selected.passwordHash!==await hashPassword(body.password)){selected.failedLoginAttempts++;return{status:401,body:{error:{code:'AUTH_FAILED',message:'Invalid credentials'}}};}
+            if(!await verifyPassword(selected.passwordHash,body.password)){selected.failedLoginAttempts++;return{status:401,body:{error:{code:'AUTH_FAILED',message:'Invalid credentials'}}};}
             if(options.holdNextLogin){options.holdNextLogin=false;database.events.push('pending-http-start');await delay(40);database.events.push(database.data.user.some(x=>x.id===selected.id)?'pending-http-user-present':'pending-http-user-missing');}database.login(selected);database.events.push('login-http-finished');const accessToken=`adapter-access-${++tokenNumber}`,refreshToken=`adapter-refresh-${tokenNumber}`;tokens.set(accessToken,selected);tokens.set(refreshToken,selected);return{status:200,body:{data:{accessToken,refreshToken,user:{id:selected.id}}}};
         }
         if(endpoint==='/auth/refresh'){const selected=tokens.get(body.refreshToken);assert.ok(selected);const accessToken=`adapter-late-${++tokenNumber}`;tokens.set(accessToken,selected);return{status:200,body:{data:{accessToken}}};}
