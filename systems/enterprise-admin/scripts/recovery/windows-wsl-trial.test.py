@@ -129,12 +129,13 @@ class LifecycleTests(unittest.TestCase):
                 self.assertEqual(key.parent.stat().st_mode & 0o777, 0o700)
 
     def test_stdin_rejects_unrecognized_fields_without_reflecting_data(self):
-        result = subprocess.run([sys.executable, "-I", str(path)],
-                                input=json.dumps({"action": "resume", "password": "synthetic-marker"}).encode(),
-                                capture_output=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, b"REFUSED REQUEST\n")
-        self.assertEqual(result.stderr, b"")
+        for preamble in (b'', b'\xef\xbb\xbf'):
+            with self.subTest(preamble=preamble):
+                raw = preamble + json.dumps({"action": "resume", "password": "synthetic-marker"}).encode()
+                result = subprocess.run([sys.executable, "-I", str(path)], input=raw, capture_output=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"REFUSED REQUEST\n")
+                self.assertEqual(result.stderr, b"")
 
 
 if __name__ == "__main__":

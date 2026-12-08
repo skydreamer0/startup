@@ -28,6 +28,10 @@ public static class TrialBridgeTransportControl {
         using (var buffer = new MemoryStream()) {
             input.CopyTo(buffer);
             var json = new UTF8Encoding(false, true).GetString(buffer.ToArray());
+            if (json.Length == 0) return 97;
+            // .NET Framework Process may append a UTF-8 BOM when it opens its
+            // redirected standard input stream. Python's byte JSON parser accepts it.
+            if (json[0] == '\uFEFF') json = json.Substring(1);
             if (json.Length == 0 || json[0] != '{') return 93;
             var request = new JavaScriptSerializer().DeserializeObject(json) as System.Collections.Generic.Dictionary<string, object>;
             if (request == null || request.Count != 3) return 94;

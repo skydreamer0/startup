@@ -18,6 +18,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
       - name: Verify isolated native Windows transport
         shell: powershell
         run: ./systems/enterprise-admin/scripts/recovery/Windows-WslTrial.test.ps1
@@ -27,5 +30,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
       - name: Verify archive and lifecycle guard controls
         run: python3 systems/enterprise-admin/scripts/recovery/windows-wsl-trial.test.py
