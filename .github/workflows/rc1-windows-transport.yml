@@ -1,0 +1,37 @@
+name: RC.1 Windows launcher transport
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rc1-windows-transport.yml'
+      - 'systems/enterprise-admin/scripts/recovery/Open-Pharmacy-Windows.ps1'
+      - 'systems/enterprise-admin/scripts/recovery/Windows-WslTrial.test.ps1'
+      - 'systems/enterprise-admin/scripts/recovery/windows-wsl-trial*.py'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-transport:
+    name: Windows native transport and WinForms
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify isolated native Windows transport
+        shell: powershell
+        run: ./systems/enterprise-admin/scripts/recovery/Windows-WslTrial.test.ps1
+  linux-archive-guards:
+    name: Linux archive and lifecycle controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify archive and lifecycle guard controls
+        run: python3 systems/enterprise-admin/scripts/recovery/windows-wsl-trial.test.py
