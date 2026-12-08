@@ -13,6 +13,9 @@
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
+    /* Keyboard focus must be visible on its first frame (including outline
+       color/offset). Keep the existing hover and input feedback animations. */
+    transition-property: background-color, border-color, color, box-shadow, transform;
 }
 
 .admin-reader-page .btn:focus-visible,
