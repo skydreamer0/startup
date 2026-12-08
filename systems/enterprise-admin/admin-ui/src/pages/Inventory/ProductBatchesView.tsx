@@ -77,7 +77,7 @@ export default function ProductBatchesView({ productId, onBack }: { productId: s
                                 <h2>{batches.data[0].product.name}（{batches.data[0].product.sku}）</h2>
                                 <p>{batches.data.length} 筆批次（本次載入）</p>
                                 {negativeBatchCount > 0 && <p role="alert"><strong>{negativeBatchCount} 個批次帳量為負數，需人工核對。</strong> 此頁保留原始帳量，不修正庫存；不得以假批次補平。</p>}
-                                <p id="product-batches-scroll-hint">欄位較多時可在表格內左右捲動；鍵盤可聚焦表格後使用方向鍵。</p>
+                                <p id="product-batches-scroll-hint"><span className="batch-wide-hint">欄位較多時可在表格內左右捲動；鍵盤可聚焦表格後使用方向鍵。</span><span className="batch-mobile-hint">每筆批次依序顯示；可使用鍵盤瀏覽與查看追溯。</span></p>
                                 <div className="table-container product-table-scroll" role="region" aria-label="商品批次清單" aria-describedby="product-batches-scroll-hint" tabIndex={0}>
                                     <table className="table"><thead><tr>
                                         <th scope="col">批號</th><th scope="col">到期日（台北）</th><th scope="col">驗收狀態</th><th scope="col">批次帳量</th><th scope="col">唯讀追溯</th>
