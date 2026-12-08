@@ -18,3 +18,12 @@ describe('offline OCR confirmation to a draft line',()=>{
     for(const bad of [{expiry:'2027-02-29'},{quantity:'10 boxes'},{lot:'X\nY'},{}])expect(()=>reviewedDraftPatch(row,binding,bad,all)).toThrow();
   });
 });
+
+it('keeps the selected v2 original ROI without changing v1 references or writing physical quantity',()=>{
+  const box={x:.12,y:.3,width:.7,height:.03};
+  const patch=reviewedDraftPatch(row,binding,notes,all,box);
+  expect(patch.sourceReference).toBe('ocr:A:v2:'+binding.sha256+':r1@120000,300000,700000,30000');
+  expect(patch.quantity).toBeUndefined();expect(patch.productId).toBeUndefined();
+  expect(()=>reviewedDraftPatch({...row,fields:{...row.fields,...patch}},binding,notes,all,{...box,y:.4})).toThrow();
+  expect(()=>reviewedDraftPatch(row,binding,notes,all,{...box,y:NaN})).toThrow();
+});
