@@ -1,0 +1,14 @@
+{
+  "engine": "rapidocr",
+  "engineVersion": "3.10.1",
+  "files": {
+    "rapid-v5/ch_PP-OCRv5_det_mobile.onnx": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
+    "rapid-v5/ch_PP-OCRv5_rec_mobile.onnx": "5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5"
+  },
+  "origin": "RapidAI/RapidOCR 468c8ea8bcd4ccc1ee75f846c698fd8c01b1c8ff default_models.yaml; published PP-OCRv5 mobile ONNX hashes",
+  "packages": {
+    "onnxruntime": "1.32.0",
+    "rapidocr": "3.10.1"
+  },
+  "purpose": "synthetic-benchmark-only"
+}

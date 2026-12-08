@@ -142,8 +142,29 @@ def expiry_literal_diagnostic(values):
 def evaluate(gold, predictions):
     validate(gold, prediction=False)
     validate(predictions, prediction=True)
-    expected = {row["row_id"]: row for row in gold["rows"]}
-    predicted = {row["row_id"]: row for row in predictions["rows"]}
+    metrics = score_rows(gold["rows"], predictions["rows"])
+    for detail in metrics["rows"]:
+        detail["synthetic_source"] = detail.pop("source")
+    return {
+        **metrics, "schema_version": SCHEMA, "scope": "SYNTHETIC_EVALUATOR_CONTRACT_ONLY",
+        "fixture_contract": "PASS" if not (metrics["field_contract_mismatches"] or
+                  metrics["unexpected_prediction_rows"] or metrics["missing_prediction_rows"]) else "FAIL",
+        "provenance": dict(PROVENANCE),
+        "business_auto_acceptance": False,
+        "requires_human_confirmation": True,
+        "confidence_used_for_scoring_or_acceptance": False,
+        "not_evaluated": ["OCR engine accuracy", "real image/source evidence", "automatic row alignment",
+                          "product/package identity false matches", "package conversion joint correctness",
+                          "expiry business semantics", "real CPU/RAM/P50/P95", "POS concurrent performance",
+                          "human correction time", "calibration/holdout generalization", "G0-G7 release gates"],
+        "engine_execution": "NOT_RUN",
+    }
+
+
+def score_rows(gold_rows, prediction_rows):
+    """Pure counters, not an evidence ingress. Each caller validates its own provenance/schema."""
+    expected = {row["row_id"]: row for row in gold_rows}
+    predicted = {row["row_id"]: row for row in prediction_rows}
     missing_rows = sorted(expected.keys() - predicted.keys())
     extra_rows = sorted(predicted.keys() - expected.keys())
     counters = {name: dict.fromkeys((
@@ -210,7 +231,7 @@ def evaluate(gold, predictions):
         pair_exact += int(eligible and known_exact["quantity"] and known_exact["unit"])
         all_known = all(row["fields"][name]["state"] == "known" for name in FIELDS)
         complete_rows += int(all_known and all(known_exact.values()))
-        details.append({"row_id": row_id, "synthetic_source": row["source"], "fields": row_details})
+        details.append({"row_id": row_id, "source": row["source"], "fields": row_details})
     for count in counters.values():
         count["literal_exact_on_known"] = rate(count["exact_known"], count["known_total"])
         count["single_candidate_coverage_on_known"] = rate(count["single_candidate_known"], count["known_total"])
@@ -218,10 +239,6 @@ def evaluate(gold, predictions):
         count["explicit_unresolved_handling"] = rate(count["correct_explicit_unresolved"], count["unresolved_total"])
     total_mismatches = sum(c["contract_mismatches"] for c in counters.values())
     return {
-        "schema_version": SCHEMA,
-        "scope": "SYNTHETIC_EVALUATOR_CONTRACT_ONLY",
-        "fixture_contract": "PASS" if not (total_mismatches or extra_rows or missing_rows) else "FAIL",
-        "provenance": dict(PROVENANCE),
         "expected_rows": len(expected), "predicted_rows": len(predicted),
         "expected_fields": len(expected) * len(FIELDS),
         "missing_prediction_rows": missing_rows, "unexpected_prediction_rows": extra_rows,
@@ -231,14 +248,6 @@ def evaluate(gold, predictions):
         "field_metrics": counters,
         "quantity_unit_literal_joint_exact": rate(pair_exact, pair_total),
         "all_six_literals_known_and_exact_rows": rate(complete_rows, len(expected)),
-        "business_auto_acceptance": False,
-        "requires_human_confirmation": True,
-        "confidence_used_for_scoring_or_acceptance": False,
-        "not_evaluated": ["OCR engine accuracy", "real image/source evidence", "automatic row alignment",
-                          "product/package identity false matches", "package conversion joint correctness",
-                          "expiry business semantics", "real CPU/RAM/P50/P95", "POS concurrent performance",
-                          "human correction time", "calibration/holdout generalization", "G0-G7 release gates"],
-        "engine_execution": "NOT_RUN",
         "rows": details,
     }
 
