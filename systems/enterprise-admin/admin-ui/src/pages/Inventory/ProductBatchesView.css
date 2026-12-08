@@ -3,6 +3,7 @@
 .product-batches-view .product-batch-quantity { font-variant-numeric: tabular-nums; }
 .product-batches-view h2 { margin-bottom: 4px; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
+  .inventory-product-page.product-batches-view .product-table-scroll .table { min-width: 0; width: 100%; }
   .product-batches-view .product-table-scroll table, .product-batches-view .product-table-scroll tbody { display: block; }
   .product-batches-view .product-table-scroll thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .product-batches-view .product-table-scroll tr { display: block; padding: 12px; border-bottom: 1px solid var(--ws-line, #d7e0e7); }
