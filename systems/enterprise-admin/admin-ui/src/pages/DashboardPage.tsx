@@ -30,7 +30,7 @@ export default function DashboardPage() {
                 <nav aria-label="藥局工作" className="dashboard-task-links">
                     <div className="dashboard-panel-heading"><h2>營運流程</h2><span>常用入口</span></div>
                     <div className="dashboard-work-row"><span className="dashboard-step" aria-hidden="true">01</span><div><h3>我的收貨草稿</h3><p>查回尚未過帳的收貨內容。</p></div><Link className="btn btn-primary" to="/receiving">查看我的收貨草稿 <WorkstationIcon name="arrow" size={18} /></Link></div>
-                    <div className="dashboard-work-row"><span className="dashboard-step" aria-hidden="true">02</span><div><h3>庫存數量差異</h3><p>比對帳面數量與庫存流水，查明差異。</p></div><Link className="btn btn-ghost" to="/inventory/reconciliation?page=1&differenceOnly=true">核對庫存數量差異 <WorkstationIcon name="arrow" size={18} /></Link></div>
+                    <div className="dashboard-work-row"><span className="dashboard-step" aria-hidden="true">02</span><div><h3>庫存數量差異</h3><p>比對商品總量與批次實體量，查明差異。</p></div><Link className="btn btn-ghost" to="/inventory/reconciliation?page=1&differenceOnly=true">核對庫存數量差異 <WorkstationIcon name="arrow" size={18} /></Link></div>
                 </nav>
                 <section className="dashboard-context" aria-labelledby="dashboard-context-heading"><h2 id="dashboard-context-heading">目前工作環境</h2><dl><dt>使用者</dt><dd>{user.fullName || user.email}</dd>{user.roles?.length > 0 && <><dt>角色</dt><dd>{user.roles.join('、')}</dd></>}</dl></section>
             </div>

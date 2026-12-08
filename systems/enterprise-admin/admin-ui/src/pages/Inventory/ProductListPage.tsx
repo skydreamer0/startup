@@ -325,7 +325,7 @@ export default function ProductListPage() {
                         <tbody>
                             {products.length === 0 ? (
                                 <tr>
-                                    <td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                                    <td className="product-empty" colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                                         No products found
                                     </td>
                                 </tr>
@@ -337,9 +337,7 @@ export default function ProductListPage() {
                                             <td className="product-name">
                                                 <div className="product-name-text">{p.name}</div>
                                                 <div className="product-sku">{p.sku}</div>
-                                                <div className="product-stock-at-a-glance">帳面庫存 {p.stockQuantity} / 安全庫存 {p.safetyStock}</div>
-                                                <div>{isLowStock ? <span className="badge badge-danger"><WorkstationIcon name="warning" size={15} /> 低庫存</span> : <span className="badge badge-success">正常</span>}</div>
-                                                <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
+                                                {(p.strength || p.dosageForm) && <div className="product-spec">{[p.strength, p.dosageForm].filter(Boolean).join(' · ')}</div>}
                                             </td>
                                             <td className="text-muted product-supplier" data-label="供應商">{p.supplier?.name || '未提供'}</td>
                                             <td className="product-prices" data-label="成本／售價">
@@ -365,6 +363,7 @@ export default function ProductListPage() {
                                                 )}
                                             </td>
                                             <td className="product-actions" style={{ textAlign: 'right' }}>
+                                                <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                                 <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
                                                 <button className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>Edit</button>
                                                 <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>

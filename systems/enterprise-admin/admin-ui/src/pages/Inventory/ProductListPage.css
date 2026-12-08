@@ -137,3 +137,6 @@
 .inventory-product-page .product-filter button { min-height: 44px; padding: 6px 13px; border: 0; border-radius: 4px; background: transparent; color: var(--ws-muted, #4e6276); font-size: 14px; font-weight: 600; }
 .inventory-product-page .product-filter button[aria-pressed="true"] { background: var(--ws-soft, #e5edf3); color: var(--ws-ink, #142435); }
 .inventory-product-page .product-filter button:focus-visible { outline: 3px solid var(--ws-focus, #2463b5); outline-offset: 2px; }
+
+.inventory-product-page .product-spec { margin-top: 3px; color: var(--ws-muted, #4e6276); font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 800px) { .inventory-product-page:not(.product-batches-view) .product-empty { grid-column: 1 / -1; } }
