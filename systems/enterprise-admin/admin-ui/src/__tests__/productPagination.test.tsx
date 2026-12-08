@@ -116,7 +116,7 @@ describe('product list pagination through the real inventory client', () => {
         await screen.findByText('Synthetic product 1');
         fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
         await screen.findByText('Synthetic product 51');
-        fireEvent.change(screen.getByRole('combobox'), { target: { value: 'true' } });
+        fireEvent.click(screen.getByRole('button', { name: '低庫存' }));
         await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '1', lowStock: 'true' } }));
         expect(await screen.findByText('1 matching SKUs')).toBeInTheDocument();
         expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
@@ -199,7 +199,7 @@ describe('product list pagination through the real inventory client', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
         await waitFor(() => expect(productsRequest).toHaveBeenCalledWith({ page: '2', lowStock: '' }));
         expect(screen.queryByText('Synthetic product 1')).not.toBeInTheDocument();
-        fireEvent.change(screen.getByRole('combobox', { name: 'Inventory filter' }), { target: { value: 'true' } });
+        fireEvent.click(screen.getByRole('button', { name: '低庫存' }));
         await waitFor(() => expect(productsRequest).toHaveBeenCalledWith({ page: '1', lowStock: 'true' }));
         const filtered = envelope(1, 1);
         filtered.data.data.data = [{ ...product(51), name: 'Current filtered product' }];
@@ -213,7 +213,7 @@ describe('product list pagination through the real inventory client', () => {
         expect(screen.queryByText('Late page two')).not.toBeInTheDocument();
         expect(screen.getByText('1 matching SKUs')).toBeInTheDocument();
         expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
-        expect(screen.getByRole('combobox', { name: 'Inventory filter' })).toHaveValue('true');
+        expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(httpPost).not.toHaveBeenCalled();
         expect(httpPut).not.toHaveBeenCalled();
     });

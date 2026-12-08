@@ -126,7 +126,7 @@ describe('product → product-scoped batches → original product list', () => {
         expect(readCount('/inventory/suppliers')).toBe(0);
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
         expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
-        expect(screen.getByRole('combobox', { name: 'Inventory filter' })).toHaveValue('true');
+        expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '2', lowStock: 'true' } });
         expect(readCount('/inventory/products')).toBe(1);
         expect(readCount('/inventory/suppliers')).toBe(1);
@@ -148,7 +148,7 @@ describe('product → product-scoped batches → original product list', () => {
         expect(client.getQueryData(['inventory', 'suppliers'])).toBe(savedSuppliers);
         fireEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
         expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
-        expect(screen.getByRole('combobox', { name: 'Inventory filter' })).toHaveValue('true');
+        expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(readCount('/inventory/products')).toBe(1);
         expect(readCount('/inventory/suppliers')).toBe(1);
         expect(screen.getByRole('button', { name: '查看 商品 product-a 的批次' })).toHaveFocus();
@@ -177,7 +177,7 @@ describe('product → product-scoped batches → original product list', () => {
         expect(batchRequest).toHaveBeenCalledWith('product-a', expect.any(AbortSignal));
         expect(screen.getByRole('heading', { name: '商品批次' })).toHaveFocus();
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
-        expect(await screen.findByRole('combobox', { name: 'Inventory filter' })).toHaveValue('true');
+        expect(await screen.findByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '查看 商品 product-a 的批次' })).toHaveFocus();
         expect(screen.getByLabelText('Current URL')).toHaveTextContent('/inventory?page=2&lowStock=true');
@@ -197,7 +197,7 @@ describe('product → product-scoped batches → original product list', () => {
         await screen.findByText('LOT-A');
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
         expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
-        expect(screen.getByRole('combobox', { name: 'Inventory filter' })).toHaveValue('true');
+        expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByLabelText('Current URL')).not.toHaveTextContent('productId');
     });
     it('an old product response cannot replace a newer selection', async () => {

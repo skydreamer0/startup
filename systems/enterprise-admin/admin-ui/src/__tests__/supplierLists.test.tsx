@@ -86,7 +86,7 @@ describe('supplier list contract and consumers', () => {
     it('shows the returned supplier in new and existing product options', async () => {
         setup(<ProductListPage />);
         await screen.findByText(product.name);
-        fireEvent.click(screen.getByRole('button', { name: 'Add Product' }));
+        fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
         expect(await screen.findByRole('option', { name: supplier.name })).toHaveValue(supplier.id);
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -140,7 +140,7 @@ describe('supplier list contract and consumers', () => {
         let resolve!: (response: { data: ApiSuccess<Supplier[]> }) => void;
         suppliersRequest.mockReturnValueOnce(new Promise((res) => { resolve = res; }));
         setup(page === 'products' ? <ProductListPage /> : <SupplierListPage />);
-        if (page === 'products') fireEvent.click(screen.getByRole('button', { name: 'Add Product' }));
+        if (page === 'products') fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
         expect(screen.getByText('Loading suppliers...', { selector: '[role="status"]' })).toBeInTheDocument();
         expect(screen.queryByText('No suppliers found')).not.toBeInTheDocument();
         if (page === 'products') expect(screen.getByRole('combobox', { name: 'Supplier' })).toBeDisabled();
@@ -157,7 +157,7 @@ describe('supplier list contract and consumers', () => {
         suppliersRequest.mockRejectedValueOnce(failureFor(kind));
         httpPost.mockResolvedValue({ data: { success: true, data: product } });
         setup(<ProductListPage />);
-        fireEvent.click(screen.getByRole('button', { name: 'Add Product' }));
+        fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
         const [sku, name] = screen.getAllByRole('textbox');
         fireEvent.change(sku, { target: { value: 'SYNTHETIC-NEW' } });
         fireEvent.change(name, { target: { value: 'New Draft Product' } });
@@ -228,7 +228,7 @@ describe('supplier list contract and consumers', () => {
     it.each(['products', 'suppliers'])('does not turn a failed %s refetch into successful-empty state', async (page) => {
         suppliersRequest.mockResolvedValueOnce({ data: { success: true, data: [] } });
         const client = setup(page === 'products' ? <ProductListPage /> : <SupplierListPage />);
-        if (page === 'products') fireEvent.click(screen.getByRole('button', { name: 'Add Product' }));
+        if (page === 'products') fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
         await screen.findByText('No suppliers found');
         suppliersRequest.mockRejectedValueOnce(requestFailure(500));
         await act(async () => { await client.invalidateQueries({ queryKey: ['inventory', 'suppliers'] }); });

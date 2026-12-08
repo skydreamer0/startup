@@ -34,7 +34,7 @@ async function setup(page: Page, guard: Guard, initial: SupplierMode) {
 test('real supplier envelope renders product options and supplier table rows', async ({ page, guard }, info) => {
   await setup(page, guard, 'success');
   await page.goto(origin + '/inventory');
-  await page.getByRole('button', { name: 'Add Product', exact: true }).click();
+  await page.getByRole('button', { name: '新增商品', exact: true }).click();
   const select = page.getByLabel('Supplier', { exact: true });
   await expect(select.locator('option')).toHaveCount(3);
   await select.selectOption(original.id);

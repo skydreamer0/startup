@@ -257,7 +257,9 @@ export default function ProductListPage() {
         <div className="inventory-product-page">
             <header className="page-header product-header">
                 <div className="product-heading">
-                    <h1 id="inventory-products-title" className="page-title" tabIndex={-1}>Inventory (Products)</h1>
+                    <p className="product-eyebrow">INVENTORY / 02</p>
+                    <h1 id="inventory-products-title" className="page-title" tabIndex={-1}>商品庫存</h1>
+                    <p className="product-intro">核對單品的庫存、成本、售價與補貨狀態。</p>
                     <p className="page-subtitle">{loading ? 'Loading catalog...' : productsFailed ? 'Catalog unavailable' : confirmedProducts ? search || filter.lowStock ? `${confirmedProducts.total} matching SKUs` : `${confirmedProducts.total} SKUs in catalog` : 'Loading catalog...'}</p>
                 </div>
                 <div className="product-toolbar">
@@ -266,15 +268,10 @@ export default function ProductListPage() {
                         <input id="product-search" className="input-field" type="search" maxLength={120} value={searchDraft} onChange={e => setSearchDraft(e.target.value)} />
                         <button type="submit" className="btn btn-ghost">搜尋</button>
                     </form>
-                    <select
-                        aria-label="Inventory filter"
-                        className="input-field product-filter"
-                        value={filter.lowStock}
-                        onChange={(e) => setLowStock(e.target.value)}
-                    >
-                        <option value="">All Inventory</option>
-                        <option value="true">{'\u26A0\uFE0F'} Low Stock Alerts</option>
-                    </select>
+                    <div className="product-filter" role="group" aria-label="庫存篩選">
+                        <button type="button" aria-pressed={!filter.lowStock} onClick={() => setLowStock('')}>全部商品</button>
+                        <button type="button" aria-pressed={filter.lowStock === 'true'} onClick={() => setLowStock('true')}>低庫存</button>
+                    </div>
                     <PlanGate plan="starter" fallback={null}>
                         <button
                             className="btn btn-ghost"
@@ -294,7 +291,7 @@ export default function ProductListPage() {
                             Import Products
                         </button>
                     </PlanGate>
-                    <button className="btn btn-primary" onClick={openCreate}>Add Product</button>
+                    <button className="btn btn-primary" onClick={openCreate}>新增商品</button>
                 </div>
             </header>
             {showImport && (
@@ -316,12 +313,12 @@ export default function ProductListPage() {
                     <table className="table">
                         <thead>
                             <tr>
-                                <th>SKU / Name</th>
+                                <th>商品／SKU</th>
                                 <th>供應商</th>
-                                <th>Cost / Retail</th>
+                                <th>成本／售價</th>
                                 <th>帳面庫存</th>
                                 <th>狀態</th>
-                                <th style={{ textAlign: 'right' }}>Actions</th>
+                                <th style={{ textAlign: 'right' }}>商品操作</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -336,37 +333,37 @@ export default function ProductListPage() {
                                     const isLowStock = p.stockQuantity <= p.safetyStock;
                                     return (
                                         <tr key={p.id}>
-                                            <td>
-                                                <div style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>{p.sku}</div>
-                                                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</div>
+                                            <td className="product-name">
+                                                <div className="product-name-text">{p.name}</div>
+                                                <div className="product-sku">{p.sku}</div>
                                                 <div className="product-stock-at-a-glance">帳面庫存 {p.stockQuantity} / 安全庫存 {p.safetyStock}</div>
                                                 <div>{isLowStock ? <span className="badge badge-danger">低庫存</span> : <span className="badge badge-success">正常</span>}</div>
                                                 <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                             </td>
-                                            <td className="text-muted">{p.supplier?.name || '--'}</td>
-                                            <td>
+                                            <td className="text-muted product-supplier" data-label="供應商">{p.supplier?.name || '未提供'}</td>
+                                            <td className="product-prices" data-label="成本／售價">
                                                 <div style={{ fontSize: '13px' }}>
-                                                    <span className="text-muted">Cost: </span>${p.costPrice}
+                                                    <span className="text-muted">成本: </span>${p.costPrice}
                                                 </div>
                                                 <div style={{ fontSize: '13px' }}>
-                                                    <span className="text-muted">Retail: </span>
+                                                    <span className="text-muted">售價: </span>
                                                     <span style={{ color: 'var(--accent)', fontWeight: 600 }}>${p.retailPrice}</span>
                                                 </div>
                                             </td>
-                                            <td>
+                                            <td className="product-quantity" data-label="帳面庫存">
                                                 <span style={{ fontWeight: 700, color: isLowStock ? 'var(--danger)' : 'var(--text-primary)' }}>
                                                     {p.stockQuantity}
                                                 </span>
-                                                <span className="text-muted" style={{ fontSize: '11px', marginLeft: '4px' }}>/ {p.safetyStock} limit</span>
+                                                <span className="text-muted" style={{ fontSize: '11px', marginLeft: '4px' }}>/ 門檻 {p.safetyStock}</span>
                                             </td>
-                                            <td>
+                                            <td className="product-status" data-label="補貨狀態">
                                                 {isLowStock ? (
                                                     <span className="badge badge-danger">低庫存</span>
                                                 ) : (
                                                     <span className="badge badge-success">正常</span>
                                                 )}
                                             </td>
-                                            <td style={{ textAlign: 'right' }}>
+                                            <td className="product-actions" style={{ textAlign: 'right' }}>
                                                 <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
                                                 <button className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>Edit</button>
                                                 <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>

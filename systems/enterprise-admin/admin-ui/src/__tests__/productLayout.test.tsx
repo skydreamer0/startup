@@ -55,14 +55,14 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
     it('allows the full toolbar and pagination to wrap without changing their controls', async () => {
         setup();
         await screen.findByRole('table');
-        const header = screen.getByRole('heading', { name: 'Inventory (Products)' }).closest('header')!;
-        const toolbar = screen.getByRole('combobox', { name: 'Inventory filter' }).parentElement!;
+        const header = screen.getByRole('heading', { name: '商品庫存' }).closest('header')!;
+        const toolbar = screen.getByRole('group', { name: '庫存篩選' }).parentElement!;
         expect(headerRules).toContain('flex-direction: column');
         expect(getComputedStyle(header).flexDirection).toBe('row');
         expect(getComputedStyle(header).flexWrap).toBe('wrap');
         expect(getComputedStyle(toolbar).flexWrap).toBe('wrap');
         expect(getComputedStyle(toolbar).minWidth).toBe('0');
-        for (const name of ['Export Products', 'Export Inventory', 'Import Products', 'Add Product']) {
+        for (const name of ['Export Products', 'Export Inventory', 'Import Products', '新增商品']) {
             expect(within(toolbar).getByRole('button', { name })).toBeEnabled();
         }
         expect(getComputedStyle(screen.getByRole('navigation', { name: 'Product pagination' })).flexWrap).toBe('wrap');
@@ -92,7 +92,7 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
         expect(localCss).toContain('.product-table-scroll:focus-visible');
     });
 
-    it.each(['Add Product', 'Edit'] as const)('leaves the existing %s form and its overlay behavior unchanged', async (action) => {
+    it.each(['新增商品', 'Edit'] as const)('leaves the existing %s form and its overlay behavior unchanged', async (action) => {
         setup();
         await screen.findByRole('table');
         fireEvent.click(screen.getByRole('button', { name: action }));
@@ -129,6 +129,6 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
         const selectors = [...localCss.matchAll(/([^{}]+)\{/g)].flatMap(([, group]) =>
             group.replace(/\/\*[\s\S]*?\*\//g, '').trim().split(',').map((selector) => selector.trim()));
         expect(selectors.length).toBeGreaterThan(0);
-        expect(selectors.every((selector) => selector.startsWith('.inventory-product-page'))).toBe(true);
+        expect(selectors.every((selector) => selector.startsWith('.inventory-product-page') || selector.startsWith('@media'))).toBe(true);
     });
 });
