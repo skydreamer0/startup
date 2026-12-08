@@ -56,7 +56,7 @@ async function fixture() {
 async function createProductInAdmin(admin,adminOrigin,f) {
   assert.equal(await db.product.count(),0);
   await admin.goto(adminOrigin+'/inventory');
-  await admin.getByRole('button',{name:'Add Product',exact:true}).click();
+  await admin.getByRole('button',{name:'新增商品',exact:true}).click();
   for (const [label,value] of [['SKU','WAVE2-TEST'],['Name','合成商品'],['Cost Price','9'],['Retail Price','20']])
     await admin.getByLabel(label,{exact:true}).fill(value);
   const created=admin.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/inventory/products'));
