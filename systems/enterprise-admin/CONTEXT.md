@@ -33,6 +33,7 @@ but do not silently promote them to current requirements or passed gates.
 | Backend | [backend/MODULE.md](backend/MODULE.md), `backend/src/server.ts` → `backend/src/app.ts` | Shared `/api/v1/admin` route tree, auth/RBAC, tenant-aware services and transactions. |
 | Shared types | [packages/types/MODULE.md](packages/types/MODULE.md) | Frontend/shared wire types and local scan evidence; not a second persistence authority. |
 | Infrastructure | `infrastructure/` | ADRs, API contracts, standards and bounded verification records. |
+| Local RC trial | [scripts/recovery/LOCAL-RC.md](scripts/recovery/LOCAL-RC.md) | Guarded source-kit installation, macOS candidate launcher and recovery boundaries; [device gates](scripts/recovery/TRIAL-DEVICES.md) remain unverified. |
 | Local print agent | [local-print-agent/README.md](local-print-agent/README.md) | Separately installed Windows Python/Bleak loopback label service; separate from POS receipts and cloud backend. |
 
 `tenant` is the isolated customer workspace; single-store scope never removes

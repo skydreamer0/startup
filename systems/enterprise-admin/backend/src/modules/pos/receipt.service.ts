@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
@@ -68,25 +69,34 @@ export class ReceiptService {
     lines.push(divider());
 
     // Items
+    let subtotal = new Prisma.Decimal(0);
     for (const item of order.items) {
       const name = item.product.name.slice(0, 20);
       const discountNote = item.discountRate > 0 ? ` (${item.discountRate}%折)` : '';
-      const unitPrice = Number(item.finalUnitPrice ?? item.unitPrice);
+      const unitPrice = item.finalUnitPrice ?? item.unitPrice;
+      const lineAmount = unitPrice.times(item.quantity);
+      subtotal = subtotal.plus(lineAmount);
       lines.push(`${name}${discountNote}`);
-      lines.push(leftRight(`  × ${item.quantity}  @${unitPrice.toFixed(0)}`, `${(unitPrice * item.quantity).toFixed(0)}`));
+      lines.push(leftRight(`  × ${item.quantity}  @${unitPrice.toFixed()}`, `${lineAmount.toFixed()}`));
     }
 
     lines.push(divider());
 
-    const subtotal = order.items.reduce((s, i) => s + Number(i.finalUnitPrice ?? i.unitPrice) * i.quantity, 0);
-    lines.push(leftRight('小計', subtotal.toFixed(0)));
+    lines.push(leftRight('小計', subtotal.toFixed()));
 
-    const discountAmount = Number(order.discountAmount);
-    if (discountAmount > 0) {
-      lines.push(leftRight(`折扣${order.discountNote ? ` (${order.discountNote})` : ''}`, `-${discountAmount.toFixed(0)}`));
+    const discountAmount = order.discountAmount;
+    if (discountAmount.gt(0)) {
+      lines.push(leftRight(`折扣${order.discountNote ? ` (${order.discountNote})` : ''}`, `-${discountAmount.toFixed()}`));
     }
 
-    lines.push(CMD.BOLD_ON + leftRight('合計', `${Number(order.totalAmount).toFixed(0)} 元`) + CMD.BOLD_OFF);
+    // Older sales rounded stored units separately from their posted total.
+    // Reconcile the printed parts to that total without repricing a past sale.
+    const difference = order.totalAmount.minus(subtotal.minus(discountAmount));
+    if (!difference.isZero()) {
+      lines.push(leftRight('原單金額差額', difference.gt(0) ? '+' + difference.toFixed() : difference.toFixed()));
+    }
+
+    lines.push(CMD.BOLD_ON + leftRight('合計', `${order.totalAmount.toFixed()} 元`) + CMD.BOLD_OFF);
     lines.push(leftRight('付款方式', order.paymentMethod));
     lines.push(divider());
 

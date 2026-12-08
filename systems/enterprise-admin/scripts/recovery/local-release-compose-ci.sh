@@ -92,6 +92,28 @@ if ! node "$release" start "$keys" "$socket"; then
 fi
 node "$release" first-store "$keys" "$socket" < "$store"
 
+# Newer extracted kits can provision one location while all application writers are stopped.
+if grep -q "cmd==='first-location'" "$release"; then
+  node --input-type=module - "$release" "$store" "$keys" "$socket" <<'NODE'
+import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+const [release,storeFile,keys,socket]=process.argv.slice(2), store=JSON.parse(await readFile(storeFile,'utf8'));
+const location={tenantId:store.tenantId,storeId:store.tenantId,locationId:randomUUID(),code:'QA',name:'Synthetic shelf'};
+const call=(command,input)=>spawnSync(process.execPath,[release,command,keys,socket],{input:JSON.stringify(input),encoding:'utf8',timeout:120000,stdio:['pipe','pipe','pipe']});
+assert.notEqual(call('first-location',location).status,0,'active installation must refuse setup');
+execFileSync(process.execPath,[release,'stop',keys,socket],{stdio:'ignore',timeout:120000});
+assert.notEqual(call('first-location',{...location,storeId:randomUUID()}).status,0,'foreign store must be refused');
+assert.equal(call('first-location',location).status,0,'location setup');
+assert.equal(call('first-location',location).status,0,'identical replay');
+assert.notEqual(call('first-location',{...location,locationId:randomUUID()}).status,0,'different location must be refused');
+await writeFile(storeFile,JSON.stringify({...store,locationId:location.locationId}),{mode:0o600});
+execFileSync(process.execPath,[release,'resume',keys,socket],{stdio:'ignore',timeout:120000});
+console.log('Installed-kit stopped location creation, replay and refusal cases passed.');
+NODE
+fi
+
 snapshot() {
   "${docker[@]}" ps -aq --filter "label=$selector" | sort
 }
