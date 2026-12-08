@@ -10,9 +10,11 @@ $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('pharmacy-wsl-transport-' + [G
 [void](New-Item -ItemType Directory -Path $testRoot)
 try {
     $child = Join-Path $testRoot 'test-wsl.exe'
-    Add-Type -Language CSharp -OutputType ConsoleApplication -OutputAssembly $child -TypeDefinition @'
+    Add-Type -Language CSharp -ReferencedAssemblies System.Web.Extensions -OutputType ConsoleApplication -OutputAssembly $child -TypeDefinition @'
 using System;
-using System.Security.Cryptography;
+using System.IO;
+using System.Text;
+using System.Web.Script.Serialization;
 
 public static class TrialBridgeTransportControl {
     public static int Main(string[] args) {
@@ -23,27 +25,29 @@ public static class TrialBridgeTransportControl {
         }
         if (args[8] != "exec(__import__('base64').b64decode('cGFzcw=='))") return 92;
         using (var input = Console.OpenStandardInput())
-        using (var sha = SHA256.Create()) {
-            var hash = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
-            Console.WriteLine("OK " + hash + " " + hash);
+        using (var buffer = new MemoryStream()) {
+            input.CopyTo(buffer);
+            var json = new UTF8Encoding(false, true).GetString(buffer.ToArray());
+            if (json.Length == 0 || json[0] != '{') return 93;
+            var request = new JavaScriptSerializer().DeserializeObject(json) as System.Collections.Generic.Dictionary<string, object>;
+            if (request == null || request.Count != 3) return 94;
+            if ((string)request["action"] != "install" || (string)request["digest"] != new string('a', 64)) return 95;
+            if ((string)request["archive"] != "C:\\RC Releases\\合成 & trial\\pharmacy-rc1-a-v2.tar.gz") return 96;
         }
+        Console.WriteLine("OK " + new string('a', 64) + " " + new string('b', 64));
         Console.Error.WriteLine("synthetic diagnostic that must not be parsed or displayed");
         return 0;
     }
 }
 '@
     $request = @{ action = 'install'; archive = 'C:\RC Releases\合成 & trial\pharmacy-rc1-a-v2.tar.gz'; digest = 'a' * 64 }
-    $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $request -Compress))
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { $expected = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
-    finally { $sha.Dispose() }
-
     $start = New-PharmacyBridgeStartInfo $child 'Ubuntu-24.04' 'pass'
     $operation = Start-PharmacyBridge $start $request
     try {
         Assert ($operation.Process.WaitForExit(15000)) 'Native transport timed out'
+        Assert ($operation.Process.ExitCode -eq 0) ("Native argv/stdin exit code " + $operation.Process.ExitCode)
         $result = Read-PharmacyBridgeResult $operation.Process.ExitCode ($operation.Output.GetAwaiter().GetResult())
-        Assert ($result.Admin -ceq $expected -and $result.POS -ceq $expected) 'UTF-8 stdin changed in transport'
+        Assert ($result.Admin -ceq ('a' * 64) -and $result.POS -ceq ('b' * 64)) 'UTF-8 stdin changed in transport'
     }
     finally { $operation.Process.Dispose() }
 
@@ -53,7 +57,8 @@ public static class TrialBridgeTransportControl {
     Assert $rejected 'An option was accepted as a distribution name'
 
     $rejected = $false
-    try { [void](Read-PharmacyBridgeResult 0 ("OK $expected $expected`n" + 'unexpected-output')) }
+    $mockDigest = 'a' * 64
+    try { [void](Read-PharmacyBridgeResult 0 ("OK $mockDigest $mockDigest`n" + 'unexpected-output')) }
     catch { $rejected = $true }
     Assert $rejected 'Unexpected child output passed verification'
 
