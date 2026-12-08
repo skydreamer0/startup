@@ -9,6 +9,14 @@ import { useAuth } from '../../hooks/authContext';
 import './StoreDayPanel.css';
 
 const labels = { PAYMENT: '收款', REFUND: '退款', UNRECONCILED_ORDER: '待核對' };
+const methodLabels: Record<string, string> = {
+  CASH: '現金', CARD: '卡片', LINE_PAY: 'LINE Pay', TRANSFER: '轉帳', OTHER: '其他',
+};
+function displayMethod(method: string | null): string {
+  if (!method) return '未確認';
+  // Preserve unknown server codes rather than guessing their meaning.
+  return Object.prototype.hasOwnProperty.call(methodLabels, method) ? methodLabels[method] : `未識別（${method}）`;
+}
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date());
 
 export default function StoreDayPanel() {
@@ -110,9 +118,9 @@ export default function StoreDayPanel() {
                   <td>
                     {new Date(event.occurredAt).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei' })}
                   </td>
-                  <td>{labels[event.kind]}</td>
+                  <td><span className={`store-day-event store-day-event--${event.kind.toLowerCase()}`}>{labels[event.kind]}</span></td>
                   <td>{event.orderNumber ?? event.orderId}</td>
-                  <td>{event.method ?? '未知'}</td>
+                  <td>{displayMethod(event.method)}</td>
                   <td>{event.amount ?? '待核對'}</td>
                   <td>{event.id}</td>
                 </tr>

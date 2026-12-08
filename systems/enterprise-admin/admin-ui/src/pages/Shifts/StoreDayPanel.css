@@ -25,3 +25,8 @@
 .shift-list-page .badge { white-space: nowrap; line-height: 1.4; }
 [data-theme="dark"] .shift-list-page .badge-success { color: #8ae1bc; background: #183f36; border-color: #467c69; }
 [data-theme="dark"] .shift-list-page .badge-warning { color: #ffd29d; background: #493322; border-color: #876548; }
+
+/* Text remains the primary event distinction; no calculated financial values. */
+.store-day-event { display: inline-block; border: 1px solid var(--pilot-border); border-radius: 4px; padding: 2px 7px; font-weight: 600; white-space: nowrap; }
+.store-day-event--refund { color: var(--ws-alert, #923b0e); background: var(--ws-alert-bg, #fff2e4); }
+.store-day-event--unreconciled_order { color: var(--ws-alert, #923b0e); background: var(--ws-alert-bg, #fff2e4); }
