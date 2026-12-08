@@ -1,4 +1,5 @@
 import StoreDayPanel from './StoreDayPanel';
+import './ShiftListPage.css';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shiftsApi, Shift } from '../../api/shifts';
@@ -247,7 +248,7 @@ export default function ShiftListPage() {
                         <button className="btn btn-primary" onClick={openCreateShift}>+ 開班</button>
                     </div>
 
-                    <div className="card table-container">
+                    <div className="card table-container shift-table-scroll" role="region" aria-label="班別清單，可水平捲動" tabIndex={0}>
                         {shiftsLoading ? (
                             <div className="card"><p>Loading...</p></div>
                         ) : (
@@ -325,7 +326,7 @@ export default function ShiftListPage() {
                         </button>
                     </div>
 
-                    <div className="card table-container">
+                    <div className="card table-container shift-table-scroll" role="region" aria-label="日結紀錄，可水平捲動" tabIndex={0}>
                         {settlementsLoading ? (
                             <div className="card"><p>Loading...</p></div>
                         ) : (

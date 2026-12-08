@@ -1,0 +1,4 @@
+/* Only the two existing tabular readers scroll; the page remains within the viewport. */
+.shift-list-page .shift-table-scroll { max-width: 100%; overflow-x: auto; }
+.shift-list-page .shift-table-scroll .table { min-width: 760px; }
+.shift-list-page .shift-table-scroll:focus-visible { outline: 3px solid var(--ws-focus, #2463b5); outline-offset: 3px; }
