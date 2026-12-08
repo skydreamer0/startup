@@ -42,15 +42,14 @@ installation as a first-install target. The GUI does not install Docker, Node,
 or Python, automatically update, restore, or approve use. macOS execution is
 not yet tested against a live Compose stack; Windows native installation is unsupported by the POSIX wrapper.
 
-On Windows, `scripts/recovery/Open-Pharmacy-Windows.ps1` opens a small graphical
-Admin/POS chooser (right-click and choose Run with PowerShell, subject to the
-site execution policy). It only opens the fixed local addresses. It does not
-install, start or verify a service. A separately provisioned, trusted service
-must already be reachable on the same Windows loopback address; check its
-identity before signing in. WSL forwarding and installation have not been
-validated. The separate cashier enrollment below is required before POS login;
-the first read-only account is not a cashier. See the
-[device and platform NOT_RUN register](TRIAL-DEVICES.md).
+### Graphical launcher (Windows 11 / WSL2 candidate)
+
+Use the [Windows WSL2 installation guide](WINDOWS-WSL-TRIAL.md) for the native
+graphical entry to the existing Linux installer. After verifying the supplied
+archive SHA-256, it installs and opens the trial on the same machine using the
+selected WSL2 distribution and its local Unix Docker socket. Windows-native
+MSI installation and clean-host WSL2/Docker acceptance remain separate.
+
 
 Requirements: a local, approved POSIX Docker Engine / Compose 2.24.4+ (Linux or
 macOS Docker Desktop already configured), a canonical absolute path to its
