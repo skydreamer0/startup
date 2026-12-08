@@ -125,7 +125,7 @@ describe('product → product-scoped batches → original product list', () => {
         expect(readCount('/inventory/products')).toBe(0);
         expect(readCount('/inventory/suppliers')).toBe(0);
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
-        expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '2', lowStock: 'true' } });
         expect(readCount('/inventory/products')).toBe(1);
@@ -133,6 +133,7 @@ describe('product → product-scoped batches → original product list', () => {
     });
     it('keeps cached list reads paused during batch invalidation and resumes them on Back', async () => {
         const { client } = setup();
+        fireEvent.click(await screen.findByRole('button', { name: '商品操作 商品 product-a' }));
         const opener = await screen.findByRole('button', { name: '查看 商品 product-a 的批次' });
         await waitFor(() => expect(client.getQueryState(['inventory', 'suppliers'])?.status).toBe('success'));
         const productKey = ['inventory', 'products', { page: 2, lowStock: 'true' }];
@@ -147,7 +148,7 @@ describe('product → product-scoped batches → original product list', () => {
         expect(client.getQueryData(productKey)).toBe(savedProducts);
         expect(client.getQueryData(['inventory', 'suppliers'])).toBe(savedSuppliers);
         fireEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
-        expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(readCount('/inventory/products')).toBe(1);
         expect(readCount('/inventory/suppliers')).toBe(1);
@@ -165,12 +166,13 @@ describe('product → product-scoped batches → original product list', () => {
         expect(readCount('/inventory/products')).toBe(0);
         expect(readCount('/inventory/suppliers')).toBe(0);
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
-        expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(readCount('/inventory/products')).toBe(1);
         expect(readCount('/inventory/suppliers')).toBe(1);
     });
     it('reads the selected product only and returns to the original filter, page and opener', async () => {
         setup();
+        fireEvent.click(await screen.findByRole('button', { name: '商品操作 商品 product-a' }));
         const opener = await screen.findByRole('button', { name: '查看 商品 product-a 的批次' });
         opener.focus(); fireEvent.click(opener);
         expect(await screen.findByText('LOT-A')).toBeInTheDocument();
@@ -178,16 +180,17 @@ describe('product → product-scoped batches → original product list', () => {
         expect(screen.getByRole('heading', { name: '商品批次' })).toHaveFocus();
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
         expect(await screen.findByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
-        expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '查看 商品 product-a 的批次' })).toHaveFocus();
         expect(screen.getByLabelText('Current URL')).toHaveTextContent('/inventory?page=2&lowStock=true');
     });
     it('Back closes the read view and Forward reopens the same product without resetting the list', async () => {
         setup();
+        fireEvent.click(await screen.findByRole('button', { name: '商品操作 商品 product-b' }));
         fireEvent.click(await screen.findByRole('button', { name: '查看 商品 product-b 的批次' }));
         await screen.findByText('LOT-B');
         fireEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
-        expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Browser Forward' }));
         expect(await screen.findByText('LOT-B')).toBeInTheDocument();
         expect(screen.queryByText('LOT-A')).not.toBeInTheDocument();
@@ -196,7 +199,7 @@ describe('product → product-scoped batches → original product list', () => {
         setup('/inventory?page=2&lowStock=true&productId=product-a');
         await screen.findByText('LOT-A');
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
-        expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByLabelText('Current URL')).not.toHaveTextContent('productId');
     });
@@ -221,7 +224,7 @@ describe('product → product-scoped batches → original product list', () => {
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
         expect(batchRequest.mock.calls[0][1].aborted).toBe(true);
         await act(async () => old.resolve({ data: envelope('product-a', 'LATE-A') }));
-        expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.queryByText('LATE-A')).not.toBeInTheDocument();
     });
     it.each([403, 404, 500])('keeps %s distinct from empty and retries without writes', async status => {
@@ -281,7 +284,7 @@ describe('product → product-scoped batches → original product list', () => {
     });
     it.each(['0', '-1', '1e3', 'NaN', '9007199254740992'])('bounds malformed page %s to page one', async page => {
         setup(`/inventory?page=${page}`);
-        expect(await screen.findByText('Page 1 of 3')).toBeInTheDocument();
+        expect(await screen.findByText('第 1 頁，共 3 頁')).toBeInTheDocument();
     });
 });
 

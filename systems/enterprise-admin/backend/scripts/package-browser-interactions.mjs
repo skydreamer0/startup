@@ -174,6 +174,7 @@ export async function runPackageBrowserInteractions({ admin, pos, context, admin
   const other = await context.newPage();
   try {
     await other.goto(`${adminOrigin}/inventory?page=3`);
+    await other.getByRole('button', { name: `商品操作 ${product.name}`, exact: true }).click();
     await other.getByRole('button', { name: `維護 ${product.name} 的包裝對照`, exact: true }).click();
     const otherDialog = other.getByRole('dialog', { name: '商品／包裝對照', exact: true });
     const retireRow = otherDialog.locator('details').filter({ hasText: `${prefix} 瓶 · revision 1` });

@@ -62,7 +62,7 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
         expect(getComputedStyle(header).flexWrap).toBe('wrap');
         expect(getComputedStyle(toolbar).flexWrap).toBe('wrap');
         expect(getComputedStyle(toolbar).minWidth).toBe('0');
-        for (const name of ['Export Products', 'Export Inventory', 'Import Products', '新增商品']) {
+        for (const name of ['匯出商品', '匯出庫存', '匯入商品', '新增商品']) {
             expect(within(toolbar).getByRole('button', { name })).toBeEnabled();
         }
         expect(getComputedStyle(screen.getByRole('navigation', { name: 'Product pagination' })).flexWrap).toBe('wrap');
@@ -90,13 +90,24 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
         expect(region).toHaveAttribute('tabindex', '0');
         expect(within(region).getByRole('table')).toBeInTheDocument();
         expect(localCss).toContain('.product-table-scroll:focus-visible');
+        const disclosure = screen.getAllByRole('button', { name: /^商品操作 / })[0];
+        expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(disclosure);
+        expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+        const edit = screen.getByRole('button', { name: '編輯' });
+        edit.focus(); fireEvent.keyDown(edit, { key: 'Escape' });
+        expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+        expect(disclosure).toHaveFocus();
+        expect(screen.queryByRole('button', { name: '編輯' })).not.toBeInTheDocument();
+
     });
 
-    it.each(['新增商品', 'Edit'] as const)('leaves the existing %s form and its overlay behavior unchanged', async (action) => {
+    it.each(['新增商品', '編輯'] as const)('leaves the existing %s form and its overlay behavior unchanged', async (action) => {
         setup();
         await screen.findByRole('table');
+        if (action === '編輯') fireEvent.click(screen.getAllByRole('button', { name: /^商品操作 / })[0]);
         fireEvent.click(screen.getByRole('button', { name: action }));
-        const title = action === 'Edit' ? 'Edit Product' : 'Add Product';
+        const title = action === '編輯' ? 'Edit Product' : 'Add Product';
         const panel = screen.getByRole('heading', { name: title }).parentElement!;
         const overlay = panel.parentElement!;
         // Do not add a fixed blocking overlay without a complete dialog lifecycle.
@@ -107,11 +118,11 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
         expect(getComputedStyle(panel).maxHeight).toBe('');
         expect(localCss).not.toContain('product-editor');
         expect(localCss).not.toContain('modal-');
-        expect(within(panel).getByRole('button', { name: action === 'Edit' ? 'Save Changes' : 'Create Product' })).toBeEnabled();
+        expect(within(panel).getByRole('button', { name: action === '編輯' ? 'Save Changes' : 'Create Product' })).toBeEnabled();
         // Cancellation still does not write or expose an editable stock field.
         const stock = within(panel).getByText('Stock Quantity').nextElementSibling!;
         expect(stock.tagName).toBe('OUTPUT');
-        expect(stock).toHaveTextContent(action === 'Edit' ? '8' : '0');
+        expect(stock).toHaveTextContent(action === '編輯' ? '8' : '0');
         fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
         expect(screen.queryByRole('heading', { name: title })).not.toBeInTheDocument();
         expect(createProduct).not.toHaveBeenCalled();
@@ -121,7 +132,7 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
     it('keeps import modal styles and every local rule inside the product page scope', async () => {
         setup();
         await screen.findByRole('table');
-        fireEvent.click(screen.getByRole('button', { name: 'Import Products' }));
+        fireEvent.click(screen.getByRole('button', { name: '匯入商品' }));
         const panel = screen.getByRole('heading', { name: 'Import Products from Excel' }).parentElement!;
         // Import is a separate existing component and does not get product-editor hooks.
         expect(panel).not.toHaveClass('product-editor');

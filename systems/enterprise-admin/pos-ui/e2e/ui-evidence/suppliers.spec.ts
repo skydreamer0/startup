@@ -54,7 +54,8 @@ test('successful empty results remain distinct from an unavailable supplier list
   await expect(page.getByRole('alert')).toHaveCount(0);
   await screenshot(page, info, 'supplier-table-empty.png');
   await page.goto(origin + '/inventory');
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: /^商品操作 / }).first().click();
+  await page.getByRole('button', { name: '編輯', exact: true }).click();
   await expect(page.getByLabel('Supplier', { exact: true })).toHaveValue(original.id);
   await expect(page.getByLabel('Supplier', { exact: true }).locator('option:checked')).toContainText(original.name);
   await expect(page.getByText('No suppliers found', { exact: true })).toBeVisible();
@@ -65,7 +66,8 @@ for (const failure of [403, 500, 'offline'] as const) {
   test(`${failure}: retry keeps the edited draft and missing original selection with zero submissions`, async ({ page, guard }, info) => {
     const api = await setup(page, guard, failure);
     await page.goto(origin + '/inventory');
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: /^商品操作 / }).first().click();
+  await page.getByRole('button', { name: '編輯', exact: true }).click();
     const name = page.locator('.modal-content .input-group').filter({ has: page.getByText('Name', { exact: true }) }).locator('input');
     await name.fill('合成未儲存草稿');
     const select = page.getByLabel('Supplier', { exact: true });

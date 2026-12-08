@@ -179,6 +179,7 @@ try {
     const pos = await context.newPage();
     const prefix = `合成包裝 ${viewport.width}`, code = `00Case-${viewport.width} `;
     await admin.goto(`${adminOrigin}/inventory?page=3`);
+    await admin.getByRole('button', { name: `商品操作 ${product.name}`, exact: true }).click();
     await admin.getByRole('button', { name: `維護 ${product.name} 的包裝對照`, exact: true }).click();
     const maintenance = admin.getByRole('dialog', { name: '商品／包裝對照', exact: true });
     await expect(maintenance.getByRole('heading', { name: new RegExp(product.name) })).toBeVisible();

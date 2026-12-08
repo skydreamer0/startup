@@ -102,6 +102,7 @@ export default function ProductListPage() {
         }, { state: { productBatchNavigation: true } });
     }
     function closeBatches() {
+        setActionProductId(productId);
         if (location.state?.productBatchNavigation === true) navigate(-1);
         else setSearchParams(current => {
             const params = new URLSearchParams(current);
@@ -109,6 +110,8 @@ export default function ProductListPage() {
             return params;
         }, { replace: true });
     }
+    const [actionProductId, setActionProductId] = useState<string | null>(null);
+    useEffect(() => setActionProductId(null), [page, filter.lowStock, search]);
     const [showCreate, setShowCreate] = useState(false);
     const [editProduct, setEditProduct] = useState<Product | null>(null);
     const [productForm, setProductForm] = useState<ProductForm>(emptyProductForm);
@@ -261,7 +264,7 @@ export default function ProductListPage() {
                     <p className="product-eyebrow">INVENTORY / 02</p>
                     <h1 id="inventory-products-title" className="page-title" tabIndex={-1}>商品庫存</h1>
                     <p className="product-intro">核對單品的庫存、成本、售價與補貨狀態。</p>
-                    <p className="page-subtitle">{loading ? 'Loading catalog...' : productsFailed ? 'Catalog unavailable' : confirmedProducts ? search || filter.lowStock ? `${confirmedProducts.total} matching SKUs` : `${confirmedProducts.total} SKUs in catalog` : 'Loading catalog...'}</p>
+                    <p className="page-subtitle">{loading ? '載入商品目錄中…' : productsFailed ? '無法取得商品目錄' : confirmedProducts ? search || filter.lowStock ? `符合條件：${confirmedProducts.total} 項商品` : `共 ${confirmedProducts.total} 項商品` : '載入商品目錄中…'}</p>
                 </div>
                 <div className="product-toolbar">
                     <form className="product-search" onSubmit={e => { e.preventDefault(); submitSearch(); }}>
@@ -279,17 +282,17 @@ export default function ProductListPage() {
                             onClick={() => exportMutation.mutate()}
                             disabled={exportMutation.isPending}
                         >
-                            {exportMutation.isPending ? 'Exporting...' : 'Export Products'}
+                            {exportMutation.isPending ? '匯出中…' : '匯出商品'}
                         </button>
                         <button
                             className="btn btn-ghost"
                             onClick={() => exportInventoryMutation.mutate()}
                             disabled={exportInventoryMutation.isPending}
                         >
-                            {exportInventoryMutation.isPending ? 'Exporting...' : 'Export Inventory'}
+                            {exportInventoryMutation.isPending ? '匯出中…' : '匯出庫存'}
                         </button>
                         <button className="btn btn-ghost" onClick={() => setShowImport(true)}>
-                            Import Products
+                            匯入商品
                         </button>
                     </PlanGate>
                     <button className="btn btn-primary" onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
@@ -304,11 +307,11 @@ export default function ProductListPage() {
 
             <div className="table-container product-table-scroll" role="region" aria-label="Products table" tabIndex={0}>
                 {loading ? (
-                    <div role="status" className="shimmer" style={{ height: '300px' }}>Loading products...</div>
+                    <div role="status" className="shimmer" style={{ height: '300px' }}>載入商品中…</div>
                 ) : productsFailed ? (
                     <div role="alert">
                         <p>{productErrorMessage}</p>
-                        <button type="button" className="btn btn-ghost" onClick={() => { void retryProducts(); }}>Retry products</button>
+                        <button type="button" className="btn btn-ghost" onClick={() => { void retryProducts(); }}>重試商品查詢</button>
                     </div>
                 ) : (
                     <table className="table">
@@ -326,7 +329,7 @@ export default function ProductListPage() {
                             {products.length === 0 ? (
                                 <tr>
                                     <td className="product-empty" colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                                        No products found
+                                        沒有符合條件的商品
                                     </td>
                                 </tr>
                             ) : (
@@ -350,7 +353,7 @@ export default function ProductListPage() {
                                                 </div>
                                             </td>
                                             <td className="product-quantity" data-label="帳面庫存">
-                                                <span style={{ fontWeight: 700, color: isLowStock ? 'var(--danger)' : 'var(--text-primary)' }}>
+                                                <span style={{ fontWeight: 700, color: isLowStock ? 'var(--ws-alert)' : 'var(--text-primary)' }}>
                                                     {p.stockQuantity}
                                                 </span>
                                                 <span className="text-muted" style={{ fontSize: '11px', marginLeft: '4px' }}>/ 門檻 {p.safetyStock}</span>
@@ -362,11 +365,25 @@ export default function ProductListPage() {
                                                     <span className="badge badge-success">正常</span>
                                                 )}
                                             </td>
-                                            <td className="product-actions" style={{ textAlign: 'right' }}>
-                                                <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
-                                                <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
-                                                <button className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>Edit</button>
-                                                <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>
+                                            <td className="product-actions">
+                                                <div className="product-actions-group" onKeyDown={event => {
+                                                    if (event.key === 'Escape' && actionProductId === p.id) {
+                                                        event.preventDefault(); setActionProductId(null);
+                                                        document.getElementById(`product-actions-toggle-${p.id}`)?.focus();
+                                                    }
+                                                }}>
+                                                    <button id={`product-actions-toggle-${p.id}`} type="button" className="btn btn-ghost product-actions-toggle"
+                                                        aria-label={`商品操作 ${p.name}`} aria-expanded={actionProductId === p.id}
+                                                        aria-controls={`product-actions-${p.id}`} onClick={() => setActionProductId(current => current === p.id ? null : p.id)}>
+                                                        商品操作 <WorkstationIcon name="down" size={18} />
+                                                    </button>
+                                                    <div id={`product-actions-${p.id}`} className="product-action-list" hidden={actionProductId !== p.id}>
+                                                        <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
+                                                        <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>編輯</button>
+                                                        <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>
+                                                    </div>
+                                                </div>
                                             </td>
                                         </tr>
                                     );
@@ -379,10 +396,10 @@ export default function ProductListPage() {
 
             <nav aria-label="Product pagination" className="product-pagination">
                 <button type="button" className="btn btn-ghost" disabled={page === 1}
-                    onClick={() => setPage((current) => current - 1)}>Previous page</button>
-                <span aria-live="polite">{loading ? `Page ${page} (loading)` : productsFailed ? `Page ${page} (unavailable)` : `Page ${page} of ${totalPages}`}</span>
+                    onClick={() => setPage((current) => current - 1)}>上一頁</button>
+                <span aria-live="polite">{loading ? `第 ${page} 頁（載入中）` : productsFailed ? `第 ${page} 頁（無法取得）` : `第 ${page} 頁，共 ${totalPages} 頁`}</span>
                 <button type="button" className="btn btn-ghost" disabled={loading || productsFailed || page >= totalPages}
-                    onClick={() => setPage((current) => current + 1)}>Next page</button>
+                    onClick={() => setPage((current) => current + 1)}>下一頁</button>
             </nav>
 
             {(showCreate || editProduct) && (
