@@ -75,6 +75,10 @@ export async function runMedicineLabelJourney({ db, tenantId, browser, adminOrig
     const previewButton = dialog.getByRole('button', { name: '取得列印預覽雜湊', exact: true });
     async function open(product) {
       await page.goto(`${adminOrigin}/inventory?page=3`);
+      const actions = page.getByRole('button', { name: `商品操作 ${product.name}`, exact: true });
+      await expect(actions).toHaveAttribute('aria-expanded', 'false');
+      await actions.click();
+      await expect(actions).toHaveAttribute('aria-expanded', 'true');
       const opener = page.getByRole('button', { name: `建立 ${product.name} 的藥品標籤`, exact: true });
       await opener.click(); await expect(dialog).toBeVisible();
       await expect(dialog.getByLabel('本機代理權杖')).toBeFocused();

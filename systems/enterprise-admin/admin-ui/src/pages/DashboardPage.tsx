@@ -10,6 +10,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import DashboardSkeleton from '../components/Skeleton';
 import { useToast } from '../components/toastContext';
 import PlanGate from '../components/PlanGate';
+import { WorkstationIcon } from '../components/WorkstationIcon';
 
 export default function DashboardPage() {
     const { user, hasPermission } = useAuth();
@@ -19,11 +20,22 @@ export default function DashboardPage() {
     const crm = hasPermission('read:crm');
     const analytics = hasPermission('read:analytics');
     return <div className="admin-page dashboard-content">
-        <header className="page-header"><h1 className="page-title">營運工作台</h1></header>
-        {products && <nav aria-label="藥局工作" className="dashboard-task-links">
-            <Link className="btn btn-primary" to="/receiving">查看我的收貨草稿</Link>
-            <Link className="btn btn-ghost" to="/inventory/reconciliation?page=1&differenceOnly=true">核對庫存數量差異</Link>
-        </nav>}
+        <header className="dashboard-heading">
+            <p className="dashboard-eyebrow">OPERATIONS / 01</p>
+            <h1>營運工作台</h1>
+            <p>從收貨草稿開始，或直接核對庫存差異。</p>
+        </header>
+        {products && <>
+            <div className="dashboard-work-grid">
+                <nav aria-label="藥局工作" className="dashboard-task-links">
+                    <div className="dashboard-panel-heading"><h2>營運流程</h2><span>常用入口</span></div>
+                    <div className="dashboard-work-row"><span className="dashboard-step" aria-hidden="true">01</span><div><h3>我的收貨草稿</h3><p>查回尚未過帳的收貨內容。</p></div><Link className="btn btn-primary" to="/receiving">查看我的收貨草稿 <WorkstationIcon name="arrow" size={18} /></Link></div>
+                    <div className="dashboard-work-row"><span className="dashboard-step" aria-hidden="true">02</span><div><h3>庫存數量差異</h3><p>比對商品總量與批次實體量，查明差異。</p></div><Link className="btn btn-ghost" to="/inventory/reconciliation?page=1&differenceOnly=true">核對庫存數量差異 <WorkstationIcon name="arrow" size={18} /></Link></div>
+                </nav>
+                <section className="dashboard-context" aria-labelledby="dashboard-context-heading"><h2 id="dashboard-context-heading">目前工作環境</h2><dl><dt>使用者</dt><dd>{user.fullName || user.email}</dd>{user.roles?.length > 0 && <><dt>角色</dt><dd>{user.roles.join('、')}</dd></>}</dl></section>
+            </div>
+            <section className="dashboard-inventory-link"><div><h2>商品庫存</h2><p>查閱單品的數量、批次與補貨門檻。</p></div><Link className="btn btn-ghost" to="/inventory">開啟庫存 <WorkstationIcon name="arrow" size={18} /></Link></section>
+        </>}
         {dashboard || crm || analytics
             ? <DashboardReports actorId={user.id} canReadDashboard={dashboard} canReadCrm={crm} canReadAnalytics={analytics} />
             : !products && <p role="status">目前帳號沒有可在工作台開啟的作業。</p>}
@@ -89,7 +101,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {kpis && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">Lifetime Revenue</span>
-                        <div className="stat-icon" style={{ color: 'var(--accent)', background: 'var(--accent-subtle)' }}>💰</div>
+                        <div className="stat-icon" style={{ color: 'var(--accent)', background: 'var(--accent-subtle)' }}><WorkstationIcon name="chart" /></div>
                     </div>
                     <div className="stat-value price-lg">
                         ${kpis?.revenue.totalLifetime.toLocaleString() ?? 0}
@@ -99,7 +111,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {kpis && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">Total Customers</span>
-                        <div className="stat-icon" style={{ color: 'var(--success)', background: 'var(--success-bg)' }}>👤</div>
+                        <div className="stat-icon" style={{ color: 'var(--success)', background: 'var(--success-bg)' }}><WorkstationIcon name="users" /></div>
                     </div>
                     <div className="stat-value price-lg">
                         {kpis?.customers.total ?? 0}
@@ -113,7 +125,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {bonusGate && <div className="stat-card card" style={{ borderTop: bonusGate?.gatePass ? '4px solid var(--success)' : '4px solid var(--danger)' }}>
                     <div className="stat-header">
                         <span className="stat-label">Bonus Gate (This Mth)</span>
-                        <div className="stat-icon" style={{ color: bonusGate?.gatePass ? 'var(--success)' : 'var(--danger)', background: bonusGate?.gatePass ? 'var(--success-bg)' : 'var(--danger-bg)' }}>🎯</div>
+                        <div className="stat-icon" style={{ color: bonusGate?.gatePass ? 'var(--success)' : 'var(--danger)', background: bonusGate?.gatePass ? 'var(--success-bg)' : 'var(--danger-bg)' }}><WorkstationIcon name="check" /></div>
                     </div>
                     <div className="flex" style={{ gap: '1rem', marginTop: '0.5rem' }}>
                         <div>
@@ -134,7 +146,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {analytics && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">LTV (per Customer)</span>
-                        <div className="stat-icon" style={{ color: 'var(--chart-5)', background: 'rgba(139, 92, 246, 0.08)' }}>💎</div>
+                        <div className="stat-icon" style={{ color: 'var(--chart-5)', background: 'rgba(139, 92, 246, 0.08)' }}><WorkstationIcon name="chart" /></div>
                     </div>
                     <div className="stat-value price-lg">
                         ${analytics?.ltv_twd?.toLocaleString() ?? 0}
@@ -147,7 +159,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {kpis && <div className="stat-card card">
                     <div className="stat-header">
                         <span className="stat-label">Inventory Alerts</span>
-                        <div className="stat-icon" style={{ color: 'var(--danger)', background: 'var(--danger-bg)' }}>⚠️</div>
+                        <div className="stat-icon" style={{ color: 'var(--danger)', background: 'var(--danger-bg)' }}><WorkstationIcon name="warning" /></div>
                     </div>
                     <div className="stat-value price-lg" style={{ color: (kpis?.inventory.lowStockCount ?? 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
                         {kpis?.inventory.lowStockCount ?? 0}
@@ -161,7 +173,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
             {trends && trends.length > 0 && (
                 <section className="card section-card" style={{ marginBottom: 32 }}>
                     <h3 className="section-title">
-                        <span className="section-icon">📉</span> KPI 6-Month Trend
+                        <span className="section-icon"><WorkstationIcon name="chart" /></span> KPI 6-Month Trend
                     </h3>
                     <div style={{ width: '100%', height: 300 }}>
                         <ResponsiveContainer>
@@ -200,7 +212,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {/* CRM & Customer Health */}
                 {crm && <section className="card section-card">
                     <h3 className="section-title">
-                        <span className="section-icon">📊</span> Customer Health Metrics
+                        <span className="section-icon"><WorkstationIcon name="chart" /></span> Customer Health Metrics
                     </h3>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 20 }}>
                         <div className="metric-box">
@@ -232,7 +244,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
 
                 {/* Supply Chain Stats */}
                 {kpis && <section className="card section-card">
-                    <h3 className="section-title">🏢 Supply Chain</h3>
+                    <h3 className="section-title"><WorkstationIcon name="shop" /> Supply Chain</h3>
                     <div className="flex flex-col gap-16">
                         <div className="supply-row">
                             <span className="stat-label">Total SKUs</span>
@@ -264,7 +276,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {/* Sales Activity Heatmap */}
                 {heatmap && <section className="card section-card" style={{ gridColumn: '1 / -1' }}>
                     <h3 className="section-title">
-                        <span className="section-icon">🔥</span> Sales Activity Heatmap
+                        <span className="section-icon"><WorkstationIcon name="chart" /></span> Sales Activity Heatmap
                     </h3>
                     <p className="text-muted text-sm mb-4">Concentration of orders by day of week and hour of day.</p>
                     <div className="heatmap-container" style={{ overflowX: 'auto', paddingBottom: '1rem' }}>
@@ -369,11 +381,11 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
 
                 {/* Interactions */}
                 {kpis && <section className="card section-card">
-                    <h3 className="section-title">🕐 Recent Interactions</h3>
+                    <h3 className="section-title"><WorkstationIcon name="time" /> Recent Interactions</h3>
                     <div className="flex flex-col gap-12">
                         {kpis?.recentInteractions.length === 0 ? (
                             <div className="empty-state">
-                                <div className="empty-state-icon">💤</div>
+                                <div className="empty-state-icon"><WorkstationIcon name="info" /></div>
                                 <div className="empty-state-title">No Activity</div>
                                 <div className="empty-state-text">No recent customer interactions recorded.</div>
                             </div>
@@ -381,7 +393,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                             kpis?.recentInteractions.map((i) => (
                                 <div key={i.id} className="interaction-item">
                                     <div className="interaction-avatar">
-                                        {i.type === 'STORE_VISIT' ? '🏪' : i.type === 'LINE_MESSAGE' ? '💬' : i.type === 'PHONE_CALL' ? '📞' : '🔔'}
+                                        <WorkstationIcon name={i.type === 'STORE_VISIT' ? 'shop' : i.type === 'LINE_MESSAGE' ? 'message' : 'info'} />
                                     </div>
                                     <div>
                                         <div className="font-semibold">{i.customer?.name}</div>

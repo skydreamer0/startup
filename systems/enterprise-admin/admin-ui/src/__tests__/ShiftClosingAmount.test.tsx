@@ -13,6 +13,8 @@ it.each(['189.05','189.0501'])('submits a counted four-place drawer amount nativ
   const client=new QueryClient();
   try{
     render(<QueryClientProvider client={client}><ShiftListPage/></QueryClientProvider>);
+    const region=await screen.findByRole('region',{name:'班別清單，可水平捲動'});
+    expect(region).toHaveAttribute('tabindex','0');
     fireEvent.click(await screen.findByRole('button',{name:'交班'}));
     const amount=screen.getByRole<HTMLInputElement>('spinbutton',{name:'收班金額'});
     fireEvent.change(amount,{target:{value:'189.05001'}});

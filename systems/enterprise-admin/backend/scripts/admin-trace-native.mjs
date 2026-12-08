@@ -304,21 +304,22 @@ export async function runAdminTraceNative({ db, tenantId, browser, adminOrigin, 
       }
       let primaryError;
       try {
+        const openProductActions = async name => { const toggle = page.getByRole('button', { name: `商品操作 ${name}`, exact: true }); if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click(); };
         stage = `catalog and pagination ${viewport.width}`;
         await page.goto(`${adminOrigin}/inventory?page=1`);
-        await expect(page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true })).toBeEnabled();
-        await page.getByRole('button', { name: 'Next page', exact: true }).click(); await expect(page).toHaveURL(/page=2/);
-        await expect(page.getByText(/Page 2 of/)).toBeVisible();
-        await expect(page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true })).toHaveCount(0);
-        await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+        await expect(page.getByRole('button', { name: `商品操作 ${names.a}`, exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: '下一頁', exact: true }).click(); await expect(page).toHaveURL(/page=2/);
+        await expect(page.getByText(/第 2 頁，共/)).toBeVisible();
+        await expect(page.getByRole('button', { name: `商品操作 ${names.a}`, exact: true })).toHaveCount(0);
+        await page.getByRole('button', { name: '上一頁', exact: true }).click();
         await expect(page).toHaveURL(/page=1/);
-        await expect(page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true })).toBeEnabled();
-        await page.getByRole('combobox', { name: 'Inventory filter', exact: true }).selectOption('true');
-        await expect(page.getByRole('button', { name: `查看 ${names.b} 的批次`, exact: true })).toBeEnabled();
-        await expect(page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true })).toHaveCount(0);
-        await page.getByRole('combobox', { name: 'Inventory filter', exact: true }).selectOption('');
+        await expect(page.getByRole('button', { name: `商品操作 ${names.a}`, exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: '低庫存', exact: true }).click();
+        await expect(page.getByRole('button', { name: `商品操作 ${names.b}`, exact: true })).toBeEnabled();
+        await expect(page.getByRole('button', { name: `商品操作 ${names.a}`, exact: true })).toHaveCount(0);
+        await page.getByRole('button', { name: '全部商品', exact: true }).click();
         stage = `product scoped keyboard geometry ${viewport.width}`;
-        await page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true }).click(); await aLoaded();
+        await openProductActions(names.a); await page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true }).click(); await aLoaded();
         await expect(table.getByRole('row')).toHaveCount(4);
         await table.focus(); await expect(table).toBeFocused();
         const quantities = table.getByRole('row').filter({ hasText: 'TRACE-NEGATIVE' }).getByRole('cell').nth(3);
@@ -387,7 +388,7 @@ export async function runAdminTraceNative({ db, tenantId, browser, adminOrigin, 
         for (const request of activeRequests) assert.match(request.failure()?.errorText ?? '', /ABORTED/);
         stage = `late scope new product ${viewport.width}`;
         await page.getByRole('button', { name: '返回商品清單', exact: true }).click();
-        await page.getByRole('button', { name: `查看 ${names.b} 的批次`, exact: true }).click();
+        await openProductActions(names.b); await page.getByRole('button', { name: `查看 ${names.b} 的批次`, exact: true }).click();
         await table.getByRole('button', { name: '查看批次 TRACE-NATIVE-B 的來源與售出分攤' }).click();
         await expect(dialog()).toContainText('顯示 0 / 0 筆分攤');
         stage = `late scope original response settlement ${viewport.width}`;
@@ -397,7 +398,7 @@ export async function runAdminTraceNative({ db, tenantId, browser, adminOrigin, 
         if (viewport.width === 390) {
           stage = 'HTTP error and role boundary 390';
           await page.getByRole('button', { name: '返回商品清單', exact: true }).click();
-          await page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true }).click(); await opener().click(); await traced();
+          await openProductActions(names.a); await page.getByRole('button', { name: `查看 ${names.a} 的批次`, exact: true }).click(); await opener().click(); await traced();
           mode = 'fail500'; await dialog().getByRole('button', { name: '重新載入來源' }).click();
           await expect(dialog().getByRole('alert')).toContainText('讀取失敗不代表沒有歷史紀錄'); await expect(dialog()).not.toContainText(ids.receipt);
           mode = 'normal'; await dialog().getByRole('button', { name: '重新載入來源' }).click(); await traced(); injectedTransport500Recovered = true;

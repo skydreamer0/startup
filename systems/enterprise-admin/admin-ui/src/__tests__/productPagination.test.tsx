@@ -10,7 +10,7 @@ import ProductListPage from '../pages/Inventory/ProductListPage';
 import BatchListPage from '../pages/Inventory/BatchListPage';
 import { AuthProvider } from '../hooks/useAuth';
 
-type Params = { page?: string; lowStock?: string };
+type Params = { page?: string; lowStock?: string; search?: string };
 const { httpGet, httpPost, httpPut } = vi.hoisted(() => ({
     httpGet: vi.fn<(path: string, options?: { params?: Params }) => Promise<{ data: ApiSuccess<unknown> }>>(),
     httpPost: vi.fn(), httpPut: vi.fn(),
@@ -86,15 +86,26 @@ describe('product list pagination through the real inventory client', () => {
         expect(await inventoryApi.getProducts({ page: '1', lowStock: 'true' })).toEqual(payload);
     });
 
+    it('submits a catalog search and resets pagination', async () => {
+        setup();
+        await screen.findByText('Synthetic product 1');
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
+        await screen.findByText('Synthetic product 51');
+        fireEvent.change(screen.getByLabelText('搜尋品名或 SKU'), { target: { value: '  SKU-51  ' } });
+        fireEvent.click(screen.getByRole('button', { name: '搜尋' }));
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '1', lowStock: '', search: 'SKU-51' } }));
+        expect(httpPost).not.toHaveBeenCalled();
+    });
+
     it('shows page two and the last-page boundary with the complete catalog total', async () => {
         setup();
         await screen.findByText('Synthetic product 1');
-        expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
-        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        expect(screen.getByRole('button', { name: '上一頁' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         expect(await screen.findByText('Synthetic product 51')).toBeInTheDocument();
-        expect(screen.getByText('51 SKUs in catalog')).toBeInTheDocument();
-        expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+        expect(screen.getByText('共 51 項商品')).toBeInTheDocument();
+        expect(screen.getByText('第 2 頁，共 2 頁')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '下一頁' })).toBeDisabled();
         expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '2', lowStock: '' } });
         expect(httpPost).not.toHaveBeenCalled();
         expect(httpPut).not.toHaveBeenCalled();
@@ -103,24 +114,24 @@ describe('product list pagination through the real inventory client', () => {
     it('resets to page one when the low-stock filter changes and shows filtered total', async () => {
         setup();
         await screen.findByText('Synthetic product 1');
-        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         await screen.findByText('Synthetic product 51');
-        fireEvent.change(screen.getByRole('combobox'), { target: { value: 'true' } });
+        fireEvent.click(screen.getByRole('button', { name: '低庫存' }));
         await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '1', lowStock: 'true' } }));
-        expect(await screen.findByText('1 SKUs in catalog')).toBeInTheDocument();
-        expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+        expect(await screen.findByText('符合條件：1 項商品')).toBeInTheDocument();
+        expect(screen.getByText('第 1 頁，共 1 頁')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '上一頁' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '下一頁' })).toBeDisabled();
     });
 
     it.each(failures)('shows %s instead of an empty catalog and recovers only on a non-submitting retry', async (kind) => {
         productsRequest.mockRejectedValueOnce(failureFor(kind));
         setup();
         expect(await screen.findByRole('alert')).toHaveTextContent(typeof kind === 'number' ? String(kind) : 'Check your connection');
-        expect(screen.queryByText('No products found')).not.toBeInTheDocument();
-        expect(screen.queryByText('0 SKUs in catalog')).not.toBeInTheDocument();
+        expect(screen.queryByText('沒有符合條件的商品')).not.toBeInTheDocument();
+        expect(screen.queryByText('共 0 項商品')).not.toBeInTheDocument();
         productsRequest.mockResolvedValueOnce(envelope());
-        fireEvent.click(screen.getByRole('button', { name: 'Retry products' }));
+        fireEvent.click(screen.getByRole('button', { name: '重試商品查詢' }));
         expect(await screen.findByText('Synthetic product 1')).toBeInTheDocument();
         expect(httpPost).not.toHaveBeenCalled();
         expect(httpPut).not.toHaveBeenCalled();
@@ -134,13 +145,13 @@ describe('product list pagination through the real inventory client', () => {
         act(() => { void client.invalidateQueries({ queryKey: ['inventory', 'products'] }); });
         await waitFor(() => expect(productsRequest).toHaveBeenCalledTimes(2));
         expect(screen.queryByText('Synthetic product 1')).not.toBeInTheDocument();
-        expect(screen.queryByText('51 SKUs in catalog')).not.toBeInTheDocument();
-        expect(screen.getByText('Loading products...')).toBeInTheDocument();
+        expect(screen.queryByText('共 51 項商品')).not.toBeInTheDocument();
+        expect(screen.getByText('載入商品中…')).toBeInTheDocument();
         await act(async () => { refresh.reject(requestFailure(500)); });
         expect(await screen.findByRole('alert')).toHaveTextContent('500');
         expect(screen.queryByText('Synthetic product 1')).not.toBeInTheDocument();
-        expect(screen.queryByText('No products found')).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Retry products' }));
+        expect(screen.queryByText('沒有符合條件的商品')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '重試商品查詢' }));
         expect(await screen.findByText('Synthetic product 1')).toBeInTheDocument();
     });
 
@@ -148,15 +159,15 @@ describe('product list pagination through the real inventory client', () => {
         productsRequest.mockImplementation(async (params) => envelope(Number(params.page), 101));
         const client = setup();
         await screen.findByText('Synthetic product 1');
-        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         await screen.findByText('Synthetic product 51');
-        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         await screen.findByText('Synthetic product 101');
         productsRequest.mockImplementation(async (params) => envelope(Number(params.page), 51));
         act(() => { void client.invalidateQueries({ queryKey: ['inventory', 'products'] }); });
-        expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument();
+        expect(await screen.findByText('第 2 頁，共 2 頁')).toBeInTheDocument();
         expect(screen.getByText('Synthetic product 51')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '下一頁' })).toBeDisabled();
         await waitFor(() => expect(client.isFetching({ queryKey: ['inventory', 'products'] })).toBe(0));
         expect(productsRequest.mock.calls.map(([params]) => params.page)).toEqual(['1', '2', '3', '3', '2']);
         expect(httpPost).not.toHaveBeenCalled();
@@ -167,15 +178,15 @@ describe('product list pagination through the real inventory client', () => {
         const pending = deferred<ReturnType<typeof envelope>>();
         productsRequest.mockReturnValueOnce(pending.promise);
         setup();
-        expect(screen.getByText('Loading products...')).toBeInTheDocument();
-        expect(screen.queryByText('No products found')).not.toBeInTheDocument();
-        expect(screen.queryByText('0 SKUs in catalog')).not.toBeInTheDocument();
+        expect(screen.getByText('載入商品中…')).toBeInTheDocument();
+        expect(screen.queryByText('沒有符合條件的商品')).not.toBeInTheDocument();
+        expect(screen.queryByText('共 0 項商品')).not.toBeInTheDocument();
         await act(async () => { pending.resolve(envelope(1, 0)); });
-        expect(await screen.findByText('No products found')).toBeInTheDocument();
-        expect(screen.getByText('0 SKUs in catalog')).toBeInTheDocument();
-        expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+        expect(await screen.findByText('沒有符合條件的商品')).toBeInTheDocument();
+        expect(screen.getByText('共 0 項商品')).toBeInTheDocument();
+        expect(screen.getByText('第 1 頁，共 1 頁')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '上一頁' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '下一頁' })).toBeDisabled();
         expect(productsRequest).toHaveBeenCalledTimes(1);
     });
 
@@ -185,10 +196,10 @@ describe('product list pagination through the real inventory client', () => {
         const old = deferred<ReturnType<typeof envelope>>();
         const current = deferred<ReturnType<typeof envelope>>();
         productsRequest.mockImplementation((params) => params.lowStock === 'true' ? current.promise : old.promise);
-        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         await waitFor(() => expect(productsRequest).toHaveBeenCalledWith({ page: '2', lowStock: '' }));
         expect(screen.queryByText('Synthetic product 1')).not.toBeInTheDocument();
-        fireEvent.change(screen.getByRole('combobox', { name: 'Inventory filter' }), { target: { value: 'true' } });
+        fireEvent.click(screen.getByRole('button', { name: '低庫存' }));
         await waitFor(() => expect(productsRequest).toHaveBeenCalledWith({ page: '1', lowStock: 'true' }));
         const filtered = envelope(1, 1);
         filtered.data.data.data = [{ ...product(51), name: 'Current filtered product' }];
@@ -200,9 +211,9 @@ describe('product list pagination through the real inventory client', () => {
         await waitFor(() => expect(client.isFetching()).toBe(0));
         expect(screen.getByText('Current filtered product')).toBeInTheDocument();
         expect(screen.queryByText('Late page two')).not.toBeInTheDocument();
-        expect(screen.getByText('1 SKUs in catalog')).toBeInTheDocument();
-        expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
-        expect(screen.getByRole('combobox', { name: 'Inventory filter' })).toHaveValue('true');
+        expect(screen.getByText('符合條件：1 項商品')).toBeInTheDocument();
+        expect(screen.getByText('第 1 頁，共 1 頁')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
         expect(httpPost).not.toHaveBeenCalled();
         expect(httpPut).not.toHaveBeenCalled();
     });
@@ -213,11 +224,11 @@ describe('product list pagination through the real inventory client', () => {
         const second = deferred<ReturnType<typeof envelope>>();
         const first = deferred<ReturnType<typeof envelope>>();
         productsRequest.mockImplementation((params) => params.page === '2' ? second.promise : first.promise);
-        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         await waitFor(() => expect(productsRequest).toHaveBeenCalledWith({ page: '2', lowStock: '' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+        fireEvent.click(screen.getByRole('button', { name: '上一頁' }));
         await waitFor(() => expect(productsRequest).toHaveBeenCalledTimes(3));
-        expect(screen.getByText('Page 1 (loading)')).toBeInTheDocument();
+        expect(screen.getByText('第 1 頁（載入中）')).toBeInTheDocument();
         expect(screen.queryByText('Synthetic product 1')).not.toBeInTheDocument();
         const refreshed = envelope();
         refreshed.data.data.data[0].name = 'Refreshed first page';
@@ -229,7 +240,7 @@ describe('product list pagination through the real inventory client', () => {
         await waitFor(() => expect(client.isFetching()).toBe(0));
         expect(screen.getByText('Refreshed first page')).toBeInTheDocument();
         expect(screen.queryByText('Late second page')).not.toBeInTheDocument();
-        expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+        expect(screen.getByText('第 1 頁，共 2 頁')).toBeInTheDocument();
         expect(httpPost).not.toHaveBeenCalled();
         expect(httpPut).not.toHaveBeenCalled();
     });
@@ -237,12 +248,12 @@ describe('product list pagination through the real inventory client', () => {
     it('recovers to page one when all products disappear without a request loop', async () => {
         const client = setup();
         await screen.findByText('Synthetic product 1');
-        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         await screen.findByText('Synthetic product 51');
         productsRequest.mockImplementation(async (params) => envelope(Number(params.page), 0));
         act(() => { void client.invalidateQueries({ queryKey: ['inventory', 'products'] }); });
-        await screen.findByText('Page 1 of 1');
-        expect(screen.getByText('No products found')).toBeInTheDocument();
+        await screen.findByText('第 1 頁，共 1 頁');
+        expect(screen.getByText('沒有符合條件的商品')).toBeInTheDocument();
         await waitFor(() => expect(client.isFetching({ queryKey: ['inventory', 'products'] })).toBe(0));
         expect(productsRequest.mock.calls.map(([params]) => params.page)).toEqual(['1', '2', '2', '1']);
     });
@@ -269,7 +280,8 @@ describe('product list pagination through the real inventory client', () => {
         productsRequest.mockResolvedValueOnce(first);
         const client = setup();
         await screen.findByText('Synthetic product 1');
-        fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+        fireEvent.click(screen.getAllByRole('button', { name: /^商品操作 / })[0]);
+        fireEvent.click(screen.getAllByRole('button', { name: '編輯' })[0]);
         fireEvent.change(screen.getByDisplayValue('Synthetic product 1'), { target: { value: 'Retained draft name' } });
         expect(screen.getByRole('combobox', { name: 'Supplier' })).toHaveValue(supplier.id);
         productsRequest.mockRejectedValueOnce(requestFailure(500));
@@ -278,7 +290,7 @@ describe('product list pagination through the real inventory client', () => {
         expect(screen.getByDisplayValue('Retained draft name')).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Supplier' })).toHaveValue(supplier.id);
         productsRequest.mockResolvedValueOnce(first);
-        fireEvent.click(screen.getByRole('button', { name: 'Retry products' }));
+        fireEvent.click(screen.getByRole('button', { name: '重試商品查詢' }));
         await screen.findByText('Synthetic product 1');
         expect(screen.getByDisplayValue('Retained draft name')).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Supplier' })).toHaveValue(supplier.id);

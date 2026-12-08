@@ -97,6 +97,8 @@ HTTP Status Code 需精確映射錯誤類別：
 
 ### 3.6 供應鏈與庫存 (Inventory & Suppliers)
 
+`GET /inventory/products?search=<文字>` 以去除首尾空白後的文字對 SKU 或品名作不分大小寫的包含查詢（最多 120 字元），與 lowStock 一起在分頁前套用；沿用 read:products 與租戶隔離。空字串不篩選，非字串或超長回 400。
+
 `GET /inventory/products` 保留 `{ success: true, data: { total, page, limit, data } }`。
 預設 `page=1`、`limit=50`；只有 `lowStock=true` 篩選帳面庫存
 `stockQuantity <= safetyStock`（包含兩者為 0）。條件在資料庫分頁前套用，
