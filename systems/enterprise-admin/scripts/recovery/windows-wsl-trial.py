@@ -148,8 +148,36 @@ def page_hash(path):
         server.close()
 
 
+def open_setup(checkout, keys, socket, environment):
+    launcher = checkout / RELEASE.with_name("trial-launcher.py")
+    require(launcher.is_file() and launcher.resolve() == launcher, "ARCHIVE_LAYOUT")
+    display = Path("/tmp/.X11-unix/X0")
+    wslg_display = Path("/mnt/wslg/.X11-unix/X0")
+    require(display.is_socket() and wslg_display.is_socket() and display.samefile(wslg_display), "WSLG")
+    program = '''
+import os
+import runpy
+import sys
+import tkinter as tk
+
+linux_path = os.environ["PATH"]
+ui = runpy.run_path(sys.argv[1])
+os.environ["PATH"] = linux_path
+root = tk.Tk()
+launcher = ui["Launcher"](root)
+launcher.keys.set(sys.argv[2])
+launcher.socket.set(sys.argv[3])
+root.mainloop()
+'''
+    result = subprocess.run(
+        ["/usr/bin/python3", "-I", "-c", program, str(launcher), str(keys), str(socket)],
+        cwd=launcher.parent, env={**environment, "DISPLAY": ":0"}, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    require(result.returncode == 0, "WSLG")
+
+
 def operate(request):
-    require(type(request) is dict and request.get("action") in ("install", "resume"), "REQUEST")
+    require(type(request) is dict and request.get("action") in ("install", "resume", "setup"), "REQUEST")
     installation = request["action"] == "install"
     required = {"action", "archive", "digest"} if installation else {"action"}
     require(set(request) == required and all(type(value) is str for value in request.values()), "REQUEST")
@@ -189,6 +217,10 @@ def operate(request):
                 call("init")
             call("check")
             call("start")
+        elif request["action"] == "setup":
+            call("check")
+            open_setup(checkout, keys, socket, environment)
+            return ("SETUP",)
         else:
             call("resume")
         return page_hash("/"), page_hash("/pos/")

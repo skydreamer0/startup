@@ -43,11 +43,15 @@ function Start-PharmacyBridge($StartInfo, [hashtable]$Request) {
     }
 }
 
-function Read-PharmacyBridgeResult([int]$ExitCode, [string]$Output) {
-    if ($ExitCode -eq 0 -and $Output -cmatch '\AOK ([0-9a-f]{64}) ([0-9a-f]{64})\r?\n?\z') {
+function Read-PharmacyBridgeResult([int]$ExitCode, [string]$Output, [string]$Mode = 'launch') {
+    if ($Mode -ceq 'setup' -and $ExitCode -eq 0 -and $Output -cmatch '\AOK SETUP\r?\n?\z') {
+        return @{ Setup = $true }
+    }
+    if ($Mode -cne 'setup' -and $ExitCode -eq 0 -and $Output -cmatch '\AOK ([0-9a-f]{64}) ([0-9a-f]{64})\r?\n?\z') {
         return @{ Admin = $Matches[1]; POS = $Matches[2] }
     }
     $messages = @{
+        WSLG = '無法開啟門市與帳號設定。請確認此發行版支援 WSLg 並已安裝 Linux Python Tk。'
         WSL2 = '請使用標準 WSL2 Linux 核心與一般 Linux 使用者。'
         PRIVATE_PATH = '安裝需要 WSL2 Linux 檔案系統與擁有者專用資料夾。'
         NODE = 'WSL2 找不到系統路徑內的 Node.js 22.12 或更新的 22.x 版。'
@@ -107,7 +111,7 @@ function New-PharmacyWindowsForm {
     Add-Type -AssemblyName System.Drawing
     $form = New-Object Windows.Forms.Form
     $form.Text = 'Pharmacy RC.1 本機試用'
-    $form.ClientSize = New-Object Drawing.Size(650, 320)
+    $form.ClientSize = New-Object Drawing.Size(650, 368)
     $form.StartPosition = 'CenterScreen'
     $form.AutoScaleMode = [Windows.Forms.AutoScaleMode]::Dpi
     $form.FormBorderStyle = [Windows.Forms.FormBorderStyle]::FixedDialog
@@ -159,8 +163,10 @@ function New-PharmacyWindowsForm {
     $pos = addButton 'POS' '開啟收銀' 480 174 136
     $admin.Enabled = $false
     $pos.Enabled = $false
-    $status = addLabel '請先備妥 Windows 安裝說明中的 WSL2、Docker 與 Node.js。首次安裝需驗證封包。' 18 231 614 74
-    $state = @{ Operation = $null; Hashes = $null }
+    $setup = addButton 'Setup' '門市與帳號設定' 18 223 170
+    $setup.Enabled = $false
+    $status = addLabel '請先備妥 Windows 安裝說明中的 WSL2、Docker 與 Node.js。首次安裝需驗證封包。' 18 280 614 74
+    $state = @{ Operation = $null; Hashes = $null; Action = $null }
     $timer = New-Object Windows.Forms.Timer
     $timer.Interval = 300
 
@@ -168,6 +174,7 @@ function New-PharmacyWindowsForm {
         $state.Hashes = $null
         $admin.Enabled = $false
         $pos.Enabled = $false
+        $setup.Enabled = $false
     }.GetNewClosure())
     $browse.Add_Click({
         $dialog = New-Object Windows.Forms.OpenFileDialog
@@ -198,7 +205,9 @@ function New-PharmacyWindowsForm {
             $wsl = Join-Path ([Environment]::GetFolderPath('System')) 'wsl.exe'
             if (-not (Test-Path -LiteralPath $wsl -PathType Leaf)) { throw '找不到 wsl.exe。請先由裝置管理者依文件準備 WSL2。' }
             $start = & $newBridge $wsl ($distro.Text.Trim()) $source
-            $state.Hashes = $null
+            if ($action -cne 'setup') { $state.Hashes = $null }
+            $state.Action = $action
+            $setup.Enabled = $false
             $admin.Enabled = $false
             $pos.Enabled = $false
             $state.Operation = & $startBridge $start $request
@@ -207,7 +216,11 @@ function New-PharmacyWindowsForm {
             $distro.Enabled = $false
             $browse.Enabled = $false
             $digest.Enabled = $false
-            $status.Text = '正在驗證並啟動。首次建置需要下載相依元件，請保持視窗開啟。'
+            $status.Text = if ($action -ceq 'setup') {
+                '正在開啟 WSLg 的門市與帳號設定。完成之後請關閉 Linux 設定視窗。'
+            } else {
+                '正在驗證並啟動。首次建置需要下載相依元件，請保持視窗開啟。'
+            }
             $timer.Start()
         }
         catch { $status.Text = $_.Exception.Message }
@@ -218,15 +231,22 @@ function New-PharmacyWindowsForm {
         if (-not ($operation.Process.HasExited -and $operation.Output.IsCompleted -and $operation.Error.IsCompleted)) { return }
         $timer.Stop()
         try {
-            $state.Hashes = & $readResult $operation.Process.ExitCode ($operation.Output.GetAwaiter().GetResult())
-            $admin.Enabled = $true
-            $pos.Enabled = $true
-            $status.Text = 'WSL2 本機服務已通過驗證。開啟時將再次比對 Windows 本機頁面。首次使用請先依安裝說明建立帳戶。'
+            $result = & $readResult $operation.Process.ExitCode ($operation.Output.GetAwaiter().GetResult()) $state.Action
+            if ($state.Action -ceq 'setup') {
+                $status.Text = '已關閉門市與帳號設定。可重新啟動或開啟本機服務。'
+            } else {
+                $state.Hashes = $result
+                $status.Text = 'WSL2 本機服務已通過驗證。首次使用請開啟門市與帳號設定。'
+            }
         }
         catch { $status.Text = $_.Exception.Message }
         finally {
             $operation.Process.Dispose()
             $state.Operation = $null
+            $state.Action = $null
+            $admin.Enabled = $null -ne $state.Hashes
+            $pos.Enabled = $null -ne $state.Hashes
+            $setup.Enabled = $null -ne $state.Hashes
             $install.Enabled = $true
             $resume.Enabled = $true
             $distro.Enabled = $true
@@ -246,6 +266,7 @@ function New-PharmacyWindowsForm {
     }.GetNewClosure()
     $install.Add_Click({ & $begin 'install' }.GetNewClosure())
     $resume.Add_Click({ & $begin 'resume' }.GetNewClosure())
+    $setup.Add_Click({ & $begin 'setup' }.GetNewClosure())
     $admin.Add_Click({ & $open 'Admin' '/' }.GetNewClosure())
     $pos.Add_Click({ & $open 'POS' '/pos/' }.GetNewClosure())
     $form.Add_FormClosing({

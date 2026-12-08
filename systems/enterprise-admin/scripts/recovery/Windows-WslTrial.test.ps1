@@ -34,7 +34,12 @@ public static class TrialBridgeTransportControl {
             if (json[0] == '\uFEFF') json = json.Substring(1);
             if (json.Length == 0 || json[0] != '{') return 93;
             var request = new JavaScriptSerializer().DeserializeObject(json) as System.Collections.Generic.Dictionary<string, object>;
-            if (request == null || request.Count != 3) return 94;
+            if (request == null) return 94;
+            if (request.Count == 1 && (string)request["action"] == "setup") {
+                Console.WriteLine("OK SETUP");
+                return 0;
+            }
+            if (request.Count != 3) return 94;
             if ((string)request["action"] != "install" || (string)request["digest"] != new string('a', 64)) return 95;
             if ((string)request["archive"] != "C:\\RC Releases\\合成 & trial\\pharmacy-rc1-a-v2.tar.gz") return 96;
         }
@@ -55,6 +60,14 @@ public static class TrialBridgeTransportControl {
     }
     finally { $operation.Process.Dispose() }
 
+    $operation = Start-PharmacyBridge $start @{ action = 'setup' }
+    try {
+        Assert ($operation.Process.WaitForExit(15000)) 'Native setup transport timed out'
+        $result = Read-PharmacyBridgeResult $operation.Process.ExitCode ($operation.Output.GetAwaiter().GetResult()) 'setup'
+        Assert ($result.Setup -eq $true) 'Setup request did not use its own action and result'
+    }
+    finally { $operation.Process.Dispose() }
+
     $rejected = $false
     try { [void](New-PharmacyBridgeStartInfo $child 'Ubuntu --user root' 'pass') }
     catch { $rejected = $true }
@@ -68,10 +81,10 @@ public static class TrialBridgeTransportControl {
 
     $form = New-PharmacyWindowsForm
     try {
-        foreach ($name in @('Install', 'Resume', 'Archive', 'Distribution', 'Digest', 'Admin', 'POS')) {
+        foreach ($name in @('Install', 'Resume', 'Archive', 'Distribution', 'Digest', 'Admin', 'POS', 'Setup')) {
             Assert ($null -ne $form.Controls[$name]) "Missing native control $name"
         }
-        Assert (-not $form.Controls['Admin'].Enabled -and -not $form.Controls['POS'].Enabled) 'Browser shortcuts enabled without a verified stack'
+        Assert (-not $form.Controls['Admin'].Enabled -and -not $form.Controls['POS'].Enabled -and -not $form.Controls['Setup'].Enabled) 'Browser or setup shortcuts enabled without a verified stack'
     }
     finally { $form.Dispose() }
 

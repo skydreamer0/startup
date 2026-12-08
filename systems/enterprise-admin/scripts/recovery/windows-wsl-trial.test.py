@@ -115,18 +115,45 @@ class LifecycleTests(unittest.TestCase):
                   patch.object(bridge, "runtime", return_value=("/usr/bin/node", socket, env)),
                   patch.object(bridge, "import_archive", side_effect=extract) as imported,
                   patch.object(bridge, "page_hash", side_effect=lambda url: url),
+                  patch.object(bridge, "open_setup") as setup,
                   patch.object(bridge.subprocess, "run", side_effect=call) as commands):
                 request = {"action": "install", "archive": WINDOWS_ARCHIVE, "digest": digest}
                 self.assertEqual(bridge.operate(request), ("/", "/pos/"))
                 with self.assertRaisesRegex(bridge.Refused, "EXISTS"):
                     bridge.operate(request)
                 self.assertEqual(bridge.operate({"action": "resume"}), ("/", "/pos/"))
+                self.assertEqual(bridge.operate({"action": "setup"}), ("SETUP",))
+                setup.assert_called_once_with(checkout, key, socket, env)
                 imported.assert_called_once()
                 invocations = [entry.args[0] for entry in commands.call_args_list]
-                self.assertEqual([entry[2] for entry in invocations], ["init", "check", "start", "resume"])
+                self.assertEqual([entry[2] for entry in invocations], ["init", "check", "start", "resume", "check"])
                 self.assertTrue(all(entry[3] == str(key) for entry in invocations))
                 self.assertTrue(all(entry[4] == str(socket) for entry in invocations[1:]))
                 self.assertEqual(key.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_wslg_setup_targets_local_display_and_only_passes_paths(self):
+        with TemporaryDirectory() as temporary:
+            checkout = Path(temporary).resolve()
+            app = checkout / bridge.RELEASE.with_name("trial-launcher.py")
+            app.parent.mkdir(parents=True)
+            app.touch()
+            keys = checkout.parent / "private fixture" / "keys.json"
+            socket = Path("/run/docker.sock")
+            env = {"PATH": "/usr/bin", "HOME": str(checkout)}
+            with (patch.object(bridge.Path, "is_socket", return_value=True),
+                  patch.object(bridge.Path, "samefile", return_value=True),
+                  patch.object(bridge.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as launch):
+                bridge.open_setup(checkout, keys, socket, env)
+                args = launch.call_args.args[0]
+                self.assertEqual(args[:3], ["/usr/bin/python3", "-I", "-c"])
+                self.assertEqual(args[4:], [str(app), str(keys), str(socket)])
+                self.assertEqual(launch.call_args.kwargs["env"], {**env, "DISPLAY": ":0"})
+                self.assertEqual(launch.call_args.kwargs["stdin"], subprocess.DEVNULL)
+            with (patch.object(bridge.Path, "is_socket", return_value=False),
+                  patch.object(bridge.subprocess, "run") as launch):
+                with self.assertRaisesRegex(bridge.Refused, "WSLG"):
+                    bridge.open_setup(checkout, keys, socket, env)
+                launch.assert_not_called()
 
     def test_stdin_rejects_unrecognized_fields_without_reflecting_data(self):
         for preamble in (b'', b'\xef\xbb\xbf'):
