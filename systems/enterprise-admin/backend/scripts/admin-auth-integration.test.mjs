@@ -37,7 +37,7 @@ function modelDb() {
 }
 function fakeExpect(actual) {
     const equal=value=>assert.equal(actual,value);
-    return {toBe:equal,toHaveURL:async url=>assert.equal(actual.url,url),toBeVisible:async()=>assert.equal(actual.visible(),true),toBeEnabled:async()=>assert.equal(actual.enabled(),true),toHaveCount:async n=>assert.equal(actual.count(),n),toHaveValue:async v=>assert.equal(actual.value(),v),toContainText:async v=>assert.ok(actual.text().includes(v))};
+    return {toBe:equal,toHaveURL:async url=>assert.equal(actual.url,url),toBeVisible:async()=>{if(actual.autoWait)for(let i=0;i<5;i++){if(actual.visible())return;await delay(0);}assert.equal(actual.visible(),true);},toBeEnabled:async()=>assert.equal(actual.enabled(),true),toHaveCount:async n=>assert.equal(actual.count(),n),toHaveValue:async v=>assert.equal(actual.value(),v),toContainText:async v=>assert.ok(actual.text().includes(v))};
 }
 fakeExpect.poll=(read)=>({toBe:async expected=>{for(let i=0;i<200;i++){if(await read()===expected)return;await delay(1);}assert.fail('adapter bounded poll exhausted');},not:{toBeNull:async()=>{for(let i=0;i<200;i++){if(await read()!==null)return;await delay(1);}assert.fail('adapter bounded nonnull poll exhausted');}}});
 
@@ -62,10 +62,16 @@ function modelBrowser(database,options={}) {
     }
     async function newContext({viewport}) {
         const context={closed:false,viewport,handler:null,route:async(_glob,handler)=>{context.handler=handler;},close:async()=>{context.closed=true;}};contexts.push(context);
-        const listeners=new Map();const page={url:origin+'/login',access:null,refresh:null,email:'',password:'',month:'2026-10',error:'',focus:null,closed:false,denied:false,drawerOpen:false};
+        const listeners=new Map();let navPlanPolls=0;const page={url:origin+'/login',access:null,refresh:null,email:'',password:'',month:'2026-10',error:'',focus:null,closed:false,denied:false,drawerOpen:false};
         const narrow=viewport.width<=800;
         const navVisible=()=>!!page.access&&(!narrow||page.drawerOpen);
-        const hasReportLink=()=>!!page.access&&permissions(tokens.get(page.access)).includes('read:reports');
+        const hasReportLink=()=>!!page.access&&navPlanPolls===0&&
+            (permissions(tokens.get(page.access)).includes('read:reports')||
+                (options.exposeDeniedNavigation===true&&actor(tokens.get(page.access))==='denied'));
+        const planLinkVisible=(kind)=>{
+            if(navPlanPolls>0&&navVisible()){navPlanPolls--;navigation.push({width:viewport.width,action:kind+'-navigation-pending'});return false;}
+            return navVisible()&&(kind==='report'?hasReportLink():permissions(tokens.get(page.access)).includes('read:analytics'));
+        };
         const reportVisible=()=>page.url.endsWith('/reports/cashflow')&&!page.denied;
         async function request(endpoint,{method='GET',body=null}={}){
             const authorization=page.access?'Bearer '+page.access:undefined;const req={url:()=>origin+'/api/v1/admin'+endpoint,method:()=>method,resourceType:()=> 'fetch',headers:()=>authorization?{authorization}:{},postDataJSON:()=>body,failure:()=>context.closed?{errorText:'closed'}:null};
@@ -74,11 +80,11 @@ function modelBrowser(database,options={}) {
             if(!options.omitSettlement)for(const callback of listeners.get('requestfinished')??[])callback(req);
             return reply;
         }
-        async function signedIn(){const res=await request('/auth/login',{method:'POST',body:{email:page.email,password:page.password}});if(res.status!==200){page.error='Invalid credentials';return;}page.error='';page.access=res.body.data.accessToken;page.refresh=res.body.data.refreshToken;await request('/auth/me');page.url=origin+'/dashboard';}
+        async function signedIn(){const res=await request('/auth/login',{method:'POST',body:{email:page.email,password:page.password}});if(res.status!==200){page.error='Invalid credentials';return;}page.error='';page.access=res.body.data.accessToken;page.refresh=res.body.data.refreshToken;await request('/auth/me');navPlanPolls=options.pendingPlanPolls??0;page.url=origin+'/dashboard';}
         async function visitReport(){page.url=origin+'/reports/cashflow';page.drawerOpen=false;const reply=await request('/reports/cashflow?period=2026-01');page.denied=reply.status===403;}
         function locator(kind,name){return{
-            visible:()=>kind==='alert'?!!page.error:kind==='denied'?page.denied:kind==='heading'||kind==='root'?reportVisible():kind==='nav-link'||kind==='visible-nav-link'?hasReportLink()&&navVisible():name==='登出'?navVisible():name==='開啟後台導覽'?!!page.access&&narrow&&!page.drawerOpen:page.url.endsWith('/login'),
-            enabled:()=>true,count:()=>kind==='nav-link'?Number(hasReportLink()):kind==='visible-nav-link'?Number(hasReportLink()&&navVisible()):Number(reportVisible()),value:()=>page.month,text:()=>page.error,
+            visible:()=>kind==='alert'?!!page.error:kind==='denied'?page.denied:kind==='heading'||kind==='root'?reportVisible():kind==='visible-nav-link'?planLinkVisible('report'):kind==='visible-analytics-link'?planLinkVisible('analytics'):kind==='nav-link'?hasReportLink()&&navVisible():name==='登出'?navVisible():name==='開啟後台導覽'?!!page.access&&narrow&&!page.drawerOpen:page.url.endsWith('/login'),
+            autoWait:kind==='visible-nav-link'||kind==='visible-analytics-link',enabled:()=>true,count:()=>kind==='nav-link'?Number(hasReportLink()):kind==='visible-nav-link'?Number(hasReportLink()&&navVisible()):kind==='report-summary'?Number(reportVisible()||(page.denied&&options.showStaleDeniedSummary===true)):Number(reportVisible()),value:()=>page.month,text:()=>page.error,
             first(){return this;},filter(){return this;},locator(selector){assert.equal(selector,'input[type="month"]');return locator('month');},getByRole(role,args){return locator(role,args.name);},
             fill:async value=>{if(name==='Email')page.email=value;else if(name==='Password')page.password=value;else{assert.equal(kind,'month');page.month=value;await request('/reports/cashflow?period='+value);}},
             focus:async()=>{page.focus=name;},
@@ -92,7 +98,7 @@ function modelBrowser(database,options={}) {
             },
             evaluate:async()=>{if(options.geometryReadFailure)throw new Error('synthetic-private geometry read');return{x:24,y:200,width:viewport.width-48,height:44,outline:2,offset:2,color:'rgb(10, 90, 180)',focused:page.focus==='Sign In',centerHit:true,viewport:viewport.width,viewportHeight:viewport.height,pageWidth:viewport.width,...options.geometry};},
         };}
-        Object.assign(page,{qaRequest:request,on:(event,callback)=>{const set=listeners.get(event)??new Set();set.add(callback);listeners.set(event,set);},off:(event,callback)=>listeners.get(event)?.delete(callback),goto:async url=>{if(url.endsWith('/reports/cashflow')&&page.access){navigation.push({width:viewport.width,action:'direct-report'});return visitReport();}page.url=url.endsWith('/reports/cashflow')?origin+'/login':url;page.denied=false;page.drawerOpen=false;},getByRole:(role,args={})=>locator(role,args.name),getByLabel:(name)=>locator('label',name),getByText:()=>locator('denied'),locator:selector=>{const supported={'a[href="/reports/cashflow"]':'nav-link','a[href="/reports/cashflow"]:visible':'visible-nav-link','.admin-reader-page':'root'};assert.ok(Object.hasOwn(supported,selector),'unsupported locator: '+selector);return locator(supported[selector]);},evaluate:async()=>page.access===null&&page.refresh===null,isClosed:()=>context.closed,keyboard:{press:async key=>{assert.equal(key,'Tab');assert.equal(page.focus,'Password');page.focus='Sign In';}}});
+        Object.assign(page,{qaRequest:request,on:(event,callback)=>{const set=listeners.get(event)??new Set();set.add(callback);listeners.set(event,set);},off:(event,callback)=>listeners.get(event)?.delete(callback),goto:async url=>{if(url.endsWith('/reports/cashflow')&&page.access){navigation.push({width:viewport.width,action:'direct-report'});return visitReport();}page.url=url.endsWith('/reports/cashflow')?origin+'/login':url;page.denied=false;page.drawerOpen=false;},getByRole:(role,args={})=>locator(role,args.name),getByLabel:(name)=>locator('label',name),getByText:()=>locator('denied'),locator:selector=>{const supported={'a[href="/reports/cashflow"]':'nav-link','a[href="/reports/cashflow"]:visible':'visible-nav-link','a[href="/crm/analytics"]:visible':'visible-analytics-link','.admin-reader-page':'root','.cashflow-report-page .reader-summary-grid':'report-summary'};assert.ok(Object.hasOwn(supported,selector),'unsupported locator: '+selector);return locator(supported[selector]);},evaluate:async()=>page.access===null&&page.refresh===null,isClosed:()=>context.closed,keyboard:{press:async key=>{assert.equal(key,'Tab');assert.equal(page.focus,'Password');page.focus='Sign In';}}});
         context.newPage=async()=>page;context.page=page;return context;
     }
     return{newContext,contexts,requests,apiLedger,navigation};
@@ -128,6 +134,43 @@ test('actual complete auth driver and exclusive writers produce one final report
         for(const name of files.filter(name=>name.endsWith('.json'))){const bytes=fs.readFileSync(path.join(x.output,name),'utf8');assert.ok(!bytes.includes('$argon2id$'));assert.ok(!bytes.includes('adapter-access-'));assert.ok(!bytes.includes('adapter-refresh-'));}
         assert.equal(x.result.lifecycle.refreshHoldProof.storageEmptyAfterRelease,true);assert.ok(x.browser.apiLedger.length>0);assert.ok(x.browser.apiLedger.every(row=>!row.path.includes('?')));
         assert.ok(x.result.responses.some(row=>row.endpoint==='/auth/refresh'&&row.status===200));
+    }finally{fs.rmSync(x.output,{recursive:true});}
+});
+test('authorized browser waits for the plan-gated link to render without falling back to direct navigation',async()=>{
+    const x=await integrated({pendingPlanPolls:2});try{
+        assert.ifError(x.error);assertAuthNativeAcceptance(x.result);checkCleanup(x);
+        const nav=x.browser.navigation;
+        assert.deepEqual(nav.filter(row=>row.width===390).map(row=>row.action),['open-drawer','report-navigation-pending','report-navigation-pending','report-link']);
+        assert.deepEqual(nav.filter(row=>row.action==='direct-report'),[{width:1366,action:'direct-report'}]);
+        assert.equal(x.result.responses.some(row=>row.endpoint==='/reports/cashflow'&&row.actor==='denied'&&row.status===403),true);
+    }finally{fs.rmSync(x.output,{recursive:true});}
+});
+test('authorized browser rejects a plan-gated link that never becomes available',async()=>{
+    const x=await integrated({pendingPlanPolls:99});try{
+        assert.ok(x.error);checkCleanup(x);
+        const report=JSON.parse(fs.readFileSync(path.join(x.output,'admin-auth-native.json')));
+        assert.equal(report.status,'failed');assert.equal(report.stage,'auth real allowed login 1366');
+        assert.equal(x.browser.navigation.some(row=>row.action==='direct-report'),false);
+        assert.equal(x.result,undefined);
+    }finally{fs.rmSync(x.output,{recursive:true});}
+});
+test('denied browser fails if an unauthorized report link leaks, even though the API would deny it',async()=>{
+    const x=await integrated({exposeDeniedNavigation:true,pendingPlanPolls:2});try{
+        assert.ok(x.error);checkCleanup(x);
+        const report=JSON.parse(fs.readFileSync(path.join(x.output,'admin-auth-native.json')));
+        assert.equal(report.status,'failed');assert.equal(report.stage,'auth denied actor');
+        assert.equal(report.actualGrantReportsDenied,true);
+        assert.equal(x.browser.navigation.filter(row=>row.action==='analytics-navigation-pending').length,2);
+        assert.equal(x.browser.navigation.some(row=>row.action==='direct-report'),false);
+    }finally{fs.rmSync(x.output,{recursive:true});}
+});
+test('denied browser rejects the previous account summary still present after the actual 403',async()=>{
+    const x=await integrated({showStaleDeniedSummary:true});try{
+        assert.ok(x.error);checkCleanup(x);
+        const report=JSON.parse(fs.readFileSync(path.join(x.output,'admin-auth-native.json')));
+        assert.equal(report.status,'failed');assert.equal(report.stage,'auth denied actor');
+        assert.ok(report.responses.some(row=>row.endpoint==='/reports/cashflow'&&row.actor==='denied'&&row.status===403));
+        assert.equal(report.lifecycle.deniedRead403,undefined);
     }finally{fs.rmSync(x.output,{recursive:true});}
 });
 for(const collision of ['admin-auth-cold-login-1366-geometry.json','admin-auth-recovered-1366.png','admin-auth-after.json','admin-auth-native.json'])test(`full-flow writer refuses immutable collision at ${collision}`,async()=>{

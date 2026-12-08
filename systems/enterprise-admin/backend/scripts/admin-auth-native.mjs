@@ -50,7 +50,39 @@ export async function runAdminAuthNative({db,browser,adminOrigin,output,nonce,ex
         await safeCapture(subject,name);
     }
     async function submit(subject,actor,{wrong=false,status=200}={}){await loginForm(subject);const c=authCredential(f,actor),beforeId=state.nextRequestId;await subject.page.getByLabel('Email',{exact:true}).fill(c.email);await subject.page.getByLabel('Password',{exact:true}).fill(wrong?'synthetic-deliberately-wrong':c.password);await subject.page.getByRole('button',{name:'Sign In',exact:true}).click();const login=await responseAfter(subject.id,beforeId,'/auth/login',actor,status);if(status!==200){await expect(subject.page.getByRole('alert')).toContainText('Invalid credentials');await loginForm(subject);return{login};}const profile=await responseAfter(subject.id,beforeId,'/auth/me',actor,200);await expect(subject.page).toHaveURL(adminOrigin+'/dashboard',{timeout:25000});await expect(subject.page.getByRole('button',{name:subject.viewport.width<=800?'開啟後台導覽':'登出',exact:true})).toBeVisible();return{login,profile};}
-    async function report(subject,actor,status=200){const beforeId=state.nextRequestId;const link=subject.page.locator('a[href="/reports/cashflow"]');if(await link.count()){if(subject.viewport.width<=800)await subject.page.getByRole('button',{name:'開啟後台導覽',exact:true}).click();await subject.page.locator('a[href="/reports/cashflow"]:visible').click();}else{assert.equal(status,403,'authorized reader must have a navigation entry');await subject.page.goto(adminOrigin+'/reports/cashflow');}await expect(subject.page).toHaveURL(adminOrigin+'/reports/cashflow',{timeout:25000});if(status===403){const proof=await responseAfter(subject.id,beforeId,'/reports/cashflow',actor,403);await expect(subject.page.getByText('存取被拒絕',{exact:false}).first()).toBeVisible();return proof;}const root=subject.page.locator('.admin-reader-page').filter({has:subject.page.getByRole('heading',{name:'Cash Flow Statement（估算）',exact:true})});await expect(root).toHaveCount(1,{timeout:25000});await root.locator('input[type="month"]').fill(authPeriod);await expect(root.locator('input[type="month"]')).toHaveValue(authPeriod);await expect.poll(()=>responses.find(row=>row.contextId===subject.id&&row.requestId>beforeId&&row.endpoint==='/reports/cashflow'&&row.actor===actor&&row.status===200&&row.period===authPeriod)??null,{timeout:25000}).not.toBeNull();const proof=responses.find(row=>row.contextId===subject.id&&row.requestId>beforeId&&row.endpoint==='/reports/cashflow'&&row.actor===actor&&row.status===200&&row.period===authPeriod);assert.equal(proof.operatingOutflows,43);return proof;}
+    async function report(subject,actor,status=200) {
+        const beforeId=state.nextRequestId;
+        const href='a[href="/reports/cashflow"]';
+        if(subject.viewport.width<=800)await subject.page.getByRole('button',{name:'開啟後台導覽',exact:true}).click();
+        if(status===403) {
+            // This actor has read:analytics on the same Pro fixture tenant. A visible
+            // analytics link proves plan + current user's grants have reached the DOM.
+            await expect(subject.page.locator('a[href="/crm/analytics"]:visible')).toBeVisible({timeout:25000});
+            await expect(subject.page.locator(href)).toHaveCount(0);
+            await subject.page.goto(adminOrigin+'/reports/cashflow');
+        } else {
+            const link=subject.page.locator(href+':visible');
+            // Login/profile readiness does not include the tenant plan query that gates this link.
+            await expect(link).toBeVisible({timeout:25000});
+            await link.click();
+        }
+        await expect(subject.page).toHaveURL(adminOrigin+'/reports/cashflow',{timeout:25000});
+        if(status===403) {
+            const proof=await responseAfter(subject.id,beforeId,'/reports/cashflow',actor,403);
+            await expect(subject.page.getByText('存取被拒絕',{exact:false}).first()).toBeVisible();
+            await expect(subject.page.locator('.cashflow-report-page .reader-summary-grid')).toHaveCount(0);
+            return proof;
+        }
+        const root=subject.page.locator('.admin-reader-page').filter({has:subject.page.getByRole('heading',{name:'Cash Flow Statement（估算）',exact:true})});
+        await expect(root).toHaveCount(1,{timeout:25000});
+        await root.locator('input[type="month"]').fill(authPeriod);
+        await expect(root.locator('input[type="month"]')).toHaveValue(authPeriod);
+        const matchingReport=()=>responses.find(row=>row.contextId===subject.id&&row.requestId>beforeId&&row.endpoint==='/reports/cashflow'&&row.actor===actor&&row.status===200&&row.period===authPeriod);
+        await expect.poll(()=>matchingReport()??null,{timeout:25000}).not.toBeNull();
+        const proof=matchingReport();
+        assert.equal(proof.operatingOutflows,43);
+        return proof;
+    }
     async function logout(subject,actor){const beforeId=state.nextRequestId;if(subject.viewport.width<=800)await subject.page.getByRole('button',{name:'開啟後台導覽',exact:true}).click();await subject.page.getByRole('button',{name:'登出',exact:true}).click();await loginForm(subject);const proof=await responseAfter(subject.id,beforeId,'/auth/logout',actor,200);assert.equal(await subject.page.evaluate(()=>localStorage.getItem('accessToken')===null&&localStorage.getItem('refreshToken')===null),true);return proof;}
     async function boundedCaptureFailure(subject,name){try{if(!subject.page.isClosed())await safeCapture(subject,name);}catch{/* Original failure retains priority. */}}
     try{
