@@ -86,7 +86,7 @@ def run(args):
                 raise ValueError('oracle bytes differ from frozen source')
             native=args.engine in ('tesseract','apple-vision')
             fresh=proc is None
-            start=time.monotonic(); peak=0; free=None; cpu0={};cpu1={}
+            start_ns=time.monotonic_ns(); start=start_ns/1e9; peak=0; free=None; cpu0={};cpu1={}
             if fresh:
                 pipe,child=ctx.Pipe();proc=ctx.Process(target=worker,args=(child,args.engine,args.assets.resolve(),exe))
                 proc.start();child.close()
@@ -114,7 +114,7 @@ def run(args):
                       'boxes':payload if status=='COMPLETE' else []}
             if status=='COMPLETE':(args.out/p['file'].replace('.png','.boxes.json')).write_bytes(dumps(envelope))
             rows.append({'file':p['file'],'sha256':p['sha256'],'status':status,'error':None if status=='COMPLETE' else payload,
-                         'observations':envelope['boxes'],'elapsedSeconds':elapsed,'cold':fresh or native,
+                         'observations':envelope['boxes'],'startMonoNs':start_ns,'endMonoNs':time.monotonic_ns(),'elapsedSeconds':elapsed,'cold':fresh or native,
                          'sampledPeakRssBytes':peak,'sampledMinSystemAvailableBytes':free,
                          'sampledCpuSeconds':sum(cpu1[k]-cpu0[k] for k in cpu1)})
             if native or status!='COMPLETE':stop(proc,pipe,force=status!='COMPLETE');proc=pipe=None

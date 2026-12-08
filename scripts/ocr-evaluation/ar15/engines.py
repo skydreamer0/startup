@@ -74,10 +74,13 @@ def create(eng,root,exe):
                 raise ValueError('native Vision evidence mismatch')
             return out['observations']
         if eng=='tesseract':
-            out=subprocess.run([str(exe),'stdin','stdout','--tessdata-dir',str(root/'tessdata'),'-l','chi_tra+eng','--psm','6','tsv'],
+            out=subprocess.run([str(exe),'stdin','stdout','--tessdata-dir',str(root/'tessdata'),'-l','chi_tra+eng','--psm','6','-c','tessedit_create_tsv=1'],
                      input=raw,capture_output=True,check=True,timeout=20).stdout.decode('utf-8')
+            parsed=csv.DictReader(io.StringIO(out),delimiter='\t',quoting=csv.QUOTE_NONE)
+            if parsed.fieldnames!=['level','page_num','block_num','par_num','line_num','word_num','left','top','width','height','conf','text']:
+                raise ValueError('invalid/missing Tesseract TSV; not an empty successful recognition')
             rows=[]
-            for r in csv.DictReader(io.StringIO(out),delimiter='\t',quoting=csv.QUOTE_NONE):
+            for r in parsed:
                 if r['level']!='5' or not r['text'].strip():continue
                 x,y,dx,dy=(int(r[k]) for k in ('left','top','width','height'))
                 rows.append(bbox(r['text'],float(r['conf'])/100,x,y,x+dx,y+dy,w,h))

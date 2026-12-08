@@ -37,3 +37,22 @@ class Contracts(unittest.TestCase):
     def test_partial_run_cannot_score_as_full(self):
         with self.assertRaisesRegex(ValueError,'incomplete'):
             summarize([{'file':'p001.png'}],None,[],lambda _:[])
+
+class PosContracts(unittest.TestCase):
+    def test_tolerance_uses_both_relative_and_absolute_and_requires_overlap(self):
+        import hashlib,json
+        from pos_probe import compare
+        base_ms=10**9
+        receipt=json.dumps({'host':{'machine':'synthetic-unit-case'},'measurements':[{'status':'COMPLETE','startMonoNs':100*base_ms,'endMonoNs':140*base_ms}]}).encode()
+        def trial(before,after):
+            events=[]
+            for when,delta,phase in [(1,before,'baseline'),(101,after,'concurrent')]:
+                for i in range(30):
+                    start=(i+when)*base_ms;events.append(dict(operation='checkout',phase=phase,startMonoNs=start,endMonoNs=start+delta*1000000))
+            return dict(schema='ar15-synthetic-pos-timings/v1',synthetic=True,receiptSha256=hashlib.sha256(receipt).hexdigest(),
+                host={'machine':'synthetic-unit-case'},stationId='fixture',uiBuildSha='a'*40,fixtureSha256='b'*64,workloadSha256='c'*64,samples=events)
+        self.assertTrue(compare(trial(100,105),receipt)['operations']['checkout']['withinTolerance'])
+        self.assertFalse(compare(trial(100,111),receipt)['operations']['checkout']['withinTolerance'])
+        self.assertFalse(compare(trial(1500,1601),receipt)['operations']['checkout']['withinTolerance'])
+        bad=trial(100,105);bad['samples'][-1]['phase']='baseline'
+        with self.assertRaisesRegex(ValueError,'intervals'):compare(bad,receipt)

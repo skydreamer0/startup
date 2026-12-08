@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import random
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, features, __version__ as PILLOW
 
 FIELDS = ('nhi_code', 'product_name', 'lot', 'expiry', 'quantity', 'unit')
@@ -23,7 +22,6 @@ def field(value=None, conflict=None, unreadable=False):
             'values':[] if unreadable or value is None else [value,conflict] if conflict else [value]}
 def page(out, font_path, layout, index):
     seed = layout*20+index+1
-    rng = random.Random(seed)
     order = [FIELDS[int(j)] for j in ORDERS[layout]]
     w,h = 1300,760; x0=52+5*(layout%5); header_y=135+(layout%3)*12
     step=[51,56,57,54,60,52,55,61,53,59][layout]
