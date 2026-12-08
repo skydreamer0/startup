@@ -17,4 +17,3 @@ describe('InventoryService product search', () => {
         await expect(InventoryService.getProducts({ search: 'x'.repeat(121) })).rejects.toMatchObject({ statusCode: 400 });
     });
 });
-
