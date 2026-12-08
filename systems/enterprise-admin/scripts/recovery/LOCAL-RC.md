@@ -6,6 +6,52 @@ approved pharmacy release. The browser endpoint on the installation machine is
 Never publish the DB, bind to a LAN address, expose patient data, run the demo
 seed, enable TEST_ONLY policies, or use just the development docker-compose.yml.
 
+### Graphical launcher (macOS candidate)
+
+After verifying and extracting the exact source archive, install Node 22.12+,
+Apple Command Line Tools (including Swift), and start Docker Desktop. Keep the
+private key file and installation witness with an independent encrypted backup.
+Double-click `scripts/recovery/Launch-Pharmacy.command` from
+`systems/enterprise-admin`. It compiles a temporary native AppKit application
+and removes it when closed. macOS may require the
+normal security approval for an unnotarized local script. Use “建立私密資料夾” to choose a parent outside the extracted tree; the
+launcher creates a new owner-only subfolder and refuses an existing name. Use
+“建立金鑰” once. On later runs select the existing keys file with “選擇”.
+Choose the canonical Docker Unix socket, then use
+Check, First install, and Create read-only account in order. The window displays
+the tenant and admin IDs for private recording. Password is sent on stdin, not
+in command arguments or logs. Subsequent operation uses Resume, Status, Stop,
+Admin and POS buttons; closing the window does not stop the stack.
+
+If first-account setup is interrupted or its outcome is uncertain, reopen the
+form and enter the same recorded UUIDs and identical fields, including the
+original password; do not generate a new identity. The supervisor and cashier
+forms likewise require the same recorded IDs, reason, profile and original
+credentials for a safe retry. First-account creation runs with the stack active. After it succeeds, stop the
+installation and use the first-location
+button to enter the tenant UUID, a new location UUID, code and name. It verifies
+the installation witness, starts only the stopped PostgreSQL container, runs
+the existing owner-only location SQL, and stops PostgreSQL again. Save the
+exact inputs for replay, then resume the installation before enrolling operators.
+Operator enrollment does not appoint a policy officer or approve store policy;
+those remain separate owner policy gates before operating acceptance. The location action is
+not yet tested against a live Compose stack.
+The enrollment forms call the existing guarded owner operation and do not
+create policy approvals. These new forms are not yet tested against a live kit. Do not use an existing
+installation as a first-install target. The GUI does not install Docker, Node,
+or Python, automatically update, restore, or approve use. macOS execution is
+not yet tested against a live Compose stack; Windows native installation is unsupported by the POSIX wrapper.
+
+On Windows, `scripts/recovery/Open-Pharmacy-Windows.ps1` opens a small graphical
+Admin/POS chooser (right-click and choose Run with PowerShell, subject to the
+site execution policy). It only opens the fixed local addresses. It does not
+install, start or verify a service. A separately provisioned, trusted service
+must already be reachable on the same Windows loopback address; check its
+identity before signing in. WSL forwarding and installation have not been
+validated. The separate cashier enrollment below is required before POS login;
+the first read-only account is not a cashier. See the
+[device and platform NOT_RUN register](TRIAL-DEVICES.md).
+
 Requirements: a local, approved POSIX Docker Engine / Compose 2.24.4+ (Linux or
 macOS Docker Desktop already configured), a canonical absolute path to its
 local Unix socket, Node 22.12+, free disk space and an Internet connection for

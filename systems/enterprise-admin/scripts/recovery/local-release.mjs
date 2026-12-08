@@ -1,7 +1,7 @@
 // Secure local single-store candidate. Never use the default development Compose alone.
 import {randomBytes} from 'node:crypto';
 import {constants} from 'node:fs';
-import {lstat,open,realpath} from 'node:fs/promises';
+import {lstat,open,realpath,readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import {dirname,isAbsolute,resolve} from 'node:path';
@@ -13,6 +13,14 @@ const product=fileURLToPath(new URL('../../',import.meta.url));
 const repo=resolve(product,'../..');
 const fail=msg=>{throw new Error(msg);};
 const requireThat=(p,msg)=>{if(!p)fail(msg);};
+export function locationArgs(i) {
+  const names=['tenantId','storeId','locationId','code','name'];
+  const id=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  requireThat(i && Object.keys(i).sort().join()===names.slice().sort().join() &&
+    [i.tenantId,i.storeId,i.locationId].every(x=>typeof x==='string'&&id.test(x)) && i.tenantId===i.storeId &&
+    [i.code,i.name].every(x=>typeof x==='string'&&x===x.trim()&&x.length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x)), 'Invalid first location');
+  return ['tenant_id='+i.tenantId,'store_id='+i.storeId,'location_id='+i.locationId,'location_code='+i.code,'location_name='+i.name];
+}
 export function checkKeys(k) {
   requireThat(k&&Object.keys(k).length===4&&keys.every(x=>typeof k[x]==='string'&&/^[a-f0-9]{64}$/.test(k[x])&&new Set(k[x]).size>=8)
     &&new Set(Object.values(k)).size===4,'Missing, reused or unsuitable installation secrets');
@@ -68,7 +76,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     const [cmd,file,socket]=process.argv.slice(2);
     if(cmd==='init'&&process.argv.length===4){await generate(file);console.log('Created private installation secrets; keep an independent encrypted backup.');}
     else {
-      requireThat(['check','start','resume','first-store','enroll-operator','suspend-operator','status','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|first-store|enroll-operator|suspend-operator|status|stop /private/keys.json /local/docker.sock');
+      requireThat(['check','start','resume','first-store','first-location','enroll-operator','suspend-operator','status','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|first-store|enroll-operator|suspend-operator|status|stop /private/keys.json /local/docker.sock');
       requireThat(!process.env.PHARMACY_RECOVERY_GENERATION&&!process.env.PHARMACY_RECOVERY_READ_GRANTS&&!process.env.PHARMACY_FINANCE_PROFILE&&!process.env.PHARMACY_RETURN_RELEASE_POLICY,'Do not use normal launch from a recovery or test policy context');
       const k=await readSecrets(file),env=credentialsEnv(k);
       const run=(args,piped=false)=>execFileSync('docker',['--host','unix://'+socket,'compose',...composeArgs,...args],
@@ -93,6 +101,30 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
         try{await writeWitness(witnessPath,(await collect()).witness);}
         catch(error){try{run(['stop']);}catch{/* original failure remains */}throw error;}
         console.log('Local stack healthy: '+plan.endpoint+' (not approval to operate).');}
+      else if(cmd==='first-location'){
+        const {witness,selected}=await collect();
+        requireThat(witness===await readWitness(witnessPath)&&selected.every(x=>!x.active),'Stop the verified installation before location setup');
+        requireThat(!process.stdin.isTTY,'Provide location document through protected stdin');
+        const parts=[];let n=0;
+        for await(const p of process.stdin){n+=p.length;requireThat(n<=4096,'Input too large');parts.push(p);}
+        const input=Buffer.concat(parts), db=selected[0].id;
+        try {
+          const vars=locationArgs(JSON.parse(input.toString('utf8')));
+          const sql=await readFile(resolve(product,'scripts/recovery/provision-first-location.sql'));
+          try {
+            engine(['start',db]);
+            let ready=false;
+            for(let tries=0;tries<60;tries++){
+              if(engine(['container','inspect','--format','{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}',db])==='healthy'){ready=true;break;}
+              await wait(500);
+            }
+            requireThat(ready,'Database not ready');
+            execFileSync('docker',['--host','unix://'+socket,'exec','-i',db,'psql','-X','-U','admin','-d','enterprise_admin',
+              ...vars.flatMap(v=>['-v',v])],{cwd:product,env,input:sql,encoding:'utf8',maxBuffer:8192,timeout:30000,stdio:['pipe','pipe','pipe']});
+          } finally {engine(['stop','--time','10',db]);}
+          console.log('First location provisioned or verified; installation remains stopped.');
+        } finally {input.fill(0);for(const p of parts)p.fill(0);}
+      }
       else if(['first-store','enroll-operator','suspend-operator'].includes(cmd)){
         const operational=cmd!=='first-store';
         if(operational){

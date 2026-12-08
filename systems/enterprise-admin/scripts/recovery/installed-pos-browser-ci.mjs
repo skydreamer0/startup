@@ -15,7 +15,7 @@ const priv=cwd.split('/extracted/')[0]+'/private';
 assert.equal(await realpath(storefile),priv+'/store.json');assert.equal(await realpath(keys),priv+'/keys.json');
 assert.equal((await stat(storefile)).mode&0o777,0o600);assert.match(dbid,/^[a-f0-9]{64}$/);assert.equal(release,'scripts/recovery/local-release.mjs');
 assert.equal(await realpath(pwPackage),join(await realpath(process.env.GITHUB_WORKSPACE),'systems/enterprise-admin/pos-ui/package.json'));
-const store=JSON.parse(await readFile(storefile,'utf8')),t=store.tenantId,location=id(),pg=['--host','unix://'+socket];
+const store=JSON.parse(await readFile(storefile,'utf8')),t=store.tenantId,location=store.locationId??id(),pg=['--host','unix://'+socket];
 const docker=(args,input)=>execFileSync('docker',[...pg,...args],{encoding:'utf8',input,timeout:30000,stdio:['pipe','pipe','pipe']});
 assert.equal(docker(['inspect','-f','{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}/{{.State.Running}}',dbid]).trim(),'pharmacy-rc1/postgres/true');
 const sql=(args,input)=>docker(['exec','-i',dbid,'psql','-Xq','-v','ON_ERROR_STOP=1','-U','admin','-d','enterprise_admin',...args],input);
