@@ -77,7 +77,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
           {order.items.map((item) => (
             <div key={item.id} className="pos-refund-item" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 6 }}>
               <span>{item.product.name} × {item.quantity}</span>
-              <span>${receiptLineAmount(item.finalUnitPrice, item.quantity)}</span>
+              <span>${receiptLineAmount(item.finalUnitPrice ?? item.unitPrice, item.quantity)}</span>
             </div>
           ))}
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 14 }}>

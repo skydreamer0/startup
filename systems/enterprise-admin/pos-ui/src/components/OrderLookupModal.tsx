@@ -164,7 +164,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
                   {order.items.map((item) => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
                       <span>{item.product.name} × {item.quantity}</span>
-                      <span>${receiptLineAmount(item.finalUnitPrice, item.quantity)}</span>
+                      <span>${receiptLineAmount(item.finalUnitPrice ?? item.unitPrice, item.quantity)}</span>
                     </div>
                   ))}
                   {order.status === 'completed' && (
