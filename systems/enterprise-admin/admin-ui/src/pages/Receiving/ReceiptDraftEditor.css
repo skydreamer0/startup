@@ -28,3 +28,5 @@
 .receipt-draft-title input { min-height: 44px; max-width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid var(--border-color, #999); border-radius: 4px; font: inherit; color: inherit; background: var(--bg-card, transparent); }
 .receipt-draft-editor fieldset { background: var(--ws-paper, #fff); }
 .receipt-draft-summary { padding: 12px; border-left: 3px solid var(--ws-focus, #2463b5); background: var(--ws-soft, #e5edf3); font-weight: 600; }
+/* Long saved names must wrap inside their own button at phone widths. */
+.receipt-draft-list-items .btn { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
