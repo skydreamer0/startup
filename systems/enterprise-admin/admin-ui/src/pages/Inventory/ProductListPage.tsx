@@ -339,6 +339,7 @@ export default function ProductListPage() {
                                             <td>
                                                 <div style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>{p.sku}</div>
                                                 <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</div>
+                                                <div className="product-stock-at-a-glance">帳面庫存 {p.stockQuantity} / 安全庫存 {p.safetyStock}</div>
                                                 <div>{isLowStock ? <span className="badge badge-danger">Low Stock</span> : <span className="badge badge-success">Healthy</span>}</div>
                                                 <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                             </td>

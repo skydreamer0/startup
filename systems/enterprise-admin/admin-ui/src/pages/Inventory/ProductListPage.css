@@ -103,3 +103,5 @@
 .inventory-product-page .product-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 300px; min-width: 0; }
 .inventory-product-page .product-search label { color: #465766; font-size: 14px; }
 .inventory-product-page .product-search input { flex: 1 1 150px; min-width: 0; min-height: 44px; }
+
+.inventory-product-page .product-stock-at-a-glance { margin: 6px 0; color: #465766; font-size: 13px; font-variant-numeric: tabular-nums; }
