@@ -21,3 +21,7 @@
 .store-day-summary dd { margin: 4px 0 0; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .store-day-summary > p { margin: 0; padding: 10px 14px; border-top: 1px solid var(--pilot-divider); color: var(--pilot-muted); }
 @media (max-width: 500px) { .store-day-summary dl { grid-template-columns: 1fr; } .store-day-summary dl > div { display: flex; justify-content: space-between; gap: 12px; border-right: 0; border-bottom: 1px solid var(--pilot-divider); } .store-day-summary dd { margin: 0; text-align: right; } }
+/* Shift state stays legible when the ledger is used with either theme. */
+.shift-list-page .badge { white-space: nowrap; line-height: 1.4; }
+[data-theme="dark"] .shift-list-page .badge-success { color: #8ae1bc; background: #183f36; border-color: #467c69; }
+[data-theme="dark"] .shift-list-page .badge-warning { color: #ffd29d; background: #493322; border-color: #876548; }

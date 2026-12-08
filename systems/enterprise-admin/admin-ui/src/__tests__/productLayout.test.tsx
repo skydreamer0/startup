@@ -129,6 +129,6 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
         const selectors = [...localCss.matchAll(/([^{}]+)\{/g)].flatMap(([, group]) =>
             group.replace(/\/\*[\s\S]*?\*\//g, '').trim().split(',').map((selector) => selector.trim()));
         expect(selectors.length).toBeGreaterThan(0);
-        expect(selectors.every((selector) => selector.startsWith('.inventory-product-page') || selector.startsWith('@media'))).toBe(true);
+        expect(selectors.every((selector) => selector.startsWith('.inventory-product-page') || selector.startsWith('@media') || selector.startsWith('[data-theme="dark"] .inventory-product-page'))).toBe(true);
     });
 });
