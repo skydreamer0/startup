@@ -487,8 +487,8 @@ export interface PosOrderItem {
   quantity: number;
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
   unitPrice: number | string;
-  /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
-  finalUnitPrice: number | string;
+  /** Historical rows can omit the discounted price. Use the stored unitPrice for their line display. */
+  finalUnitPrice: number | string | null;
   product: { id: string; name: string; sku: string };
 }
 

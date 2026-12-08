@@ -47,3 +47,9 @@ it('long labels and all original money amounts remain literal with no policy rec
  render(<RefundModal order={{...order,orderNumber:'SYN-VERY-LONG'.repeat(10),items:[{...order.items[0],product:{...order.items[0].product,name:'合成很長的商品名稱'.repeat(20)}}]}} onClose={()=>{}} onConfirm={async()=>{}} loading={false}/>);
  expect(screen.getByText('合成很長的商品名稱'.repeat(20)+' × 1')).toBeVisible();expect(screen.getByText(/退款金額 \$20 元/)).toBeVisible();expect(screen.getByText('-$20')).toBeVisible();
 });
+
+it('shows the original unit price on a legacy line without a discounted price', () => {
+  const item = { ...order.items[0], unitPrice: '1.2345', finalUnitPrice: null, quantity: 3 };
+  render(<RefundModal order={{ ...order, items: [item] }} onClose={vi.fn()} onConfirm={vi.fn()} loading={false} />);
+  expect(screen.getByText('$3.7035')).toBeVisible();
+});
