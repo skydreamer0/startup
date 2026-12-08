@@ -13,3 +13,18 @@
 .receipt-draft-save-panel p { min-width: 0; margin: 0; }
 .receipt-draft-save-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .receipt-draft-save-actions button { min-width: 44px; }
+
+/* Reuse the existing Admin workstation tokens; no transaction meaning changes. */
+.receipt-draft-heading { margin-bottom: 24px; }
+.receipt-draft-heading h1 { margin: 0; color: var(--ws-ink, #142435); font-size: clamp(30px, 3.1vw, 46px); line-height: 1.24; letter-spacing: -.055em; }
+.receipt-draft-eyebrow { color: var(--ws-muted, #4e6276); font: 650 12px/1.4 var(--ws-mono, ui-monospace, monospace); letter-spacing: .12em; margin: 0 0 8px; }
+.receipt-draft-intro { color: var(--ws-muted, #4e6276); margin: 8px 0 0; line-height: 1.6; }
+.receipt-draft-list { margin-bottom: 16px; padding: 16px; border: 1px solid var(--ws-line, #d7e0e7); border-radius: 10px; background: var(--ws-paper, #fff); }
+.receipt-draft-list-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.receipt-draft-list-header h2 { margin: 0; font-size: 18px; color: var(--ws-ink, #142435); }
+.receipt-draft-list-items, .receipt-draft-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.receipt-draft-pagination span { color: var(--ws-muted, #4e6276); font-size: 14px; }
+.receipt-draft-title { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; font-weight: 600; }
+.receipt-draft-title input { min-height: 44px; max-width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid var(--border-color, #999); border-radius: 4px; font: inherit; color: inherit; background: var(--bg-card, transparent); }
+.receipt-draft-editor fieldset { background: var(--ws-paper, #fff); }
+.receipt-draft-summary { padding: 12px; border-left: 3px solid var(--ws-focus, #2463b5); background: var(--ws-soft, #e5edf3); font-weight: 600; }

@@ -21,7 +21,7 @@ export default function ReceiptDraftEditor({ draft, products, productsState, dis
   const prefix = useId();
   const summary = summarizeDraft(draft);
   return <section className="receipt-draft-editor" aria-label="收貨草稿明細">
-    <p role="status">{draft.lines.length} 行，{summary.reviewed.length} 行已核對，{summary.needsReview.length} 行待核對，{summary.invalid.length} 行待補資料。</p>
+    <p className="receipt-draft-summary" role="status">{draft.lines.length} 行，{summary.reviewed.length} 行已核對，{summary.needsReview.length} 行待核對，{summary.invalid.length} 行待補資料。</p>
     <p>核對只記錄本份草稿的資料確認，不表示已收貨、已入庫或可售。單位不做自動換算；未知批號與效期請留空。單據、實到、隔離、拒收及成本都是人工草稿，不計算可售量或金額。</p>
     {productsState === 'loading' && <p role="status">載入商品中，已有輸入保留。</p>}
     {productsState === 'error' && <p role="alert">商品載入失敗，請重試；不會更換已選商品。<button type="button" onClick={onProductsRetry} disabled={disabled}>重試商品</button></p>}
