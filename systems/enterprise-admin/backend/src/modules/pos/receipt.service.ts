@@ -89,6 +89,13 @@ export class ReceiptService {
       lines.push(leftRight(`折扣${order.discountNote ? ` (${order.discountNote})` : ''}`, `-${discountAmount.toFixed()}`));
     }
 
+    // Older sales rounded stored units separately from their posted total.
+    // Reconcile the printed parts to that total without repricing a past sale.
+    const difference = order.totalAmount.minus(subtotal.minus(discountAmount));
+    if (!difference.isZero()) {
+      lines.push(leftRight('原單金額差額', difference.gt(0) ? '+' + difference.toFixed() : difference.toFixed()));
+    }
+
     lines.push(CMD.BOLD_ON + leftRight('合計', `${order.totalAmount.toFixed()} 元`) + CMD.BOLD_OFF);
     lines.push(leftRight('付款方式', order.paymentMethod));
     lines.push(divider());

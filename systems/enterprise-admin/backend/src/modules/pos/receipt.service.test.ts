@@ -25,5 +25,23 @@ describe('ESC/POS sale amounts', () => {
     expect(raw).toContain('6.375\n');
     expect(raw).toContain('-0.3333\n');
     expect(raw).toContain('6.0417 ');
+    expect(raw).not.toContain('+0');
+  });
+
+  it.each([
+    { storedTotal: '3.0001', discount: '0', difference: '+0.0001' },
+    { storedTotal: '2.9999', discount: '0', difference: '-0.0001' },
+    { storedTotal: '0', discount: '4', difference: '+1' },
+  ])('reconciles historical line snapshots to posted total $storedTotal', async ({ storedTotal, discount, difference }) => {
+    const D = Prisma.Decimal;
+    findOrder.mockResolvedValue({
+      id: 'historic', createdAt: new Date(0), paymentMethod: 'CASH',
+      items: [{ product: { name: 'Legacy' }, unitPrice: new D('1.0001'), finalUnitPrice: new D(1), quantity: 3, discountRate: 0.005 }],
+      discountAmount: new D(discount), totalAmount: new D(storedTotal),
+    });
+    const raw = Buffer.from(await ReceiptService.generateBuffer('historic'), 'base64').toString('latin1');
+    expect(raw).toMatch(/@1 +3\n/);
+    expect(raw).toContain(difference + '\n');
+    expect(raw).toContain(storedTotal + ' ');
   });
 });
