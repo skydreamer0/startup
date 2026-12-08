@@ -547,3 +547,7 @@ On a formally enrolled store, an appointed supervisor may open a drawer for
 another active operator of that store. The restricted database role can ask
 only about this single target, not list other people's memberships. Suspending
 the operator or revoking the supervisor blocks further assignments.
+
+### Inventory catalog search
+
+`GET /inventory/products` accepts an optional bounded literal SKU/name substring search. It composes with low-stock filtering before count and pagination under the existing tenant-scoped product read permission. See the API specification for exact behavior.

@@ -1,0 +1,15 @@
+/* Scoped to the existing ledger; this is a presentation layer only. */
+.store-day-panel { padding: 20px; margin-bottom: 20px; min-width: 0; color: #192a36; }
+.store-day-panel h2 { margin: 0 0 16px; font-size: 20px; letter-spacing: -.02em; }
+.store-day-panel > label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.store-day-panel input[type="date"] { min-height: 44px; max-width: 100%; padding: 8px 12px; border: 1px solid #aabac5; border-radius: 6px; background: #fff; color: #192a36; }
+.store-day-panel > p { line-height: 1.6; font-variant-numeric: tabular-nums; }
+.store-day-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid #ccd7dd; border-radius: 6px; background: #fff; }
+.store-day-table-scroll:focus-visible { outline: 3px solid #245275; outline-offset: 3px; }
+.store-day-table-scroll table { width: 100%; min-width: 660px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.store-day-table-scroll th, .store-day-table-scroll td { padding: 12px; border-bottom: 1px solid #e1e8ec; text-align: left; vertical-align: top; }
+.store-day-table-scroll th { background: #f1f5f7; color: #465766; font-weight: 600; white-space: nowrap; }
+.store-day-table-scroll td:last-child { max-width: 220px; overflow-wrap: anywhere; }
+.store-day-table-scroll th:nth-child(5), .store-day-table-scroll td:nth-child(5) { text-align: right; }
+.store-day-panel button { min-height: 44px; }
+@media (max-width: 600px) { .store-day-panel { padding: 16px; } }

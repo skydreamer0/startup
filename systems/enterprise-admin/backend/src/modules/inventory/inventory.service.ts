@@ -41,13 +41,19 @@ export class InventoryService {
         page?: string;
         limit?: string;
         lowStock?: string;
+        search?: string;
     }) {
         const page = parseInt(query.page || '1');
         const limit = parseInt(query.limit || '50');
         const skip = (page - 1) * limit;
-        const where: Prisma.ProductWhereInput = query.lowStock === 'true'
-            ? { stockQuantity: { lte: prisma.product.fields.safetyStock } }
-            : {};
+        if (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 120))
+            throw new AppError(400, '搜尋文字不可超過 120 字元');
+        // Prisma's PostgreSQL contains uses LIKE patterns; escape metacharacters so SKU text remains literal.
+        const search = query.search?.trim().replace(/[\\%_]/g, '\\$&');
+        const where: Prisma.ProductWhereInput = {
+            ...(query.lowStock === 'true' ? { stockQuantity: { lte: prisma.product.fields.safetyStock } } : {}),
+            ...(search ? { OR: [{ sku: { contains: search, mode: 'insensitive' } }, { name: { contains: search, mode: 'insensitive' } }] } : {}),
+        };
 
         const [total, products] = await Promise.all([
             prisma.product.count({ where }),

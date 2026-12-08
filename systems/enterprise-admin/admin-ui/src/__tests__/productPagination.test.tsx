@@ -10,7 +10,7 @@ import ProductListPage from '../pages/Inventory/ProductListPage';
 import BatchListPage from '../pages/Inventory/BatchListPage';
 import { AuthProvider } from '../hooks/useAuth';
 
-type Params = { page?: string; lowStock?: string };
+type Params = { page?: string; lowStock?: string; search?: string };
 const { httpGet, httpPost, httpPut } = vi.hoisted(() => ({
     httpGet: vi.fn<(path: string, options?: { params?: Params }) => Promise<{ data: ApiSuccess<unknown> }>>(),
     httpPost: vi.fn(), httpPut: vi.fn(),
@@ -84,6 +84,17 @@ describe('product list pagination through the real inventory client', () => {
         httpGet.mockResolvedValueOnce({ data: { success: true, data: payload } });
         expectTypeOf<ReturnType<typeof inventoryApi.getProducts>>().toEqualTypeOf<Promise<InventoryProductPage>>();
         expect(await inventoryApi.getProducts({ page: '1', lowStock: 'true' })).toEqual(payload);
+    });
+
+    it('submits a catalog search and resets pagination', async () => {
+        setup();
+        await screen.findByText('Synthetic product 1');
+        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        await screen.findByText('Synthetic product 51');
+        fireEvent.change(screen.getByLabelText('搜尋品名或 SKU'), { target: { value: '  SKU-51  ' } });
+        fireEvent.click(screen.getByRole('button', { name: '搜尋' }));
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '1', lowStock: '', search: 'SKU-51' } }));
+        expect(httpPost).not.toHaveBeenCalled();
     });
 
     it('shows page two and the last-page boundary with the complete catalog total', async () => {

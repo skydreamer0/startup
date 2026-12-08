@@ -71,6 +71,21 @@ beforeEach(() => {
     });
 });
 
+describe('InventoryService product search', () => {
+    it('applies SKU or name search with low stock before both count and pagination', async () => {
+        await InventoryService.getProducts({ search: '  TEST  ', lowStock: 'true', page: '2', limit: '2' });
+        const where = { stockQuantity: { lte: database.safetyStock }, OR: [
+            { sku: { contains: 'TEST', mode: 'insensitive' } },
+            { name: { contains: 'TEST', mode: 'insensitive' } },
+        ] };
+        expect(database.count).toHaveBeenCalledWith({ where });
+        expect(database.findMany).toHaveBeenCalledWith(expect.objectContaining({ where, skip: 2, take: 2 }));
+    });
+    it('rejects non-string and overlong search', async () => {
+        await expect(InventoryService.getProducts({ search: 'x'.repeat(121) })).rejects.toMatchObject({ statusCode: 400 });
+    });
+});
+
 describe('InventoryService product pagination', () => {
     it('fills the first low-stock page after filtering and reports the full filtered total', async () => {
         const result = await InventoryService.getProducts({ lowStock: 'true', limit: '2' });

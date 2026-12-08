@@ -5,6 +5,7 @@ import api from '../../api/client';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import CloseCorrections from './CloseCorrections';
 import { useAuth } from '../../hooks/authContext';
+import './StoreDayPanel.css';
 
 const labels = { PAYMENT: '收款', REFUND: '退款', UNRECONCILED_ORDER: '待核對' };
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date());
@@ -56,7 +57,7 @@ export default function StoreDayPanel() {
   const day = ready ? query.data : undefined;
   const denied = !loading && (!canRead || (ready && query.data === null));
   return (
-    <section className="card" style={{ padding: 20, marginBottom: 20 }} aria-label="營業日逐筆對帳">
+    <section className="card store-day-panel" aria-label="營業日逐筆對帳">
       <h2>營業日逐筆對帳</h2>
       <label>
         台北營業日{' '}
@@ -85,6 +86,7 @@ export default function StoreDayPanel() {
             </p>
           )}
           {day.changedAfterClose && <p role="alert">結算後出現交易變動，以下保留結算當時明細。</p>}
+          <div className="store-day-table-scroll" role="region" aria-label="逐筆交易明細，可水平捲動" tabIndex={0}>
           <table>
             <thead>
               <tr>
@@ -111,6 +113,7 @@ export default function StoreDayPanel() {
               ))}
             </tbody>
           </table>
+          </div>
           {!day.total && <p>當日尚無付款或退款。</p>}
           {day.total > day.pageSize && (
             <p>

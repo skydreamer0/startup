@@ -62,6 +62,18 @@ export default function ProductListPage() {
     const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
     const filter = { lowStock: searchParams.get('lowStock') === 'true' ? 'true' : '' };
     const productId = searchParams.get('productId') ?? '';
+    const search = searchParams.get('search') ?? '';
+    const [searchDraft, setSearchDraft] = useState(search);
+    useEffect(() => setSearchDraft(search), [search]);
+    function submitSearch() {
+        setSearchParams(current => {
+            const params = new URLSearchParams(current);
+            const value = searchDraft.trim();
+            if (value) params.set('search', value); else params.delete('search');
+            params.set('page', '1');
+            return params;
+        });
+    }
     const returnFocus = useRef<string | null>(null);
     const setPage = useCallback((next: number | ((current: number) => number), replace = false) => {
         setSearchParams(current => {
@@ -117,8 +129,8 @@ export default function ProductListPage() {
     const { data: productsData, isPending: productsPending, isFetching: productsFetching,
         isSuccess: productsLoaded, isError: productsFailed,
         error: productsError, refetch: retryProducts } = useQuery({
-        queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock }],
-        queryFn: () => inventoryApi.getProducts({ ...filter, page: String(page) }),
+        queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock, ...(search ? { search } : {}) }],
+        queryFn: () => inventoryApi.getProducts({ ...filter, page: String(page), ...(search ? { search } : {}) }),
         enabled: !productId,
         retry: false,
         staleTime: 0,
@@ -248,6 +260,11 @@ export default function ProductListPage() {
                     <p className="page-subtitle">{loading ? 'Loading catalog...' : productsFailed ? 'Catalog unavailable' : confirmedProducts ? `${confirmedProducts.total} SKUs in catalog` : 'Loading catalog...'}</p>
                 </div>
                 <div className="product-toolbar">
+                    <form className="product-search" onSubmit={e => { e.preventDefault(); submitSearch(); }}>
+                        <label htmlFor="product-search">搜尋品名或 SKU</label>
+                        <input id="product-search" className="input-field" type="search" maxLength={120} value={searchDraft} onChange={e => setSearchDraft(e.target.value)} />
+                        <button type="submit" className="btn btn-ghost">搜尋</button>
+                    </form>
                     <select
                         aria-label="Inventory filter"
                         className="input-field product-filter"
