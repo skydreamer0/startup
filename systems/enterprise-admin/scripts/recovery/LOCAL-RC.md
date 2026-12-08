@@ -26,11 +26,14 @@ If first-account setup is interrupted or its outcome is uncertain, reopen the
 form and enter the same recorded UUIDs and identical fields, including the
 original password; do not generate a new identity. The supervisor and cashier
 forms likewise require the same recorded IDs, reason, profile and original
-credentials for a safe retry. After first-account creation, stop the installation and use the first-location
+credentials for a safe retry. First-account creation runs with the stack active. After it succeeds, stop the
+installation and use the first-location
 button to enter the tenant UUID, a new location UUID, code and name. It verifies
 the installation witness, starts only the stopped PostgreSQL container, runs
 the existing owner-only location SQL, and stops PostgreSQL again. Save the
-exact inputs for replay, then resume the installation. The location action is
+exact inputs for replay, then resume the installation before enrolling operators.
+Operator enrollment does not appoint a policy officer or approve store policy;
+those remain separate owner policy gates before operating acceptance. The location action is
 not yet tested against a live Compose stack.
 The enrollment forms call the existing guarded owner operation and do not
 create policy approvals. These new forms are not yet tested against a live kit. Do not use an existing
