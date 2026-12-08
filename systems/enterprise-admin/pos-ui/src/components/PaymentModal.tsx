@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
+import { useScannerSafeButtons } from '../hooks/useScannerSafeButtons';
 import { useCartStore } from '../store/cartStore';
+import { humanAmount, splitCartUnits, tenderUnits } from '../services/splitTenderAmounts';
 import { PAYMENT_LABELS, PaymentMethod } from '../constants';
 
 interface Props {
@@ -14,8 +16,10 @@ interface Props {
 }
 
 export default function PaymentModal({ onConfirm, onClose, loading, suspended = false, salesStaffName, hasHighDiscount, pinAuthorized }: Props) {
-  const [tendered, setTendered] = useState(0);
+  const [tenderedText, setTenderedText] = useState('0');
   const overlayRef = useRef<HTMLDivElement>(null), dialogRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const keys = useScannerSafeButtons(overlayRef);
   const stateRef = useRef({ loading, suspended });
   useLayoutEffect(() => { stateRef.current = { loading, suspended }; }, [loading, suspended]);
   const controls = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? []);
@@ -53,6 +57,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
     const handled = event.defaultPrevented;
     event.stopPropagation();
     if (suspended) return;
+    if (event.target === confirmRef.current) keys.onKeyDown(event);
     if (/^F[2-8]$/.test(event.key)) event.preventDefault();
     if (event.key === 'Escape') {
       if (handled || event.nativeEvent.isComposing) return;
@@ -68,11 +73,21 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
   const { items, subtotal, total, orderDiscountAmount, paymentMethod, setPaymentMethod } = useCartStore();
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const checkoutTotal = total();
-  const cashUnderpaid = paymentMethod === 'CASH' && tendered < checkoutTotal;
+  const tendered = Number(tenderedText) || 0;
+  // Use the same exact units as split tender when this cart can be represented.
+  // Preserve the old guard for legacy quotes that aren't exactly representable;
+  // do not round the displayed amount to decide whether to take payment.
+  const exactCart = splitCartUnits(items, orderDiscountAmount);
+  const exactTender = tenderUnits([tenderedText.replace(/^0+(?=\d)/, '').replace(/^\./, '0.')]);
+  const cashUnderpaid = paymentMethod === 'CASH' && (exactTender === null ||
+    (exactCart ? exactTender < exactCart.total : tendered < checkoutTotal));
+  const cashChange = cashUnderpaid ? '0' : exactCart && exactTender !== null
+    ? humanAmount(exactTender - exactCart.total)
+    : checkoutDisplayAmount(Math.max(0, tendered - checkoutTotal));
   const confirmDisabled = loading || cashUnderpaid;
 
   return (
-    <div ref={overlayRef} data-pos-modal="payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onClick={restoreDialogFocus} onPointerDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+    <div ref={overlayRef} data-pos-modal="payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onKeyUp={event => { if (!suspended && event.target === confirmRef.current) keys.onKeyUp(event); }} onBlur={keys.abandonKeys} onClickCapture={keys.abandonKeys} onClick={restoreDialogFocus} onPointerDown={event => { keys.abandonKeys(); if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
       <div ref={dialogRef} role="dialog" aria-modal={!suspended} aria-busy={loading} aria-labelledby="payment-title" tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 24, width: 'min(400px, calc(100vw - 32px))', maxHeight: 'calc(100dvh - 32px)', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }} onClick={event => { event.stopPropagation(); restoreDialogFocus(); }}>
         <div style={{ minHeight: 0, overflowY: 'auto' }}>
         <h3 id="payment-title" style={{ margin: '0 0 8px' }}>確認結帳</h3>
@@ -82,7 +97,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
             品項數：{itemCount} 件
           </div>
           <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 8 }}>
-            小計：${checkoutDisplayAmount(subtotal())} 元
+            小計：${exactCart ? humanAmount(exactCart.subtotal) : checkoutDisplayAmount(subtotal())} 元
           </div>
           {orderDiscountAmount > 0 && (
             <div style={{ fontSize: 14, color: 'var(--danger)', marginBottom: 8 }}>
@@ -91,7 +106,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 10, marginTop: 10, borderTop: '1px solid var(--border)' }}>
             <span style={{ fontSize: 15, fontWeight: 700 }}>合計</span>
-            <span style={{ fontSize: 32, fontWeight: 700, color: 'var(--accent)' }}>${checkoutDisplayAmount(checkoutTotal)} 元</span>
+            <span style={{ fontSize: 32, fontWeight: 700, color: 'var(--accent)' }}>${exactCart ? humanAmount(exactCart.total) : checkoutDisplayAmount(checkoutTotal)} 元</span>
           </div>
           {salesStaffName && (
             <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 10 }}>
@@ -136,12 +151,14 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
               data-testid="payment-tendered-input"
               type="number"
               min={0}
-              value={tendered}
-              onChange={(event) => setTendered(Number(event.target.value) || 0)}
+              step="0.0001"
+              inputMode="decimal"
+              value={tenderedText}
+              onChange={(event) => setTenderedText(event.target.value)}
               style={{ width: '100%', boxSizing: 'border-box', padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-xs)', fontSize: 24, fontWeight: 700, textAlign: 'right' }}
             />
             <div style={{ marginTop: 10, fontSize: 22, fontWeight: 700, color: 'var(--accent)', textAlign: 'right' }}>
-              找零：${checkoutDisplayAmount(Math.max(0, tendered - checkoutTotal))} 元
+              找零：${cashChange} 元
             </div>
           </div>
         )}
@@ -158,6 +175,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
           </button>
           <button
             type="button"
+            ref={confirmRef}
             data-testid="payment-confirm-button"
             onClick={onConfirm}
             disabled={confirmDisabled}

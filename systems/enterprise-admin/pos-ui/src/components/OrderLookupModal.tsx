@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
 import type { ApiSuccess } from '@pharmasaas/types';
-import { multiplyExactDecimals } from '../../../packages/contracts/src/common/exact-decimal';
+import { checkoutDisplayAmount, receiptLineAmount } from '../lib/checkoutDisplayAmount';
 import type { PosOrderSummary } from '../api/pos';
 import api from '../api/client';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
@@ -32,14 +32,6 @@ const STATUS_COLOR: Record<string, string> = {
   pending: 'var(--warning)',
   cancelled: 'var(--text-muted)',
 };
-
-// Prisma returns decimals as strings; never round the persisted amount to a whole dollar.
-function receiptAmount(amount: number | string, quantity = 1) {
-  const raw = String(amount);
-  if (!/^\d+(?:\.\d+)?$/.test(raw) || raw.length > 64 || !Number.isSafeInteger(quantity) || quantity < 1) return '未知';
-  const canonical = raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') : raw;
-  try { return multiplyExactDecimals(canonical, String(quantity)); } catch { return '未知'; }
-}
 
 // A lookup is read-only. Opening the existing refund form does not post a refund.
 function HistoricalReceipt({ scope, onOpen }: { scope: string; onOpen: (order: PosOrderSummary) => void }) {
@@ -160,7 +152,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
                   </span>
                 </span>
                 <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
-                  ${receiptAmount(order.totalAmount)}
+                  ${checkoutDisplayAmount(order.totalAmount)}
                 </span>
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{expanded === order.id ? '▲' : '▼'}</span>
               </button>
@@ -172,7 +164,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
                   {order.items.map((item) => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
                       <span>{item.product.name} × {item.quantity}</span>
-                      <span>${receiptAmount(item.finalUnitPrice, item.quantity)}</span>
+                      <span>${receiptLineAmount(item.finalUnitPrice, item.quantity)}</span>
                     </div>
                   ))}
                   {order.status === 'completed' && (

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
+import { checkoutDisplayAmount, receiptLineAmount } from '../lib/checkoutDisplayAmount';
 import { needsRefundRecovery, readRefundSnapshot } from './partialRefundIntent';
 import PartialRefundForm from './PartialRefundForm';
 import { PosOrderSummary } from '../api/pos';
@@ -67,7 +68,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
           {!versioned && <button type="button" disabled={pending || recovery} onClick={togglePartial}>返回整單退款</button>}
           <button type="button" disabled={pending} onClick={dialog.close}>關閉退款視窗</button></> : <>
         <p style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
-          訂單 {order.orderNumber} — 退款金額 ${Number(order.totalAmount).toFixed(0)} 元
+          訂單 {order.orderNumber} — 退款金額 ${checkoutDisplayAmount(order.totalAmount)} 元
         </p>
 
         {/* Items */}
@@ -76,12 +77,12 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
           {order.items.map((item) => (
             <div key={item.id} className="pos-refund-item" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 6 }}>
               <span>{item.product.name} × {item.quantity}</span>
-              <span>${(Number(item.finalUnitPrice) * item.quantity).toFixed(0)}</span>
+              <span>${receiptLineAmount(item.finalUnitPrice, item.quantity)}</span>
             </div>
           ))}
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 14 }}>
             <span>退款總計</span>
-            <span style={{ color: 'var(--danger)' }}>-${Number(order.totalAmount).toFixed(0)}</span>
+            <span style={{ color: 'var(--danger)' }}>-${checkoutDisplayAmount(order.totalAmount)}</span>
           </div>
         </div>
 
