@@ -8,6 +8,40 @@ import {proposalDefaults} from '../src/modules/store-policy/rules';
 import {taipeiBusinessDay} from '../src/lib/business-day';
 import app from '../src/app';
 import {basePrisma} from '../src/lib/prisma';
+import {requireReconciledDrawers} from '../src/lib/shift-cash-reconciliation';
+import type {RequestScope} from '../src/platform/access/request-context';
+
+async function verifyDrawerDayBoundaries(
+ owner:PrismaClient, scope:RequestScope, shiftId:string, when:number, orderId?:string,
+){
+ const {date,start,end}=taipeiBusinessDay(new Date(when));
+ const original=await owner.shift.findUniqueOrThrow({where:{id:shiftId}});
+ const closingCash=original.closingCash;assert(closingCash);
+ const rejected={errorCode:'SHIFT_NOT_RECONCILED',message:'有交易未歸入本營業日班別'};
+ for(const zone of ['UTC','Asia/Taipei','America/Los_Angeles']){
+  await owner.$transaction(async tx=>{
+   const [session]=await tx.$queryRaw<{zone:string}[]>`SELECT set_config('TimeZone',${zone},true) AS zone`;
+   assert.equal(session.zone,zone);
+   for(const [time,inDay] of [[start.getTime(),true],[end.getTime()-1,true],[start.getTime()-1,false],[end.getTime(),false]] as const){
+    const openedAt=new Date(time), closedAt=new Date(Math.max(start.getTime(),time)+1);
+    await tx.shift.update({where:{id:shiftId},data:{openedAt,closedAt}});
+    if(inDay){
+     await assert.doesNotReject(requireReconciledDrawers(tx,scope,date),zone+' '+openedAt.toISOString());
+     // The Prisma overlap read must include the same drawer as the raw linkage check.
+     await tx.shift.update({where:{id:shiftId},data:{closingCash:closingCash.plus(1)}});
+     await assert.rejects(requireReconciledDrawers(tx,scope,date),{errorCode:'SHIFT_COUNT_MISMATCH'});
+     await tx.shift.update({where:{id:shiftId},data:{closingCash}});
+    }else await assert.rejects(requireReconciledDrawers(tx,scope,date),rejected);
+   }
+   await tx.shift.update({where:{id:shiftId},data:{openedAt:original.openedAt,closedAt:original.closedAt}});
+   if(orderId){
+    await tx.order.update({where:{id:orderId},data:{shiftId:null}});
+    await assert.rejects(requireReconciledDrawers(tx,scope,date),rejected);
+    await tx.order.update({where:{id:orderId},data:{shiftId}});
+   }
+  });
+ }
+}
 
 async function fixture(){
  const dsn=new URL(process.env.RC1_FIXTURE_OWNER_URL!), runtimeDsn=new URL(process.env.DATABASE_URL!);
@@ -123,6 +157,8 @@ async function fixture(){
  const tryDelete=async(id:string)=>{const r=await request(app).delete(base+'/shifts/'+id).set('Authorization','Bearer '+token);
    assert.equal(r.status,409);assert.equal(r.body.error.code,'SHIFT_AUDIT_REQUIRED');};
  await tryDelete(empty.id);
+ const scope={tenantId:st.id,storeId:st.id,actorId:actor.id};
+ await verifyDrawerDayBoundaries(owner,scope,shift.id,yest,sale.id);
  const oldClose=await post(dayPath(yest)+'/close',{fingerprint:yesterday.fingerprint});
  assert(oldClose.closedId);await tryDelete(empty.id);
  await post('/shifts',{staffId:actor.id,openingCash:100},409);
@@ -172,6 +208,8 @@ async function fixture(){
  const today=await get(dayPath(now));assert.equal(today.netCash,'-20');
  await post(dayPath(now)+'/close',{fingerprint:today.fingerprint},409);
  await countDrawer(refundShift.id,100,409);await countDrawer(refundShift.id,80);
+ await verifyDrawerDayBoundaries(owner,scope,refundShift.id,now);
+ console.log('DRAWER_DATE_BOUNDARIES_PASS: paid and refund drawers in UTC, Asia/Taipei and America/Los_Angeles; start inclusive, end exclusive, unlinked paid order rejected.');
  await post(dayPath(now)+'/close',{fingerprint:today.fingerprint});assert.deepEqual(await get(dayPath(yest)),oldClose);
  const amend={id:randomUUID(),expectedRevision:0,closeId:oldClose.closedId,fingerprint:oldClose.fingerprint,correctedCashNet:'59',reason:'Synthetic counted till correction',evidenceRef:'SYN-COUNT-1'};
  const amendment=await post(dayPath(yest)+'/corrections',amend);

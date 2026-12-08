@@ -19,11 +19,12 @@ export async function requireReconciledDrawers(tx:Prisma.TransactionClient, scop
   const start=new Date(day+'T00:00:00+08:00'),end=new Date(start.getTime()+86400000);
   const shifts=await tx.shift.findMany({where:{tenantId:scope.tenantId,storeId:scope.storeId,openedAt:{lt:end},
     OR:[{openedAt:{gte:start}},{closedAt:null},{closedAt:{gt:start}}]}});
+  // Prisma stores opened_at as a UTC wall clock; bridge the raw timestamptz parameters explicitly.
   const [gaps]=await tx.$queryRaw<{found:boolean}[]>`SELECT EXISTS(SELECT FROM (
     SELECT shift_id FROM orders WHERE tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND business_date=${day}::date AND payment_status IN('paid','partially_refunded','refunded')
     UNION ALL SELECT shift_id FROM refund_facts WHERE tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND business_date=${day}::date) f
     WHERE NOT EXISTS(SELECT 1 FROM shifts s WHERE s.id=f.shift_id AND s.tenant_id=${scope.tenantId} AND s.store_id=${scope.storeId}
-    AND s.opened_at >= ${start} AND s.opened_at < ${end})) AS found`;
+    AND s.opened_at >= (${start}::timestamptz AT TIME ZONE 'UTC') AND s.opened_at < (${end}::timestamptz AT TIME ZONE 'UTC'))) AS found`;
   if(gaps.found)throw new AppError(409,'有交易未歸入本營業日班別','SHIFT_NOT_RECONCILED');
   // Sequentially read inside the same posting transaction; no new totals ledger.
   for(const shift of shifts){
