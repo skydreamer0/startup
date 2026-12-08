@@ -13,7 +13,7 @@ vi.mock('../../domain/receiptOcrReview',async original=>{
 const binding:Binding={schema:'receipt-original-binding/v1',assetId:'11111111-1111-4111-8111-111111111111',draftId:'22222222-2222-4222-8222-222222222222',revision:3,sha256:'a'.repeat(64)};
 const row=(y:number,lot:string)=>{
   const bbox={x:.1,y,width:.7,height:.08};
-  return {bbox,fields:{productCode:[],productName:[],lot:[{literal:lot,page:1,confidence:0,bbox}],expiry:[],quantity:[],unit:[]}};
+  return {bbox,fields:{productCode:[{literal:'synthetic item',page:1,confidence:.1,bbox}],productName:[],lot:[{literal:lot,page:1,confidence:0,bbox}],expiry:[],quantity:[],unit:[]}};
 };
 const report={schema:'receipt-ocr-review/v2',binding,coordinates:'oriented-top-left-normalized',engineIdentity:id,reviewRequired:true,rows:[row(.2,'O0I1'),row(.5,'00I1')]};
 const input=()=>screen.getByLabelText('選擇本機 OCR 建議檔');

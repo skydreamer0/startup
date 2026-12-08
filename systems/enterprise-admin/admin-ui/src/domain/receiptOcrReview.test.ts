@@ -21,8 +21,8 @@ describe('local OCR proposals',()=>{
 
 import {readReviewFile,type EngineIdentity} from './receiptOcrReview';
 const engine={engine:'rapidocr',engineVersion:'0.0-fixture',modelManifestSha256:'a'.repeat(64)} as const;
-const row={bbox:{x:0,y:.05,width:1,height:.2},fields:data.fields};
-const second= {bbox:{x:0,y:.65,width:1,height:.2},fields:{...data.fields,lot:[{...obs,bbox:{...obs.bbox,y:.7},literal:'L2'}]}};
+const row={bbox:{x:0,y:.05,width:1,height:.2},fields:{...data.fields,productCode:[obs]}};
+const second= {bbox:{x:0,y:.65,width:1,height:.2},fields:{...data.fields,productCode:[{...obs,bbox:{...obs.bbox,y:.7}}],lot:[{...obs,bbox:{...obs.bbox,y:.7},literal:'L2'}]}};
 const v2={schema:'receipt-ocr-review/v2',engineIdentity:engine,binding,coordinates:data.coordinates,reviewRequired:true,rows:[row,second]};
 const read=(v:unknown,list:readonly EngineIdentity[]=[engine])=>readReviewFile(JSON.stringify(v),binding,list);
 describe('v2 file import: bounded, pinned, row scoped, literal only',()=>{
@@ -46,6 +46,8 @@ describe('v2 file import: bounded, pinned, row scoped, literal only',()=>{
   });
   it('refuses overlaps, wrong row, stale binding, incorrect digest, excessive observations and flattened multirow',()=>{
     for(const bad of [
+      {...v2,rows:[{...row,fields:{...row.fields,lot:[],productCode:[]}}]},
+      {...v2,rows:[{bbox:{x:0,y:0,width:1,height:1},fields:{...row.fields,lot:second.fields.lot}}]},
       {...v2,rows:[second,row]}, {...v2,rows:[row,row]}, {...v2,rows:[{...row,fields:second.fields}]},
       {...v2,rows:[{...row,bbox:{...row.bbox,width:-1}}]}, {...v2,fields:data.fields}, {...v2,binding:{...binding,revision:1}},
       {...v2,binding:{...binding,sha256:'0'.repeat(64)}}, {...v2,reviewRequired:false}, {...v2,coordinates:'deskewed'},

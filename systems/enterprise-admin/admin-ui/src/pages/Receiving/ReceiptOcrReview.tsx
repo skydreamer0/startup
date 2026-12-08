@@ -86,8 +86,8 @@ export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,hando
     </fieldset>)}<p role="status">已逐欄核對 {fieldKeys.filter(f=>checked[f]).length}/6；未寫入草稿或過帳。</p>
       {handoff&&<fieldset disabled={verifying}><legend>帶入未保存的草稿行</legend>
         <p>只帶入人工確認的批號、完整效期及單據數量，保留原圖來源。不會選取商品、換算單位、填寫實到數量、覆寫已有內容或入庫。</p>
-        <label>目標草稿行<select value={lineId} onChange={e=>{setLineId(e.target.value);setError('');}}>
-          <option value="">請選擇</option>{handoff.lines.map((line,i)=><option key={line.id} value={line.id} disabled={!!line.review}>第 {i+1} 行{line.review?'（已核對）':''}</option>)}</select></label>
+        <label>目標草稿行<select value={lineId} onChange={e=>{if(lineId&&lineId!==e.target.value)setChecked({});setLineId(e.target.value);setError('');}}>
+          <option value="">請選擇</option>{handoff.lines.map((line,i)=><option key={line.id} value={line.id} disabled={!!line.review}>第 {i+1} 行{line.fields.batchNumber&&' · 批號 '+line.fields.batchNumber}{line.fields.baseUnit&&' · '+line.fields.baseUnit}{line.review?'（已核對）':''}</option>)}</select></label>
         <button type="button" disabled={!lineId||!fieldKeys.every(f=>checked[f])} onClick={()=>{
           const line=handoff.lines.find(row=>row.id===lineId);
           if(!line)return;

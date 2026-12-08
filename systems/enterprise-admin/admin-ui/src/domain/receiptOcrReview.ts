@@ -24,16 +24,22 @@ function box(input:unknown):asserts input is Box{
   check(fraction(x)&&fraction(y)&&fraction(width)&&width>0&&fraction(height)&&height>0&&x+width<=1.000001&&y+height<=1.000001);
 }
 function checkFields(input:unknown,remaining:{observations:number},row?:Box):void{
+  let top=0,bottom=1.000001,tallest=0,fieldCount=0,hasIdentityColumn=false;
   shape(input,fieldKeys);
   for(const f of fieldKeys){
     const entries=input[f];check(Array.isArray(entries));remaining.observations-=entries.length;check(remaining.observations>=0);
+    if(entries.length){fieldCount++;if(f==='productCode'||f==='productName')hasIdentityColumn=true;}
     for(const entry of entries){
       shape(entry,['literal','page','confidence','bbox']);
       check(typeof entry.literal==='string'&&entry.literal.length>0&&entry.literal.length<=384&&[...entry.literal].every(ch=>ch.charCodeAt(0)>=32)&&entry.page===1&&fraction(entry.confidence));
       box(entry.bbox);
-      if(row){const b=entry.bbox;check(b.x>=row.x-1e-8&&b.y>=row.y-1e-8&&b.x+b.width<=row.x+row.width+1e-8&&b.y+b.height<=row.y+row.height+1e-8);}
+      if(row){const b=entry.bbox;
+        top=Math.max(top,b.y);bottom=Math.min(bottom,b.y+b.height);tallest=Math.max(tallest,b.height);
+        check(b.x>=row.x-1e-8&&b.y>=row.y-1e-8&&b.x+b.width<=row.x+row.width+1e-8&&b.y+b.height<=row.y+row.height+1e-8);}
     }
   }
+  // Recheck the actual observation bands, not just an unsigned row envelope.
+  if(row)check(hasIdentityColumn&&fieldCount>=2&&bottom-top+1e-8>=.45*tallest);
 }
 function checkBinding(o:Record<string,unknown>,expected:Binding){
   check(o.reviewRequired===true&&o.coordinates==='oriented-top-left-normalized');
