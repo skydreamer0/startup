@@ -23,7 +23,7 @@ export type NavigationGuard = { phase: 'pending' | 'unknown'; action: 'back'; fr
 type CasResolution = { draftUrl: string; expectedRevision: number; savedRevision: number; originalTitle: string; winnerTitle: string;
   retainedTitle: string; reopenedTitle: string; reopenedRevision: number; history: { revision: number; title: string }[] };
 type Harness = { watchPeer: (context: BrowserContext) => Promise<void>; ownerIsolation: OwnerIsolation | null; navigationGuards: NavigationGuard[]; casResolution: CasResolution | null; requests: Entry[]; unexpected: string[]; forbidden: Entry[]; saveCalls: number; viewport: number };
-const headingSelector = 'main.receipt-draft-editor > h1';
+const headingSelector = 'main.receipt-draft-editor h1';
 const headingText = '人工收貨草稿';
 
 async function platformFontEvidence(page: Page, target: Locator) {
@@ -123,7 +123,8 @@ export async function login(page: Page, actor: 'primary' | 'secondary' | 'peer' 
 
 export async function capture(page: Page, info: TestInfo, name: string) {
   await page.evaluate(() => document.fonts.ready);
-  const heading = page.locator(headingSelector);
+  const heading = page.locator('main.receipt-draft-editor').getByRole('heading', { level: 1, name: headingText, exact: true });
+  await expect(page.locator(headingSelector)).toHaveCount(1);
   await expect(heading).toHaveText(headingText);
   const fontEvidence = await platformFontEvidence(page, heading);
   const focusSelector = await page.evaluate(() => document.activeElement?.tagName === 'BODY' ? 'body' : ':focus');
