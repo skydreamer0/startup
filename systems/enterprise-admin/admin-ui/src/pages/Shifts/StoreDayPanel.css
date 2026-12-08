@@ -2,9 +2,9 @@
 .store-day-panel { padding: 20px; margin-bottom: 20px; min-width: 0; color: var(--pilot-ink); }
 .store-day-panel h2 { margin: 0 0 16px; font-size: 20px; letter-spacing: -.02em; }
 .store-day-panel > label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
-.store-day-panel input[type="date"] { min-height: 44px; max-width: 100%; padding: 8px 12px; border: 1px solid #aabac5; border-radius: 6px; background: #fff; color: var(--pilot-ink); }
+.store-day-panel input[type="date"] { min-height: 44px; max-width: 100%; padding: 8px 12px; border: 1px solid #aabac5; border-radius: 6px; background: var(--ws-paper, #fff); color: var(--pilot-ink); }
 .store-day-panel > p { line-height: 1.6; font-variant-numeric: tabular-nums; }
-.store-day-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--pilot-border); border-radius: 6px; background: #fff; }
+.store-day-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--pilot-border); border-radius: 6px; background: var(--ws-paper, #fff); }
 .store-day-table-scroll:focus-visible { outline: 3px solid var(--pilot-action); outline-offset: 3px; }
 .store-day-table-scroll table { width: 100%; min-width: 660px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .store-day-table-scroll th, .store-day-table-scroll td { padding: 12px; border-bottom: 1px solid #e1e8ec; text-align: left; vertical-align: top; }
@@ -14,7 +14,7 @@
 .store-day-panel button { min-height: 44px; }
 @media (max-width: 600px) { .store-day-panel { padding: 16px; } }
 
-.store-day-summary { margin: 16px 0; border: 1px solid var(--pilot-border); border-radius: 6px; background: #f4f7f8; }
+.store-day-summary { margin: 16px 0; border: 1px solid var(--pilot-border); border-radius: 6px; background: var(--ws-soft, #f4f7f8); }
 .store-day-summary dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
 .store-day-summary dl > div { min-width: 0; padding: 14px; border-right: 1px solid var(--pilot-divider); }
 .store-day-summary dt { color: var(--pilot-muted); font-size: 13px; }

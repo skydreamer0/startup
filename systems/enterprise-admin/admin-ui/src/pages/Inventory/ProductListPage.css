@@ -93,7 +93,7 @@
 /* Cool ledger treatment stays within the existing product reader. */
 .inventory-product-page .product-heading .page-title { color: var(--pilot-ink); letter-spacing: -.02em; }
 .inventory-product-page .product-heading .page-subtitle { color: var(--pilot-muted); }
-.inventory-product-page .product-table-scroll { border: 1px solid var(--pilot-border); border-radius: 6px; background: #fff; }
+.inventory-product-page .product-table-scroll { border: 1px solid var(--pilot-border); border-radius: 6px; background: var(--ws-paper, #fff); }
 .inventory-product-page .product-table-scroll th { background: var(--pilot-table-head); color: var(--pilot-muted); font-size: 14px; }
 .inventory-product-page .product-table-scroll td { font-size: 14px; }
 .inventory-product-page .product-table-scroll td:nth-child(3),
