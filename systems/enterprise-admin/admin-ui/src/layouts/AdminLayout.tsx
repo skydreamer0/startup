@@ -1,137 +1,132 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/authContext';
-import { usePlan, planMeets } from '../hooks/usePlan';
-import ThemeToggle from '../components/ThemeToggle';
+import { usePlan, planMeets, type PlanName } from '../hooks/usePlan';
+import { useTheme } from '../contexts/theme-context';
+import { WorkstationIcon, type WorkstationIconName } from '../components/WorkstationIcon';
 import { PlanUpgradeToast } from '../components/PlanUpgradeToast';
 import brandMarkDark from '../assets/brand/flow-capsule-v1/mark-dark.svg?no-inline';
+import './Workstation.css';
+
+type Destination = { to: string; label: string; icon: WorkstationIconName; plan?: PlanName; end?: boolean; aria?: string };
+const groups: { label: string; items: Destination[] }[] = [
+    { label: '門市營運', items: [
+        { to: '/dashboard', label: '營運工作台', icon: 'home' },
+        { to: '/inventory', label: '商品庫存', icon: 'stock', end: true },
+        { to: '/receiving', label: '收貨草稿', icon: 'draft', aria: '人工收貨草稿' },
+        { to: '/inventory/operations', label: '庫存過帳', icon: 'check' },
+        { to: '/inventory/reconciliation', label: '庫存差異對帳', icon: 'list' },
+        { to: '/inventory/batches', label: '批號管理', icon: 'batch' },
+    ] },
+    { label: '管理作業', items: [
+        { to: '/crm', label: '客戶', icon: 'users', end: true },
+        { to: '/suppliers', label: '供應商', icon: 'shop' },
+        { to: '/orders', label: '訂單', icon: 'file' },
+        { to: '/shifts', label: '交班與日結', icon: 'time' },
+    ] },
+    { label: '分析與財務', items: [
+        { to: '/crm/analytics', label: '客戶分析', icon: 'chart', plan: 'pro' },
+        { to: '/inventory/analytics', label: '庫存分析', icon: 'chart', plan: 'pro' },
+        { to: '/reports/margin', label: '毛利分析', icon: 'chart', plan: 'starter' },
+        { to: '/reports/cashflow', label: '現金流量', icon: 'file', plan: 'starter' },
+        { to: '/reports/sales-ranking', label: '銷售排行', icon: 'list', plan: 'starter' },
+    ] },
+    { label: '行銷與整合', items: [
+        { to: '/marketing/line', label: 'LINE 推播', icon: 'message', plan: 'pro' },
+        { to: '/integrations/accounting', label: '會計同步', icon: 'file', plan: 'pro' },
+    ] },
+    { label: '系統管理', items: [
+        { to: '/users', label: '使用者', icon: 'users' },
+        { to: '/store-policy', label: '門市營運政策', icon: 'shop' },
+        { to: '/roles', label: '角色權限', icon: 'lock' },
+        { to: '/audit-logs', label: '稽核紀錄', icon: 'list' },
+    ] },
+];
 
 export default function AdminLayout() {
     const { user, logout } = useAuth();
+    const { theme, toggleTheme } = useTheme();
     const { data: planInfo } = usePlan();
-    const hasStarter = planMeets(planInfo?.plan, 'starter');
-    const hasPro = planMeets(planInfo?.plan, 'pro');
+    const { pathname } = useLocation();
     const navigate = useNavigate();
+    const drawer = useRef<HTMLDialogElement>(null);
+    const [open, setOpen] = useState(false);
+    const destinations = groups.flatMap(group => group.items);
+    const current = destinations.find(item => item.to === pathname)
+        ?? destinations.find(item => !item.end && pathname.startsWith(item.to + '/'));
+    const pageName = current?.label ?? (pathname.startsWith('/crm/') ? '客戶資料' : '藥局工作站');
+    const themeLabel = theme === 'dark' ? '切換為淺色模式' : '切換為深色模式';
 
-    function handleLogout() {
-        logout();
-        navigate('/login');
-    }
+    useEffect(() => {
+        if (!open) return;
+        const desktop = window.matchMedia('(min-width: 801px)');
+        const closeOnDesktop = () => { if (desktop.matches) drawer.current?.close(); };
+        closeOnDesktop();
+        desktop.addEventListener('change', closeOnDesktop);
+        return () => desktop.removeEventListener('change', closeOnDesktop);
+    }, [open]);
+
+    const navigation = <>
+        <div className="ws-brand">
+            <img src={brandMarkDark} alt="" width={39} height={39} />
+            <div><strong>藥局工作站</strong><small lang="en">PHARMACY ADMIN</small></div>
+        </div>
+        <nav className="ws-nav" aria-label="後台導覽">
+            {groups.map(group => {
+                const items = group.items.filter(item => !item.plan || planMeets(planInfo?.plan, item.plan));
+                if (!items.length) return null;
+                return <div key={group.label}>
+                    <div className="ws-caption">{group.label}</div>
+                    {items.map(item => (
+                        <NavLink key={item.to} to={item.to} end={item.end} aria-label={item.aria}
+                            onClick={() => drawer.current?.close()}>
+                            <WorkstationIcon name={item.icon} /><span>{item.label}</span>
+                        </NavLink>
+                    ))}
+                </div>;
+            })}
+        </nav>
+        <footer className="ws-person">
+            <div className="ws-user"><WorkstationIcon name="users" />
+                <div><strong>{user?.fullName}</strong><small>{user?.roles?.join(' · ')}</small></div>
+            </div>
+            <div className="ws-account-actions">
+                <button type="button" onClick={toggleTheme} title={themeLabel} aria-label={themeLabel}>
+                    <WorkstationIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+                </button>
+                <button type="button" onClick={() => { drawer.current?.close(); logout(); navigate('/login'); }}>
+                    <WorkstationIcon name="logout" size={17} />登出
+                </button>
+            </div>
+        </footer>
+    </>;
 
     return (
-        <div className="admin-layout">
-            <aside className="sidebar">
-                <div className="sidebar-logo">
-                    <img src={brandMarkDark} alt="" width={32} height={32} style={{ verticalAlign: 'middle', marginRight: 8 }} />
-                    STARTER ADMIN
-                </div>
-
-                <nav className="sidebar-nav">
-                    <NavLink to="/dashboard" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">📊</span> <span>Dashboard</span>
-                    </NavLink>
-
-                    <div className="sidebar-section">Business Operations</div>
-                    <NavLink to="/crm" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} end>
-                        <span className="icon">👤</span> <span>CRM</span>
-                    </NavLink>
-                    {hasPro && (
-                        <NavLink to="/crm/analytics" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                            <span className="icon">📊</span> <span>CRM Analytics</span>
-                        </NavLink>
-                    )}
-                    <NavLink to="/inventory" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} end>
-                        <span className="icon">📦</span> <span>Inventory</span>
-                    </NavLink>
-                    {hasPro && (
-                        <NavLink to="/inventory/analytics" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                            <span className="icon">📊</span> <span>Inventory Analytics</span>
-                        </NavLink>
-                    )}
-                    <NavLink to="/receiving" aria-label="人工收貨草稿" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">📝</span> <span>收貨草稿</span>
-                    </NavLink>
-                    <NavLink to="/inventory/operations" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">📦</span> <span>庫存過帳</span>
-                    </NavLink>
-                    <NavLink to="/inventory/reconciliation" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">📋</span> <span>庫存差異對帳</span>
-                    </NavLink>
-                    <NavLink to="/inventory/batches" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">📦</span> <span>批號管理</span>
-                    </NavLink>
-                    <NavLink to="/suppliers" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">🏢</span> <span>Suppliers</span>
-                    </NavLink>
-                    <NavLink to="/orders" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">🛒</span> <span>Orders</span>
-                    </NavLink>
-                    <NavLink to="/shifts" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">🕐</span> <span>Shifts</span>
-                    </NavLink>
-
-                    {hasPro && (
-                        <>
-                            <div className="sidebar-section">Marketing</div>
-                            <NavLink to="/marketing/line" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                                <span className="icon">💬</span> <span>LINE 推播</span>
-                            </NavLink>
-                        </>
-                    )}
-
-                    {hasStarter && (
-                        <>
-                            <div className="sidebar-section">Financial Reports</div>
-                            <NavLink to="/reports/margin" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                                <span className="icon">📈</span> <span>Margin Analysis</span>
-                            </NavLink>
-                            <NavLink to="/reports/cashflow" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                                <span className="icon">💰</span> <span>Cash Flow</span>
-                            </NavLink>
-                            <NavLink to="/reports/sales-ranking" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                                <span className="icon">🏆</span> <span>Sales Ranking</span>
-                            </NavLink>
-                        </>
-                    )}
-
-                    {hasPro && (
-                        <>
-                            <div className="sidebar-section">Integrations</div>
-                            <NavLink to="/integrations/accounting" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                                <span className="icon">🧾</span> <span>Accounting Sync</span>
-                            </NavLink>
-                        </>
-                    )}
-
-                    <div className="sidebar-section">System Admin</div>
-                    <NavLink to="/users" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">👥</span> <span>Users</span>
-                    </NavLink>
-                    <NavLink to="/store-policy" className="sidebar-item">門市營運政策</NavLink>
-                    <NavLink to="/roles" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">🔐</span> <span>Roles</span>
-                    </NavLink>
-                    <NavLink to="/audit-logs" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}>
-                        <span className="icon">📋</span> <span>Audit Logs</span>
-                    </NavLink>
-                </nav>
-
-                <div className="sidebar-footer">
-                    <div className="sidebar-user">
-                        <strong>{user?.fullName}</strong>
-                        <span>{user?.roles?.[0] || 'User'}</span>
-                    </div>
-                    <ThemeToggle />
-                    <button className="btn btn-ghost btn-sm" onClick={handleLogout} style={{ width: '100%', justifyContent: 'center' }}>
-                        Logout
+        <div className="admin-layout workstation">
+            <aside className="sidebar ws-rail">{navigation}</aside>
+            <div className="ws-workspace">
+                <header className="ws-top">
+                    <button type="button" className="ws-menu" aria-label="開啟後台導覽" aria-expanded={open}
+                        aria-controls="ws-drawer" onClick={() => { drawer.current?.showModal(); setOpen(true); }}>
+                        <WorkstationIcon name="menu" />
                     </button>
-                </div>
-            </aside>
-
-            <main className="main-content">
-                <Outlet />
-            </main>
+                    <span className="ws-crumb-root"><WorkstationIcon name="shop" size={17} />門市後台
+                        <WorkstationIcon name="right" size={13} /></span>
+                    <strong>{pageName}</strong>
+                </header>
+                <main className="main-content ws-main"><Outlet /></main>
+            </div>
+            <dialog id="ws-drawer" className="ws-drawer" ref={drawer} aria-label="後台導覽"
+                onClose={() => setOpen(false)} onClick={event => {
+                    if (event.target === drawer.current) {
+                        const rect = drawer.current.getBoundingClientRect();
+                        if (event.clientX >= rect.right || event.clientY >= rect.bottom) drawer.current.close();
+                    }
+                }}>
+                {open && <><button type="button" className="ws-close" aria-label="關閉後台導覽" onClick={() => drawer.current?.close()}>
+                    <WorkstationIcon name="close" /></button>{navigation}</>}
+            </dialog>
             <PlanUpgradeToast />
         </div>
     );
 }
-

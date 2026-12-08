@@ -16,7 +16,9 @@ const preview = (letter = 'a'): ImportPreview => ({ ...summary, previewToken: `s
 async function ready(page: Page, history = false) {
   if (history) {
     await page.goto(`${origin}/suppliers`);
-    await page.getByRole('link', { name: '📦 Inventory', exact: true }).click();
+    const menu = page.getByRole('button', { name: '開啟後台導覽' });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole('link', { name: '商品庫存', exact: true }).click();
   } else await page.goto(`${origin}/inventory`);
   await expect(page.getByText('No products found', { exact: true })).toBeVisible();
   await opener(page).click();
