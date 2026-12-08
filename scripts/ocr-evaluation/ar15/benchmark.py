@@ -3,6 +3,8 @@
 import argparse, hashlib, json, math, multiprocessing as mp, os, platform, subprocess, time
 from pathlib import Path
 import sys
+import queue
+import threading
 from engines import BASE, create, digest, identity
 from scoring import summarize
 def dumps(obj):return (json.dumps(obj,sort_keys=True,ensure_ascii=False,indent=2,allow_nan=False)+'\n').encode()
@@ -25,11 +27,29 @@ def worker(pipe,engine,assets,exe):
     except Exception as ex:pipe.send(('FAILED',f'{type(ex).__name__}: {ex}'[:500]))
     finally:pipe.close()
 
-def stop(proc,pipe):
+def transfer(pipe, data, completed):
+    # Both directions must be covered by the parent's deadline: a cold worker may
+    # still be stalled in model initialization while a page exceeds pipe capacity.
+    try:
+        pipe.send(data)
+        completed.put(pipe.recv())
+    except (EOFError, BrokenPipeError, OSError, ValueError):
+        completed.put(('FAILED','worker channel closed'))
+
+
+def deliver(pipe, data):
+    q=queue.Queue(maxsize=1)
+    t=threading.Thread(target=transfer,args=(pipe,data,q),daemon=True)
+    t.start()
+    return q,t
+
+
+def stop(proc,pipe,force=False):
     import psutil
-    try:pipe.send(None)
-    except (BrokenPipeError,EOFError,OSError):pass
-    pipe.close(); proc.join(.2)
+    if not force:
+        try:pipe.send(None)
+        except (BrokenPipeError,EOFError,OSError):pass
+    proc.join(0 if force else .2)
     if proc.is_alive():
         try:
             for c in psutil.Process(proc.pid).children(recursive=True):
@@ -37,6 +57,7 @@ def stop(proc,pipe):
                 except psutil.NoSuchProcess:pass
         except psutil.NoSuchProcess:pass
         proc.kill();proc.join(2)
+    pipe.close()
     if proc.is_alive():raise RuntimeError('worker cleanup failed')
 
 def run(args):
@@ -69,7 +90,7 @@ def run(args):
             if fresh:
                 pipe,child=ctx.Pipe();proc=ctx.Process(target=worker,args=(child,args.engine,args.assets.resolve(),exe))
                 proc.start();child.close()
-            pipe.send(raw); answer=('FAILED','worker exited'); reason=''; status='FAILED'
+            completed,io_thread=deliver(pipe,raw); answer=('FAILED','worker exited')
             while True:
                 try:
                     parent=psutil.Process(proc.pid)
@@ -84,10 +105,9 @@ def run(args):
                 except psutil.NoSuchProcess:pass
                 if time.monotonic()-start>=20:answer=('TIMEOUT','20 s page deadline');break
                 try:
-                    if pipe.poll(.02):
-                        answer=pipe.recv();break
-                except (EOFError,BrokenPipeError):break
-                if not proc.is_alive():break
+                    answer=completed.get(timeout=.02);break
+                except queue.Empty:pass
+                if not proc.is_alive() and not io_thread.is_alive():break
             status,payload=answer
             elapsed=time.monotonic()-start
             envelope={'sourceSha256':p['sha256'],'engineIdentity':ids,'coordinates':'oriented-top-left-normalized',
@@ -97,7 +117,9 @@ def run(args):
                          'observations':envelope['boxes'],'elapsedSeconds':elapsed,'cold':fresh or native,
                          'sampledPeakRssBytes':peak,'sampledMinSystemAvailableBytes':free,
                          'sampledCpuSeconds':sum(cpu1[k]-cpu0[k] for k in cpu1)})
-            if native or status!='COMPLETE':stop(proc,pipe);proc=pipe=None
+            if native or status!='COMPLETE':stop(proc,pipe,force=status!='COMPLETE');proc=pipe=None
+            io_thread.join(2)
+            if io_thread.is_alive():raise RuntimeError('pipe cleanup failed')
     finally:
         if proc is not None:stop(proc,pipe)
     host={'system':platform.system(),'release':platform.release(),'machine':platform.machine(),'ramBytes':psutil.virtual_memory().total}
@@ -137,7 +159,9 @@ def score(args):
     ms=d['measurements']; phases={}
     for phase in ('cold','warm'):
         sample=[r['elapsedSeconds'] for r in ms if r['status']=='COMPLETE' and r['cold']==(phase=='cold')]
-        phases[phase]={'completed':len(sample),'P95seconds':pct(sample)}
+        attempted=[r for r in ms if r['cold']==(phase=='cold')]
+        phases[phase]={'attempts':len(attempted),'completed':len(sample),'failed':sum(r['status']=='FAILED' for r in attempted),
+                       'timedOut':sum(r['status']=='TIMEOUT' for r in attempted),'completedOnlyP95seconds':pct(sample)}
     s.update({'engineIdentity':d['engineIdentity'],'sample':d['mode'],'timings':phases,
             'workersSampledPeakBytes':max((r['sampledPeakRssBytes'] for r in ms),default=None),
             'evidenceScope':'synthetic images, not a target-host or store qualification',

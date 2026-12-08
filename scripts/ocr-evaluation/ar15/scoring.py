@@ -35,8 +35,8 @@ def match(oracle, detected, prefix):
                         bb['y']+bb['height']>g['source']['y1']):
                     mismatch.append({'row':rid,'field':k,'error':'unattributable_or_cross_row','bbox':bb})
                 if g:
-                    cx=bb['x']+bb['width']/2
-                    if not g['source']['columns'][k][0]<=cx<=g['source']['columns'][k][1]:
+                    left,right=g['source']['columns'][k]
+                    if bb['x']<left or bb['x']+bb['width']>right:
                         mismatch.append({'row':rid,'field':k,'error':'cross_column','bbox':bb})
             vals=list(dict.fromkeys(o['literal'] for o in obs))
             fields[k]={'state':'missing' if not vals else 'candidate' if len(obs)==1 else 'ambiguous',
