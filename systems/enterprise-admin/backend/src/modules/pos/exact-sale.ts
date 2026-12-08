@@ -12,7 +12,7 @@ function storageAmount(raw: string) {
   return decimalFromInteger(units, 4);
 }
 
-export function priceExactSale(dto: CheckoutDto, products: Map<string, Product>, lines: { id: string }[]) {
+export function priceExactSale(dto: CheckoutDto, products: Map<string, Product>, lines: { id: string }[], version: string = POLICY_VERSION) {
   try {
     const priced = dto.cartItems.map((item, i) => {
       const unitPrice = storageAmount(products.get(item.productId)!.retailPrice.toFixed());
@@ -29,12 +29,12 @@ export function priceExactSale(dto: CheckoutDto, products: Map<string, Product>,
     const orderDiscountAmount = storageAmount(String(dto.orderDiscountAmount ?? 0));
     const totalAmount = storageAmount(decimalFromInteger(scaledInteger(subtotal, 4) - scaledInteger(orderDiscountAmount, 4), 4));
     const allocated = subtotal === '0' ? priced.map(() => ({ amount: '0' }))
-      : allocateAmount({ amount: totalAmount, currency: CURRENCY }, priced, allocationPolicy).lines;
+      : allocateAmount({ amount: totalAmount, currency: CURRENCY }, priced, {...allocationPolicy,version}).lines;
     const itemsData = priced.map(({ weight: _weight, ...line }, index) => ({ ...line, netAmount: allocated[index].amount }));
     const payments = dto.payments?.length ? dto.payments.map(p => ({ method: p.method, amount: storageAmount(String(p.amount)) }))
       : [{ method: dto.paymentMethod, amount: totalAmount }];
     if (payments.reduce((sum, p) => addExactDecimals(sum, p.amount), '0') !== totalAmount) throw new Error('Payments must equal the sale total');
-    return { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion: POLICY_VERSION };
+    return { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion: version };
   } catch (error) {
     throw new AppError(422, error instanceof Error ? error.message : 'Invalid financial input', 'INVALID_EXACT_AMOUNT');
   }

@@ -1,3 +1,4 @@
+import {activePolicy,policyOffice} from '../store-policy/public';
 import { appendReceiptPosted } from '../../platform/events/receipt-posted';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -138,8 +139,9 @@ export function releaseReturn(input: z.infer<typeof schemas.returnRelease>) {
     const lot = row.batchId && await tx.productBatch.findFirst({ where: { id: row.batchId, tenantId: scope.tenantId,
       productId: row.productId, status: 'RELEASED', expiryDate: { gte: saleExpiryCutoff() } } });
     if (!lot) throw new AppError(409, '未驗明、封鎖、隔離或已到期批號不可再放行');
+    const disposed=await disposedQuantity(tx,scope,row.id);
     const changed = await tx.physicalReturn.updateMany({ where: { ...keys(scope), id: row.id,
-      releasedQuantity: { lte: row.quantity - input.quantity } }, data: { releasedQuantity: { increment: input.quantity } } });
+      releasedQuantity: { lte: row.quantity - input.quantity - disposed } }, data: { releasedQuantity: { increment: input.quantity } } });
     if (changed.count !== 1) throw new AppError(409, '超過原退回可放行數量');
     const id = randomUUID();
     const movementId = await InventoryPostingService.transferDisposition(tx, { ...scope, productId: row.productId,
@@ -147,4 +149,26 @@ export function releaseReturn(input: z.infer<typeof schemas.returnRelease>) {
       sourceRevision: row.id, commandId: input.commandId, reason: input.reason }, 'QUARANTINE', 'RELEASED', input.quantity);
     return { id, returnId: row.id, movementId };
   });
+}
+
+async function disposedQuantity(tx:CommandTransaction,scope:CommandScope,id:string){
+ const aggregate=await tx.inventoryTransaction.aggregate({where:{...keys(scope),sourceType:'RETURN_DISPOSITION',sourceId:id},
+   _sum:{quantity:true}});
+ return -(aggregate._sum.quantity??0);
+}
+export function disposePhysicalReturn(input:z.infer<typeof schemas.returnDisposal>){
+ return operation('RETURN_DISPOSITION',['read:orders','update:products'],input,async ctx=>{
+  const {tx,scope}=ctx;
+  if(!await activePolicy(tx,scope)||!await policyOffice(tx,scope))throw new AppError(403,'實物處置須由門市主管核實');
+  const source=await tx.physicalReturn.findFirst({where:{...keys(scope),id:input.returnId}});
+  if(!source)throw new AppError(404,'找不到退回來源');
+  await InventoryPostingService.lockProduct(tx,scope.tenantId,source.productId);
+  const row=await tx.physicalReturn.findFirstOrThrow({where:{...keys(scope),id:input.returnId}});
+  const removed=await disposedQuantity(tx,scope,row.id);
+  if(row.quantity-row.releasedQuantity-removed<input.quantity)throw new AppError(409,'超過此原單仍在隔離的數量');
+  if(input.supplierId&&!await tx.supplier.findFirst({where:{tenantId:scope.tenantId,id:input.supplierId}}))throw new AppError(422,'供應商不屬本店');
+  const movementId=await InventoryPostingService.disposeReturnedStock(tx,{...scope,stockLocationId:row.stockLocationId,productId:row.productId,batchId:row.batchId,
+   sourceType:'RETURN_DISPOSITION',sourceId:row.id,sourceRevision:input.commandId,commandId:input.commandId,reason:input.reason},input.quantity);
+  return {id:movementId,returnId:row.id,movementId,quantity:input.quantity,outcome:input.outcome,supplierId:input.supplierId??null,evidenceRef:input.evidenceRef,remaining:row.quantity-row.releasedQuantity-removed-input.quantity};
+ });
 }

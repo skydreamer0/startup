@@ -114,6 +114,18 @@ it('checks action-specific linkage and accepts a completely rejected delivery wi
   expect(() => readStockReceipt('returns', { commandId }, { success: true, data: { commandId, id } })).toThrow();
 });
 
+it('recovers both old and new committed disposition receipts by the validated movement id', () => {
+  const commandId=crypto.randomUUID(), returnId=crypto.randomUUID(), movementId=crypto.randomUUID();
+  const body={commandId,returnId,quantity:1,outcome:'SCRAPPED',evidenceRef:'D-2'};
+  const data={...body,movementId,supplierId:null,remaining:0};
+  for(const receipt of [data,{...data,id:movementId}]){
+    expect(readStockReceipt('return-dispositions',body,{success:true,data:receipt})).toBe(movementId);
+  }
+  for(const receipt of [{...data,id:returnId},{...data,returnId:commandId},{...data,evidenceRef:'other'}]){
+    expect(()=>readStockReceipt('return-dispositions',body,{success:true,data:receipt})).toThrow();
+  }
+});
+
 it('keeps unrecognized 409s and late receipts for a different stored body, clears a confirmed refund rejection', () => {
   const path = '/pos/refund-commands', sent = freezePost(key, [path], path, { amount: '20' });
   expect(recordPostFailure(key, sent, false, rejection(409, 'UNRECOGNIZED'))).toContain('UNKNOWN');

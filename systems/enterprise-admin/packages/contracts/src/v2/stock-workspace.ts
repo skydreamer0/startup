@@ -47,7 +47,7 @@ export const stockWorkspace = z.object({
       batchId: id.nullable(),
       stockLocationId: id,
       quantity: qty,
-      releasedQuantity: qty,
+      releasedQuantity: qty, disposedQuantity:qty.optional(),
     }),
   ),
   costLayers: z.array(
@@ -70,6 +70,6 @@ export const stockWorkspace = z.object({
       type: z.string(),
     }),
   ),
-  policy: z.object({ canInspectRelease: z.boolean(), canReceive:z.boolean(), canApprove:z.boolean(), canRelease:z.boolean(), canSeeCost:z.boolean(), canSeeOrders:z.boolean() }),
+  policy: z.object({canDisposeReturn:z.boolean().optional(), canInspectRelease: z.boolean(), canReceive:z.boolean(), canApprove:z.boolean(), canRelease:z.boolean(), canSeeCost:z.boolean(), canSeeOrders:z.boolean() }),
 });
 export type StockWorkspace = z.infer<typeof stockWorkspace>;

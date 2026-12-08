@@ -1,3 +1,4 @@
+import {splitCartUnits,tenderUnits,humanAmount} from '../services/splitTenderAmounts';
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useCartStore } from '../store/cartStore';
 import type { PaymentEntry, PaymentMethod } from '@pharmasaas/types';
@@ -68,8 +69,9 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
     }
   }
 
-  const { items, subtotal, total, orderDiscountAmount } = useCartStore();
-  const checkoutTotal = total();
+  const { items, orderDiscountAmount } = useCartStore();
+  const priced=splitCartUnits(items,orderDiscountAmount);
+  const checkoutTotal=priced?Number(humanAmount(priced.total)):0;
   const itemCount = items.reduce((s, i) => s + i.quantity, 0);
 
   const [payments, setPayments] = useState<PaymentEntry[]>([
@@ -89,9 +91,10 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
     if (!suspended && dialog && !dialog.contains(document.activeElement)) dialog.focus();
   }
 
-  const paymentsTotal = payments.reduce((s, p) => s + (p.amount || 0), 0);
-  const remaining = Math.max(0, checkoutTotal - paymentsTotal);
-  const isBalanced = Math.abs(paymentsTotal - checkoutTotal) < 0.01;
+  const tender=tenderUnits(payments.map(p=>p.amount));
+  const diff=priced!==null && tender!==null ? priced.total-tender:null;
+  const remaining=diff!==null && diff>0n ? Number(humanAmount(diff)):0;
+  const isBalanced=diff===0n;
 
   function updateMethod(index: number, method: PaymentMethod) {
     setPayments((prev) => prev.map((p, i) => i === index ? { ...p, method } : p));
@@ -122,13 +125,13 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
 
         {/* Summary */}
         <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 16, marginBottom: 20, background: 'var(--bg-app)' }}>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>品項：{itemCount} 件 · 小計 ${subtotal().toFixed(0)}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>品項：{itemCount} 件 · 小計 ${priced?humanAmount(priced.subtotal):'無法核對'}</div>
           {orderDiscountAmount > 0 && (
-            <div style={{ fontSize: 13, color: 'var(--danger)', marginBottom: 4 }}>折扣：-${orderDiscountAmount.toFixed(0)}</div>
+            <div style={{ fontSize: 13, color: 'var(--danger)', marginBottom: 4 }}>折扣：-${orderDiscountAmount}</div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 8 }}>
             <span style={{ fontWeight: 700 }}>應付總計</span>
-            <span style={{ fontSize: 28, fontWeight: 700, color: 'var(--accent)' }}>${checkoutTotal.toFixed(0)}</span>
+            <span style={{ fontSize: 28, fontWeight: 700, color: 'var(--accent)' }}>${priced?humanAmount(priced.total):'無法核對'}</span>
           </div>
           {salesStaffName && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>人員：{salesStaffName}</div>}
         </div>
@@ -156,7 +159,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
                   aria-label={`第 ${i + 1} 筆付款金額`}
                   disabled={loading}
                   type="number"
-                  min={0}
+                  min={0} step={0.0001}
                   value={entry.amount || ''}
                   onChange={(e) => updateAmount(i, Number(e.target.value) || 0)}
                   style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px 9px 22px', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-sm)', fontSize: 14, fontWeight: 700, background: 'var(--bg-app)' }}
@@ -190,7 +193,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
             </button>
           ) : <div />}
           <div style={{ fontSize: 13, fontWeight: 700, color: isBalanced ? 'var(--success)' : remaining > 0 ? 'var(--danger)' : 'var(--warning)' }}>
-            {isBalanced ? '✓ 金額相符' : remaining > 0 ? `尚差 $${remaining.toFixed(0)}` : `超出 $${(paymentsTotal - checkoutTotal).toFixed(0)}`}
+            {isBalanced ? '✓ 金額相符' : diff===null?'請核對金額及折扣精度':remaining > 0 ? `尚差 $${remaining}` : `超出 $${humanAmount(-diff)}`}
           </div>
         </div>
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { storeDayLedger } from '../../../../packages/contracts/src/v2/store-day';
 import api from '../../api/client';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
+import CloseCorrections from './CloseCorrections';
 import { useAuth } from '../../hooks/authContext';
 
 const labels = { PAYMENT: '收款', REFUND: '退款', UNRECONCILED_ORDER: '待核對' };
@@ -133,7 +134,8 @@ export default function StoreDayPanel() {
               確認逐筆日結
             </button>
           )}
-          {close.isError && <p role="alert">日結未獲確認。請重新查詢，核對權限、政策與當日明細。</p>}
+          {day.closedId&&<CloseCorrections key={user?.id+':'+day.closedId} path={path} closeId={day.closedId} fingerprint={day.fingerprint}/>}
+          {close.isError && <p role="alert">日結未獲確認。請先在班別管理完成各班現金實點並核對收款與退款，再重新查詢當日明細。</p>}
         </>
       )}
     </section>

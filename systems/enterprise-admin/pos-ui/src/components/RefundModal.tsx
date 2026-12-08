@@ -21,6 +21,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
     scope ? readRefundSnapshot(scope, order.id) : null);
   const needsRecovery = () => recoveryIntentSnapshot !== undefined ||
     ordinaryIntentSnapshot !== null || needsRefundRecovery(scope, order.id);
+  const versioned = order.financePolicyVersion?.startsWith("RC1:") === true;
   const [partial, setPartial] = useState(needsRecovery);
   const recovery = needsRecovery();
   const [partialPending, setPartialPending] = useState(false);
@@ -47,7 +48,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
     setPartialPending(value);
   }
   async function confirm() {
-    if (loading || busy.current || partialBusy.current || needsRecovery()) return;
+    if (versioned || loading || busy.current || partialBusy.current || needsRecovery()) return;
     busy.current = true; setSubmitting(true);
     try { await onConfirm(order.id, reason); }
     finally { busy.current = false; setSubmitting(false); }
@@ -58,12 +59,12 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
       <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-busy={pending} aria-labelledby={titleId} tabIndex={-1} className="pos-order-dialog">
         <div style={{ fontSize: 28, textAlign: 'center', marginBottom: 8 }}>↩️</div>
         <h3 id={titleId} style={{ margin: '0 0 4px', textAlign: 'center', fontSize: 16 }}>登記退款</h3>
-        {(partial || recovery) && scope ? <>
+        {(partial || recovery || versioned) && scope ? <>
           <PartialRefundForm key={scope+order.id} scope={scope} order={order}
-            intentSnapshot={recoveryIntentSnapshot ?? ordinaryIntentSnapshot}
+            startWhole={versioned} intentSnapshot={recoveryIntentSnapshot ?? ordinaryIntentSnapshot}
             recoveryOnly={recoveryIntentSnapshot !== undefined}
             onSnapshotChange={setOrdinaryIntentSnapshot} onPendingChange={partialPendingChanged}/>
-          <button type="button" disabled={pending || recovery} onClick={togglePartial}>返回整單退款</button>
+          {!versioned && <button type="button" disabled={pending || recovery} onClick={togglePartial}>返回整單退款</button>}
           <button type="button" disabled={pending} onClick={dialog.close}>關閉退款視窗</button></> : <>
         <p style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
           訂單 {order.orderNumber} — 退款金額 ${Number(order.totalAmount).toFixed(0)} 元

@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 export interface TenantContextData {
     tenantId: string;
     plan: string;
+    passwordAuthenticated?: boolean;
     storeId?: string;
     actorId?: string;
     /** Authenticated HTTP request ceiling; never populated from body/headers. */

@@ -494,6 +494,7 @@ export interface PosOrderItem {
 
 export interface PosOrderSummary {
   id: string;
+  financePolicyVersion?: string | null;
   orderNumber: string | null;
   status: string;
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */

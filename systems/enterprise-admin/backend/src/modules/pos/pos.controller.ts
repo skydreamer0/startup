@@ -130,7 +130,7 @@ export class PosController {
 
   static async getActiveShift(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await getActivePosShift();
+      const data = await getActivePosShift(requireRequestScope());
       res.json({ success: true, data });
     } catch (err) { next(err); }
   }

@@ -12,6 +12,6 @@ export const rawTables = Object.freeze([
   'receiving_draft_revisions', 'receiving_drafts', 'refund_facts', 'role_permissions',
   'roles', 'sale_batch_allocations', 'shifts', 'stock_balances',
   'stock_entries', 'stock_locations', 'store_day_closes', 'store_memberships',
-  'stores', 'suppliers', 'tags', 'tenants',
+  'store_policy_events', 'store_policy_officers', 'stores', 'suppliers', 'tags', 'tenants',
   'terminals', 'user_roles', 'users',
 ]);
