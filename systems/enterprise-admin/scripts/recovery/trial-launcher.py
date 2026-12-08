@@ -34,7 +34,7 @@ class Launcher:
         self.status = tk.StringVar(value='依序建立金鑰、檢查設定、首次安裝，再建立唯讀帳戶。')
         ttk.Label(frame, textvariable=self.status, wraplength=600).grid(row=4, column=0, columnspan=3, sticky='w', pady=10)
         actions = [('1 建立金鑰', 'init'), ('2 檢查設定', 'check'), ('3 首次安裝', 'start'), ('4 建立唯讀帳戶', 'first-store'), ('5 登記主管', 'SUPERVISOR'), ('6 登記收銀員', 'CASHIER'),
-                   ('狀態', 'status'), ('啟動既有安裝', 'resume'), ('停止', 'stop')]
+                   ('設定第一庫位（需先停止）', 'first-location'), ('狀態', 'status'), ('啟動既有安裝', 'resume'), ('停止', 'stop')]
         buttons = ttk.Frame(frame); buttons.grid(row=5, column=0, columnspan=3, sticky='w')
         self.buttons = []
         for index, (label, action) in enumerate(actions):
@@ -67,6 +67,8 @@ class Launcher:
         payload = None
         if action == 'first-store':
             self.first_store(); return
+        if action == 'first-location':
+            self.first_location(); return
         if action in ('SUPERVISOR', 'CASHIER'):
             self.enroll(action); return
         self.run(action, key, socket, payload)
@@ -90,6 +92,23 @@ class Launcher:
             for entry in fields.values(): entry.delete(0, tk.END)
             dialog.destroy(); self.run('first-store', self.keys.get().strip(), self.socket.get().strip(), payload)
         ttk.Button(dialog, text='建立', command=submit).grid(row=7, column=1, sticky='e', padx=12, pady=12)
+
+    def first_location(self):
+        dialog = tk.Toplevel(self.window); dialog.title('設定第一庫位（需先停止）'); dialog.transient(self.window); dialog.grab_set()
+        ttk.Label(dialog, text='請先停止安裝；記錄全部欄位以供安全重試。').grid(row=0, column=0, columnspan=2, padx=12, pady=8)
+        fields = {}
+        for i, (key, label) in enumerate([('tenantId','門市 UUID'), ('locationId','庫位 UUID'), ('code','庫位代碼'), ('name','庫位名稱')], 1):
+            ttk.Label(dialog, text=label).grid(row=i, column=0, sticky='w', padx=12)
+            entry = ttk.Entry(dialog, width=40); entry.grid(row=i, column=1, padx=12, pady=3); fields[key] = entry
+            if key == 'locationId': entry.insert(0, str(uuid4()))
+        def submit():
+            data = {k:v.get() for k,v in fields.items()}
+            if not all(data.values()): messagebox.showerror('資料不完整', '請填寫全部欄位。', parent=dialog); return
+            if not messagebox.askokcancel('保存識別碼', '請安全保存所有欄位；相同資料才能安全重試。', parent=dialog): return
+            data['storeId'] = data['tenantId']
+            payload = json.dumps(data, ensure_ascii=False).encode('utf-8')
+            dialog.destroy(); self.run('first-location', self.keys.get().strip(), self.socket.get().strip(), payload)
+        ttk.Button(dialog, text='設定', command=submit).grid(row=5, column=1, sticky='e', padx=12, pady=12)
 
     def enroll(self, profile):
         dialog = tk.Toplevel(self.window); dialog.title('登記 ' + profile); dialog.transient(self.window); dialog.grab_set()
