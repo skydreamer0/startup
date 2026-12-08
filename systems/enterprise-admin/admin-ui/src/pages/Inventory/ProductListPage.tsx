@@ -1,3 +1,4 @@
+import '../CoolPilot.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import ProductBatchesView from './ProductBatchesView';

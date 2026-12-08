@@ -1,0 +1,17 @@
+/* Pilot tokens apply only while the inventory or shift reader is mounted. */
+.admin-layout:has(.inventory-product-page), .admin-layout:has(.shift-list-page) {
+  --bg-app: #f4f6f7; --bg-card: #fff; --bg-input: #fff; --bg-elevated: #fff;
+  --bg-hover: #e8eff3; --border: #ccd7dd; --border-color: #ccd7dd;
+  --text-primary: #192a36; --text-secondary: #465766; --text-muted: #526674;
+  --accent: #245275; --accent-hover: #193f5c; --accent-subtle: #e5eef4; --accent-text: #245275;
+  --admin-accent: #245275; --admin-shell: #192a36;
+  background: #f4f6f7;
+}
+.admin-layout:has(.inventory-product-page) .sidebar, .admin-layout:has(.shift-list-page) .sidebar { background: #192a36; border-color: #344b5b; }
+.admin-layout:has(.inventory-product-page) .sidebar-item.active, .admin-layout:has(.shift-list-page) .sidebar-item.active { background: #31566f; color: #fff; box-shadow: inset 3px 0 0 #87b9d5; }
+.admin-layout:has(.inventory-product-page) .btn-primary, .admin-layout:has(.shift-list-page) .btn-primary { background: #245275; border-color: #245275; color: #fff; }
+.admin-layout:has(.inventory-product-page) .btn-primary:hover, .admin-layout:has(.shift-list-page) .btn-primary:hover { background: #193f5c; }
+.admin-layout:has(.inventory-product-page) .main-content, .admin-layout:has(.shift-list-page) .main-content { min-width: 0; animation: none; }
+@media (max-width: 1024px) {
+  .admin-layout:has(.inventory-product-page) .sidebar-item:not(:has(.icon)), .admin-layout:has(.shift-list-page) .sidebar-item:not(:has(.icon)) { white-space: normal; overflow-wrap: anywhere; font-size: 10px; padding: 8px 2px; text-align: center; }
+}

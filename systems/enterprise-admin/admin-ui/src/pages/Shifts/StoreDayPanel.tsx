@@ -1,3 +1,4 @@
+import '../CoolPilot.css';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { storeDayLedger } from '../../../../packages/contracts/src/v2/store-day';
