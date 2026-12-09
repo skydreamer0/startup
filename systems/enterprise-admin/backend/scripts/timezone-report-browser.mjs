@@ -2,6 +2,7 @@
 // Serve built Admin and the same restricted Express app on a random loopback port.
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
+import { readFile, lstat } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import express from 'express';
@@ -10,7 +11,12 @@ export async function checkReportBrowser(app, email, password, executablePath) {
   const {chromium}=posRequire('@playwright/test');
   const site=express(), dist=resolve('../admin-ui/dist');
   site.use('/api',(rq,rs)=>{rq.url='/api'+rq.url;app(rq,rs);});
-  site.use(express.static(dist));site.get(/.*/u,(_req,res)=>res.sendFile(resolve(dist,'index.html')));
+  // The fixture's fixed SPA entry is read once before listen, never by a request.
+  const entryFile=resolve(dist,'index.html'), entryInfo=await lstat(entryFile);
+  assert.ok(entryInfo.isFile() && entryInfo.size <= 256*1024, 'Expected a bounded built Admin entry');
+  const entry=await readFile(entryFile,'utf8');
+  site.get(['/','/login','/dashboard','/reports/margin','/reports/sales-ranking','/reports/cashflow'],(_req,res)=>res.type('html').send(entry));
+  site.use(express.static(dist,{index:false}));
   const server=site.listen(0,'127.0.0.1');await once(server,'listening');
   const origin='http://127.0.0.1:'+server.address().port;
   let browser;
