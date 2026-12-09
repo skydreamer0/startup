@@ -300,6 +300,8 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 self.busy=false;self.buttons.forEach{$0.isEnabled=true};let code=value["status"] as? String ?? "REFUSED"
                 let labels=["NATIVE_TOOLS_READY":"原生套件、Node 與 PostgreSQL 版本已核對。","INSTALLED_STOPPED":"全新合成門市已建立，目前已停止。","READY":"後端與原資料庫就緒。","STOPPED":"已停止，原資料保留。","COLD_BACKUP_VERIFIED":"已建立並核對停機備份。","VERIFIED_COPY_HELD":"已還原至新的隔離副本，未覆蓋或開放營業。","NO_VERIFIED_UPDATE":"目前沒有已獨立放行的升級套件。","SOURCE_SWITCHED_STOPPED":"已切換版本；請從新套件啟動。","PREVIOUS_PROGRAM_RESTORED_STOPPED":"已回到上一版，資料未回捲。請開舊套件並啟動。","LOGIN_PLAN_ONLY":"已準備登入啟動描述，尚未啟用。","LOGIN_ENABLED_STOP_RETAINED":"已啟用本人登入後啟動；人工停止仍有效。","LOGIN_DISABLED":"已停用登入啟動。","DEGRADED":"健康檢查未通過。","OFFLINE_UNCONFIRMED":"連線或程序狀態不明，尚未證明停止。"]
                 self.result.stringValue=labels[code] ?? ("拒絕或未成功："+(value["code"] as? String ?? "未知")+"。不得當作完成。")
+                let recoveries=["RESTART_ATTEMPTED":"本輪已使用一次自動復原。", "RESTART_MANUALLY":"已停止舊程序；請核對狀態再啟動。", "RECOVERY_LIMIT":"再次異常，已停止自動重試。請先檢查主機。", "CLEANUP_UNCONFIRMED":"無法核對舊程序歸屬。已鎖住啟動，勿自行刪鎖或刪資料。"]
+                if let n=value["recovery"] as? String,let h=recoveries[n]{self.result.stringValue += "　"+h}
                 if code=="READY",let s=value["origin"] as? String,let u=URL(string:s),u.scheme=="http",u.host=="127.0.0.1",u.port != nil{self.result.stringValue += "　"+s;if open {NSWorkspace.shared.open(op=="pos" ? u.appendingPathComponent("pos/"):u)}}
             }
         }

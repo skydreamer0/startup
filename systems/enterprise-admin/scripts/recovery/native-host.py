@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Single-user Mac native host controller. Does not install daemons or contact stores."""
-import argparse, select, fcntl, hashlib, json, os, plistlib, re, secrets, shutil, signal, socket, stat, subprocess as sp, sys, tempfile, time, urllib.parse, urllib.request, uuid
+import argparse, select, struct, fcntl, hashlib, json, os, plistlib, re, secrets, shutil, signal, socket, stat, subprocess as sp, sys, tempfile, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 sys.dont_write_bytecode=True
@@ -139,12 +139,13 @@ class Host:
     def start(self,m):
         r=self.call(m,'status')
         if r:return r
-        self.verify(); self.socketdir(); atomic(self.state/'desired.json',{'enabled':True})
+        require(not self.recovery_blocked(),'CLEANUP_UNCONFIRMED')
+        self.verify(); self.socketdir(); atomic(self.state/'desired.json',{'enabled':True,'intent':ident(),'remaining':1})
         try:
             if (self.state/'login.json').exists():
                 self.check_login(m);require(load(self.state/'login.json').get('phase','registered')=='registered','LOGIN_STATE_UNKNOWN');run(['/bin/launchctl','kickstart','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
             else:
-                sp.Popen([sys.executable,str(Path(__file__).resolve()),'serve',*self.args()],start_new_session=True,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,env=self.env)
+                self.spawn_service()
         except Exception:
             atomic(self.state/'desired.json',{'enabled':False});raise
         for _ in range(120):
@@ -154,20 +155,120 @@ class Host:
         atomic(self.state/'desired.json',{'enabled':False})
         raise ValueError('START_UNCONFIRMED')
     def args(self):return ['--state',str(self.state),'--kit',str(self.kit),'--node',str(self.node),'--pg-bin',str(self.pg)]
+    def spawn_service(self):
+        sp.Popen([sys.executable,str(Path(__file__).resolve()),'serve',*self.args()],start_new_session=True,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,env=self.env)
+    def note(self,kind,intent):
+        atomic(self.state/'recovery.json',{'status':kind,'intent':intent})
+    def recovery_blocked(self):
+        path=self.state/'recovery.json'
+        return path.exists() and load(path).get('status')=='CLEANUP_UNCONFIRMED'
+    def guard_open(self,lock):
+        # Same open-file description as the supervisor: even SIGKILL cannot free the
+        # generation lock until the guard has closed or refused the old generation.
+        owner,peer=socket.socketpair();alive,child=os.pipe()
+        try:
+            g=sp.Popen([sys.executable,str(Path(__file__).resolve()),'guard',*self.args()],
+                    env=self.env|{'PH_GUARD_FDS':','.join(str(i) for i in (lock.fileno(),peer.fileno(),alive))},
+                    pass_fds=(lock.fileno(),peer.fileno(),alive),start_new_session=True,
+                    stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+            peer.close();os.close(alive);owner.settimeout(25)
+            require(owner.recv(1)==b'G','GUARD_NOT_READY');return g,owner,child
+        except Exception:
+            owner.close();os.close(child);raise
+    def guard(self,m):
+        fds=os.environ.get('PH_GUARD_FDS','')
+        require(re.fullmatch(r'\d+,\d+,\d+',fds),'INHERITED_OWNER_REQUIRED')
+        lock,control,life=map(int,fds.split(','))
+        require(min(lock,control,life)>=3 and len({lock,control,life})==3 and
+                os.path.samestat(os.fstat(lock),(self.state/'supervisor.lock').lstat()) and
+                stat.S_ISFIFO(os.fstat(life).st_mode),'GUARD_IDENTITY')
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        initial=load(self.state/'desired.json');intent=initial.get('intent');armed=False;socket_id=None
+        require(initial.get('enabled') and not self.recovery_blocked(),'MANUALLY_STOPPED')
+        with socket.socket(fileno=control) as c:
+            require(c.family==socket.AF_UNIX,'GUARD_IDENTITY')
+            # The guard itself waits for pg_ctl: even a supervisor killed before
+            # postmaster.pid exists cannot leave an unobserved in-flight start.
+            try:self.pgstart(m)
+            except (sp.SubprocessError,OSError,ValueError):
+                self.note('CLEANUP_UNCONFIRMED',intent);raise
+            try:c.sendall(b'G');notify=True
+            except (BrokenPipeError,ConnectionResetError):notify=False
+            while notify:
+                # EOF proves that the exact parent relinquished its private control FD.
+                try:x=c.recv(1)
+                except ConnectionResetError:x=b''
+                if x==b'D':return {'status':'GUARD_DISARMED'}
+                if x==b'A':
+                    pair=b''
+                    while len(pair)<16:
+                        v=c.recv(16-len(pair))
+                        if not v:break
+                        pair+=v
+                    if len(pair)!=16:break  # parent died before ready was committed
+                    socket_id=struct.unpack('!QQ',pair);armed=True;continue
+                if not x:break
+                raise ValueError('GUARD_IDENTITY')
+        # The separately inherited write fd belongs to this generation of native Node.
+        # No PID re-use guesses or signals to unknown services. PostgreSQL is stopped
+        # only after verifying its system ID, real private socket and data directory.
+        try:
+            self.pgstop(m)
+            ctrl=self.sock/'host.sock'
+            if socket_id and ctrl.exists():
+                st=ctrl.lstat()
+                require(stat.S_ISSOCK(st.st_mode) and st.st_uid==os.getuid() and
+                        (st.st_dev,st.st_ino)==socket_id,'CONTROL_GENERATION_UNKNOWN')
+                ctrl.unlink()
+            require(select.select([life],[],[],10)[0] and os.read(life,1)==b'','NODE_EXIT_UNKNOWN')
+            if not armed or not intent:
+                self.note('RESTART_MANUALLY',intent);return {'status':'OWNED_STOPPED'}
+            # NEVER wait on an operator holding the admission lock while it waits on
+            # the generation lock. A concurrent Stop/maintenance command takes priority.
+            with (self.state/'operator.lock').open('a') as op:
+                for _ in range(20):
+                    try:fcntl.flock(op,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+                    except BlockingIOError:
+                        if not load(self.state/'desired.json').get('enabled'):return {'status':'INTENT_CHANGED'}
+                        time.sleep(.05)
+                else:
+                    self.note('RESTART_MANUALLY',intent);return {'status':'OPERATOR_IN_PROGRESS'}
+                m=self.checked();d=load(self.state/'desired.json')
+                if not d.get('enabled') or d.get('intent')!=intent:return {'status':'INTENT_CHANGED'}
+                if d.get('remaining')!=1:
+                    atomic(self.state/'desired.json',d|{'enabled':False});self.note('RECOVERY_LIMIT',intent)
+                    return {'status':'RECOVERY_LIMIT'}
+                atomic(self.state/'desired.json',d|{'remaining':0});self.note('RESTART_ATTEMPTED',intent)
+                if (self.state/'login.json').exists():
+                    self.check_login(m);require(load(self.state/'login.json').get('phase')=='registered','LOGIN_STATE_UNKNOWN')
+                    return {'status':'LOGIN_AGENT_OWNS_RESTART'}
+                os.close(lock)  # publish a fresh service only after original PG and Node exited
+                self.spawn_service();return {'status':'RESTART_ATTEMPTED'}
+        except (OSError,ValueError,sp.SubprocessError):
+            self.note('CLEANUP_UNCONFIRMED',intent);raise
+    def add_diagnostic(self,result):
+        d=load(self.state/'desired.json');p=self.state/'recovery.json'
+        if p.exists():
+            n=load(p)
+            if n.get('status')=='CLEANUP_UNCONFIRMED' or (n.get('intent') and d.get('intent')==n.get('intent')):
+                result['recovery']=n['status']
+        return result
     def serve(self,m):
         with (self.state/'supervisor.lock').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.checked()
+            if self.recovery_blocked():return {'status':'CLEANUP_UNCONFIRMED'}
             if not load(self.state/'desired.json')['enabled']:return {'status':'MANUALLY_STOPPED'}
-            self.verify();self.pgstart(m)
+            self.verify();guard,watch,nodeLife=self.guard_open(lock);stopping=[False];armed=False;pgStopped=False
             origin='http://127.0.0.1:'+str(m['port']);proc=None;life_owner=None
             try:
+                require(load(self.state/'desired.json').get('enabled'),'MANUALLY_STOPPED')
                 # Explicit production env, same-origin and restricted role. No inherited database or restore override.
                 env=self.env|{'DATABASE_URL':self.dsn(m),'NODE_ENV':'production','URL':origin,'FRONTEND_URL':origin,'CORS_ORIGIN':origin,'JWT_ACCESS_SECRET':m['access'],'JWT_REFRESH_SECRET':m['refresh'],'PHARMACY_RECEIPT_ORIGINAL_ROOT':str(self.state/'originals')}
                 rd,wr=os.pipe();life,life_owner=os.pipe()
                 try:
-                    proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env|{'PH_NATIVE_BOUND_FD':str(wr),'PH_NATIVE_OWNER_FD':str(life)},pass_fds=(wr,life),stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
-                finally:os.close(wr);os.close(life)
+                    proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env|{'PH_NATIVE_BOUND_FD':str(wr),'PH_NATIVE_OWNER_FD':str(life)},pass_fds=(wr,life,nodeLife),stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+                finally:os.close(wr);os.close(life);os.close(nodeLife);nodeLife=None
                 try:require(select.select([rd],[],[],12)[0] and os.read(rd,80).strip()==('NATIVE_BOUND '+str(proc.pid)+' '+str(m['port'])).encode(),'LISTEN_NOT_OWNED')
                 finally:os.close(rd)
                 def ready():
@@ -183,13 +284,17 @@ class Host:
                 path=self.sock/'host.sock'
                 if path.exists():
                     require(stat.S_ISSOCK(path.lstat().st_mode) and path.lstat().st_uid==os.getuid(),'UNSAFE_CONTROL');path.unlink()
-                stopping=[False]
                 def end(*_):stopping[0]=True
                 signal.signal(signal.SIGTERM,end);signal.signal(signal.SIGINT,end)
                 with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
                     s.bind(str(path));path.chmod(0o600);s.listen(8);s.settimeout(.25)
+                    cs=path.lstat();watch.sendall(b'A'+struct.pack('!QQ',cs.st_dev,cs.st_ino));armed=True
                     try:
                         while not stopping[0] and proc.poll() is None:
+                            require(guard.poll() is None,'GUARD_LOST')
+                            if not load(self.state/'desired.json').get('enabled'):
+                                stopping[0]=True;break
+                            if not (self.dat/'postmaster.pid').exists():raise ValueError('DATABASE_EXIT')
                             try:c,_=s.accept()
                             except socket.timeout:continue
                             with c:
@@ -209,7 +314,18 @@ class Host:
                     proc.terminate()
                     try:proc.wait(timeout=10)
                     except sp.TimeoutExpired:proc.kill();proc.wait(5)
-                self.pgstop(m)
+                try:
+                    self.pgstop(m);pgStopped=True
+                finally:
+                    if nodeLife is not None:os.close(nodeLife)
+                    # Close our shared file description before handing off an attempted
+                    # recovery. Never wait for the operator lock inside this generation.
+                    lock.close()
+                    try:
+                        if pgStopped and (stopping[0] or not armed):watch.sendall(b'D')
+                    except OSError:pass
+                    watch.close()
+                    if pgStopped and (stopping[0] or not armed):guard.wait(timeout=5)
         return {'status':'STOPPED'}
     def stop(self,m):
         atomic(self.state/'desired.json',{'enabled':False});self.call(m,'stop')
@@ -221,6 +337,7 @@ class Host:
             except BlockingIOError:time.sleep(.15)
         raise ValueError('STOP_UNCONFIRMED')
     def offline(self):
+        require(not self.recovery_blocked(),'CLEANUP_UNCONFIRMED')
         require(not load(self.state/'desired.json')['enabled'] and not (self.dat/'postmaster.pid').exists() and not self.call(self.checked(),'status'),'STOP_FIRST')
     def files(self,root):
         private_dir(root)
@@ -370,6 +487,7 @@ class Host:
         if cmd in ('switch-source','rollback-source'):return self.update(cmd=='rollback-source')
         private_dir(self.state)
         if cmd=='serve':return self.serve(self.checked())
+        if cmd=='guard':return self.guard(self.checked())
         with (self.state/'operator.lock').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.checked()  # re-read identity after acquiring the shared admission lock
@@ -377,8 +495,8 @@ class Host:
             if cmd=='stop':return self.stop(m)
             if cmd=='status':
                 r=self.call(m,'status')
-                if r:return r
-                return {'status':'OFFLINE_UNCONFIRMED' if load(self.state/'desired.json')['enabled'] or (self.dat/'postmaster.pid').exists() else 'STOPPED'}
+                if r:return self.add_diagnostic(r)
+                return self.add_diagnostic({'status':'OFFLINE_UNCONFIRMED' if load(self.state/'desired.json')['enabled'] or (self.dat/'postmaster.pid').exists() else 'STOPPED'})
             if cmd in ('backup','restore-verify'):
                 with (self.state/'supervisor.lock').open('a') as sup:
                     fcntl.flock(sup,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -389,7 +507,7 @@ class Host:
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','status','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','guard','status','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
     for key in ['prior-kit','expected-manifest','confirm']:a.add_argument('--'+key)
     a.add_argument('--port',type=int,default=18771);opts=a.parse_args()

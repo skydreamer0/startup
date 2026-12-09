@@ -43,7 +43,7 @@ try:
     listeners=command(['/usr/sbin/lsof','-nP','-a','-iTCP@127.0.0.1:'+str(port),'-sTCP:LISTEN','-t']).splitlines()
     need(len(set(listeners))==1,'WRONG_LISTENER');child=int(listeners[0]);pid=int(command(['/bin/ps','-p',str(child),'-o','ppid=']))
     owner=command(['/bin/ps','-p',str(pid),'-o','uid=,command=']);need(owner.split()[0]==str(os.getuid()) and str(r/'native-host.py') in owner and str(f) in owner and ' serve ' in owner,'WRONG_SUPERVISOR')
-    os.kill(pid,signal.SIGKILL);deadline=time.monotonic()+15
+    original_pg=int((f/'postgres/postmaster.pid').read_text().splitlines()[0]);os.kill(pid,signal.SIGKILL);deadline=time.monotonic()+15
     # POS may become a zombie briefly; test the owned listener, not process presence alone.
     while time.monotonic()<deadline:
         with socket.socket() as probe:
@@ -51,7 +51,16 @@ try:
             if probe.connect_ex(('127.0.0.1',port))!=0:break
         time.sleep(.15)
     else:raise RuntimeError('API_ORPHAN')
-    status=call('status')['status'];need(status=='OFFLINE_UNCONFIRMED','SHOULD_NOT_REPORT_FULL_STOP');receipt['afterSupervisorKill']={'httpListenerGone':True,'managerStatus':status,'ownedPgStillRunning':bool((f/'postgres/postmaster.pid').exists())}
+    deadline=time.monotonic()+25
+    while time.monotonic()<deadline:
+        probe=subprocess.run(kcmd+['status']+args,text=True,capture_output=True,env=env,timeout=8)
+        status=json.loads(probe.stdout)
+        if status.get('status')=='READY' and status.get('recovery')=='RESTART_ATTEMPTED':break
+        time.sleep(.2)
+    else:raise RuntimeError('ONE_SHOT_RECOVERY_NOT_READY')
+    new_pg=int((f/'postgres/postmaster.pid').read_text().splitlines()[0])
+    need(original_pg!=new_pg and sql(primary,5432,'select code from rc2_drill_scalar')==code,'WRONG_RECOVERED_CLUSTER')
+    receipt['afterSupervisorKill']={'oldHttpListenerGone':True,'boundedRestart':True,'pgProcessReplaced':True,'sameRow':True}
     need(call('stop')['status']=='STOPPED' and not (f/'postgres/postmaster.pid').exists(),'MANUAL_STOP')
     need(call('start')['status']=='READY' and sql(primary,5432,'select code from rc2_drill_scalar')==code,'SAME_STORE_RECOVERY');receipt['manualRecoverySameData']=True
     need(call('stop')['status']=='STOPPED','STOP_BEFORE_COPY')
