@@ -32,6 +32,7 @@ async function run(){
       const item=check.body.data.items.find((x:{id:string})=>x.id===key);
       assert.equal(item.bookQuantity,null);assert.equal(item.sellableQuantity,null);assert.equal(item.bookStockoutState,'unknown');
       assert(item.reasonCodes.includes('COVERAGE_UNPROVEN'));
+      assert.equal(item.dataQuality,'incomplete');assert(!item.reasonCodes.includes('LOT_BALANCE_MISMATCH'));
     }
     assert.equal(check.body.data.summary.bookZero,0);console.log('WORKBENCH_LEGACY_PASS unverified positive 85 and unanchored zero both unknown');return;
   }

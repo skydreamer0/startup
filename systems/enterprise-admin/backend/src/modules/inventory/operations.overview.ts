@@ -90,7 +90,7 @@ export function inventoryOverview(input:Input, at=new Date()) {
           (NOT gate.activated OR s.lines IS NULL OR a.product_id IS NULL OR h.product_id IS NOT NULL) AS unanchored,
           coalesce(s.no_lot,false) AS no_lot,
           coalesce(s.book NOT BETWEEN -9007199254740991 AND 9007199254740991,false) AS too_large,
-          (coalesce(l.mismatch,false) OR (p.single_store AND p.stock_quantity<>coalesce(s.book,0))) AS lot_mismatch,
+          ((s.lines IS NOT NULL AND coalesce(l.mismatch,false)) OR (p.single_store AND s.book IS NOT NULL AND p.stock_quantity<>s.book)) AS lot_mismatch,
           (d.product_id IS NOT NULL) AS ledger_mismatch,
           (coalesce(s.negative,false) OR coalesce(l.negative,false) OR (p.single_store AND p.stock_quantity<0)) AS negative,
           (s.net IS NOT NULL AND s.net>p.stock_quantity) AS pos_limit
