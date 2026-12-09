@@ -11,7 +11,7 @@ import AuditLogsPage from './pages/AuditLogsPage';
 import CustomerListPage from './pages/CRM/CustomerListPage';
 import CrmAnalyticsPage from './pages/CRM/CrmAnalyticsPage';
 import CustomerDetailPage from './pages/CRM/CustomerDetailPage';
-import ProductListPage from './pages/Inventory/ProductListPage';
+import InventoryEntry from './pages/Inventory/InventoryEntry';
 import InventoryAnalyticsPage from './pages/Inventory/InventoryAnalyticsPage';
 import SupplierListPage from './pages/Inventory/SupplierListPage';
 import OrderListPage from './pages/Orders/OrderListPage';
@@ -66,7 +66,7 @@ const router = createBrowserRouter(createRoutesFromElements(
                             <Route path="/crm/:id" element={<CustomerDetailPage />} />
                             {/* Inventory Phase 3 */}
                             <Route path="/inventory/reconciliation" element={<StockReconciliationPage />} />
-                            <Route path="/inventory" element={<ProductListPage />} />
+                            <Route path="/inventory" element={<InventoryEntry />} />
                             <Route path="/inventory/operations" element={<StockOperationsPage />} />
                             <Route path="/inventory/operations/receiving/:draftId/:lineId/:revision" element={<DraftStockOperationsPage />} />
                             <Route path="/receiving" element={<ReceivingDraftPage />} />

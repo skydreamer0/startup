@@ -1,6 +1,7 @@
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
-import { startOfMonth, endOfMonth, parseISO, isValid, format } from 'date-fns';
+import { parseISO, isValid, format } from 'date-fns';
+import { taipeiReportPeriod } from './taipei-period';
 
 export class MarginService {
     /**
@@ -8,11 +9,7 @@ export class MarginService {
      */
     static async getMarginByProduct(periodStr: string) {
         const tenantId = requireTenantId();
-        const date = parseISO(`${periodStr}-01`);
-        if (!isValid(date)) throw new Error('Invalid period');
-
-        const startDate = startOfMonth(date);
-        const endDate = endOfMonth(date);
+        const { salePeriod } = taipeiReportPeriod(periodStr);
 
         // Fetch all completed order items within the period
         const orderItems = await prisma.orderItem.findMany({
@@ -20,7 +17,7 @@ export class MarginService {
                 order: {
                     tenantId,
                     status: 'completed',
-                    createdAt: { gte: startDate, lte: endDate }
+                    ...salePeriod
                 },
                 product: { tenantId }
             },

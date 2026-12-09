@@ -1,6 +1,6 @@
 import '../CoolPilot.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import ProductBatchesView from './ProductBatchesView';
 import ProductPackagesDialog from './ProductPackagesDialog';
 import { isAxiosError } from 'axios';
@@ -262,6 +262,7 @@ export default function ProductListPage() {
             <header className="page-header product-header">
                 <div className="product-heading">
                     <p className="product-eyebrow">INVENTORY / 02</p>
+                    <Link to="/inventory?view=workbench">門市庫存工作台</Link>
                     <h1 id="inventory-products-title" className="page-title" tabIndex={-1}>商品庫存</h1>
                     <p className="product-intro">核對單品的帳面庫存、成本、售價與補貨門檻。</p>
                     <p className="product-stock-note">帳面庫存不等於可售量；批號、效期與隔離狀態請查看批次。</p>
