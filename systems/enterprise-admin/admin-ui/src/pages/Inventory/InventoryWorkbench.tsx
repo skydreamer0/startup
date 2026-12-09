@@ -83,10 +83,10 @@ export default function InventoryWorkbench() {
             <label>品名或 SKU<input type="search" value={draft} maxLength={100} onChange={e=>setDraft(e.target.value)}
                 onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}
                 onKeyDown={e=>{if(e.key==='Enter'&&(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229||composing.current))e.preventDefault();}}/></label>
-            <label>分類<select value={categoryId} onChange={e=>filter({categoryId:e.target.value})}>
+            <label>分類<select aria-label="分類" value={categoryId} onChange={e=>filter({categoryId:e.target.value})}>
                 <option value="">全部分類</option>{categoryId&&!valid?.categories.some(c=>c.id===categoryId)&&<option value={categoryId}>已選分類</option>}
                 {valid?.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <label>狀態<select value={risk} onChange={e=>filter({risk:e.target.value==='all'?null:e.target.value})}>
+            <label>狀態<select aria-label="狀態" value={risk} onChange={e=>filter({risk:e.target.value==='all'?null:e.target.value})}>
                 {filters.map(([key,label])=><option key={key} value={key} disabled={key==='reorder'&&valid?.summary.reorder===null}>{label}</option>)}</select></label>
             <button type="submit">搜尋</button>
         </form>
