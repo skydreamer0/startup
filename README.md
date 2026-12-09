@@ -140,7 +140,7 @@ pnpm --filter pos-ui run test:e2e checkout-flow.spec.ts checkout-recovery.spec.t
 
 - **結帳／帳務：** 唯一單號與版本化單店試行政策的有限切片已交付；正式門市啟用、完整歷史資料升級與報表對帳仍待驗。現金流以固定示範期初及近似收支計算，詳見 [#30](https://github.com/skydreamer0/startup/issues/30)。
 - **條碼／收貨：** 已有覆核包裝查找、人工草稿、原圖與 OCR 人工覆核切片；全店單位政策、實體硬體與完整真店流程尚未驗收。見 [#31](https://github.com/skydreamer0/startup/issues/31)、[#48](https://github.com/skydreamer0/startup/issues/48) 與 [#37](https://github.com/skydreamer0/startup/issues/37)。
-- **庫存：** 實體退貨、庫位／移位、更正對帳及全入口統一過帳仍待完成，見 [#29](https://github.com/skydreamer0/startup/issues/29)。
+- **庫存：** 受控實體退貨進隔離已有試行切片，預設不重新放行；完整退貨、庫位／移位、更正對帳及全入口統一過帳仍待驗，見 [#29](https://github.com/skydreamer0/startup/issues/29)。
 - **付款／離線：** 拆分付款記錄不代表串接刷卡或 LINE Pay；離線佇列尚未接入正式結帳，不能作為離線收銀。
 - **外部整合／部署：** LINE 需設定憑證；QuickBooks／Xero 仍是 adapter／mock provider；電子發票延後。正式 TLS、機密、資料庫網路、備份還原及標籤真機列印尚待驗收。
 - **整合狀態：** [拆單付款／PIN 焦點 #88](https://github.com/skydreamer0/startup/pull/88) 已於 2026-10-10 合併；[#142](https://github.com/skydreamer0/startup/pull/142)、[#153](https://github.com/skydreamer0/startup/pull/153)、[#160](https://github.com/skydreamer0/startup/pull/160) 也已合入。其限定證據不代表整張 #31／#37 或實店門檻完成。尚未合併的修補只算候選，最新狀態查 PR 與 ROADMAP。
