@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Single-user Mac native host controller. Does not install daemons or contact stores."""
+import argparse, select, contextlib, fcntl, hashlib, json, os, plistlib, re, secrets, shutil, signal, socket, stat, subprocess as sp, sys, tempfile, time, urllib.parse, urllib.request, uuid
+from pathlib import Path
+from dataclasses import dataclass
+
+os.umask(0o077)
+def require(ok, code):
+    if not ok: raise ValueError(code)
+def atomic(p, val):
+    with tempfile.NamedTemporaryFile(dir=p.parent,delete=False,mode='w') as f:
+        json.dump(val,f); f.flush(); os.fsync(f.fileno()); name=f.name
+    os.replace(name,p)
+def load(p):
+    v=p.lstat();require(stat.S_ISREG(v.st_mode) and v.st_uid==os.getuid() and not v.st_mode&0o077 and v.st_nlink==1 and v.st_size<32768,'UNSAFE_FILE')
+    return json.loads(p.read_text())
+def private_dir(p):
+    v=p.lstat();require(p==p.resolve() and stat.S_ISDIR(v.st_mode) and v.st_uid==os.getuid() and not v.st_mode&0o077,'UNSAFE_DIRECTORY')
+def sha(p):
+    h=hashlib.sha256()
+    with p.open('rb') as f:
+        for chunk in iter(lambda:f.read(1<<20),b''): h.update(chunk)
+    return h.hexdigest()
+def run(args,env,**kw):
+    return sp.run([str(x) for x in args],env=env,input=kw.get('input'),stdout=sp.PIPE,stderr=sp.PIPE,cwd=kw.get('cwd'),timeout=kw.get('timeout',60),check=True,text=True).stdout.strip()
+def ident():return str(uuid.uuid4())
+class Host:
+    def __init__(self,a):
+        self.a=a; self.state=Path(a.state); self.kit=Path(a.kit).resolve(); self.node=Path(a.node).resolve(); self.pg=Path(a.pg_bin).resolve()
+        self.rec=self.kit/'systems/enterprise-admin/scripts/recovery';self.back=self.kit/'systems/enterprise-admin/backend'
+        require(self.state.is_absolute() and self.state==self.state.resolve() and self.state!=Path.home() and os.getuid()!=0,'INVALID_ROOT')
+        for p in [self.pg,self.node,self.kit]:require(p.exists(),'MISSING_RUNTIME')
+        self.man=self.kit/'native-kit.json';self.dat=self.state/'postgres';self.meta=self.state/'host.json'
+        self.config=json.loads(self.man.read_text());self.source=self.config['sourceSha']
+        require(re.fullmatch(r'[a-f0-9]{40}',self.source) and self.config['format']=='native-pharmacy/v1','WRONG_KIT')
+        self.env={'PATH':str(self.node.parent)+':/usr/bin:/bin','HOME':str(Path.home()),'LANG':'C','LC_ALL':'C','CHECKPOINT_DISABLE':'1','PRISMA_HIDE_UPDATE_MESSAGE':'1'}
+        # A short private socket dir bound to the owned state avoids macOS sun_path limits.
+        self.sock=Path('/private/tmp')/('phr-'+str(os.getuid())+'-'+hashlib.sha256(str(self.state).encode()).hexdigest()[:18])
+    def verify(self):
+        for rel,digest in self.config['entryHashes'].items():
+            file=self.kit/rel
+            require(file.is_file() and file.resolve().is_relative_to(self.kit) and sha(file)==digest,'KIT_MISMATCH')
+        require(run([self.node,'--version'],self.env).startswith('v22.') and run([self.pg/'postgres','--version'],self.env).split()[-1].startswith('15.'),'RUNTIME_VERSION')
+    def checked(self):
+        private_dir(self.state); m=load(self.meta)
+        require(m.get('version')==1 and m['source']==self.source and m['manifest']==sha(self.man) and m['state']==str(self.state) and m['kit']==str(self.kit) and m['node']==str(self.node) and m['pg']==str(self.pg),'INSTALL_IDENTITY')
+        require(not (self.state/'RECOVERY-HOLD').exists(),'RECOVERY_HOLD')
+        return m
+    def pgargs(self,db='pharmacy'):return ['-h',self.sock,'-p','5432','-U','pharmacy_owner','-d',db]
+    def pgenv(self,m):return self.env|{'PGPASSWORD':m['owner']}
+    def sql(self,m,sql,db='pharmacy'):
+        return run([self.pg/'psql','-XqAt','-v','ON_ERROR_STOP=1',*self.pgargs(db),'-c',sql],self.pgenv(m))
+    def dsn(self,m,owner=False):
+        name='pharmacy_owner' if owner else 'pharmacy_runtime'
+        return 'postgresql://'+name+':'+m['owner' if owner else 'runtime']+'@localhost/pharmacy?host='+urllib.parse.quote(str(self.sock),safe='')
+    def pgsystem(self):
+        line=run([self.pg/'pg_controldata','-D',self.dat],self.env)
+        value=re.search(r'^Database system identifier:\s+(\d+)$',line,re.M);require(value,'PG_IDENTITY');return value[1]
+    def pgowned(self,m):
+        require(self.pgsystem()==m['system'] and
+                self.sql(m,"SELECT current_setting('data_directory')||'|'||current_setting('listen_addresses')||'|'||system_identifier::text FROM pg_control_system()",'postgres')==str(self.dat)+'||'+m['system'],'PG_IDENTITY')
+    def socketdir(self):
+        try:self.sock.mkdir(0o700)
+        except FileExistsError:pass
+        private_dir(self.sock)
+    def pgstart(self,m):
+        self.socketdir()
+        if (self.dat/'postmaster.pid').exists():
+            self.pgowned(m);return
+        require(self.pgsystem()==m['system'],'PG_IDENTITY')
+        run([self.pg/'pg_ctl','-D',self.dat,'-l',self.state/'pg.log','-w','-t','15','start'],self.env)
+        self.pgowned(m)
+    def pgstop(self,m):
+        if not (self.dat/'postmaster.pid').exists():return
+        self.pgowned(m);run([self.pg/'pg_ctl','-D',self.dat,'-w','-t','20','-m','fast','stop'],self.env)
+    def install(self):
+        self.verify()
+        require(not self.state.exists() and self.state.parent.is_dir() and not self.sock.exists(),'NEW_INSTALL_ONLY')
+        self.state.mkdir(mode=0o700);self.socketdir()
+        for s in ['originals','backups','maintenance']: (self.state/s).mkdir(mode=0o700)
+        m={'version':1,'source':self.source,'manifest':sha(self.man),'kit':str(self.kit),'state':str(self.state),'pg':str(self.pg),'node':str(self.node),'owner':secrets.token_hex(32),'runtime':secrets.token_hex(32),'access':secrets.token_hex(32),'refresh':secrets.token_hex(32),'control':secrets.token_hex(32),'install':ident()}
+        # initdb receives its bootstrap secret on stdin, not through arguments or a log.
+        run([self.pg/'initdb','-D',self.dat,'-U','pharmacy_owner','--auth-local=scram-sha-256','--auth-host=reject','--pwfile=-','--no-locale','-E','UTF8'],self.env,input=m['owner']+'\n')
+        with (self.dat/'postgresql.conf').open('a') as f:
+            f.write("\nlisten_addresses = ''\nunix_socket_permissions = 0700\nunix_socket_directories = '"+str(self.sock)+"'\n")
+        m['system']=self.pgsystem()
+        require(isinstance(self.a.port,int) and 1024<=self.a.port<=65535,'INVALID_PORT');m['port']=self.a.port
+        try:
+            self.pgstart(m)
+            run([self.pg/'createdb','-h',self.sock,'-p','5432','-U','pharmacy_owner','-T','template0','pharmacy'],self.pgenv(m))
+            run([self.node,self.back/'node_modules/prisma/build/index.js','migrate','deploy','--schema',self.back/'prisma/schema.prisma'],self.env|{'DATABASE_URL':self.dsn(m,True)},cwd=self.back,timeout=120)
+            for file in ['local-compose-login.sql','runtime-grants.sql']:
+                run([self.pg/'psql','-Xq','-v','ON_ERROR_STOP=1',*self.pgargs(),'-v','runtime_role=pharmacy_runtime','-f',self.back/'prisma/roles'/file],self.pgenv(m)|{'PHARMACY_RUNTIME_PASSWORD':m['runtime']})
+            for src in [self.rec/'rc1-clean-writer.sql',self.back/'prisma/roles/activate-inventory-ledger.sql']:shutil.copy(src,self.state/'maintenance'/src.name)
+            run([self.pg/'psql','-Xq','-v','ON_ERROR_STOP=1',*self.pgargs(),'-v','runtime_role=pharmacy_runtime','-f',self.state/'maintenance/rc1-clean-writer.sql'],self.pgenv(m))
+            require(self.sql(m,'SELECT generation FROM inventory_writer_cutover')=='2','WRITER_UNVERIFIED')
+            self.provision(m)
+            atomic(self.state/'desired.json',{'enabled':False})
+            atomic(self.meta,m)
+        finally:self.pgstop(m)
+        return {'status':'INSTALLED_STOPPED'}
+    def provision(self,m):
+        # Only explicitly synthetic RC installations; no store identity or permission is inferred.
+        reader,tenant,location=ident(),ident(),ident(); password=secrets.token_urlsafe(32)
+        def call(script,args,body):
+            return json.loads(run([self.node,self.rec/script,*args],self.env|{'DATABASE_URL':self.dsn(m,True)},cwd=self.back,input=json.dumps(body)))
+        r=call('first-store-admin.cjs',[],{'tenantId':tenant,'adminId':reader,'storeName':'RC2 合成試用','adminName':'試用設定','adminEmail':'operator@example.test','password':password})
+        require(r['status']=='CREATED','FIRST_ACCOUNT')
+        run([self.pg/'psql','-Xq',*self.pgargs(),'-v','ON_ERROR_STOP=1','-v','tenant_id='+tenant,'-v','store_id='+tenant,'-v','location_id='+location,'-v','location_code=QA','-v','location_name=試用庫位','-f',self.rec/'provision-first-location.sql'],self.pgenv(m))
+        cashier=ident(); pwd=secrets.token_urlsafe(32)
+        r=call('enroll-store-operator.cjs',['ENROLL'],{'tenantId':tenant,'storeId':tenant,'readerId':reader,'userId':cashier,'operationId':ident(),'profile':'CASHIER','email':'cashier@example.test','fullName':'試用收銀','password':pwd,'reason':'Explicit local synthetic trial','confirmation':'ENROLL:'+tenant+':'+cashier+':CASHIER'})
+        require(r['status']=='ENROLLED','CASHIER')
+        atomic(self.state/'trial-accounts.json',{'operator@example.test':password,'cashier@example.test':pwd})
+    def call(self,m,cmd):
+        path=self.sock/'host.sock'
+        if not path.exists(): return None
+        private_dir(self.sock); st=path.lstat()
+        require(stat.S_ISSOCK(st.st_mode) and st.st_uid==os.getuid() and not st.st_mode&0o077,'UNSAFE_CONTROL')
+        try:
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
+                c.settimeout(6);c.connect(str(path));c.sendall((json.dumps([m['control'],cmd])+'\n').encode())
+                with c.makefile('rb') as file:r=json.loads(file.readline(2048))
+        except (FileNotFoundError,ConnectionRefusedError):return None
+        require(r.get('install')==m['install'],'FOREIGN_CONTROL');return r
+    def start(self,m):
+        r=self.call(m,'status')
+        if r:return r
+        self.verify(); self.socketdir(); atomic(self.state/'desired.json',{'enabled':True})
+        sp.Popen([sys.executable,str(Path(__file__).resolve()),'serve',*self.args()],start_new_session=True,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,env=self.env)
+        for _ in range(120):
+            r=self.call(m,'status')
+            if r:return r
+            time.sleep(.1)
+        raise ValueError('START_UNCONFIRMED')
+    def args(self):return ['--state',str(self.state),'--kit',str(self.kit),'--node',str(self.node),'--pg-bin',str(self.pg)]
+    def serve(self,m):
+        with (self.state/'supervisor.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            if not load(self.state/'desired.json')['enabled']:return {'status':'MANUALLY_STOPPED'}
+            self.pgstart(m)
+            origin='http://127.0.0.1:'+str(m['port']);proc=None
+            try:
+                # Explicit production env, same-origin and restricted role. No inherited database or restore override.
+                env=self.env|{'DATABASE_URL':self.dsn(m),'NODE_ENV':'production','URL':origin,'FRONTEND_URL':origin,'CORS_ORIGIN':origin,'JWT_ACCESS_SECRET':m['access'],'JWT_REFRESH_SECRET':m['refresh'],'PHARMACY_RECEIPT_ORIGINAL_ROOT':str(self.state/'originals')}
+                proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.DEVNULL)
+                require(select.select([proc.stdout],[],[],12)[0] and proc.stdout.readline(80).strip()==('NATIVE_BOUND '+str(proc.pid)+' '+str(m['port'])).encode(),'LISTEN_NOT_OWNED')
+                def ready():
+                    if proc.poll() is not None:return False
+                    try:
+                        with urllib.request.urlopen(origin+'/ready',timeout=1) as r:return r.status==200
+                    except OSError:return False
+                for _ in range(60):
+                    if proc.poll() is not None:raise ValueError('API_EXIT')
+                    if ready():break
+                    time.sleep(.1)
+                require(ready(),'API_NOT_READY')
+                path=self.sock/'host.sock'
+                if path.exists():
+                    require(stat.S_ISSOCK(path.lstat().st_mode) and path.lstat().st_uid==os.getuid(),'UNSAFE_CONTROL');path.unlink()
+                stopping=[False]
+                def end(*_):stopping[0]=True
+                signal.signal(signal.SIGTERM,end);signal.signal(signal.SIGINT,end)
+                with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+                    s.bind(str(path));path.chmod(0o600);s.listen(8);s.settimeout(.25)
+                    try:
+                        while not stopping[0] and proc.poll() is None:
+                            try:c,_=s.accept()
+                            except socket.timeout:continue
+                            with c:
+                                try:
+                                    c.settimeout(1)
+                                    with c.makefile('rb') as f:key,cmd=json.loads(f.readline(160))
+                                    if not secrets.compare_digest(key,m['control']) or cmd not in ['status','stop']:continue
+                                    if cmd=='stop':stopping[0]=True
+                                    r={'install':m['install'],'status':('STOPPING' if stopping[0] else 'READY' if ready() else 'DEGRADED'),'origin':origin}
+                                    c.sendall((json.dumps(r)+'\n').encode())
+                                except (OSError,ValueError,TypeError):continue
+                    finally:path.unlink(missing_ok=True)
+            finally:
+                if proc and proc.poll() is None:
+                    proc.terminate()
+                    try:proc.wait(timeout=10)
+                    except sp.TimeoutExpired:proc.kill();proc.wait(5)
+                self.pgstop(m)
+        return {'status':'STOPPED'}
+    def stop(self,m):
+        atomic(self.state/'desired.json',{'enabled':False});self.call(m,'stop')
+        for _ in range(100):
+            try:
+                with (self.state/'supervisor.lock').open('a') as f:
+                    fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    self.pgstop(m);return {'status':'STOPPED'}
+            except BlockingIOError:time.sleep(.15)
+        raise ValueError('STOP_UNCONFIRMED')
+    def offline(self):
+        require(not load(self.state/'desired.json')['enabled'] and not (self.dat/'postmaster.pid').exists() and not self.call(self.checked(),'status'),'STOP_FIRST')
+    def files(self,root):
+        out={}
+        for parent,ds,fs in os.walk(root):
+            for n in ds+fs:
+                path=Path(parent)/n;st=path.lstat()
+                require(not path.is_symlink() and (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)) and st.st_uid==os.getuid(),'REJECT_LINK_OR_SPECIAL')
+                if stat.S_ISREG(st.st_mode):out[str(path.relative_to(root))]=sha(path)
+        return out
+    def backup(self,m):
+        self.offline();dest=self.state/'backups'/ident();dest.mkdir(mode=0o700)
+        for n in ['postgres','originals']:
+            manifest=self.files(self.state/n);shutil.copytree(self.state/n,dest/n)
+            require(self.files(dest/n)==manifest,'COPY_MISMATCH')
+        seal={'source':self.source,'install':m['install'],'system':m['system'],'files':self.files(dest)}
+        import hmac
+        blob=json.dumps(seal,sort_keys=True,separators=(',',':')).encode()
+        auth=hmac.digest(bytes.fromhex(m['control']),blob,'sha256').hex()
+        atomic(dest/'receipt.json',{'seal':seal,'hmac':auth})
+        atomic(self.state/'last-backup.json',{'id':dest.name});return {'status':'COLD_BACKUP_VERIFIED','id':dest.name}
+    def restore(self,m):
+        self.offline()
+        b=load(self.state/'last-backup.json')['id'];require(str(uuid.UUID(b))==b,'BACKUP_ID')
+        src=self.state/'backups'/b;private_dir(src)
+        # Receipts can exceed normal small state limit; this owned directory stores fixtures only.
+        p=src/'receipt.json';s=p.lstat();require(s.st_uid==os.getuid() and stat.S_ISREG(s.st_mode) and s.st_nlink==1 and not s.st_mode&0o077 and s.st_size<=32*1024*1024,'RECEIPT_INVALID')
+        r=json.loads(p.read_text());seal=r['seal'];import hmac
+        require(hmac.compare_digest(r['hmac'],hmac.digest(bytes.fromhex(m['control']),json.dumps(seal,sort_keys=True,separators=(',',':')).encode(),'sha256').hex()),'BACKUP_HMAC')
+        require((seal['source'],seal['install'],seal['system'])==(self.source,m['install'],m['system']),'BACKUP_WRONG_INSTALL')
+        actual=self.files(src);actual.pop('receipt.json');require(actual==seal['files'],'BACKUP_CHANGED')
+        dest=self.state/'maintenance'/('restore-hold-'+ident());dest.mkdir(mode=0o700)
+        (dest/'RECOVERY-HOLD').touch(mode=0o600)
+        for n in ['postgres','originals']:shutil.copytree(src/n,dest/n)
+        actual=self.files(dest);actual.pop('RECOVERY-HOLD');require(actual==seal['files'],'RESTORE_CHANGED')
+        # Not a resumable host: no host.json or credentials; never run postgres on this directory.
+        return {'status':'VERIFIED_COPY_HELD','id':dest.name}
+    def launchplan(self,m):
+        # This generates a reviewable descriptor in private state only; not system boot.
+        dest=self.state/'maintenance'/'login-agent.plist';label='local.pharmacy.trial.'+m['install']
+        plist={'Label':label,'ProgramArguments':[sys.executable,str(self.rec/'native-host.py'),'serve',*self.args()],'RunAtLoad':True,'ProcessType':'Background','ThrottleInterval':60,'StandardOutPath':'/dev/null','StandardErrorPath':'/dev/null'}
+        f=dest.with_suffix('.new')
+        with f.open('xb') as x:plistlib.dump(plist,x)
+        os.replace(f,dest)
+        return {'status':'LOGIN_PLAN_ONLY','active':False}
+    def process(self,cmd):
+        if cmd=='diagnose':
+            self.verify();return {'status':'NATIVE_TOOLS_READY'}
+        if cmd=='init':return self.install()
+        m=self.checked()
+        if cmd=='serve':return self.serve(m)
+        with (self.state/'operator.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            if cmd=='start':return self.start(m)
+            if cmd=='stop':return self.stop(m)
+            if cmd=='status':
+                r=self.call(m,'status')
+                if r:return r
+                return {'status':'OFFLINE_UNCONFIRMED' if load(self.state/'desired.json')['enabled'] or (self.dat/'postmaster.pid').exists() else 'STOPPED'}
+            if cmd=='backup':return self.backup(m)
+            if cmd=='restore-verify':return self.restore(m)
+            if cmd=='login-plan':return self.launchplan(m)
+            if cmd=='update-check':
+                self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
+            raise ValueError('NOT_SUPPORTED')
+def main():
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','status','backup','restore-verify','login-plan','update-check'))
+    for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
+    a.add_argument('--port',type=int,default=18771);opts=a.parse_args()
+    try:print(json.dumps(Host(opts).process(opts.action),ensure_ascii=True));return 0
+    except (ValueError,OSError,KeyError,TypeError,sp.SubprocessError) as e:
+        # Never emit env, passwords, SQL, arguments, native logs or record contents.
+        code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[A-Z][A-Z_]{2,42}',str(e)) else ('COMMAND_FAILED' if isinstance(e,sp.SubprocessError) else 'UNAVAILABLE')
+        print(json.dumps({'status':'REFUSED','code':code}));return 1
+if __name__=='__main__':sys.exit(main())
