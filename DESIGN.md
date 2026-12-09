@@ -2,6 +2,8 @@
 
 本頁是索引與共用設計規則，不是新產品總綱。需求見 [需求規格](docs/product/PHARMACY-REQUIREMENTS.md)；操作旅程、現有頁面範例和官方參考以 [Design MASTER](systems/enterprise-admin/infrastructure/design-system/MASTER.md) 為準。進度看 [既有 Roadmap](systems/enterprise-admin/ROADMAP.md) 及 [#37](https://github.com/skydreamer0/startup/issues/37)。設計草稿不改權限或業務政策。
 
+同一套 Admin／POS 服務於門市瀏覽器；Windows、Mac 與 iPad 的差異落在視窗、鍵盤、觸控與設備能力，不是三套原生介面。主機安裝／維運工具不屬於收銀畫面。主機與終端的邊界見 [ADR-011](systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md)。
+
 ## 版面選擇
 - **Admin**：工作台、銷售、收貨、商品庫存、營運為主要入口，設定次級。#283 已合入冷色導覽與工作台、商品清單、交班日結的有限切片；後續頁面與實體裝置仍依 #288 逐項驗證。角色可兼任，只展示既有權限允許的工作。
 - **POS**：左查品／掃碼、右購物車與總額，付款獨立核對；會員及經手人靠購物車，班報表及設備次級。窄版可切商品／購物車而不丟同筆交易；固定操作不可遮住焦點、末列或軟鍵盤。

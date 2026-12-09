@@ -14,7 +14,7 @@ and PostgreSQL database. This is a modular monolith, not separate POS microservi
 | -------- | ------------------ |
 | What must the product do? | [#31](https://github.com/skydreamer0/startup/issues/31), [#37](https://github.com/skydreamer0/startup/issues/37), original AC and subsequent confirmed decisions; [#37 gap index](https://github.com/skydreamer0/startup/issues/37#issuecomment-6331185482) routes the remaining work. |
 | What is implemented or still pending? | [ROADMAP.md](ROADMAP.md#current-status), then the current PR/head and its bounded evidence. Old Draft/proposed labels and merged code alone do not establish acceptance. |
-| Which architecture constraints apply? | Accepted decisions in [infrastructure/adr/](infrastructure/adr/); [current architecture](../../docs/architecture.md) is a summary, not a new decision. Proposed ADRs retain their status and must be read with their actual merge/evidence record. |
+| Which architecture constraints apply? | The [central-host/browser deployment decision](infrastructure/adr/adr_011_production_deployment.md) and other accepted decisions in [infrastructure/adr/](infrastructure/adr/); [current architecture](../../docs/architecture.md) is a summary, not a new decision. Proposed ADRs retain their status and must be read with their actual merge/evidence record. |
 | What API and model should code follow? | [API contract](infrastructure/api/api_spec.md) and its linked contracts; [Prisma schema](backend/prisma/schema.prisma) plus committed SQL migrations for constraints beyond Prisma DSL. |
 | Where do I start a change? | [Task navigation](../../docs/agents/navigation.md), then the nearest MODULE and source/tests. |
 | What is the UI workflow? | [Design MASTER role journeys](infrastructure/design-system/MASTER.md#role-journeys); this maps the existing requirements, not a second product backlog. |
@@ -34,7 +34,7 @@ but do not silently promote them to current requirements or passed gates.
 | Shared types | [packages/types/MODULE.md](packages/types/MODULE.md) | Frontend/shared wire types and local scan evidence; not a second persistence authority. |
 | Infrastructure | `infrastructure/` | ADRs, API contracts, standards and bounded verification records. |
 | Local RC trial | [scripts/recovery/LOCAL-RC.md](scripts/recovery/LOCAL-RC.md) | Guarded source-kit installation, macOS candidate launcher and recovery boundaries; [device gates](scripts/recovery/TRIAL-DEVICES.md) remain unverified. |
-| Local print agent | [local-print-agent/README.md](local-print-agent/README.md) | Separately installed Windows Python/Bleak loopback label service; separate from POS receipts and cloud backend. |
+| Local print agent | [local-print-agent/README.md](local-print-agent/README.md) | Separately installed Windows Python/Bleak loopback label service; device-specific, separate from POS receipts and the central backend; not required for ordinary browser use. |
 
 `tenant` is the isolated customer workspace; single-store scope never removes
 that boundary. Backend has its own npm lock; frontend/shared packages use the

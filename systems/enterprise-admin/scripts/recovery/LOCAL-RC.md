@@ -6,6 +6,8 @@ approved pharmacy release. The browser endpoint on the installation machine is
 Never publish the DB, bind to a LAN address, expose patient data, run the demo
 seed, enable TEST_ONLY policies, or use just the development docker-compose.yml.
 
+**部署範圍：** 本頁是 Mac mini 中央主機在核准隔離環境的**同機試用**說明，不是可交付門市 LAN 的安裝手冊。Windows、Mac、iPad 的一般操作終端只用瀏覽器；終端的 localhost 並不是主機。主機、更新、還原及 LAN 放行責任見 [ADR-011](../../infrastructure/adr/adr_011_production_deployment.md) 與 [主機實機驗收表](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)。
+
 ### Graphical launcher (macOS candidate)
 
 After verifying and extracting the exact source archive, install Node 22.12+,
@@ -34,30 +36,27 @@ the installation witness, starts only the stopped PostgreSQL container, runs
 the existing owner-only location SQL, and stops PostgreSQL again. Save the
 exact inputs for replay, then resume the installation before enrolling operators.
 Operator enrollment does not appoint a policy officer or approve store policy;
-those remain separate owner policy gates before operating acceptance. The location action is
-not yet tested against a live Compose stack.
+those remain separate owner policy gates before operating acceptance. The owner command was exercised in the extracted-kit Linux Compose [smoke](https://github.com/skydreamer0/startup/actions/runs/48089922424); that is not an end-to-end interaction with the Mac GUI on the target Mac mini.
 The enrollment forms call the existing guarded owner operation and do not
 create policy approvals. These new forms are not yet tested against a live kit. Do not use an existing
 installation as a first-install target. The GUI does not install Docker, Node,
 or Python, automatically update, restore, or approve use. macOS execution is
 not yet tested against a live Compose stack; Windows native installation is unsupported by the POSIX wrapper.
 
-### Graphical launcher (Windows 11 / WSL2 candidate)
+### Retained alternative: Windows 11 / WSL2 trial (not a browser prerequisite)
 
 Use the [Windows WSL2 installation guide](WINDOWS-WSL-TRIAL.md) for the native
 graphical entry to the existing Linux installer. After verifying the supplied
 archive SHA-256, it installs and opens the trial on the same machine using the
 selected WSL2 distribution and its local Unix Docker socket. Windows-native
-MSI installation and clean-host WSL2/Docker acceptance remain separate.
+MSI installation and clean-host WSL2/Docker acceptance remain separate and paused; neither is required for a Windows browser terminal to access an approved Mac-hosted store.
 
 
 Requirements: a local, approved POSIX Docker Engine / Compose 2.24.4+ (Linux or
 macOS Docker Desktop already configured), a canonical absolute path to its
 local Unix socket, Node 22.12+, free disk space and an Internet connection for
 the initial image/dependency build. Secrets are on disk as private files; protect
-them with host encryption and an independent encrypted backup. Membership in
-the local Docker operator group remains privileged. Windows-native installation,
-physical printers/scanners and low-spec performance require independent testing.
+them with host encryption and an independent encrypted backup. Access to the local Docker socket remains privileged and is not required by browser users. Windows-native installation is not a gate for this Mac-hosted route. Physical printers/scanners, Windows browsers and low-spec terminal performance require independent testing.
 
 1. Validate the supplied archive SHA-256 against an independent record, or
    verify the exact Git commit before building. Unpack the archive to one product
@@ -191,8 +190,7 @@ fails before boot. Regular CI events do not run this job.
 It checks actual clean boot from the extracted tarball, loopback Admin and POS
 entry pages and versioned assets, minimal first-account authorization,
 refusal to replace existing volumes, and stop/resume using the same container
-IDs and synthetic setup account. It does not test in-place upgrade, promote a
-held restore, open real cashier permissions, or prove production rollback.
+IDs and synthetic setup account. Newer kits exercise scoped synthetic cashier enrollment and installed POS UI. This does not test an in-place upgrade, promote a held restore, authorize real cashier accounts, or prove production rollback.
 
 Unpack the reviewed git archive under a private parent. Preserve normal read and
 directory-search permission on the shipped application files (for example,
