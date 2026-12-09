@@ -1,6 +1,6 @@
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
-import { startOfMonth, endOfMonth, parseISO, isValid } from 'date-fns';
+import { taipeiReportPeriod } from './taipei-period';
 
 interface RankedProduct {
     id: string;
@@ -18,18 +18,14 @@ export class SalesRankingService {
      */
     static async getTopProducts(periodStr: string, limit: number = 10, sortBy: 'revenue' | 'quantity' = 'revenue') {
         const tenantId = requireTenantId();
-        const date = parseISO(`${periodStr}-01`);
-        if (!isValid(date)) throw new Error('Invalid period');
-
-        const startDate = startOfMonth(date);
-        const endDate = endOfMonth(date);
+        const { salePeriod } = taipeiReportPeriod(periodStr);
 
         const orderItems = await prisma.orderItem.findMany({
             where: {
                 order: {
                     tenantId,
                     status: 'completed',
-                    createdAt: { gte: startDate, lte: endDate }
+                    ...salePeriod
                 },
                 product: { tenantId }
             },
