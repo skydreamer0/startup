@@ -137,9 +137,9 @@ class Host:
         except (FileNotFoundError,ConnectionRefusedError):return None
         require(r.get('install')==m['install'],'FOREIGN_CONTROL');return r
     def start(self,m):
-        r=self.call(m,'status')
-        if r:return r
         require(not self.recovery_blocked(),'CLEANUP_UNCONFIRMED')
+        r=self.call(m,'status')
+        if r:return self.add_diagnostic(r)
         self.verify(); self.socketdir(); atomic(self.state/'desired.json',{'enabled':True,'intent':ident(),'remaining':1})
         try:
             if (self.state/'login.json').exists():
@@ -150,7 +150,7 @@ class Host:
             atomic(self.state/'desired.json',{'enabled':False});raise
         for _ in range(120):
             r=self.call(m,'status')
-            if r:return r
+            if r:return self.add_diagnostic(r)
             time.sleep(.1)
         atomic(self.state/'desired.json',{'enabled':False})
         raise ValueError('START_UNCONFIRMED')
