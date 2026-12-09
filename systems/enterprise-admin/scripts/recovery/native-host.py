@@ -253,6 +253,8 @@ class Host:
             n=load(p)
             if n.get('status')=='CLEANUP_UNCONFIRMED' or (n.get('intent') and d.get('intent')==n.get('intent')):
                 result['recovery']=n['status']
+                if n['status']=='CLEANUP_UNCONFIRMED':
+                    result['status']='OFFLINE_UNCONFIRMED';result.pop('origin',None)
         return result
     def serve(self,m):
         with (self.state/'supervisor.lock').open('a') as lock:
@@ -334,7 +336,7 @@ class Host:
             try:
                 with (self.state/'supervisor.lock').open('a') as f:
                     fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                    self.pgstop(m);return {'status':'STOPPED'}
+                    self.pgstop(m);return self.add_diagnostic({'status':'STOPPED'})
             except BlockingIOError:time.sleep(.15)
         raise ValueError('STOP_UNCONFIRMED')
     def offline(self):

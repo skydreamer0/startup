@@ -75,5 +75,6 @@ class PortableTests(unittest.TestCase):
             host.atomic(h.state/'recovery.json',{'status':'CLEANUP_UNCONFIRMED','intent':'old-grant'})
             host.atomic(h.state/'desired.json',{'enabled':False})
             with self.assertRaisesRegex(ValueError,'CLEANUP_UNCONFIRMED'):h.offline()
-            self.assertEqual(h.add_diagnostic({'status':'STOPPED'})['recovery'],'CLEANUP_UNCONFIRMED')
+            for old in ['STOPPED','READY']:
+                self.assertEqual(h.add_diagnostic({'status':old,'origin':'http://127.0.0.1'}),{'status':'OFFLINE_UNCONFIRMED','recovery':'CLEANUP_UNCONFIRMED'})
 if __name__=='__main__':unittest.main()
