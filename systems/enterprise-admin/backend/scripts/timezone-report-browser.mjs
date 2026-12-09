@@ -63,16 +63,23 @@ export async function checkReportBrowser(app, email, password, executablePath, l
     await modal.locator('button[type=submit]').click();
     const result = await post, body = await result.json();
     const submitted = result.request().postDataJSON().date, status=result.status();
-    let readBack;
+    let readBack, visibleDate, visibleTaipei, originalLegacyStillPresent;
     if(status===201) {
       const listed=await page.request.get(origin+'/api/v1/admin/daily-settlements/'+body.data.id,{
         headers:{Authorization:'Bearer '+await page.evaluate(()=>localStorage.getItem('accessToken'))}
       });
       if(listed.ok()) readBack=(await listed.json()).data?.date;
+      const shown=page.locator('time[datetime="'+submitted+'"]');
+      await shown.waitFor({timeout:5000}).catch(()=>{});
+      if(await shown.count()){
+        visibleDate=await shown.textContent();
+        visibleTaipei=await shown.locator('..').getByText('台北日期 2024/11/3',{exact:true}).count()===1;
+      }
+      originalLegacyStillPresent=await page.locator('time[datetime="2024-02-29T16:00:00.000Z"]').count()===1;
     }
-    const legacy={before,after,submitted,status,stored:body.data?.date,readBack,
+    const legacy={before,after,submitted,status,stored:body.data?.date,readBack,visibleDate,visibleTaipei,originalLegacyStillPresent,
       passed:before==='2024-02-29'&&after==='2024-03-01'&&submitted==='2024-11-03T00:00:00.000Z'
-        && status===201 && body.data?.date===submitted && readBack===submitted};
+        && status===201 && body.data?.date===submitted && readBack===submitted && visibleDate==='2024/11/2' && visibleTaipei===true && originalLegacyStillPresent===true};
     return {chrome:browser.version(),browserZone:'America/Los_Angeles',observations,legacy,
       passed:observations.every(x=>x.pass)&&legacy.passed};
   } finally {try{await browser?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

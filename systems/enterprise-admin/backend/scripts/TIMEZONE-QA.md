@@ -43,7 +43,10 @@ DEFAULT inserted through an unidentified client as a proven UTC instant.
 The browser cell opens the legacy modal before Taipei midnight, reopens it
 after midnight (no reload), then picks a date on the Los Angeles fall DST
 transition. It must post the existing UTC-midnight ISO date carrier and
-retrieve that exact value from the restricted API. Each Node/PostgreSQL
+retrieve that exact value from the restricted API. Legacy list readback keeps
+the original ISO in `time[datetime]` and distinguishes the device date from the
+separately labelled Taipei date when they differ; an existing arbitrary ISO
+row still appears untouched. Each Node/PostgreSQL
 cell also rejects bare YYYY-MM-DD and reads back its own spring-transition
 date written through the accepted legacy ISO contract. Historical rows and
 the enrolled-store 409 gate do not change. The second command separately

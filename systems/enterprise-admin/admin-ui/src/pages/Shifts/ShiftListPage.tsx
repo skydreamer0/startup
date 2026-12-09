@@ -63,6 +63,19 @@ const emptySettlementForm: SettlementForm = {
     notes: '',
 };
 
+// Legacy dates are recorded instants, not formal store-day labels. Keep the
+// original device rendering, and make another calendar date explicit when it differs.
+function LegacySettlementDate({ value }: { value: string }) {
+    const stamp = new Date(value);
+    const deviceDate = stamp.toLocaleDateString('zh-TW');
+    const taipeiDate = stamp.toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
+    return <>
+        {deviceDate !== taipeiDate && <span>裝置日期 </span>}
+        <time dateTime={value} title={value}>{deviceDate}</time>
+        {deviceDate !== taipeiDate && <small style={{ display: 'block' }}>台北日期 {taipeiDate}</small>}
+    </>;
+}
+
 export default function ShiftListPage() {
     const [activeTab, setActiveTab] = useState<ActiveTab>('shifts');
     const [statusFilter, setStatusFilter] = useState('');
@@ -365,7 +378,7 @@ export default function ShiftListPage() {
                                         settlements.map((s) => (
                                             <tr key={s.id}>
                                                 <td style={{ fontWeight: 600 }}>
-                                                    {new Date(s.date).toLocaleDateString('zh-TW')}
+                                                    <LegacySettlementDate value={s.date} />
                                                 </td>
                                                 <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                                     {s.shift?.staff?.fullName || s.shiftId.slice(0, 8)}
