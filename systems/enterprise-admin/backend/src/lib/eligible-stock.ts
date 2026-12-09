@@ -3,6 +3,13 @@ import { AppError } from './errors';
 import { applyPostingScope } from './stock-scope';
 import { saleExpiryCutoff } from './batch-expiry';
 
+// Fixed aliases s (stock_balances) and b (product_batches); used by both POS and the
+// read-only workbench. Never pass a client-provided SQL fragment or recompute on the client.
+export function releasedAtCutoff(cutoff: Date) {
+  return Prisma.sql`s.disposition = 'RELEASED' AND b.status = 'RELEASED'
+    AND b.expiry_date >= (${cutoff}::timestamptz AT TIME ZONE 'UTC')`;
+}
+
 /** Net of reservations in the actor's store, after whole-lot eligibility. */
 export async function eligibleStockByProduct(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, productIds: string[], at = new Date()) {
   if (!productIds.length) return new Map<string, number>();
@@ -12,7 +19,7 @@ export async function eligibleStockByProduct(tx: Pick<Prisma.TransactionClient, 
     FROM stock_balances s
     JOIN product_batches b ON (b.id,b.product_id,b.store_id,b.tenant_id) = (s.batch_id,s.product_id,s.store_id,s.tenant_id)
     WHERE s.tenant_id = ${tenantId} AND s.store_id = ${storeId} AND s.product_id IN (${Prisma.join(productIds)})
-      AND s.disposition = 'RELEASED' AND b.status = 'RELEASED' AND b.expiry_date >= (${saleExpiryCutoff(at)}::timestamptz AT TIME ZONE 'UTC')
+      AND ${releasedAtCutoff(saleExpiryCutoff(at))}
     GROUP BY s.product_id`;
   return new Map(rows.map(row => {
     const units = Number(row.units);
