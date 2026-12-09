@@ -1,6 +1,7 @@
 // Synthetic, private-socket matrix only. Called once per fresh database, never against a store.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import request from 'supertest';
 import type { PrismaClient } from '@prisma/client';
 import app from '../src/app';
@@ -100,6 +101,42 @@ export async function verifyStockTimeCell({owner, basePrisma, nodeZone, dbZone}:
   assert.equal((await owner.product.findUniqueOrThrow({where:{id:second.id}})).stockQuantity,2);
   assert.equal((await owner.productBatch.findUniqueOrThrow({where:{id:lot.id}})).quantity,2);
   assert.equal((await owner.stockBalance.findFirstOrThrow({where:{tenantId,batchId:lot.id}})).quantity,2);
+  // Lock the real PostgreSQL product row in one session, witness the ordinary
+  // application UPDATE waiting in another, then move only the injected business
+  // clock across midnight. No machine clock changes or timing-based lock claims.
+  let requestResult: Promise<{error:unknown}>|undefined, fakeTime=midnight-1, waiting=false;
+  const clockReads:number[]=[];
+  try {
+    await owner.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM products WHERE id=${second.id} AND tenant_id=${tenantId} FOR UPDATE`;
+      requestResult=tenantContext.run({tenantId,storeId:tenantId,actorId:actor.id,plan:'pro'},()=>
+        basePrisma.$transaction(appTx=>InventoryPostingService.debitSale(appTx,[{productId:second.id,quantity:1}],
+          ()=>{clockReads.push(fakeTime);return new Date(fakeTime);}),{timeout:10000}))
+        .then(()=>({error:null}),error=>({error}));
+      const cutoff=Date.now()+3000;
+      while(Date.now()<cutoff && !waiting){
+        const [result]=await tx.$queryRaw<{waiting:boolean}[]>`
+          SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
+            AND usename='tz_runtime' AND wait_event_type='Lock'
+            AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`;
+        waiting=result.waiting;
+        if(!waiting) await delay(20);
+      }
+      fakeTime=midnight;
+      assert(waiting,'actual application UPDATE was not witnessed waiting behind the product row lock');
+      assert.deepEqual(clockReads,[],'expiry clock must not be cached before the lock is acquired');
+    },{timeout:8000});
+  } finally {
+    const outcome=await requestResult;
+    if(waiting){
+      assert(outcome?.error instanceof Error && outcome.error.message.includes('無足夠可出庫批次'));
+      assert.deepEqual(clockReads,[midnight]);
+    }
+  }
+  assert.equal((await owner.product.findUniqueOrThrow({where:{id:second.id}})).stockQuantity,2);
+  assert.equal((await owner.productBatch.findUniqueOrThrow({where:{id:lot.id}})).quantity,2);
+  assert.equal((await owner.stockBalance.findFirstOrThrow({where:{tenantId,batchId:lot.id}})).quantity,2);
+  assert.equal(await owner.inventoryTransaction.count({where:{tenantId,productId:second.id,type:'OUT'}}),0);
   const order=await owner.order.findUniqueOrThrow({where:{id:sale.id}});
   const movement=await owner.inventoryTransaction.findFirstOrThrow({where:{tenantId,productId:second.id,type:'IN'}});
   const actualWrites=[order.createdAt,lot.receivedAt,movement.createdAt];
@@ -120,7 +157,7 @@ export async function verifyStockTimeCell({owner, basePrisma, nodeZone, dbZone}:
     for(const d of dates) assert.equal(+d,+clock.local,'session wall time stored by SQL omitted-column DEFAULT; not a UTC instant');
     return {dbZone,rawDefaultReadAsUtcOffsetMs:+clock.local-(+clock.utc),fields:['orders.created_at','product_batches.received_at','inventory_transactions.created_at']};
   });
-  return {quantities,productionPrismaWritesInWindow:actualWrites.length,midnightFefoRollback:reads===2,fefoAllocated:2,replayAdditionalSale:0,acceptedSamePrintedDate:2,rejectedDifferentPrintedDate:1,defaults};
+  return {quantities,productionPrismaWritesInWindow:actualWrites.length,midnightFefoRollback:reads===2,midnightLockWaitObserved:waiting,fefoAllocated:2,replayAdditionalSale:0,acceptedSamePrintedDate:2,rejectedDifferentPrintedDate:1,defaults};
   } finally { await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve())); }
 }
 
