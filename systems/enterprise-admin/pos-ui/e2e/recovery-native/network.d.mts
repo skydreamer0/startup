@@ -8,3 +8,5 @@ export function recoveryBoundaryReady(intent:{status?:string;payload?:{commandId
 export function createPacer(options?:{spacing?:number;now?:()=>number;wait?:(ms:number,value?:unknown,options?:{signal:AbortSignal})=>Promise<unknown>;limit?:number}):(signal:AbortSignal)=>Promise<boolean>;
 export function requestClass(request:Request):{kind:string;path?:string;pathname?:string;method?:string;brand?:unknown};
 export function createRecoveryDispatch(state:RecoveryState,options?:{pace?:(signal:AbortSignal)=>Promise<boolean>;id?:()=>string}):(route:Route)=>Promise<void>;
+export function trackRoute(active:Set<Promise<void>>,execute:()=>Promise<void>):Promise<void>;
+export function drainRoutes(active:Set<Promise<void>>,timeoutMs?:number):Promise<void>;
