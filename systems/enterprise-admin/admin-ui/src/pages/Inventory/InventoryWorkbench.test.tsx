@@ -59,7 +59,7 @@ describe('門市工作台：唯讀數量與查詢安全',()=>{
         get.mockResolvedValueOnce(ok({items:[{...row,sellableQuantity:0,sellableStockoutState:'zero',dataQuality:'confirmed'}]}));
         setup('/inventory?view=workbench&risk=sellable-zero&q=SYNTH&categoryId=c');
         const r=(await screen.findByRole('button',{name:/隔離測試/})).closest('tr')!;
-        expect(within(r).getByText('0（單位待確認）')).toBeInTheDocument();
+        expect(r.querySelector('[data-label="可售"]')).toHaveTextContent('0（單位待確認）');
         expect(within(r).getByText('可售缺貨')).toBeInTheDocument();
         expect(get).toHaveBeenCalledWith('/inventory/operations/overview',expect.objectContaining({params:{q:'SYNTH',categoryId:'c',page:1,limit:25,risk:'sellable-zero'}}));
     });
