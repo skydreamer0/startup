@@ -5,6 +5,8 @@ import request from 'supertest';
 import type { PrismaClient } from '@prisma/client';
 import app from '../src/app';
 import { signAccessToken } from '../src/lib/jwt';
+import { InventoryPostingService } from '../src/lib/inventory-posting';
+import { tenantContext } from '../src/lib/tenant.context';
 import { saleExpiryCutoff } from '../src/lib/batch-expiry';
 import { grantFixtureRole } from '../src/__tests__/helpers/live-role-fixture';
 
@@ -33,9 +35,11 @@ export async function verifyStockTimeCell({owner, basePrisma, nodeZone, dbZone}:
   const {id:stockLocationId}=await owner.stockLocation.create({data:{...who,code:'TZ-SHELF',name:'Synthetic shelf'}});
   const createProduct = (sku:string,stockQuantity:number) => owner.product.create({data:{sku,name:sku,stockQuantity,tenantId,retailPrice:20,costPrice:10}});
   const product=await createProduct('TZ-CUTOFF',10);
+  const server=app.listen(0,'127.0.0.1');
+  try {
   const requestApi = async(route:string,body?:object,status=200) => {
     const path='/api/v1/admin'+route;
-    const res=await (body?request(app).post(path).send(body):request(app).get(path)).set('Authorization','Bearer '+token);
+    const res=await (body?request(server).post(path).send(body):request(server).get(path)).set('Authorization','Bearer '+token);
     assert.equal(res.status,status,route+' '+JSON.stringify(res.body)); return res.body.data;
   };
   const before = Date.now();
@@ -85,6 +89,17 @@ export async function verifyStockTimeCell({owner, basePrisma, nodeZone, dbZone}:
   const approvals=await owner.receiptApproval.findMany({where:{tenantId,purchaseLineId:line.id}});
   assert.deepEqual(approvals.map(a=>a.expiryDate.toISOString()).sort(),[...expiryDates].sort(),'each observation keeps its own raw expiry');
   assert.equal(await owner.inventoryTransaction.count({where:{tenantId,productId:second.id,type:'IN'}}),2);
+  // The next Taipei day at 16:00Z: the last, conditional FEFO write
+  // must re-read the clock and roll back changes already made to balances and product.
+  const midnight=Date.parse('2098-12-31T16:00:00Z'); let reads=0;
+  await assert.rejects(tenantContext.run({tenantId,storeId:tenantId,actorId:actor.id,plan:'pro'},()=>
+    basePrisma.$transaction(tx=>InventoryPostingService.debitSale(tx,[{productId:second.id,quantity:1}],
+      ()=>new Date(reads++===0 ? midnight-1 : midnight)))),
+    (err:unknown)=>err instanceof Error && err.message.includes('批次庫存或效期狀態已變更'));
+  assert.equal(reads,2);
+  assert.equal((await owner.product.findUniqueOrThrow({where:{id:second.id}})).stockQuantity,2);
+  assert.equal((await owner.productBatch.findUniqueOrThrow({where:{id:lot.id}})).quantity,2);
+  assert.equal((await owner.stockBalance.findFirstOrThrow({where:{tenantId,batchId:lot.id}})).quantity,2);
   const order=await owner.order.findUniqueOrThrow({where:{id:sale.id}});
   const movement=await owner.inventoryTransaction.findFirstOrThrow({where:{tenantId,productId:second.id,type:'IN'}});
   const actualWrites=[order.createdAt,lot.receivedAt,movement.createdAt];
@@ -105,5 +120,22 @@ export async function verifyStockTimeCell({owner, basePrisma, nodeZone, dbZone}:
     for(const d of dates) assert.equal(+d,+clock.local,'session wall time stored by SQL omitted-column DEFAULT; not a UTC instant');
     return {dbZone,rawDefaultReadAsUtcOffsetMs:+clock.local-(+clock.utc),fields:['orders.created_at','product_batches.received_at','inventory_transactions.created_at']};
   });
-  return {quantities,productionPrismaWritesInWindow:actualWrites.length,fefoAllocated:2,replayAdditionalSale:0,acceptedSamePrintedDate:2,rejectedDifferentPrintedDate:1,defaults};
+  return {quantities,productionPrismaWritesInWindow:actualWrites.length,midnightFefoRollback:reads===2,fefoAllocated:2,replayAdditionalSale:0,acceptedSamePrintedDate:2,rejectedDifferentPrintedDate:1,defaults};
+  } finally { await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve())); }
+}
+
+// Explicit private worker entry; imported use by the parallel report matrix has no side effect.
+if (require.main===module && process.argv[2]==='--owned-cell') {
+  (async()=>{
+    const {PrismaClient}=await import('@prisma/client');
+    const {basePrisma}=await import('../src/lib/prisma');
+    const target=new URL(process.env.DATABASE_URL!), ownerUrl=new URL(process.env.MATRIX_OWNER_URL!);
+    assert.equal(ownerUrl.username,'fixture_owner');
+    const expected=new URL(target);expected.username='fixture_owner';assert.equal(ownerUrl.href,expected.href);
+    const owner=new PrismaClient({datasourceUrl:ownerUrl.href});
+    const nodeZone=process.env.TZ!, dbZone=process.argv[3];
+    assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone,nodeZone);
+    try { console.log('STOCK_CELL '+JSON.stringify({nodeZone,dbZone,...await verifyStockTimeCell({owner,basePrisma,nodeZone,dbZone})})); }
+    finally { await Promise.all([basePrisma.$disconnect(),owner.$disconnect()]); }
+  })().catch(err=>{console.error(err);process.exitCode=1;});
 }
