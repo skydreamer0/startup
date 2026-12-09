@@ -12,6 +12,9 @@ export const inventoryOverviewItem=z.object({
   blockedQuantity:amount,reservedQuantity:amount,expiredQuantity:amount,nearExpiryQuantity:amount,safetyStock:amount,
   nextExpiryDate:z.iso.date().nullable(),bookStockoutState:state,sellableStockoutState:state,
   dataQuality:z.enum(['confirmed','incomplete','mismatch']),reasonCodes:z.array(z.string()),
+  // Diagnostic observations are strings so that even anomalous totals remain exact.
+  // Do not present either observation as the confirmed local book or saleable amount.
+  sourceObservations:z.object({storedBalanceQuantity:z.string().nullable(),physicalBatchProjection:z.string().nullable()}).optional(),
   locations:z.array(z.object({id,code:id,name:id})).max(3),locationCount:count,
 });
 export const inventoryOverviewData=z.object({

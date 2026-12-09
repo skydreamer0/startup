@@ -49,7 +49,7 @@ export function inventoryOverview(input:Input, at=new Date()) {
       ), balances_by_lot AS (
         SELECT product_id,batch_id,sum(quantity) AS qty FROM balances GROUP BY product_id,batch_id
       ), lot_check AS (
-        SELECT b.product_id,bool_or(b.quantity<>coalesce(s.qty,0)) AS mismatch,bool_or(b.quantity<0) AS negative
+        SELECT b.product_id,sum(b.quantity) AS observed_lot_qty,bool_or(b.quantity<>coalesce(s.qty,0)) AS mismatch,bool_or(b.quantity<0) AS negative
         FROM lots b LEFT JOIN balances_by_lot s ON s.product_id=b.product_id AND s.batch_id=b.id GROUP BY b.product_id
       ), entry_rows AS MATERIALIZED (
         SELECT e.product_id,e.batch_id,e.stock_location_id,e.disposition,e.delta FROM stock_entries e
@@ -62,7 +62,8 @@ export function inventoryOverview(input:Input, at=new Date()) {
           HAVING sum(delta)<>0) d
       ), historical AS (
         SELECT DISTINCT i.product_id FROM inventory_transactions i JOIN selected p ON p.id=i.product_id
-        WHERE i.tenant_id=${tenantId} AND i.store_id=${storeId} AND (i.writer_generation=1 OR (i.writer_generation=0 AND i.source_type IS DISTINCT FROM 'LEGACY_OPENING'))
+        WHERE i.tenant_id=${tenantId} AND i.store_id=${storeId} AND (i.writer_generation=1 OR (i.writer_generation=0 AND i.source_type IS DISTINCT FROM 'LEGACY_OPENING')
+          OR NOT EXISTS(SELECT FROM stock_entries e WHERE (e.movement_id,e.tenant_id,e.store_id,e.product_id)=(i.id,i.tenant_id,i.store_id,i.product_id)))
       ), classified AS (
         SELECT s.*,b.expiry_date,(${releasedAtCutoff(cutoff)}) AS eligible,
           CASE WHEN s.disposition='BLOCKED' OR b.status='BLOCKED' THEN 'BLOCKED'
@@ -84,10 +85,11 @@ export function inventoryOverview(input:Input, at=new Date()) {
           bool_or(quantity<0) AS negative,bool_or(reserved<0 OR reserved>quantity) AS bad_reservation
         FROM classified GROUP BY product_id
       ), flags AS (
-        SELECT p.*,s.lines,s.book,s.net,s.blocked,s.quarantine,s.expired,s.near,s.next_expiry,s.reserved,
+        SELECT p.*,l.observed_lot_qty,s.lines,s.book,s.net,s.blocked,s.quarantine,s.expired,s.near,s.next_expiry,s.reserved,
           coalesce(s.bad_bin,false) AS bad_bin,coalesce(s.bad_reservation,false) AS bad_reservation,
           (NOT gate.activated OR s.lines IS NULL OR a.product_id IS NULL OR h.product_id IS NOT NULL) AS unanchored,
           coalesce(s.no_lot,false) AS no_lot,
+          coalesce(s.book NOT BETWEEN -9007199254740991 AND 9007199254740991,false) AS too_large,
           (coalesce(l.mismatch,false) OR (p.single_store AND p.stock_quantity<>coalesce(s.book,0))) AS lot_mismatch,
           (d.product_id IS NOT NULL) AS ledger_mismatch,
           (coalesce(s.negative,false) OR coalesce(l.negative,false) OR (p.single_store AND p.stock_quantity<0)) AS negative,
@@ -95,14 +97,14 @@ export function inventoryOverview(input:Input, at=new Date()) {
         FROM selected p CROSS JOIN gate LEFT JOIN position s ON p.id=s.product_id LEFT JOIN lot_check l ON p.id=l.product_id
           LEFT JOIN anchored a ON a.product_id=p.id LEFT JOIN ledger_diff d ON p.id=d.product_id LEFT JOIN historical h ON p.id=h.product_id
       ), confidence AS (
-        SELECT f.*, (unanchored OR no_lot) AS incomplete, NOT(unanchored OR ledger_mismatch OR negative) AS book_known,
-          NOT(unanchored OR no_lot OR lot_mismatch OR ledger_mismatch OR negative OR bad_reservation OR pos_limit) AS trusted
+        SELECT f.*, (unanchored OR no_lot) AS incomplete, NOT(unanchored OR ledger_mismatch OR negative OR too_large) AS book_known,
+          NOT(unanchored OR no_lot OR bad_bin OR too_large OR lot_mismatch OR ledger_mismatch OR negative OR bad_reservation OR pos_limit) AS trusted
         FROM flags f
       ), metrics AS (
         SELECT c.*,CASE WHEN trusted THEN net END AS sell,CASE WHEN trusted THEN blocked END AS blocked_qty,
           CASE WHEN trusted THEN quarantine END AS quarantine_qty,CASE WHEN trusted THEN near END AS near_qty,
           CASE WHEN trusted THEN expired END AS expired_qty,
-          CASE WHEN lot_mismatch OR ledger_mismatch OR negative OR bad_reservation OR pos_limit THEN 'mismatch'
+          CASE WHEN lot_mismatch OR ledger_mismatch OR negative OR too_large OR bad_reservation OR pos_limit THEN 'mismatch'
             WHEN incomplete OR bad_bin OR stock_unit_label IS NULL THEN 'incomplete' ELSE 'confirmed' END AS quality
         FROM confidence c
       ), risk_rows AS (SELECT * FROM metrics WHERE (${risk})), page_rows AS (
@@ -117,7 +119,8 @@ export function inventoryOverview(input:Input, at=new Date()) {
           FILTER (WHERE pos<=3) AS preview FROM ranked_bins GROUP BY product_id
       ), output AS (
         SELECT p.name,p.id,jsonb_build_object('id',p.id,'name',p.name,'sku',p.sku,'categoryId',category_id,'categoryName',category_name,
-          'strength',strength,'stockUnitLabel',stock_unit_label,'bookQuantity',CASE WHEN book_known OR book<0 THEN book END,'sellableQuantity',sell,
+          'sourceObservations',jsonb_build_object('storedBalanceQuantity',book::text,'physicalBatchProjection',observed_lot_qty::text),
+          'strength',strength,'stockUnitLabel',stock_unit_label,'bookQuantity',CASE WHEN book_known OR (book<0 AND NOT too_large) THEN book END,'sellableQuantity',sell,
           'quarantineQuantity',quarantine_qty,'blockedQuantity',blocked_qty,'reservedQuantity',CASE WHEN book_known AND NOT bad_reservation THEN reserved END,
           'expiredQuantity',expired_qty,'nearExpiryQuantity',near_qty,'safetyStock',NULL,
           'nextExpiryDate',CASE WHEN trusted THEN to_char(next_expiry AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Taipei','YYYY-MM-DD') END,
@@ -127,7 +130,7 @@ export function inventoryOverview(input:Input, at=new Date()) {
             CASE WHEN incomplete THEN 'COVERAGE_UNPROVEN' END,CASE WHEN lot_mismatch THEN 'LOT_BALANCE_MISMATCH' END,
             CASE WHEN ledger_mismatch THEN 'LEDGER_MISMATCH' END,CASE WHEN negative THEN 'NEGATIVE_QUANTITY' END,
             CASE WHEN bad_reservation THEN 'INVALID_RESERVATION' END, CASE WHEN bad_bin THEN 'LOCATION_UNKNOWN' END,
-            CASE WHEN pos_limit THEN 'POS_LIMIT_UNVERIFIED' END,CASE WHEN stock_unit_label IS NULL THEN 'UNIT_UNKNOWN' END,
+            CASE WHEN too_large THEN 'QUANTITY_RANGE_UNKNOWN' END,CASE WHEN pos_limit THEN 'POS_LIMIT_UNVERIFIED' END,CASE WHEN stock_unit_label IS NULL THEN 'UNIT_UNKNOWN' END,
             'SAFETY_SCOPE_UNKNOWN',CASE WHEN reserved>0 THEN 'RESERVED' END,CASE WHEN blocked_qty>0 THEN 'BLOCKED' END,
             CASE WHEN quarantine_qty>0 THEN 'QUARANTINED' END,CASE WHEN expired_qty>0 THEN 'EXPIRY_DAY_OR_PAST' END,
             CASE WHEN near_qty>0 THEN 'NEAR_EXPIRY' END],NULL),

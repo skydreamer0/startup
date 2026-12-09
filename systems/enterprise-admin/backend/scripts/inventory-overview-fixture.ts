@@ -15,7 +15,7 @@ export async function seedWorkbench(owner:PrismaClient) {
     const {id:tenantId}=await owner.tenant.create({data:{slug,name:'合成測試門市 '+slug,plan:'pro'}});
     const password=randomUUID()+'!A9',email=slug+'@fixture.invalid';
     const actor=await owner.user.create({data:{tenantId,email,fullName:'合成店員',passwordHash:await hashPassword(password)}});
-    await grantFixtureRole(owner,tenantId,actor.id,['read:products','create:products','update:products','read:orders','manage:pos']);
+    await grantFixtureRole(owner,tenantId,actor.id,['read:products','create:products','update:products','release:product_batches','read:orders','manage:pos']);
     return {tenantId,actorId:actor.id,password,email};
   };
   const a=await who('default'), b=await who('other');
@@ -31,6 +31,10 @@ export async function seedWorkbench(owner:PrismaClient) {
   const zero=await fixtureProduct('ZERO','C 已知零庫存');const empty=await fixtureProduct('EMPTY','D 待核對未知餘額');
   const near=await fixtureProduct('EXPIRY','E 效期邊界');
   const drift=await fixtureProduct('DRIFT','F 帳差');const negative=await fixtureProduct('NEG','G 負數舊批次');
+  // EMPTY simulates a legacy catalog cache pointing at units with no scoped stock capture.
+  // This deliberately inconsistent value is owner-fixture data, not an invented physical lot.
+  await owner.$transaction(async tx=>{await tx.$queryRaw`SELECT set_config('pharmacy.ledger_writer','2',true)`;
+    await tx.product.update({where:{id:empty.id},data:{stockQuantity:85}});});
   const unit=await fixtureProduct('NO-UNIT','H 未知單位',a,null,null);const large=await fixtureProduct('LARGE','I 多庫位');
   const isolated=await fixtureProduct('MIXED','其他租戶品項',b,otherCat.id);
   const sub=await owner.store.create({data:{tenantId:a.tenantId,code:'B',name:'B 店（不可選）'}});
@@ -58,9 +62,18 @@ export async function seedWorkbench(owner:PrismaClient) {
   await lot(zero,'已進貨後全數售出',50,[{qty:0}]);
   await lot(near,'到期當天',-1,[{qty:4}]);await lot(near,'第30日',29,[{qty:7}]);await lot(near,'第31日',30,[{qty:9}]);
   await lot(drift,'帳差',32,[{qty:80}],{offset:20});await lot(negative,'舊負數批次',32,[{qty:0}],{raw:-5});
-  await lot(unit,'可辨識數量無單位',50,[{qty:90}]);await lot(isolated,'其他租戶',40,[{qty:500}]);
+  await lot(unit,'可辨識數量無單位',50,[{qty:90}]);await lot(isolated,'正式庫位混合',40,[{qty:500}]);
   const otherBin=await owner.stockLocation.create({data:{tenantId:a.tenantId,storeId:sub.id,code:'B-ONLY',name:'跨門市庫位'}});
+  // The current tenant+product+batchNumber constraint disallows copying the *same* label
+  // to a second store for this product; don't weaken it. Same-label across tenants is legal.
   await lot(product,'同租戶另一店',12,[{qty:99}],{store:sub.id,bin:otherBin.id});
+  await lot(blocked,'正式庫位混合',12,[{qty:6}],{store:sub.id,bin:otherBin.id});
+  await assert.rejects(owner.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT set_config('pharmacy.ledger_writer','2',true)`;
+    await tx.productBatch.create({data:{id:randomUUID(),tenantId:a.tenantId,storeId:sub.id,productId:product.id,
+      batchNumber:'正式庫位混合',expiryDate:expiry(12),costPrice:10,quantity:0,status:'RELEASED'}});
+  }),(err:unknown)=>!!err && typeof err==='object' && 'code' in err && err.code==='P2002');
+
   // 201 independent positive bands, 201 location IDs. The legacy workspace caps balances at 200.
   const locs=Array.from({length:201},(_,i)=>({id:randomUUID(),tenantId:a.tenantId,storeId:a.tenantId,code:'Z'+String(i).padStart(3,'0'),name:'測試庫位'+i}));
   await owner.stockLocation.createMany({data:locs});
