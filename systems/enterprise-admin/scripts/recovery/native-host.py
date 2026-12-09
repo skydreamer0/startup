@@ -80,7 +80,7 @@ class Host:
         for s in ['originals','backups','maintenance']: (self.state/s).mkdir(mode=0o700)
         m={'version':1,'source':self.source,'manifest':sha(self.man),'kit':str(self.kit),'state':str(self.state),'pg':str(self.pg),'node':str(self.node),'owner':secrets.token_hex(32),'runtime':secrets.token_hex(32),'access':secrets.token_hex(32),'refresh':secrets.token_hex(32),'control':secrets.token_hex(32),'install':ident()}
         # initdb receives its bootstrap secret on stdin, not through arguments or a log.
-        run([self.pg/'initdb','-D',self.dat,'-U','pharmacy_owner','--auth-local=scram-sha-256','--auth-host=reject','--pwfile=-','--no-locale','-E','UTF8'],self.env,input=m['owner']+'\n')
+        run([self.pg/'initdb','-D',self.dat,'-U','pharmacy_owner','--auth-local=scram-sha-256','--auth-host=reject','--pwfile=/dev/stdin','--no-locale','-E','UTF8'],self.env,input=m['owner']+'\n')
         with (self.dat/'postgresql.conf').open('a') as f:
             f.write("\nlisten_addresses = ''\nunix_socket_permissions = 0700\nunix_socket_directories = '"+str(self.sock)+"'\n")
         m['system']=self.pgsystem()
