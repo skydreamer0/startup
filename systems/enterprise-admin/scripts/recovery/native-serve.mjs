@@ -3,7 +3,8 @@
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {writeSync,closeSync,createReadStream} from 'node:fs';
+import {writeSync,closeSync} from 'node:fs';
+import {Socket} from 'node:net';
 import {resolve,join} from 'node:path';
 import {once} from 'node:events';
 const root=resolve(process.cwd(),'..'), req=createRequire(join(root,'backend/package.json'));
@@ -32,6 +33,7 @@ if(process.env.PH_NATIVE_BOUND_FD){
 const close=async()=>{server.close();server.closeAllConnections();await pg.$disconnect();process.exit(0);};
 if(process.env.PH_NATIVE_OWNER_FD){
  const fd=Number(process.env.PH_NATIVE_OWNER_FD);if(!Number.isInteger(fd)||fd<3)throw Error('INVALID_OWNER_FD');
- const owner=createReadStream('',{fd,autoClose:true});owner.on('error',close);owner.on('end',close);owner.resume();
+ // An fs stream keeps a blocking worker read alive when a standalone TERM arrives.
+ const owner=new Socket({fd,readable:true,writable:false});owner.once('error',close);owner.once('end',close);owner.resume();
 }
 process.once('SIGTERM',close);process.once('SIGINT',close);
