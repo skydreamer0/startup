@@ -4,6 +4,7 @@ import { importRequestAllowed, readImportRequest } from './import-contract.mjs';
 import { assertCjkFonts, assertTraceCjkFonts } from './cjk.mjs';
 import type { MarginAnalysis } from '@pharmasaas/types';
 import type { reportsApi } from '../../../admin-ui/src/api/reports';
+import type { InventoryOverview } from '../../../packages/contracts/src/v2/inventory-overview';
 
 export const origin = 'http://127.0.0.1:4287';
 export const noticeName = '目前成本估算，非歷史實際毛利';
@@ -48,6 +49,7 @@ type Harness = {
   imports: Awaited<ReturnType<typeof readImportRequest>>[];
   importHandler?: (entry: Awaited<ReturnType<typeof readImportRequest>>) => Reply | Promise<Reply>;
   importProductsHandler?: () => Reply;
+  importWorkbench?: true;
   handler: (url: URL) => Reply | Promise<Reply>;
   batchHandler?: (url: URL) => Reply | Promise<Reply>;
 };
@@ -116,6 +118,19 @@ export const test = base.extend<{ harness: Harness }>({
       else if ((state.readerHandler || state.receivingHandler) && (endpoint.startsWith('/dashboard/') || endpoint === '/crm/metrics' || ['/analytics/kpis','/analytics/trends','/analytics/bonus-gate','/analytics/heatmap','/analytics/reorder-forecast'].includes(endpoint))) {
         // Dashboard is only the auth redirect transit; no business values are fabricated.
         reply = {status:500};
+      }
+      else if (state.importWorkbench && request.method() === 'GET' && endpoint === '/inventory/operations/overview'
+        && url.searchParams.size === 3 && url.searchParams.get('risk') === 'all'
+        && url.searchParams.get('page') === '1' && url.searchParams.get('limit') === '25') {
+        // Only the import history journeys enter the new Workbench first.
+        // This narrow read is fulfilled locally; unexpected API requests still fail.
+        state.reads.push(`${endpoint}${url.search}`);
+        const overview: InventoryOverview = {
+          observedAt: '2026-10-10T12:00:00.000Z', storeId: 'synthetic-import-store', total: 0, page: 1, limit: 25,
+          summary: { matchedProducts: 0, reorder: null, sellableZero: 0, bookZero: 0, nearExpiry: 0, expired: 0, restricted: 0, review: 0 },
+          items: [], categories: [],
+        };
+        reply = { status: 200, data: overview };
       }
       else if (state.importHandler && ['/inventory/products', '/inventory/suppliers'].includes(endpoint)) {
         state.reads.push(`${endpoint}${url.search}`);
