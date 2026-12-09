@@ -6,7 +6,7 @@ import { markLedgerWriter } from '../platform/access/ledger-cutover';
 import { applyPostingScope, postingScope } from './stock-scope';
 import { deductSaleStock } from './sale-stock';
 import { eligibleSaleBatch, saleExpiryCutoff } from './batch-expiry';
-import { systemClock, type Clock } from './business-day';
+import { systemClock, taipeiBusinessDay, type Clock } from './business-day';
 import {
   changeBalance, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
   type MovementSource, type StockKey, type StockTransaction,
@@ -84,7 +84,8 @@ export class InventoryPostingService {
     if (receipt.released && receipt.expiryDate < saleExpiryCutoff()) throw new AppError(409, '效期不允許收為可售');
     const where = { tenantId, storeId: source.storeId, productId: receipt.productId, batchNumber: receipt.batchNumber };
     const existing = await tx.productBatch.findFirst({ where });
-    if (existing && (existing.expiryDate.getTime() !== receipt.expiryDate.getTime()
+    // Printed lot expiry is a Taipei calendar date; keep both original observations in their records.
+    if (existing && (taipeiBusinessDay(existing.expiryDate).date !== taipeiBusinessDay(receipt.expiryDate).date
         || (receipt.released > 0 && existing.status !== 'RELEASED'))) throw new AppError(409, '既有批號效期或整批狀態不符');
     if (existing) await checkLotProjection(tx, source, receipt.productId, existing.id, existing.quantity);
     const batch = existing ?? await tx.productBatch.create({ data: { ...where, expiryDate: receipt.expiryDate,
