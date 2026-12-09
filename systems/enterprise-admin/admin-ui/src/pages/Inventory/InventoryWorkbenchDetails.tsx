@@ -5,6 +5,7 @@ import type { InventoryOverviewItem as Item } from '../../api/inventoryOverview'
 const reasons: Record<string,string> = {
     COVERAGE_UNPROVEN: '門市庫存紀錄涵蓋範圍未確認', LOT_BALANCE_MISMATCH: '批次與帳量不符',
     LEDGER_MISMATCH: '庫存流水與餘額不符', NEGATIVE_QUANTITY: '帳量為負數',
+    QUANTITY_RANGE_UNKNOWN: '數量超出可精確顯示範圍',
     INVALID_RESERVATION: '保留量異常', LOCATION_UNKNOWN: '庫位未確認', UNIT_UNKNOWN: '單位待確認',
     SAFETY_SCOPE_UNKNOWN: '本店補貨門檻未確認', POS_LIMIT_UNVERIFIED: '銷售限制待核對',
     RESERVED: '有保留量', BLOCKED: '有封鎖庫存', QUARANTINED: '有隔離庫存',
