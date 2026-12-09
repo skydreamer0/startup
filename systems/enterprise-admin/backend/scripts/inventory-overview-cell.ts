@@ -113,12 +113,14 @@ async function run(){
   const ops=(path:string,payload:Record<string,unknown>,status=200)=>request(server).post('/api/v1/admin/inventory/operations/'+path)
     .set('Authorization',auth).send({commandId:randomUUID(),...payload}).expect(status);
   const line=await ops('purchase-lines',{productId:pack.id,stockLocationId:bin.id,orderedQuantity:90});
-  const receipt={purchaseLineId:line.body.data.id,lineRevision:line.body.data.revision,batchNumber:'包裝實測',expiryDate:'2099-01-01T00:00:00Z',
+  const receipt={purchaseLineId:line.body.data.id,lineRevision:line.body.data.revision,batchNumber:'包裝實測',expiryDate:seed.cutoff.toISOString(),
     sourceRevision:'SYNTHETIC',unitCost:'5',delivered:90,released:90,pending:0,quarantined:0,rejected:0,packageRevisionId:packRev.body.data.id};
   await ops('receipt-approvals',{...receipt,packageCount:2},409);
   const approval=await ops('receipt-approvals',{...receipt,packageCount:3});await ops('deliveries',{approvalId:approval.body.data.id});
   const packed=(await read({q:'PACK'})).items[0];assert.deepEqual([packed.bookQuantity,packed.sellableQuantity,packed.stockUnitLabel],[90,90,'顆']);
 
+  const nearFirst=await read({risk:'near-expiry',limit:1}),nearNext=await read({risk:'near-expiry',limit:1,page:2});
+  assert.equal(nearFirst.total,3);assert.equal(nearFirst.items[0].sku,'PACK');assert.equal(nearNext.items[0].sku,'MIXED');
   // Recreate the POS ceiling independently of local released/net amounts.
   const cap=await owner.product.create({data:{tenantId:seed.tenantId,sku:'CAP',name:'合成帳面上限',costPrice:5,retailPrice:10,stockUnitLabel:'顆'}});
   const capLine=(await ops('purchase-lines',{productId:cap.id,stockLocationId:bin.id,orderedQuantity:10})).body.data;

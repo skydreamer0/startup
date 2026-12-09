@@ -30,6 +30,9 @@ export function inventoryOverview(input:Input, at=new Date()) {
       expired:Prisma.sql`expired_qty>0`,restricted:Prisma.sql`blocked_qty>0 OR quarantine_qty>0`,
       review:Prisma.sql`quality<>'confirmed'`,
     }[input.risk];
+    // The near-expiry worklist prioritizes physical stock by earliest local expiry,
+    // even if quarantined; it never instructs checkout to pick that stock.
+    const order=input.risk==='near-expiry'?Prisma.sql`next_expiry ASC NULLS LAST,name,id`:Prisma.sql`name,id`;
     const [result]=await tx.$queryRaw<{total:number;summary:Prisma.JsonObject;items:Prisma.JsonArray}[]>`
       WITH selected AS MATERIALIZED (
         SELECT p.id,p.sku,p.name,p.strength,p.stock_unit_label,p.stock_quantity,c.id AS category_id,c.name AS category_name,
@@ -108,7 +111,7 @@ export function inventoryOverview(input:Input, at=new Date()) {
             WHEN incomplete OR bad_bin OR stock_unit_label IS NULL THEN 'incomplete' ELSE 'confirmed' END AS quality
         FROM confidence c
       ), risk_rows AS (SELECT * FROM metrics WHERE (${risk})), page_rows AS (
-        SELECT * FROM risk_rows ORDER BY name,id LIMIT ${input.limit} OFFSET ${(input.page-1)*input.limit}
+        SELECT * FROM risk_rows ORDER BY ${order} LIMIT ${input.limit} OFFSET ${(input.page-1)*input.limit}
       ), bins AS (
         SELECT DISTINCT x.product_id,l.id,l.code,l.name FROM page_rows p JOIN classified x ON x.product_id=p.id
         JOIN stock_locations l ON (l.id,l.tenant_id,l.store_id)=(x.bin,x.tenant_id,x.store_id) WHERE x.quantity>0 AND x.archived_at IS NULL
@@ -118,7 +121,7 @@ export function inventoryOverview(input:Input, at=new Date()) {
         SELECT product_id,count(*)::int AS count,jsonb_agg(jsonb_build_object('id',id,'name',name,'code',code) ORDER BY pos)
           FILTER (WHERE pos<=3) AS preview FROM ranked_bins GROUP BY product_id
       ), output AS (
-        SELECT p.name,p.id,jsonb_build_object('id',p.id,'name',p.name,'sku',p.sku,'categoryId',category_id,'categoryName',category_name,
+        SELECT p.name,p.id,p.next_expiry,jsonb_build_object('id',p.id,'name',p.name,'sku',p.sku,'categoryId',category_id,'categoryName',category_name,
           'sourceObservations',jsonb_build_object('storedBalanceQuantity',book::text,'physicalBatchProjection',observed_lot_qty::text),
           'strength',strength,'stockUnitLabel',stock_unit_label,'bookQuantity',CASE WHEN book_known OR (book<0 AND NOT too_large) THEN book END,'sellableQuantity',sell,
           'quarantineQuantity',quarantine_qty,'blockedQuantity',blocked_qty,'reservedQuantity',CASE WHEN book_known AND NOT bad_reservation THEN reserved END,
@@ -142,7 +145,7 @@ export function inventoryOverview(input:Input, at=new Date()) {
         'bookZero',count(*) FILTER (WHERE book_known AND book=0),'nearExpiry',count(*) FILTER (WHERE near_qty>0),
         'expired',count(*) FILTER (WHERE expired_qty>0),'restricted',count(*) FILTER (WHERE blocked_qty>0 OR quarantine_qty>0),
         'review',count(*) FILTER (WHERE quality<>'confirmed')) FROM metrics) AS summary,
-        coalesce((SELECT jsonb_agg(item ORDER BY name,id) FROM output),'[]') AS items`;
+        coalesce((SELECT jsonb_agg(item ORDER BY ${order}) FROM output),'[]') AS items`;
     const categories=await tx.productCategory.findMany({where:{tenantId},orderBy:[{name:'asc'},{id:'asc'}],select:{id:true,name:true}});
     return {observedAt:at.toISOString(),storeId,page:input.page,limit:input.limit,...result,categories};
   },'RepeatableRead');
