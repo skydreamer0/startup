@@ -13,6 +13,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.pharmacy.trial</string><key>CFBundleExecutable</key><string>PharmacyTrial</string><key>CFBundleName</key><string>PharmacyTrial</string></dict></plist>
 PLIST
+# The application lives inside a private owner-only kit. The signed executable
+# itself needs standard +x bits for Apple distribution diagnostics.
+chmod 755 "$app/Contents/MacOS/PharmacyTrial"
 # Seal the complete local bundle rather than only the Mach-O executable.
 # This ad-hoc signature is not Developer ID, notarization or store approval.
 /usr/bin/codesign --force --sign - "$app"
@@ -24,6 +27,7 @@ if [ "${1:-}" = "--prepare-finder-app" ]; then
   /bin/mkdir -m 700 "$target"
   /bin/mkdir -p "$target/Contents/MacOS"
   /bin/cp "$app/Contents/MacOS/PharmacyTrial" "$target/Contents/MacOS/"
+  /bin/chmod 755 "$target/Contents/MacOS/PharmacyTrial"
   /bin/cp -R "$app/Contents/_CodeSignature" "$target/Contents/"
   /bin/cp "$app/Contents/Info.plist" "$target/Contents/Info.plist"
   /usr/bin/codesign --verify --strict "$target"

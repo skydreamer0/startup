@@ -286,10 +286,22 @@ class Host:
                 raise ValueError('LOGIN_BOOTSTRAP_FAILED')
             atomic(self.state/'login.json',marker|{'phase':'registered'})
             return {'status':'LOGIN_ENABLED_STOP_RETAINED'}
-        self.check_login(m)
-        run(['/bin/launchctl','bootout','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
+        path=self.check_login(m)
+        if not self.login_absent(m):
+            # A same-named service from a different or unreadable descriptor isn't ours
+            # to boot out. launchctl's display format is not stable; fail closed.
+            require(self.login_loaded_from(m,path),'LOGIN_OWNERSHIP_UNKNOWN')
+            run(['/bin/launchctl','bootout','gui/'+str(os.getuid()),path],self.env)
+            require(self.login_absent(m),'LOGIN_STATE_UNKNOWN')
         self.check_login(m).unlink();(self.state/'login.json').unlink()
         return {'status':'LOGIN_DISABLED'}
+    def login_loaded_from(self,m,path):
+        try:
+            info=run(['/bin/launchctl','print','gui/'+str(os.getuid())+'/'+self.label(m)],self.env,timeout=5)
+            # Only the single top-level service path. Other output can contain arguments or nested keys.
+            paths=[line[len('\tpath = '):] for line in info.splitlines() if line.startswith('\tpath = ')]
+            return paths==[str(path)]
+        except (OSError,sp.SubprocessError):return False
     def login_absent(self,m):
         d='gui/'+str(os.getuid());k=self.label(m)
         try:

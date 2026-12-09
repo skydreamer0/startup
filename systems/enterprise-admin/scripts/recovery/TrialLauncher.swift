@@ -4,7 +4,7 @@ import Foundation
 // The original temporary launcher supplies the kit directory. A packaged Finder
 // app lives directly beside these scripts; moving the app by itself is not an update.
 let explicitRoot = CommandLine.arguments.count >= 2 && CommandLine.arguments[1].hasPrefix("/")
-let root = explicitRoot ? URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) : Bundle.main.bundleURL.deletingLastPathComponent()
+let root = explicitRoot ? URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) : Bundle.main.bundleURL.resolvingSymlinksInPath().deletingLastPathComponent()
 let releasePath = root.appendingPathComponent("local-release.mjs").path
 
 let hostMessages = [
@@ -208,6 +208,37 @@ final class Controller: NSObject, NSApplicationDelegate {
 extension Controller: NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool { if busy { alert("執行中", "請等待操作完成。"); return false }; NSApp.terminate(nil); return true }
 }
+// Do not invoke a missing Apple developer-tool shim (can show Apple's installer UI).
+// Never remove quarantine, change Gatekeeper/CLT settings or silently select Compose.
+let nativeSetupProblems = [
+    "TRANSLOCATED_APP":"macOS 暫時隔離執行此 App；請保留整包，向提供方核對可執行的簽署版本。不要改 Gatekeeper。",
+    "KIT_NOT_ATTACHED":"找不到同一份完整主機套件。請完整解壓，從 systems/enterprise-admin/scripts/recovery 裡開啟 PharmacyHost.app，不要只搬 App。",
+    "APPLE_PYTHON_REQUIRED":"此版需要可用的 Apple 系統 Python 3.9 以上。請由主機管理者確認 Command Line Tools；本程式不會安裝工具。"
+]
+func nativeSetupIssue(_ scripts:URL,_ bundle:URL) -> String? {
+    if bundle.pathComponents.contains("AppTranslocation") {return "TRANSLOCATED_APP"}
+    let fm=FileManager.default
+    let kit=(0..<4).reduce(scripts) {url,_ in url.deletingLastPathComponent()}
+    guard fm.fileExists(atPath:kit.appendingPathComponent("native-kit.json").path),
+          fm.isReadableFile(atPath:scripts.appendingPathComponent("native-host.py").path),
+          fm.isExecutableFile(atPath:kit.appendingPathComponent("native-tools/node/bin/node").path),
+          fm.isExecutableFile(atPath:kit.appendingPathComponent("native-tools/postgres/bin/postgres").path)
+    else{return "KIT_NOT_ATTACHED"}
+    let env=["PATH":"/usr/bin:/bin","LANG":"C","HOME":NSHomeDirectory()]
+    func run(_ path:String,_ args:[String])->(Bool,String) {
+        let p=Process(),out=Pipe();p.executableURL=URL(fileURLWithPath:path);p.arguments=args;p.environment=env
+        p.standardInput=FileHandle.nullDevice;p.standardOutput=out;p.standardError=FileHandle.nullDevice
+        do {try p.run();let data=out.fileHandleForReading.readDataToEndOfFile();p.waitUntilExit()
+            return (p.terminationStatus==0,String(data:data,encoding:.utf8)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "")}
+        catch{return(false,"")}
+    }
+    let (selected,developer)=run("/usr/bin/xcode-select",["-p"])
+    let toolPaths=[developer+"/usr/bin/python3",developer+"/Toolchains/XcodeDefault.xctoolchain/usr/bin/python3"]
+    guard selected,developer.hasPrefix("/"),toolPaths.contains(where:{fm.isExecutableFile(atPath:$0)}),
+          fm.isExecutableFile(atPath:"/usr/bin/python3") else{return "APPLE_PYTHON_REQUIRED"}
+    let (ok,_)=run("/usr/bin/python3",["-I","-S","-c","import sys;sys.exit(0 if sys.version_info >= (3,9) else 1)"])
+    return ok ? nil:"APPLE_PYTHON_REQUIRED"
+}
 final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window:NSWindow!, result=NSTextField(wrappingLabelWithString:"只在這台 Mac 上管理原生服務；沒有 Docker 也可使用。")
     var buttons:[NSButton]=[], busy=false, origin:URL?
@@ -237,6 +268,10 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         result.maximumNumberOfLines=3; st.addArrangedSubview(result);st.translatesAutoresizingMaskIntoConstraints=false
         window.contentView!.addSubview(st)
         NSLayoutConstraint.activate([st.topAnchor.constraint(equalTo:window.contentView!.topAnchor,constant:20),st.leadingAnchor.constraint(equalTo:window.contentView!.leadingAnchor,constant:20),st.trailingAnchor.constraint(lessThanOrEqualTo:window.contentView!.trailingAnchor,constant:-16)])
+        if let problem=nativeSetupIssue(root,Bundle.main.bundleURL) {
+            result.stringValue=nativeSetupProblems[problem] ?? problem
+            buttons.forEach{$0.isEnabled=false}
+        }
         window.center();window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
     }
     func confirm(_ s:String)->Bool {let a=NSAlert();a.messageText=s;a.addButton(withTitle:"取消");a.addButton(withTitle:"確認");return a.runModal() == .alertSecondButtonReturn }
@@ -274,6 +309,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
 
 // Exercise the exact native environment-button command without activating the foreground.
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--diagnose-native" {
+    if let problem=nativeSetupIssue(root,Bundle.main.bundleURL) {print("{\"status\":\"REFUSED\",\"code\":\""+problem+"\"}");exit(1)}
     let p=NativeController().operation("diagnose");p.standardInput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice
     do {try p.run();p.waitUntilExit();exit(p.terminationStatus)}catch{exit(1)}
 }

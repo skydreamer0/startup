@@ -32,4 +32,19 @@ class PortableTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'LOGIN_BOOTSTRAP_FAILED'):h.login({'install':'synthetic'},True)
                 self.assertEqual((p/'owned.plist').exists(),not absent)
                 self.assertEqual((p/'login.json').exists(),not absent)
+    def test_user_confirmed_disable_recovers_only_witnessed_absent_registration(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve();h=object.__new__(host.Host);h.state=p;h.env={};h.a=argparse.Namespace(confirm='PERSONAL_LOGIN_CHANGE')
+            h.offline=lambda:None;h.login_path=lambda m:p/'owned.plist'
+            path=p/'owned.plist';path.write_bytes(b'synthetic');path.chmod(0o600);m={'install':'synthetic'}
+            host.atomic(p/'login.json',{'digest':host.sha(path),'install':'synthetic','phase':'pending'})
+            h.login_absent=lambda m:False;h.login_loaded_from=lambda m,path:False
+            with patch.object(host,'run',side_effect=AssertionError('must never bootout a foreign job')):
+                with self.assertRaisesRegex(ValueError,'LOGIN_OWNERSHIP_UNKNOWN'):h.login(m,False)
+                self.assertTrue(path.exists());self.assertTrue((p/'login.json').exists())
+                h.login_absent=lambda m:True;path.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError,'LOGIN_PLAN_CHANGED'):h.login(m,False)
+                self.assertTrue(path.exists());path.write_bytes(b'synthetic')
+                self.assertEqual(h.login(m,False)['status'],'LOGIN_DISABLED')
+                self.assertFalse(path.exists());self.assertFalse((p/'login.json').exists())
 if __name__=='__main__':unittest.main()
