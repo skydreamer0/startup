@@ -219,6 +219,12 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         return ["node":UserDefaults.standard.string(forKey:"PharmacyNativeNode22") ?? local["node"] ?? "/opt/homebrew/opt/node@22/bin/node",
                 "pg":UserDefaults.standard.string(forKey:"PharmacyNativePG15") ?? local["pg"] ?? "/opt/homebrew/opt/postgresql@15/bin"]
     }
+    func operation(_ action:String, _ extra:[String]=[]) -> Process {
+        let p=Process(), t=tools
+        p.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        p.arguments=[root.appendingPathComponent("native-host.py").path,action,"--kit",kit.path,"--state",state.path,"--node",t["node"]!,"--pg-bin",t["pg"]!]+extra
+        return p
+    }
     func applicationDidFinishLaunching(_ n:Notification) {
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:790,height:375),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
         window.title="藥局 RC.2｜Mac 原生主機";window.delegate=self
@@ -251,8 +257,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         }
         if op=="enable-login" || op=="disable-login"{args=["--confirm","PERSONAL_LOGIN_CHANGE"]}
         let open=op=="admin" || op=="pos"
-        let p=Process();p.executableURL=URL(fileURLWithPath:"/usr/bin/python3");let t=tools
-        p.arguments=[root.appendingPathComponent("native-host.py").path,open ? "status":op,"--kit",kit.path,"--state",state.path,"--node",t["node"]!,"--pg-bin",t["pg"]!]+args
+        let p=operation(open ? "status":op,args)
         let pipe=Pipe();p.standardOutput=pipe;p.standardError=FileHandle.nullDevice;p.standardInput=FileHandle.nullDevice
         busy=true;buttons.forEach{$0.isEnabled=false};result.stringValue="正在處理，請稍候…"
         DispatchQueue.global(qos:.userInitiated).async {
@@ -269,8 +274,13 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func windowShouldClose(_ sender:NSWindow)->Bool {if busy{return false};NSApp.terminate(nil);return true}
 }
 
+// Exercise the exact native environment-button command without activating the foreground.
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--diagnose-native" {
+    let p=NativeController().operation("diagnose");p.standardInput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice
+    do {try p.run();p.waitUntilExit();exit(p.terminationStatus)}catch{exit(1)}
+}
 // Exact same read-only path as the environment button; suitable for unattended QA.
-if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--diagnose-host" {
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--diagnose-compose-fallback" {
     let code = diagnoseHost(CommandLine.arguments[2]); print(code); exit(code == "ENGINE_READY" ? 0 : 1)
 }
 let app = NSApplication.shared; let controller: NSApplicationDelegate = CommandLine.arguments.contains("--compose-fallback") ? Controller() : NativeController(); app.delegate = controller; app.setActivationPolicy(.regular); app.run()
