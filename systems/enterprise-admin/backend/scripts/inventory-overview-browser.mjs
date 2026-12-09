@@ -55,7 +55,19 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                     const geom=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,dpr:devicePixelRatio}));
                     const shot=await seal(page,name+'-'+width+'-'+zoom+'x');
                     report.results.push({name,width,height,zoom,...geom,requestedWidth:width,...shot});
-                    if(name==='before')continue;
+                    if(name==='before'){
+                        if(width===1440||width===768||width===390){
+                            const start=Date.now();
+                            await page.getByRole('button',{name:'商品操作 A 綜合庫存藥品'}).click();
+                            await page.getByRole('button',{name:'查看 A 綜合庫存藥品 的批次'}).click();
+                            await expect(page.getByText('正式庫位混合',{exact:true})).toBeVisible();
+                            report.journeys.push({name:'before',width,toBatchActions:2,
+                                locationColumn:await page.getByRole('columnheader',{name:'庫位',exact:true}).count(),
+                                sellableColumn:await page.getByRole('columnheader',{name:'可售',exact:true}).count(),
+                                sequenceMs:Date.now()-start});
+                        }
+                        continue;
+                    }
                     assert.ok(geom.scroll<=geom.width+1,'page overflow at '+width+': '+JSON.stringify(geom));
                     assert.ok(Math.abs(geom.width-width/zoom)<=2,'native zoom not applied: '+JSON.stringify(geom));
                     const buttons=await page.locator('.iw button:visible,.iw input:visible,.iw select:visible,.iw a:visible').evaluateAll(es=>es.map(e=>e.getBoundingClientRect().height));
@@ -81,7 +93,7 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                         await page.getByLabel('分類',{exact:true}).selectOption(fixture.categoryId);
                         await page.getByLabel('品名或 SKU').fill('EXPIRY');await page.getByRole('button',{name:'搜尋',exact:true}).click();
                         await expect(page.locator('.iw tbody tr')).toHaveCount(1);
-                        report.journeys.push({width,itemToLocationActions:1,roundTripKeyboardApproved:true,filteringSearchMs:Date.now()-filterStart,sequenceMs:Date.now()-start});
+                        report.journeys.push({name:'after',width,itemToLocationActions:1,roundTripKeyboardApproved:true,filteringSearchMs:Date.now()-filterStart,sequenceMs:Date.now()-start});
                     }
                 }
             }finally{try{await ctx?.close();}finally{await rm(profile,{recursive:true,force:true});}}
