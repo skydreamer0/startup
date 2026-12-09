@@ -47,4 +47,33 @@ class PortableTests(unittest.TestCase):
                 self.assertTrue(path.exists());path.write_bytes(b'synthetic')
                 self.assertEqual(h.login(m,False)['status'],'LOGIN_DISABLED')
                 self.assertFalse(path.exists());self.assertFalse((p/'login.json').exists())
+    def test_owner_killed_during_guard_owned_pg_start_cannot_release_a_late_pg(self):
+        import threading,socket,fcntl
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve();h=object.__new__(host.Host);h.state=p;h.sock=p
+            host.atomic(p/'desired.json',{'enabled':True,'intent':'fixture-owner','remaining':1})
+            lock=(p/'supervisor.lock').open('a');fcntl.flock(lock,fcntl.LOCK_EX)
+            parent,child=socket.socketpair();alive,writer=os.pipe()
+            args=','.join(map(str,(lock.fileno(),child.detach(),alive)))
+            began=threading.Event();finish=threading.Event();trace=[];results=[]
+            def held_start(_):
+                began.set()
+                if not finish.wait(4):raise RuntimeError('fixture failed')
+                trace.append('pg-start-complete')
+            h.pgstart=held_start;h.pgstop=lambda _:trace.append('owned-pg-stop')
+            with patch.dict(os.environ,{'PH_GUARD_FDS':args}):
+                g=threading.Thread(target=lambda:results.append(h.guard({})));g.start()
+                try:
+                    self.assertTrue(began.wait(4));parent.close();os.close(writer)
+                    self.assertEqual(trace,[]);finish.set();g.join(6)
+                    self.assertEqual(results,[{'status':'OWNED_STOPPED'}]);self.assertEqual(trace,['pg-start-complete','owned-pg-stop'])
+                finally:
+                    finish.set();g.join(2);os.close(alive);lock.close()
+    def test_unknown_old_generation_blocks_offline_maintenance(self):
+        with tempfile.TemporaryDirectory() as d:
+            h=object.__new__(host.Host);h.state=Path(d).resolve()
+            host.atomic(h.state/'recovery.json',{'status':'CLEANUP_UNCONFIRMED','intent':'old-grant'})
+            host.atomic(h.state/'desired.json',{'enabled':False})
+            with self.assertRaisesRegex(ValueError,'CLEANUP_UNCONFIRMED'):h.offline()
+            self.assertEqual(h.add_diagnostic({'status':'STOPPED'})['recovery'],'CLEANUP_UNCONFIRMED')
 if __name__=='__main__':unittest.main()

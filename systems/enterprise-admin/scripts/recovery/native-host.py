@@ -202,7 +202,8 @@ class Host:
                 if x==b'A':
                     pair=b''
                     while len(pair)<16:
-                        v=c.recv(16-len(pair))
+                        try:v=c.recv(16-len(pair))
+                        except ConnectionResetError:v=b''
                         if not v:break
                         pair+=v
                     if len(pair)!=16:break  # parent died before ready was committed
