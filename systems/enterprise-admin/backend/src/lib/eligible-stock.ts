@@ -12,7 +12,7 @@ export async function eligibleStockByProduct(tx: Pick<Prisma.TransactionClient, 
     FROM stock_balances s
     JOIN product_batches b ON (b.id,b.product_id,b.store_id,b.tenant_id) = (s.batch_id,s.product_id,s.store_id,s.tenant_id)
     WHERE s.tenant_id = ${tenantId} AND s.store_id = ${storeId} AND s.product_id IN (${Prisma.join(productIds)})
-      AND s.disposition = 'RELEASED' AND b.status = 'RELEASED' AND b.expiry_date >= ${saleExpiryCutoff(at)}
+      AND s.disposition = 'RELEASED' AND b.status = 'RELEASED' AND b.expiry_date >= (${saleExpiryCutoff(at)}::timestamptz AT TIME ZONE 'UTC')
     GROUP BY s.product_id`;
   return new Map(rows.map(row => {
     const units = Number(row.units);
