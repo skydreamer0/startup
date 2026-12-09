@@ -82,6 +82,7 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                         await pane.getByRole('button',{name:'查看批次與追溯'}).click();
                         await expect(page.getByRole('heading',{name:'商品批次'})).toBeFocused();
                         await expect(page.getByText('正式庫位混合',{exact:true})).toBeVisible();
+                        await expect(page.getByText('同租戶另一店',{exact:true})).toHaveCount(0);
                         await page.getByRole('button',{name:'返回商品清單'}).click();
                         await expect(pane.getByRole('heading',{name:'A 綜合庫存藥品'})).toBeFocused();
                         await page.keyboard.press('Escape');await expect(focusItem).toBeFocused();
@@ -94,6 +95,25 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                         await page.getByLabel('品名或 SKU').fill('EXPIRY');await page.getByRole('button',{name:'搜尋',exact:true}).click();
                         await expect(page.locator('.iw tbody tr')).toHaveCount(1);
                         report.journeys.push({name:'after',width,itemToLocationActions:1,roundTripKeyboardApproved:true,filteringSearchMs:Date.now()-filterStart,sequenceMs:Date.now()-start});
+                        if(width===1440){
+                            const rule='**/api/v1/admin/inventory/operations/overview?*';
+                            // Transport failures are deliberate browser fault injections, not evidence of database access denial.
+                            for(const code of [500,403]){
+                                await page.route(rule,r=>r.fulfill({status:code,json:{success:false,error:{message:'Synthetic transport fault'}}}));
+                                await page.getByRole('button',{name:'搜尋',exact:true}).click();
+                                await page.reload();await expect(page.getByRole('alert')).toContainText(code===403?'權限不足':'不能判定缺貨');
+                                await expect(page.locator('.iw tbody tr')).toHaveCount(0);
+                                await page.unroute(rule);
+                                await page.getByRole('button',{name:code===403?'重新確認權限':'重新查詢'}).click();
+                                await expect(page.locator('.iw tbody tr')).toHaveCount(1);
+                            }
+                            await ctx.setOffline(true);
+                            await page.getByLabel('狀態',{exact:true}).selectOption('all');
+                            await expect(page.getByRole('alert')).toContainText('不能判定缺貨');
+                            await expect(page.locator('.iw tbody tr')).toHaveCount(0);
+                            await ctx.setOffline(false);await expect(page.locator('.iw tbody tr')).toHaveCount(1);
+                            report.journeys.push({name:'transport',width,simulatedHttp:[500,403],offlineRecovery:true});
+                        }
                     }
                 }
             }finally{try{await ctx?.close();}finally{await rm(profile,{recursive:true,force:true});}}
