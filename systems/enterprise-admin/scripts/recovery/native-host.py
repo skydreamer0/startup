@@ -13,6 +13,13 @@ def atomic(p, val):
     with tempfile.NamedTemporaryFile(dir=p.parent,delete=False,mode='w') as f:
         json.dump(val,f); f.flush(); os.fsync(f.fileno()); name=f.name
     os.replace(name,p)
+    # Persist the rename before reporting success; an I/O error *after* replacement
+    # is not a justified claim that the previous version stayed active.
+    try:
+        d=os.open(p.parent,os.O_RDONLY)
+        try:os.fsync(d)
+        finally:os.close(d)
+    except OSError as e:raise ValueError('STATE_SYNC_UNCONFIRMED') from e
 def load(p):
     v=p.lstat();require(stat.S_ISREG(v.st_mode) and v.st_uid==os.getuid() and not v.st_mode&0o077 and v.st_nlink==1 and v.st_size<32768,'UNSAFE_FILE')
     return json.loads(p.read_text())
