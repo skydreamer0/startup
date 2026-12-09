@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Single-user Mac native host controller. Does not install daemons or contact stores."""
-import argparse, select, contextlib, fcntl, hashlib, json, os, plistlib, re, secrets, shutil, signal, socket, stat, subprocess as sp, sys, tempfile, time, urllib.parse, urllib.request, uuid
+import argparse, select, fcntl, hashlib, json, os, plistlib, re, secrets, shutil, signal, socket, stat, subprocess as sp, sys, tempfile, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
-from dataclasses import dataclass
 
 os.umask(0o077)
 def require(ok, code):
@@ -37,6 +36,7 @@ class Host:
         # A short private socket dir bound to the owned state avoids macOS sun_path limits.
         self.sock=Path('/private/tmp')/('phr-'+str(os.getuid())+'-'+hashlib.sha256(str(self.state).encode()).hexdigest()[:18])
     def verify(self):
+        require(not any(os.path.lexists(self.back/name) for name in ('.env','.env.vault','.env.local')), 'UNPLANNED_ENV')
         for rel,digest in self.config['entryHashes'].items():
             file=self.kit/rel
             require(file.is_file() and file.resolve().is_relative_to(self.kit) and sha(file)==digest,'KIT_MISMATCH')
@@ -126,11 +126,18 @@ class Host:
         r=self.call(m,'status')
         if r:return r
         self.verify(); self.socketdir(); atomic(self.state/'desired.json',{'enabled':True})
-        sp.Popen([sys.executable,str(Path(__file__).resolve()),'serve',*self.args()],start_new_session=True,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,env=self.env)
+        try:
+            if (self.state/'login.json').exists():
+                self.check_login(m);run(['/bin/launchctl','kickstart','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
+            else:
+                sp.Popen([sys.executable,str(Path(__file__).resolve()),'serve',*self.args()],start_new_session=True,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,env=self.env)
+        except Exception:
+            atomic(self.state/'desired.json',{'enabled':False});raise
         for _ in range(120):
             r=self.call(m,'status')
             if r:return r
             time.sleep(.1)
+        atomic(self.state/'desired.json',{'enabled':False})
         raise ValueError('START_UNCONFIRMED')
     def args(self):return ['--state',str(self.state),'--kit',str(self.kit),'--node',str(self.node),'--pg-bin',str(self.pg)]
     def serve(self,m):
@@ -138,12 +145,16 @@ class Host:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             if not load(self.state/'desired.json')['enabled']:return {'status':'MANUALLY_STOPPED'}
             self.pgstart(m)
-            origin='http://127.0.0.1:'+str(m['port']);proc=None
+            origin='http://127.0.0.1:'+str(m['port']);proc=None;life_owner=None
             try:
                 # Explicit production env, same-origin and restricted role. No inherited database or restore override.
                 env=self.env|{'DATABASE_URL':self.dsn(m),'NODE_ENV':'production','URL':origin,'FRONTEND_URL':origin,'CORS_ORIGIN':origin,'JWT_ACCESS_SECRET':m['access'],'JWT_REFRESH_SECRET':m['refresh'],'PHARMACY_RECEIPT_ORIGINAL_ROOT':str(self.state/'originals')}
-                proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.DEVNULL)
-                require(select.select([proc.stdout],[],[],12)[0] and proc.stdout.readline(80).strip()==('NATIVE_BOUND '+str(proc.pid)+' '+str(m['port'])).encode(),'LISTEN_NOT_OWNED')
+                rd,wr=os.pipe();life,life_owner=os.pipe()
+                try:
+                    proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env|{'PH_NATIVE_BOUND_FD':str(wr),'PH_NATIVE_OWNER_FD':str(life)},pass_fds=(wr,life),stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+                finally:os.close(wr);os.close(life)
+                try:require(select.select([rd],[],[],12)[0] and os.read(rd,80).strip()==('NATIVE_BOUND '+str(proc.pid)+' '+str(m['port'])).encode(),'LISTEN_NOT_OWNED')
+                finally:os.close(rd)
                 def ready():
                     if proc.poll() is not None:return False
                     try:
@@ -176,7 +187,9 @@ class Host:
                                     c.sendall((json.dumps(r)+'\n').encode())
                                 except (OSError,ValueError,TypeError):continue
                     finally:path.unlink(missing_ok=True)
+                    if not stopping[0] and proc.poll() is not None:raise ValueError('UNEXPECTED_EXIT')
             finally:
+                if life_owner is not None:os.close(life_owner)
                 if proc and proc.poll() is None:
                     proc.terminate()
                     try:proc.wait(timeout=10)
@@ -229,18 +242,61 @@ class Host:
         actual=self.files(dest);actual.pop('RECOVERY-HOLD');require(actual==seal['files'],'RESTORE_CHANGED')
         # Not a resumable host: no host.json or credentials; never run postgres on this directory.
         return {'status':'VERIFIED_COPY_HELD','id':dest.name}
+    def label(self,m):return 'local.pharmacy.trial.'+m['install']
+    def login_path(self,m):
+        parent=Path.home()/'Library/LaunchAgents';st=parent.lstat()
+        require(parent.resolve()==parent and stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and not st.st_mode&0o022,'LOGIN_AGENT_DIRECTORY')
+        return parent/(self.label(m)+'.plist')
+    def check_login(self,m):
+        path=self.login_path(m);marker=load(self.state/'login.json')
+        require(path==path.resolve() and path.is_file() and path.stat().st_uid==os.getuid() and not path.stat().st_mode&0o077 and marker.get('digest')==sha(path) and marker.get('install')==m['install'],'LOGIN_PLAN_CHANGED')
+        return path
+    def login(self,m,enable):
+        self.offline()
+        require(self.a.confirm=='PERSONAL_LOGIN_CHANGE','EXPLICIT_CONSENT_REQUIRED')
+        path=self.login_path(m)
+        if enable:
+            require(not (self.state/'login.json').exists() and not path.exists(),'DO_NOT_REPLACE_LOGIN_AGENT')
+            self.launchplan(m);src=self.state/'maintenance/login-agent.plist'
+            with path.open('xb') as f:f.write(src.read_bytes())
+            # If bootstrap fails, leave exact evidence; never remove an unverified external job.
+            atomic(self.state/'login.json',{'digest':sha(path),'install':m['install']})
+            run(['/bin/launchctl','bootstrap','gui/'+str(os.getuid()),path],self.env)
+            return {'status':'LOGIN_ENABLED_STOP_RETAINED'}
+        self.check_login(m)
+        run(['/bin/launchctl','bootout','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
+        self.check_login(m).unlink();(self.state/'login.json').unlink()
+        return {'status':'LOGIN_DISABLED'}
     def launchplan(self,m):
         # This generates a reviewable descriptor in private state only; not system boot.
         dest=self.state/'maintenance'/'login-agent.plist';label='local.pharmacy.trial.'+m['install']
-        plist={'Label':label,'ProgramArguments':[sys.executable,str(self.rec/'native-host.py'),'serve',*self.args()],'RunAtLoad':True,'ProcessType':'Background','ThrottleInterval':60,'StandardOutPath':'/dev/null','StandardErrorPath':'/dev/null'}
+        plist={'Label':label,'ProgramArguments':[sys.executable,str(self.rec/'native-host.py'),'serve',*self.args()],'RunAtLoad':True,'KeepAlive':{'SuccessfulExit':False},'ProcessType':'Background','ThrottleInterval':60,'StandardOutPath':'/dev/null','StandardErrorPath':'/dev/null'}
         f=dest.with_suffix('.new')
         with f.open('xb') as x:plistlib.dump(plist,x)
         os.replace(f,dest)
         return {'status':'LOGIN_PLAN_ONLY','active':False}
+    def update(self):
+        # New and prior artefacts stay side-by-side. Never migrate, replace, or restore business rows here.
+        require(self.a.prior_kit and self.a.expected_manifest and self.a.confirm=='SWITCH_VERIFIED_SOURCE','EXPLICIT_UPDATE_REQUIRED')
+        prior=Path(self.a.prior_kit);require(prior.resolve()==prior and prior!=self.kit,'UPDATE_CANDIDATE')
+        digest=sha(self.man);require(secrets.compare_digest(digest,self.a.expected_manifest),'WRONG_EXPECTED_MANIFEST')
+        old=Host(argparse.Namespace(**(vars(self.a)|{'kit':str(prior)})));m=old.checked()
+        with (self.state/'operator.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);old.offline();old.verify();self.verify()
+            require(not (self.state/'login.json').exists(),'DISABLE_LOGIN_FIRST')
+            # Reject changed migrations, roles and generated contract before touching pointer.
+            def authority(host):
+                return {p:h for p,h in host.config['entryHashes'].items() if '/backend/' in p or p.endswith('.sql')}
+            require(authority(self)==authority(old),'REVIEW_DB_AND_POLICY_CHANGE')
+            old.backup(m);old.restore(m)
+            atomic(self.state/'maintenance'/('previous-source-'+ident()+'.json'),{'source':old.source,'manifest':sha(old.man),'kit':str(prior)})
+            atomic(self.meta,m|{'source':self.source,'manifest':digest,'kit':str(self.kit)})
+            return {'status':'SOURCE_SWITCHED_STOPPED','source':self.source}
     def process(self,cmd):
         if cmd=='diagnose':
             self.verify();return {'status':'NATIVE_TOOLS_READY'}
         if cmd=='init':return self.install()
+        if cmd=='switch-source':return self.update()
         m=self.checked()
         if cmd=='serve':return self.serve(m)
         with (self.state/'operator.lock').open('a') as lock:
@@ -254,12 +310,14 @@ class Host:
             if cmd=='backup':return self.backup(m)
             if cmd=='restore-verify':return self.restore(m)
             if cmd=='login-plan':return self.launchplan(m)
+            if cmd in ('enable-login','disable-login'):return self.login(m,cmd=='enable-login')
             if cmd=='update-check':
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','status','backup','restore-verify','login-plan','update-check'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','status','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
+    for key in ['prior-kit','expected-manifest','confirm']:a.add_argument('--'+key)
     a.add_argument('--port',type=int,default=18771);opts=a.parse_args()
     try:print(json.dumps(Host(opts).process(opts.action),ensure_ascii=True));return 0
     except (ValueError,OSError,KeyError,TypeError,sp.SubprocessError) as e:

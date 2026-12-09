@@ -6,44 +6,34 @@ over historical Windows-host studies, development examples and UI prototypes.
 [Release gates and evidence](../standards/production_runbook.md#mac-mini-rc2-gates)
 track what has actually been verified; do not infer it from this decision.
 
-## Decision and ownership
+## Decision and ownership · RC.2 corrected primary path
 
-One Apple Silicon Mac mini per installation hosts the store system. Staff use
-the existing Admin and POS web apps from supported Windows or Mac browsers and
-iPad Safari. They do not install a desktop pharmacy client, run Docker, or keep
-a separate ledger. Central ownership prevents per-counter databases, divergent
-versions and independent backup/restore. The trade-off is that loss of the host
-or LAN can interrupt **all** counters. A disconnected terminal is not an
-authorized offline register: preserve pending checkout identity and query the
-original result on recovery, not a new sale.
+One Apple Silicon Mac mini runs the existing Node API, Admin and POS web assets with a native, private
+PostgreSQL cluster and receipt-original store. Ordinary staff use browsers; no new desktop POS or
+separate client ledger. Closing the control window does not stop the host. Apple Vision remains
+host-native, proposal only, with original image, explicit review and separate Save/post boundaries.
 
 ```text
-Windows / Mac browser / iPad Safari         [store endpoints]
-       │ store LAN, trusted HTTPS origin   [target; not offered by the current kit]
-       ▼
-Mac mini · one operator-managed installation
-  Docker Compose
-    nginx (single browser entry)
-      ├─ /       → admin-ui (static assets)
-      ├─ /pos/   → pos-ui   (static assets)
-      └─ /api/   → backend  → PostgreSQL (internal) + private receipt originals
-  macOS native (outside Linux containers)
-    graphical host control; Apple Vision rev 3 helper (manual proposal exchange)
+Windows / Mac / iPad browsers  →  approved single HTTPS origin (future store LAN)
+Mac mini · Finder control → native supervisor → loopback Node API + Admin and POS
+                                               → PostgreSQL private Unix socket, original evidence
+Optional per-user login agent → same supervisor / manual stop intention
+Compose → maintained alternate topology only
 ```
 
-| Boundary | Responsibility and exclusion |
-| --- | --- |
-| Browser terminal | Run the SPA, authenticate as the operator and use the authorized API. No direct database, original-file mount or admin/installer credentials. The optional [workstation label bridge](adr_023_local_ble_medicine_label_bridge.md) is device-specific, not a required client or central server; POS receipt printing is separate. |
-| Central Compose stack | The [proxy](../../nginx/nginx.conf) serves one origin: Admin at `/`, POS built with `VITE_BASE=/pos/`, and `/api/*` forwarded to the internal backend. The API enforces tenant/store/role checks; it owns writes, database access and original-image access. PostgreSQL and private storage must not be published to terminals. |
-| Host operator | Own installation, service start/stop and health, updates, encrypted backups, held restoration and rollback for the whole installation. Store configuration, keys and the independent installation/restore evidence are part of this responsibility. Closing a terminal is not a host lifecycle action. Do not infer reboot recovery, unattended startup or an automated updater from a launcher or Compose restart policy. |
-| Host-native OCR | Prefer the existing [macOS Vision revision 3 pilot](../../../../scripts/ocr-evaluation/vision/README.md). The operator uses a READY original and matching binding; the browser checks the returned proposal, and a human reviews it before explicit transfer to an unsaved draft. Save and authorized receipt posting remain separate. This is not automatic server-to-Vision dispatch, a durable worker, or an OCR requirement on Windows/iPad. Failure leaves the manual receiving path available. |
+Operator lifecycle is never inferred from a diagram. A user login agent does not run before login.
+Any source switch is independently hash-verified, cold, reversible and restricted to identical
+database/policy code. A restored copy stays held until the separate recovery and owner gates.
+The original Compose/nginx deployment and its frozen receipts remain useful fallback evidence;
+they are **not** required to install, qualify or operate the native Mac host. No native code may use the
+old fixture's delete-on-stop policy for persistent data.
 
 ## Configuration boundaries
 
 - **Development.** [Base Compose](../../docker-compose.yml) exposes development
   ports and contains sample secrets. It is not a store deployment recipe; do
   not promote the development configuration, data or seed accounts.
-- **Isolated RC today.** The [guarded install path](../../scripts/recovery/LOCAL-RC.md)
+- **Retained isolated Compose path.** The [guarded install path](../../scripts/recovery/LOCAL-RC.md)
   validates the merged base + [RC override](../../compose.rc1.yaml); nginx is
   bound to `127.0.0.1:18770` and there is no published PostgreSQL port. This
   address belongs to the installation host. On an iPad, localhost means the

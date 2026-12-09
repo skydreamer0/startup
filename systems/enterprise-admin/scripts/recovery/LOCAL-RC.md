@@ -1,5 +1,8 @@
 # Single-store RC installation (local operator, no deployment approval implied)
 
+**本頁 Compose 為保留的備用路徑。RC.2 正式方向與預設 Finder 界面請見 [Mac 原生主機](NATIVE-HOST.md)。**
+
+
 This is a **source-deployment kit**, not a prebuilt offline image or a complete
 approved pharmacy release. The browser endpoint on the installation machine is
 **http://127.0.0.1:18770** (Admin) and **http://127.0.0.1:18770/pos/** (POS).

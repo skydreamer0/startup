@@ -21,7 +21,7 @@ Do not crawl source files broadly before selecting a task route. Prefer context 
 ## Source-of-truth rules
 
 - Feature progress: `systems/enterprise-admin/ROADMAP.md`
-- Architecture constraints: `systems/enterprise-admin/infrastructure/adr/`. For host, terminal, OCR placement, packaging or LAN work, read [ADR-011](systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md) first. Keep the browser-based product distinct from host tools, peripheral helpers and retained Windows-host trials; a target topology never authorizes network or data changes.
+- Architecture constraints: `systems/enterprise-admin/infrastructure/adr/`. For host, terminal, OCR placement, packaging or LAN work, use native Node/PostgreSQL on Mac mini as primary, retain Compose only as fallback (never a native release gate), and read [ADR-011](systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md) first. Keep the browser-based product distinct from host tools, peripheral helpers and retained Windows-host trials; a target topology never authorizes network or data changes.
 - API contract: `systems/enterprise-admin/infrastructure/api/api_spec.md`
 - Database model: `systems/enterprise-admin/backend/prisma/schema.prisma`
 - Engineering workflow: `systems/enterprise-admin/infrastructure/standards/`

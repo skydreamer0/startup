@@ -1,5 +1,8 @@
 # Mac mini 中央主機｜維運與發布驗收
 
+**RC.2 uses native Mac services as its primary path. Docker/Compose-specific procedures below apply only to fallback or historical kits; for current release qualification use the [native H1–H8 matrix](#mac-mini-rc2-gates).**
+
+
 **決策入口：[ADR-011](../adr/adr_011_production_deployment.md)。** 本手冊說明如何驗收，不另定架構，也不是門市開站指令。依 [ROADMAP](../../ROADMAP.md) 與 [#37](https://github.com/skydreamer0/startup/issues/37) 追蹤缺口。先看 [Mac mini 放行表](#mac-mini-rc2-gates)；需要同機試用時再看 [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md)。
 
 **目前不能用 iPad 連現有試用站。** 套件只允許主機自己的 loopback；LAN 與 HTTPS 是產品目標，沒有完成或開放。不得改綁位址、放寬 Origin／權限或以 Tunnel 代替驗收。六月 scaffold 的直接部署與覆寫還原指令已從本入口移除；歷史版本仍保存在 git，不能充當門市操作手冊。
@@ -209,17 +212,18 @@ docker compose logs --tail=200 nginx backend postgres admin-ui pos-ui
 | [#280](https://github.com/skydreamer0/startup/pull/280)、[#284](https://github.com/skydreamer0/startup/pull/284) | Mac AppKit 曾實機顯示表單；安裝、停機建首庫位與啟停另有 Linux 合成 smoke；Windows 試用啟動器有原生測試。 | 不能把 Mac 畫面與 Linux 結果拼成 Mac Compose 實測。WSL2/WinForms/MSI 保留為備用研究，不擋主線；Windows 瀏覽器仍須驗。 |
 | RC.2 `c9d9381` 本機試用與封包紀錄 | Apple Silicon 的 Finder 試用入口與同機瀏覽器、合成 PostgreSQL 有該版本紀錄；舊驗收與 RC.1 成品保留。 | 非現場安裝程式、非 Mac mini Compose／LAN 驗收，不證明下一個 SHA 或任何實體 iPad、列印設備通過。 |
 
-**下一次演練順序（全部使用合成資料）：** 先在獨立、獲准的 Apple Silicon 測試環境完成 H1、H2；在另行審查並授權的隔離 LAN 配置才可跑 H3–H5；H6 的還原與 H7 的故障操作均不得碰日用主機或門市。每一列記錄 PASS、FAIL 或 NOT_RUN 與未跑理由。以下為待取得的**同一候選**證據，不是本次已執行的測試。
+**現行原生 H1–H8。** 下列門檻延續原證據強度，Docker、nginx、映像 digest 只對備用 Compose 路徑適用。
+僅使用隔離合成資料。不得因為單次測試通過，就把門市或 H8 標成通過。
 
-| 閘門 | 要做的實驗／放行證據 |
+| 閘門 | 同版原生主機應取得的證據 |
 | --- | --- |
-| H1｜安裝與圖形生命週期 | 固定 source SHA、來源封包 SHA-256、macOS/架構、Docker Engine/Compose、平台及每個實際 image digest。驗證各層為原生 arm64（若有轉譯另記）；由一般操作人員使用圖形入口完成全新安裝、唯讀首帳、首庫位、主管與收銀員，狀態／停止／恢復同一 witness；錯誤金鑰、舊卷、失敗半成品不得被領用。安裝、啟停、更新、備份／還原的圖形操作分別登記；現有入口沒有自動更新或完整圖形化還原。 |
-| H2｜健康與資料邊界 | 分別記錄 nginx 存活、Backend **容器內** `/ready`、受限權限的 DB 實查、Admin/POS 真實登入及否決越權。裸 [docker-compose.yml](../../docker-compose.yml) 含開發密碼、HTTP 80 與 DB 5433；[guarded overlay](../../compose.rc1.yaml) 不發布 DB、限制 runtime、持久化原圖且入口只綁 `127.0.0.1:18770`。正常 migration/grants 不可用來啟動 Recovery Hold。 |
-| H3｜門市 HTTPS／LAN | 先有核定且獨立於 loopback 試用的安全配置與隔離網段；驗店內 DNS、憑證鏈／信任／有效期及更新、允許的 Origin、受授權網段與拒絕非預期來源。只有預定 HTTPS 入口可達，DB／Backend／Docker socket／原圖檔不可由終端或外網直接存取；原圖只能經具權限的應用讀取。未核准配置、未達該門檻時停在 H2，不向門市開放。 |
-| H4｜多終端、多使用者及設備 | 從 Windows 瀏覽器、Mac 瀏覽器和實體 iPad Safari 經同一核准 origin 驗 Admin 與 POS。兩個獨立收銀員同售最後可售批次、購物與退款重試，核對訂單、款項、庫存與稽核，不超賣、不重複；權限撤銷及跨店查詢應拒絕。記錄裝置、帳戶角色、焦點／輸入法、旋轉、掃碼與票據／標籤實物；瀏覽器模擬、PDF 或列印預覽不可當設備驗收。選用周邊橋接的限制依 [設備清單](../../scripts/recovery/TRIAL-DEVICES.md)，非通用終端安裝要求。 |
-| H5｜OCR 與低規終端 | 比較同一合成收貨／POS 負載有無主機 Vision 作業時的 CPU、峰值 RAM、POS P95、終端操作時間及錯誤；記錄硬體與並行數，不自訂合格數字。檢查原圖 hash、revision、權限拒絕、候選衝突、手動 Save、取消／遲到結果及資料清理；未有自動工作引擎的案例標不適用／未驗，不得開放自動帶入。 |
-| H6｜更新、備份與回退 | 先停寫、盤點全部終端未決命令、取得同一恢復點的 DB＋原圖、私密金鑰／witness 與離機加密副本；將舊版與候選隔離，依 §10 在空白目標比對 hash、登入及原命令回讀、帳與庫存。實測更新中斷、舊版相容、保留新發生的交易與撤權，記錄停業時間／可恢復點。缺檔、證據不合或結果不明一律維持 Hold；禁止原地覆寫／自動解除。 |
-| H7｜主機及網路故障、開機 | 分開測 GUI 關閉、主機登入／登出、無人登入、重啟、隔離主機斷電、服務崩潰、外網斷線與 LAN 斷線；記錄 Docker 引擎起來的條件、服務順序、人工停止是否被保留、volume 身分、原 command 回讀及帳務。容器 `unless-stopped` 不等於 macOS 開機可用；不能用一次重開 App、模擬封包或自動啟動設定取代結果。 |
-| H8｜門市核准 | 維運人員保存去識別證據、獨立複核與既定 RPO/RTO；藥師或店員實際試用，負責人另行批准啟用與故障後恢復營業。沒有證據不得標為通過；不因本次文件更動自動啟用服務、碰真實資料或改動任何網路設定。 |
+| H1 安裝與生命週期 | 固定 Git、套件與執行檔雜湊、Apple Silicon/OS；Finder 原生新裝、帳號、啟停、關閉視窗後繼續、持久資料、拒認他人程序與錯版。 |
+| H2 健康安全 | 受限 DB 角色/私有 socket、原 Node 程序的端口與 readiness、登入和撤權。不可單用 HTTP 200 認定本程序可用。 |
+| H3 HTTPS / LAN | 隔離網路且授權的 DNS、金鑰、終端信任、origin、未授權網段拒絕；loopback HTTPS 不等於 LAN。 |
+| H4 多終端 | Windows、Mac、實體 iPad，兩台收銀搶最後庫存、重播/斷線；角色隔離與實際周邊辨別。 |
+| H5 OCR | Vision 回傳只供人工附帶未儲存草稿，原圖/綁定/延遲、POS 負載與真人操作逐項核對。 |
+| H6 維護 | 原生停寫、未決命令、DB 和原圖同點冷備份、受控空目標還原、版控/原案/撤權不退化；本機副本不能當作異機加密備份或營運放行。 |
+| H7 故障 | 手動停止優先、supervisor 與 web 崩潰、重啟、電源/網路、試用資料持久性；登入 agent 不冒稱未登入開機服務。 |
+| H8 營運 | 有設備及門市人員實際驗收、獨立複核與另行核准。不部署、不把代理結果說成真人回饋。 |
 
-同一份驗收收據應記錄完整 commit、archive/image digest、macOS/Engine/Compose、終端 OS/瀏覽器及設備型號、合成租戶與測試時段、步驟、預期/實際結果、遮罩後證據、清理與回退結果。不得把帳密、原圖、病人資料或正式交易放進 PR。分別標註容器／主機原生／真機／正式場域；#37 追蹤狀態，本表只定義證據。
+舊候選的 Compose/圖形化來源套件與 #301 的原始矩陣保留於其固定 SHA；不得回寫舊報告或將其 NO_CLI 作原生放行阻礙。

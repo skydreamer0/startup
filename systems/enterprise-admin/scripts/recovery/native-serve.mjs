@@ -3,6 +3,7 @@
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
+import {writeSync,closeSync,createReadStream} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {once} from 'node:events';
 const root=resolve(process.cwd(),'..'), req=createRequire(join(root,'backend/package.json'));
@@ -24,6 +25,13 @@ for(const [base,app] of [['/pos','pos-ui'],['/','admin-ui']]){
  web.get(base==='/'?/^(?!\/api(?:\/|$)).*/:/^\/pos(?:\/.*)?$/,(_,rs)=>rs.type('html').send(html));
 }
 const server=createServer(web);server.listen(Number(origin.port),'127.0.0.1');await once(server,'listening');
-process.stdout.write('NATIVE_BOUND '+process.pid+' '+server.address().port+'\n');
+if(process.env.PH_NATIVE_BOUND_FD){
+ const fd=Number(process.env.PH_NATIVE_BOUND_FD);if(!Number.isInteger(fd)||fd<3)throw Error('INVALID_BIND_FD');
+ writeSync(fd,'NATIVE_BOUND '+process.pid+' '+server.address().port+'\n');closeSync(fd);
+}
 const close=async()=>{server.close();server.closeAllConnections();await pg.$disconnect();process.exit(0);};
+if(process.env.PH_NATIVE_OWNER_FD){
+ const fd=Number(process.env.PH_NATIVE_OWNER_FD);if(!Number.isInteger(fd)||fd<3)throw Error('INVALID_OWNER_FD');
+ const owner=createReadStream('',{fd,autoClose:true});owner.on('error',close);owner.on('end',close);owner.resume();
+}
 process.once('SIGTERM',close);process.once('SIGINT',close);

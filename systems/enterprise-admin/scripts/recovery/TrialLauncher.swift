@@ -3,7 +3,7 @@ import Foundation
 
 // The original temporary launcher supplies the kit directory. A packaged Finder
 // app lives directly beside these scripts; moving the app by itself is not an update.
-let explicitRoot = CommandLine.arguments.count == 2 && CommandLine.arguments[1].hasPrefix("/")
+let explicitRoot = CommandLine.arguments.count >= 2 && CommandLine.arguments[1].hasPrefix("/")
 let root = explicitRoot ? URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) : Bundle.main.bundleURL.deletingLastPathComponent()
 let releasePath = root.appendingPathComponent("local-release.mjs").path
 
@@ -208,8 +208,69 @@ final class Controller: NSObject, NSApplicationDelegate {
 extension Controller: NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool { if busy { alert("執行中", "請等待操作完成。"); return false }; NSApp.terminate(nil); return true }
 }
+final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    var window:NSWindow!, result=NSTextField(wrappingLabelWithString:"只在這台 Mac 上管理原生服務；沒有 Docker 也可使用。")
+    var buttons:[NSButton]=[], busy=false, origin:URL?
+    let manager = FileManager.default
+    var kit:URL {root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()}
+    var state:URL {manager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pharmacy-Native-RC2")}
+    var tools:[String:String] {
+        let local = ["node":kit.appendingPathComponent("native-tools/node/bin/node").path,"pg":kit.appendingPathComponent("native-tools/postgres/bin").path]
+        return ["node":UserDefaults.standard.string(forKey:"PharmacyNativeNode22") ?? local["node"] ?? "/opt/homebrew/opt/node@22/bin/node",
+                "pg":UserDefaults.standard.string(forKey:"PharmacyNativePG15") ?? local["pg"] ?? "/opt/homebrew/opt/postgresql@15/bin"]
+    }
+    func applicationDidFinishLaunching(_ n:Notification) {
+        window=NSWindow(contentRect:NSRect(x:0,y:0,width:790,height:375),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
+        window.title="藥局 RC.2｜Mac 原生主機";window.delegate=self
+        let st=NSStackView(); st.orientation = .vertical; st.alignment = .leading; st.spacing=12
+        let title=NSTextField(labelWithString:"門市主機管理｜本機合成試用");title.font = .boldSystemFont(ofSize:21);st.addArrangedSubview(title)
+        st.addArrangedSubview(NSTextField(labelWithString:"PostgreSQL 僅限本機私有 socket；關閉本視窗不會停止服務。"))
+        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止"],["開啟後台","開啟收銀","檢視試用帳號","選擇執行環境"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"]]
+        let ops=[["diagnose","init","status","start","stop"],["admin","pos","credentials","tools"],["backup","restore-verify","update-check","switch-source"],["login-plan","enable-login","disable-login"]]
+        for (i,r) in rows.enumerated(){let row=NSStackView();row.spacing=6
+            for (j,text) in r.enumerated(){let b=NSButton(title:text,target:self,action:#selector(clicked(_:)));b.identifier=NSUserInterfaceItemIdentifier(ops[i][j]);row.addArrangedSubview(b);buttons.append(b)}
+            st.addArrangedSubview(row)}
+        result.maximumNumberOfLines=3; st.addArrangedSubview(result);st.translatesAutoresizingMaskIntoConstraints=false
+        window.contentView!.addSubview(st)
+        NSLayoutConstraint.activate([st.topAnchor.constraint(equalTo:window.contentView!.topAnchor,constant:20),st.leadingAnchor.constraint(equalTo:window.contentView!.leadingAnchor,constant:20),st.trailingAnchor.constraint(lessThanOrEqualTo:window.contentView!.trailingAnchor,constant:-16)])
+        window.center();window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
+    }
+    func confirm(_ s:String)->Bool {let a=NSAlert();a.messageText=s;a.addButton(withTitle:"取消");a.addButton(withTitle:"確認");return a.runModal() == .alertSecondButtonReturn }
+    func choose(_ prompt:String,_ dir:Bool)->String? {let p=NSOpenPanel();p.message=prompt;p.canChooseDirectories=dir;p.canChooseFiles = !dir
+        return p.runModal() == .OK ? p.url?.resolvingSymlinksInPath().path : nil}
+    @objc func clicked(_ b:NSButton) {
+        guard !busy, let op=b.identifier?.rawValue else{return}
+        if op=="tools"{guard let node=choose("選擇既有 Node 22 執行檔",false),let pg=choose("選擇 PostgreSQL 15 的 bin 目錄",true) else{return};UserDefaults.standard.set(node,forKey:"PharmacyNativeNode22");UserDefaults.standard.set(pg,forKey:"PharmacyNativePG15");result.stringValue="已選擇執行環境；請按環境檢查。";return}
+        if op=="credentials" {let f=state.appendingPathComponent("trial-accounts.json");guard manager.fileExists(atPath:f.path),confirm("只在自己的螢幕顯示合成試用帳號密碼？") else{return};NSWorkspace.shared.open(f);return}
+        if ["init","stop","enable-login","disable-login","switch-source"].contains(op) && !confirm(["init":"僅在全新目錄建立合成門市，不接觸現有門市。繼續？","stop":"停止主機會讓此試用門市的瀏覽器暫時離線。已核對沒有未決操作？","enable-login":"允許在本人的 Mac 登入帳號加入啟動項目？不是無人登入自啟；手動停止仍有效。","disable-login":"移除這一套已核對的登入項目？","switch-source":"只切換至已另行核對的新套件。先確認全部終端無未決交易，主機已停寫。"][op]!) {return}
+        var args:[String]=[]
+        if op=="switch-source" {
+            guard let previous=choose("選擇目前已安裝的舊套件根目錄",true) else{return}
+            let a=NSAlert();a.messageText="輸入獨立核對的新套件 native-kit.json SHA-256";let field=NSTextField(frame:NSRect(x:0,y:0,width:470,height:24));a.accessoryView=field;a.addButton(withTitle:"取消");a.addButton(withTitle:"確認");guard a.runModal() == .alertSecondButtonReturn else{return}
+            args=["--prior-kit",previous,"--expected-manifest",field.stringValue,"--confirm","SWITCH_VERIFIED_SOURCE"]
+        }
+        if op=="enable-login" || op=="disable-login"{args=["--confirm","PERSONAL_LOGIN_CHANGE"]}
+        let open=op=="admin" || op=="pos"
+        let p=Process();p.executableURL=URL(fileURLWithPath:"/usr/bin/python3");let t=tools
+        p.arguments=[root.appendingPathComponent("native-host.py").path,open ? "status":op,"--kit",kit.path,"--state",state.path,"--node",t["node"]!,"--pg-bin",t["pg"]!]+args
+        let pipe=Pipe();p.standardOutput=pipe;p.standardError=FileHandle.nullDevice;p.standardInput=FileHandle.nullDevice
+        busy=true;buttons.forEach{$0.isEnabled=false};result.stringValue="正在處理，請稍候…"
+        DispatchQueue.global(qos:.userInitiated).async {
+            var value:[String:Any]=[:];do {try p.run();let data=pipe.fileHandleForReading.readDataToEndOfFile();p.waitUntilExit()
+                value=(try JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]}catch{}
+            DispatchQueue.main.async{
+                self.busy=false;self.buttons.forEach{$0.isEnabled=true};let code=value["status"] as? String ?? "REFUSED"
+                let labels=["NATIVE_TOOLS_READY":"原生套件、Node 與 PostgreSQL 版本已核對。","INSTALLED_STOPPED":"全新合成門市已建立，目前已停止。","READY":"後端與原資料庫就緒。","STOPPED":"已停止，原資料保留。","COLD_BACKUP_VERIFIED":"已建立並核對停機備份。","VERIFIED_COPY_HELD":"已還原至新的隔離副本，未覆蓋或開放營業。","NO_VERIFIED_UPDATE":"目前沒有已獨立放行的升級套件。","SOURCE_SWITCHED_STOPPED":"已切換至核對過的套件，維持停機；請再次檢查。","LOGIN_PLAN_ONLY":"已準備登入啟動描述，尚未啟用。","LOGIN_ENABLED_STOP_RETAINED":"已啟用本人登入後啟動；人工停止仍有效。","LOGIN_DISABLED":"已停用登入啟動。","DEGRADED":"健康檢查未通過。","OFFLINE_UNCONFIRMED":"連線或程序狀態不明，尚未證明停止。"]
+                self.result.stringValue=labels[code] ?? ("拒絕或未成功："+(value["code"] as? String ?? "未知")+"。不得當作完成。")
+                if code=="READY",let s=value["origin"] as? String,let u=URL(string:s),u.scheme=="http",u.host=="127.0.0.1",u.port != nil{self.result.stringValue += "　"+s;if open {NSWorkspace.shared.open(op=="pos" ? u.appendingPathComponent("pos/"):u)}}
+            }
+        }
+    }
+    func windowShouldClose(_ sender:NSWindow)->Bool {if busy{return false};NSApp.terminate(nil);return true}
+}
+
 // Exact same read-only path as the environment button; suitable for unattended QA.
 if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--diagnose-host" {
     let code = diagnoseHost(CommandLine.arguments[2]); print(code); exit(code == "ENGINE_READY" ? 0 : 1)
 }
-let app = NSApplication.shared; let controller = Controller(); app.delegate = controller; app.setActivationPolicy(.regular); app.run()
+let app = NSApplication.shared; let controller: NSApplicationDelegate = CommandLine.arguments.contains("--compose-fallback") ? Controller() : NativeController(); app.delegate = controller; app.setActivationPolicy(.regular); app.run()

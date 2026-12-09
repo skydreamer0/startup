@@ -15,7 +15,7 @@
 | RC.2 後台 | #283、#292–#294 已合併冷色導覽、工作台、部分收貨／OCR 與批次畫面。#290 的登入測試阻礙經 #283 同版驗收後已結案，歷史失敗仍保留。 | 不是全站換版；#288 的真實 iPad/Safari、IME、輔具及門市人員試用仍待驗。 |
 | 時間與庫存 | #296 效期查詢、#297 門市庫存唯讀摘要、#298 庫存工作台依序合併；#295 台北月份報表其後合併。主線核對點 `c9d9381`。 | 依同版真 PostgreSQL、瀏覽器及必要 CI 整合；不代表歷史時間資料已遷移、正式門市上線或 iPad／輔具驗收。 |
 | OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源包已合併。正式方向優先使用 Mac mini 原生 Apple Vision；候選需人工逐欄確認、另存與過帳。 | 並非已有自動主機 OCR 服務。#195 的持久作業、權限及復原仍待驗；Windows 引擎 #291 是暫停的備用研究，不作本路線放行條件。 |
-| 主機、終端與恢復 | [ADR-011](infrastructure/adr/adr_011_production_deployment.md) 定錨 Mac mini、既有 Compose 與門市瀏覽器。舊版 Linux Compose／Mac 原生合成驗收分開保留；同機入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | [Mac mini 同版驗收順序、證據與缺口](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)：目標機完整 Compose、LAN HTTPS、多台 POS、重啟／復原、實體設備、真人試用與營運核准仍有門檻。Windows 瀏覽器仍須驗收；WSL2／WinForms／MSI 主機研究暫停，保留歷史證據。 |
+| 主機、終端與恢復 | [ADR-011](infrastructure/adr/adr_011_production_deployment.md) 定錨 Mac mini 原生 Node/PostgreSQL 與門市瀏覽器，Compose 僅備用。舊版 Linux Compose／Mac 原生合成驗收分開保留；同機入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | [Mac mini 同版驗收順序、證據與缺口](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)：原生主機生命週期、LAN HTTPS、多台 POS、重啟／復原、實體設備、真人試用與營運核准仍有門檻。Windows 瀏覽器仍須驗收；WSL2／WinForms／MSI 主機研究暫停，保留歷史證據。 |
 
 以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。[#287](https://github.com/skydreamer0/startup/issues/287) 的報表鍵盤焦點已依 #283 同版 macOS／Linux 證據結案；[#289](https://github.com/skydreamer0/startup/issues/289) 冷快取可靠性仍開放。
 

@@ -5,7 +5,7 @@
 PharmaSaaS has one active system, `systems/enterprise-admin`. Both Admin and POS
 are implemented standalone React/Vite SPAs, sharing an Express API and PostgreSQL
 through Prisma. The backend is a modular monolith. This describes repository
-architecture, not a confirmed production deployment. [ADR-011](../systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md) owns the official host/terminal topology, including its diagram. The following ports describe development only:
+architecture, not a confirmed production deployment. [ADR-011](../systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md) owns the official host/terminal topology, including its diagram. Native Node/PostgreSQL is primary and Compose is a retained fallback, not a Mac gate. The following ports describe development only:
 
 ```text
 admin-ui (dev 5173) ─┐

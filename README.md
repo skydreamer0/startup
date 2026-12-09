@@ -1,12 +1,18 @@
 # PharmaSaaS｜單店藥局營運工作台
 
+**RC.2 主路徑：Mac mini 原生主機，瀏覽器是終端。** 已準備的套件在 Finder 開 `PharmacyHost.app`；
+日常不須 Terminal。原生控制器管同一套 Node API、Admin、POS 與專屬 PostgreSQL，並區分
+停寫備份、隔離還原與實際營運。Docker Compose 保留為替代部署或開發方式，不是 Mac 發布門檻。
+[原生操作與已知限制](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md)。
+
+
 把商品、批號效期庫存、門市 POS、會員與營運報表放進同一套資料流程。先讓一家藥局每天用得穩，再談擴充。保留獨立的管理後台和門市 POS，由同一後端管理權限、資料與正式過帳。
 
 **目前為開發與驗收階段，尚未完成實店端到端驗收。** 下列是已合入主線的功能與工程切片，不代表可直接投入正式營運。完整交付與上線門檻見 [單店藥局整備 #37](https://github.com/skydreamer0/startup/issues/37)。
 
 **正式產品怎麼用：** 門市只在一台 Mac mini 集中安裝與維護；收銀台用 Windows 或 Mac 的瀏覽器、藥師用 iPad Safari，連同一個門市網址即可使用 Admin 或 POS。這是[已核定的架構](systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md)，不是現成的 LAN 入口。目前試用包只開放主機本機，尚未放行其他裝置連線。
 
-**交付入口：** RC.1 是固定來源的有限範圍合成驗收包；RC.2 為持續開發候選，兩者不互相覆蓋。要在隔離機試用時，先核對版本及來源雜湊，再依 [本機安裝指南](systems/enterprise-admin/scripts/recovery/LOCAL-RC.md) 操作；本機入口僅在已啟動後可開啟。實際門市部署、資料遷移與設備啟用需另行核准。
+**交付入口：** RC.1 固定來源包保留。RC.2 原生候選由 Finder 的主機 App 進入，啟動並取得健康狀態後開後台或 POS。原生 localhost 網址不能由 Windows/iPad 直接使用；另見[原生操作與 H1–H8](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md)。舊 Compose 啟動器、歷史 RC 及其 URL 保留但非預設。
 
 ## 五分鐘看懂專案
 
