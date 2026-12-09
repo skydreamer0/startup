@@ -100,7 +100,7 @@ the historical browser subject as evidence for the new dialog source.
 ### Change refund or physical-return behavior
 
 1. Read API spec §3.8 and ADR-015. `posApi.refundOrder` registers a monetary refund status; it does not restore physical inventory or execute a payment-provider transfer.
-2. Keep `RefundModal`, order lookup, checkout toasts and shift-report labels consistent with refund registration. Actual goods receipt/inspection is a separate pending workflow.
+2. Keep `RefundModal`, order lookup, checkout toasts and shift-report labels consistent with refund registration. Physical return and inspection are separate authorized operations: #276 includes a bounded quarantine trial with resale release disabled by default; full return/disposition and device acceptance remain open under #190.
 3. Use `e2e/checkout-flow.spec.ts` for the real checkout-to-refund flow; backend PostgreSQL cases verify unchanged product/lot/movement/allocation balances and competing refund requests.
 
 `e2e/stock-native/run.mjs` is the opt-in exact-head CI path for Issue #49 AC1/AC2,
