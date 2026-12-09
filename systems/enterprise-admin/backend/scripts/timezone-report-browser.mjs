@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import express from 'express';
 const posRequire = createRequire(new URL('../../pos-ui/package.json',import.meta.url));
-export async function checkReportBrowser(app, email, password, executablePath) {
+export async function checkReportBrowser(app, email, password, executablePath, legacyShiftId) {
   const {chromium}=posRequire('@playwright/test');
   const site=express(), dist=resolve('../admin-ui/dist');
   site.use('/api',(rq,rs)=>{rq.url='/api'+rq.url;app(rq,rs);});
@@ -15,7 +15,7 @@ export async function checkReportBrowser(app, email, password, executablePath) {
   const entryFile=resolve(dist,'index.html'), entryInfo=await lstat(entryFile);
   assert.ok(entryInfo.isFile() && entryInfo.size <= 256*1024, 'Expected a bounded built Admin entry');
   const entry=await readFile(entryFile,'utf8');
-  site.get(['/','/login','/dashboard','/reports/margin','/reports/sales-ranking','/reports/cashflow'],(_req,res)=>res.type('html').send(entry));
+  site.get(['/','/login','/dashboard','/reports/margin','/reports/sales-ranking','/reports/cashflow','/shifts'],(_req,res)=>res.type('html').send(entry));
   site.use(express.static(dist,{index:false}));
   const server=site.listen(0,'127.0.0.1');await once(server,'listening');
   const origin='http://127.0.0.1:'+server.address().port;
@@ -41,6 +41,39 @@ export async function checkReportBrowser(app, email, password, executablePath) {
       const actual=route==='margin'?body.summary.totalRevenue:route==='sales-ranking'?body.topProducts[0].quantity:body.operatingInflows;
       observations.push({route,month,selected,actual,pass:month==='2024-03'&&selected===month&&actual===96});
     }
-    return {chrome:browser.version(),browserZone:'America/Los_Angeles',observations,passed:observations.every(x=>x.pass)};
+    await page.clock.setFixedTime(new Date('2024-02-29T15:59:59.999Z'));
+    await page.goto(origin+'/shifts');
+    await page.getByRole('button',{name:'日結報表',exact:true}).click();
+    const open = () => page.getByRole('button',{name:'+ 建立日結',exact:true}).click();
+    const modal = page.locator('.modal-content');
+    const day = modal.locator('input[type=date]');
+    await open();
+    const before = await day.inputValue();
+    await modal.getByRole('button',{name:'取消',exact:true}).click();
+    await page.clock.setFixedTime(new Date('2024-02-29T16:00:00Z'));
+    await open();
+    const after = await day.inputValue();
+    await modal.locator('select').selectOption(legacyShiftId);
+    // Explicit calendar label on the Los Angeles fall-back day.
+    await day.fill('2024-11-03');
+    for (const input of await modal.locator('input[type=number]').all()) await input.fill('0');
+    page.on('dialog', d => d.dismiss());
+    const isLegacy = r => new URL(r.url()).pathname==='/api/v1/admin/daily-settlements';
+    const post = page.waitForResponse(r=>isLegacy(r)&&r.request().method()==='POST');
+    await modal.locator('button[type=submit]').click();
+    const result = await post, body = await result.json();
+    const submitted = result.request().postDataJSON().date, status=result.status();
+    let readBack;
+    if(status===201) {
+      const listed=await page.request.get(origin+'/api/v1/admin/daily-settlements/'+body.data.id,{
+        headers:{Authorization:'Bearer '+await page.evaluate(()=>localStorage.getItem('accessToken'))}
+      });
+      if(listed.ok()) readBack=(await listed.json()).data?.date;
+    }
+    const legacy={before,after,submitted,status,stored:body.data?.date,readBack,
+      passed:before==='2024-02-29'&&after==='2024-03-01'&&submitted==='2024-11-03T00:00:00.000Z'
+        && status===201 && body.data?.date===submitted && readBack===submitted};
+    return {chrome:browser.version(),browserZone:'America/Los_Angeles',observations,legacy,
+      passed:observations.every(x=>x.pass)&&legacy.passed};
   } finally {try{await browser?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
 }

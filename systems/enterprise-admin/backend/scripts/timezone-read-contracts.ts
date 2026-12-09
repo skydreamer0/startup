@@ -33,5 +33,5 @@ export async function verifyReadContracts(owner: PrismaClient, tenantId:string, 
     }
     const today=await api('/pos/orders/today').expect(200);
     assert.deepEqual(today.body.data.map((x:{id:string})=>x.id).sort(),inDay.sort());
-    return {csvUtcDate:true,excelIsoInstant:true,legacyReadInstant:true,todayIncludesStartExcludesEnd:true};
+    return {csvUtcDate:true,excelIsoInstant:true,legacyReadInstant:true,todayIncludesStartExcludesEnd:true,shiftId:shift.id};
 }
