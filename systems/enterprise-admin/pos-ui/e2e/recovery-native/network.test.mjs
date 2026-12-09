@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import http from 'node:http';
-import { createPacer, createRecoveryDispatch, createState, requestClass, endRecovery, recoveryBoundaryReady } from './network.mjs';
+import { createPacer, createRecoveryDispatch, createState, requestClass, endRecovery, recoveryBoundaryReady, trackRoute, drainRoutes } from './network.mjs';
 import { cases, origin, prefix, authorizeOwnedWrite } from './contract.mjs';
 const commandId='11111111-1111-4111-8111-111111111111', fixture={nonce:'owned-nonce',tenantId:'tenant',userId:'cashier',productId:'product',shiftId:'shift',accessToken:'synthetic-token'};
 const payload={commandId,shiftId:'shift',cartItems:[{productId:'product',quantity:1,discountRate:0}],paymentMethod:'CASH',orderDiscountAmount:0,orderDiscountNote:'',salesStaffId:'cashier'};
@@ -10,10 +10,10 @@ for(const [url,method,resource] of [['http://user:pass@127.0.0.1:4290'+prefix+'/
  test(`exact request boundary rejects ${method} ${resource} ${new URL(url).pathname} ${new URL(url).search?'query':''} ${new URL(url).port}`,()=>assert.equal(requestClass(request(url,method,resource)).kind,'deny'));
 }
 test('known API and production assets preserve finite dispatch classes',()=>{assert.equal(requestClass(request()).kind,'api');assert.equal(requestClass(request(origin+prefix+'/products?q=SYNTHETIC&inStockOnly=true','GET')).kind,'api');assert.equal(requestClass(request(origin+'/','GET','document')).kind,'static');assert.equal(requestClass(request(origin+'/assets/index-Ab123.js','GET','script')).kind,'static');});
-async function loopback(run,{status,malformed=false}={}){
+async function loopback(run,{status,malformed=false,method="POST",pathname="/checkout"}={}){
  const received=[];const server=http.createServer(async(req,res)=>{let raw='';for await(const chunk of req)raw+=chunk;const body=raw?JSON.parse(raw):null;received.push({method:req.method,path:req.url,body});res.statusCode=status??(body?.cartItems?.[0]?.quantity===2?201:received.some(row=>row.body?.cartItems?.[0]?.quantity===2)?409:201);res.setHeader('content-type','application/json');res.end(malformed?'not-json':JSON.stringify(res.statusCode===409?{success:false,error:{code:'COMMAND_PAYLOAD_CONFLICT'}}:{success:true,data:{id:'order',totalAmount:20}}));});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;
- try{return await run(async options=>{const response=await fetch(`http://127.0.0.1:${port}/checkout`,{method:'POST',headers:options.headers,body:options.postData});return{status:()=>response.status,headers:()=>({'content-type':'application/json'}),body:async()=>Buffer.from(await response.arrayBuffer()),dispose:async()=>{}};},received);}finally{await new Promise(resolve=>server.close(resolve));}
+ try{return await run(async options=>{const response=await fetch(`http://127.0.0.1:${port}${pathname}`,{method,headers:options.headers,body:options.postData});return{status:()=>response.status,headers:()=>({'content-type':'application/json'}),body:async()=>Buffer.from(await response.arrayBuffer()),dispose:async()=>{}};},received);}finally{await new Promise(resolve=>server.close(resolve));}
 }
 function routeFor(req,fetch){const calls=[];return{request:()=>req,fetch,abort:async reason=>{calls.push(['abort',reason]);},fulfill:async()=>{calls.push(['fulfill']);},continue:async()=>{calls.push(['continue']);},calls};}
 test('actual callback drops only after real loopback 201, preserves original business identity',async()=>loopback(async(fetch,received)=>{const state=createState(fixture,cases[0]);state.phase='submit';const route=routeFor(request(),fetch);await createRecoveryDispatch(state,{pace:async()=>true})(route);assert.equal(received.length,1);assert.deepEqual(received[0].body,payload);assert.deepEqual(route.calls,[['abort','connectionreset']]);assert.equal(state.requests[0].status,201);assert.equal(state.requests[0].droppedAfterCommit,true);assert.equal(JSON.stringify(state.requests).includes(fixture.accessToken),false);}));
@@ -77,3 +77,37 @@ test('actual queued callback must settle committed201/drop and persisted unknown
  await entered.promise;assert.equal(received.length,0);assert.equal(recoveryBoundaryReady(intent,state.requests,cases[0]),false);assert.equal(state.requests[0].dispatched,false);
  queue.resolve();await task;assert.equal(received.length,1);assert.equal(intent.status,'unknown');assert.equal(recoveryBoundaryReady(intent,state.requests,cases[0]),true);assert.deepEqual(route.calls,[['abort','connectionreset']]);
 }));
+
+
+test('teardown leaves an in-flight real loopback read alive until its tracked callback fully settles', async () => {
+  const state=createState(fixture,cases[1]),active=new Set(),started=deferred(),release=deferred();
+  const handlingError=deferred(),releaseError=deferred(),disposed=[];
+  let contextClosed=false;
+  await loopback(async(fetch,received)=>{
+    const route=routeFor(request(origin+prefix+'/products?inStockOnly=true','GET'), async options=>{
+      const response=await fetch(options);
+      started.resolve();await release.promise;
+      assert.equal(contextClosed,false,'context must outlive already dispatched route.fetch');
+      return {...response,dispose:async()=>disposed.push('read')};
+    });
+    const task=trackRoute(active,()=>createRecoveryDispatch(state,{pace:async()=>true})(route));
+    await started.promise;endRecovery(state);
+    const drain=drainRoutes(active).then(()=>{contextClosed=true;});
+    assert.equal(active.size,1);assert.equal(contextClosed,false);
+    const late=trackRoute(active,async()=>{handlingError.resolve();await releaseError.promise;disposed.push('late callback');});
+    release.resolve();await task;await handlingError.promise;
+    assert.equal(contextClosed,false);
+    releaseError.resolve();await late;await drain;
+    assert.equal(active.size,0);assert.equal(state.controllers.size,0);
+    assert.equal(state.requests[0].cancelled,true);assert.equal(state.requests[0].status,200);
+    assert.deepEqual(route.calls,[]);assert.deepEqual(disposed,['read','late callback']);
+    assert.deepEqual(received,[{method:'GET',path:'/products?inStockOnly=true',body:null}]);
+  }, { status:200,method:'GET',pathname:'/products?inStockOnly=true' });
+});
+test('teardown deadline is a failure, never a quiescent receipt',async()=>{
+  const active=new Set(),release=deferred();
+  const task=trackRoute(active,()=>release.promise);
+  await assert.rejects(drainRoutes(active,5),/did not drain/);
+  assert.equal(active.size,1);
+  release.resolve();await task;assert.equal(active.size,0);
+});

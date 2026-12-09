@@ -1,7 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPacer, createRecoveryDispatch, createState, endRecovery } from './network.mjs';
+import { createPacer, createRecoveryDispatch, createState, drainRoutes, endRecovery, trackRoute } from './network.mjs';
 import { cases } from './contract.mjs';
 import { capture, writeJson } from './evidence.mjs';
 const pace = createPacer(); // Shared across these serial contexts; rate configuration is unchanged.
@@ -22,11 +22,9 @@ export const test = base.extend<{ guard: ReturnType<typeof createState> & { jour
     }, { token: fixture.accessToken });
     await context.routeWebSocket('**/*', socket => { state.errors.push('Unexpected WebSocket'); void socket.close(); });
     const dispatch = createRecoveryDispatch(state, { pace });
-    await context.route('**/*', async route => {
-      const task = dispatch(route); active.add(task);
-      try { await task; } catch (error) { state.errors.push(`Route failed at ${state.stage}: ${error instanceof Error ? error.name : 'UnknownError'}`); try { await route.abort(); } catch { /* Context may already be closed. */ } }
-      finally { active.delete(task); }
-    });
+    await context.route('**/*', route => trackRoute(active, async () => {
+      try { await dispatch(route); } catch (error) { state.errors.push(`Route failed at ${state.stage}: ${error instanceof Error ? error.name : 'UnknownError'}`); try { await route.abort(); } catch { /* Context may already be closed. */ } }
+    }));
     let primary: unknown = null, contextClosed = false; let keys: unknown[] = [];
     try { await use(state); }
     catch (error) { primary = error; }
@@ -37,10 +35,13 @@ export const test = base.extend<{ guard: ReturnType<typeof createState> & { jour
           if (primary || state.errors.length || info.status !== info.expectedStatus) await capture(page, info.outputDir, `failed-${state.stage}`, { caseId: scenario.id, nonce: fixture.nonce });
         }
       } catch (error) { primary ??= error; }
+      // Stop admission immediately; allow requests that already crossed the
+      // boundary to finish and dispose their response with the context alive.
       endRecovery(state);
+      try { await drainRoutes(active); } catch (error) { primary ??= error; }
       try { await context.close(); contextClosed = true; }
       catch (error) { primary ??= error; }
-      try { await Promise.allSettled([...active]); expect(active.size).toBe(0); }
+      try { await drainRoutes(active); expect(active.size).toBe(0); expect(state.controllers.size).toBe(0); }
       catch (error) { primary ??= error; }
       try {
         writeJson(info.outputDir, 'network.json', { test: info.title, caseId: scenario.id, nonce: fixture.nonce,
