@@ -5,7 +5,7 @@
 PharmaSaaS has one active system, `systems/enterprise-admin`. Both Admin and POS
 are implemented standalone React/Vite SPAs, sharing an Express API and PostgreSQL
 through Prisma. The backend is a modular monolith. This describes repository
-architecture, not a confirmed production deployment.
+architecture, not a confirmed production deployment. [ADR-011](../systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md) owns the official host/terminal topology, including its diagram. The following ports describe development only:
 
 ```text
 admin-ui (dev 5173) ─┐
@@ -58,7 +58,7 @@ defers a shared UI package until real cross-app reuse justifies it.
   Reviewed product/package revisions are the mapping authority (ADR-024).
   `P1:<SKU>` is a product label identifier, not batch identity or bin authority.
   Source-image upload and local OCR human review exist in scoped merged slices;
-  Windows OCR selection and full operational acceptance remain open (#195/#189).
+  Windows OCR selection is retained research, not a Mac-host release gate. Full operational acceptance remains separate (#195/#189).
 
 ## Authentication and tenant isolation
 

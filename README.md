@@ -4,6 +4,8 @@
 
 **目前為開發與驗收階段，尚未完成實店端到端驗收。** 下列是已合入主線的功能與工程切片，不代表可直接投入正式營運。完整交付與上線門檻見 [單店藥局整備 #37](https://github.com/skydreamer0/startup/issues/37)。
 
+**正式產品怎麼用：** 門市只在一台 Mac mini 集中安裝與維護；收銀台用 Windows 或 Mac 的瀏覽器、藥師用 iPad Safari，連同一個門市網址即可使用 Admin 或 POS。這是[已核定的架構](systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md)，不是現成的 LAN 入口。目前試用包只開放主機本機，尚未放行其他裝置連線。
+
 **交付入口：** RC.1 是固定來源的有限範圍合成驗收包；RC.2 為持續開發候選，兩者不互相覆蓋。要在隔離機試用時，先核對版本及來源雜湊，再依 [本機安裝指南](systems/enterprise-admin/scripts/recovery/LOCAL-RC.md) 操作；本機入口僅在已啟動後可開啟。實際門市部署、資料遷移與設備啟用需另行核准。
 
 ## 五分鐘看懂專案
@@ -24,7 +26,7 @@
 - **營運資訊：** 訂單、日結、毛利等報表介面，另有費用 API；完整費用操作頁仍待交付。現金流頁已標示「估算，非實際現金流」，不能用來判斷實際可用餘額或對帳。
 - **唯一 POS 單號：** 台北營業日、租戶／日計數器與舊資料升級的限定範圍已完成，見 [#47](https://github.com/skydreamer0/startup/issues/47)。金額政策、報表接線與完整結帳驗收仍屬 [#30](https://github.com/skydreamer0/startup/issues/30)。
 
-## 快速開始
+## 快速開始（開發環境，不是門市安裝流程）
 
 ### 1. 安裝與啟動開發資料庫
 
@@ -100,7 +102,7 @@ API 基底路徑為 `/api/v1/admin`。後端 `/health` 只表示程序存活，`
 - `admin-ui/`、`pos-ui/` 負責操作介面，`packages/types/` 放共用型別；由 **pnpm workspace** 管理。
 - `backend/` 負責權限、租戶隔離、交易與資料持久化，保留獨立 **npm** 安裝邊界。請勿混用 lockfile，見 [依賴管理](systems/enterprise-admin/infrastructure/standards/dependency_management.md)。
 - 實體庫存由後端過帳流程處理；商品匯入只改中繼資料，退款登記不等於實體退貨入庫。完整收退貨、更正與全入口一致性仍有待辦。
-- ReceivingDraft、來源原圖、OCR 人工覆核和正式收貨在主線已有分開的有限流程；草稿儲存不等於入庫，須另經正式命令。掃描、OCR、列印均不能直接改存量。Windows 離線 OCR 候選尚未選型，既有範圍不使用雲端 OCR／LLM／AI API；macOS Apple Vision 為本機框架。
+- ReceivingDraft、來源原圖、OCR 人工覆核和正式收貨在主線已有分開的有限流程；草稿儲存不等於入庫，須另經正式命令。掃描、OCR、列印均不能直接改存量。主機沿用 macOS Apple Vision 的離線人工覆核路徑；Windows 離線引擎只保留研究，不阻擋此版。既有範圍不使用雲端 OCR／LLM／AI API。
 
 模組導覽見 [CONTEXT.md](systems/enterprise-admin/CONTEXT.md)；資料模型以 [Prisma Schema](systems/enterprise-admin/backend/prisma/schema.prisma) 為準，介面契約見 [API 規格](systems/enterprise-admin/infrastructure/api/api_spec.md)。
 

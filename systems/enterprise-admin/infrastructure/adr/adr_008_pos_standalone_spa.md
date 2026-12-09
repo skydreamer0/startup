@@ -4,6 +4,8 @@
 **Status:** Accepted  
 **Branch:** feature/phase-9-pos
 
+**Deployment clarification:** “standalone SPA” means an independent browser bundle, not an installed POS application. [ADR-011](adr_011_production_deployment.md) governs host deployment. The offline queue proposal below is not an accepted offline checkout path.
+
 ## Context
 
 Phase 9 introduces a POS checkout UI for pharmacy front desks. The decision was whether to add POS screens inside the existing `admin-ui` SPA or build a dedicated SPA.
