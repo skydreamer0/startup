@@ -21,7 +21,7 @@ This monorepo has one active system. Use this file as the repository-level conte
 
 | Need | Read |
 | ---- | ---- |
-| Feature status and roadmap progress | `systems/enterprise-admin/ROADMAP.md` |
+| Feature status and roadmap progress | `systems/enterprise-admin/ROADMAP.md`, then live #37 / relevant Issue and exact PR head |
 | Architecture decisions and constraints | `systems/enterprise-admin/infrastructure/adr/` |
 | API contract | `systems/enterprise-admin/infrastructure/api/api_spec.md` |
 | Database schema and model names | `systems/enterprise-admin/backend/prisma/schema.prisma` |

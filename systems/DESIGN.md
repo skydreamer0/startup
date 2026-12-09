@@ -1,3 +1,7 @@
+<!-- Historical Stripe-inspired reference, not the current Admin colour authority.
+For implemented RC.2 cool workstations and status, use ../DESIGN.md and
+enterprise-admin/infrastructure/design-system/MASTER.md; POS and each unconverted page
+retain their actual existing styles until separately reviewed. -->
 ---
 version: 1.0
 name: PharmaSaaS Design System

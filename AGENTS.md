@@ -4,7 +4,7 @@ These instructions apply to the whole repository.
 
 ## Start-of-work read order
 
-Before opening broad source trees or making changes, read the smallest context set in this order:
+Before opening broad source trees or making changes, verify actual origin/master, the live #37 / relevant Issue, PR heads and bases, and exact-version evidence. Check upstream dependencies and an existing implementation before assigning a new branch; a merged slice does not imply whole-Issue completion. Then read the smallest context set in this order:
 
 1. `CONTEXT-MAP.md`
 2. `systems/enterprise-admin/CONTEXT.md`

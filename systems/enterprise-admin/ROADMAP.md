@@ -5,11 +5,25 @@
 
 ## Current Status
 
-### Store-scoped integration
+### 2026-12-09 版本與證據入口
 
-The scope and migration slice preserves v1 identities and receipts, validates primary-store mapping, and checks membership and isolation with a restricted PostgreSQL login. Unknown historical bins and costs remain explicit. The integration order and same-version verification are tracked on [Roadmap #37](https://github.com/skydreamer0/startup/issues/37) and [PR #258](https://github.com/skydreamer0/startup/pull/258). Operational activation and D01–D09 approval remain open.
+此為有時間的核對點；接件前仍查目前 master、PR、Issue 與候選 SHA。下方舊階段保留作歷史背景，不能用來覆蓋本節或目前原票。
 
-### V1 Phase 1 integration
+| 範圍 | 現況 | 尚不可推論 |
+| --- | --- | --- |
+| RC.1 | 固定來源 `ef19396` 完成限定範圍合成流程驗收及打包；保留原成品與回退依據。 | 不是正式門市或實體設備驗收。 |
+| RC.2 後台 | #283、#292–#294 已合併冷色導覽、工作台、部分收貨／OCR 與批次畫面。#290 的登入測試歷史阻礙已有 #283 同版成功證據，原票待逐條核銷。 | 不是全站換版；#288 的真實 iPad/Safari、IME、輔具及門市人員試用仍待驗。 |
+| 時間與庫存 | #296 的受限效期查詢修正已合併為 master `5b7b0e0`；合併不代表歷史時間資料已遷移。 | #295 財務月分獨立候選；#297 庫存摘要與 #298 工作台仍是依序堆疊候選，需以最新 base/head 和必要檢查為準。 |
+| OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源安裝包已合併；#291 是 Windows 引擎研究候選。 | 引擎選型、8GB Windows 目標硬體、實體單據及持久工作恢復未完成；#195 保持 open。 |
+| 安裝與恢復 | 原有來源套件與合成資料冷安裝／備份還原有固定版本證據；實際啟動入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | 未部署真實門市；Windows 乾淨主機、外設、正式資料遷移及營運恢復仍依 #200/#201/#203。 |
+
+以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。#287 鍵盤焦點和 #289 冷快取可靠性仍各自追蹤。
+
+### Store-scoped integration（歷史背景）
+
+The scope and migration slice preserves v1 identities and receipts, validates primary-store mapping, and checks membership and isolation with a restricted PostgreSQL login. Unknown historical bins and costs remain explicit. The integration order and same-version verification are tracked on [Roadmap #37](https://github.com/skydreamer0/startup/issues/37) and [PR #258](https://github.com/skydreamer0/startup/pull/258). This earlier checkpoint predates #276's bounded trial policy; do not infer formal store activation.
+
+### V1 Phase 1 integration（歷史背景）
 
 Work started from master `671fedf7`. [#180](https://github.com/skydreamer0/startup/issues/180)
 owns the inventory of entry points and dependency graph in [#205](https://github.com/skydreamer0/startup/pull/205).
@@ -56,7 +70,11 @@ Use current head plus bounded evidence for implementation state, accepted ADRs
 for architecture, and API/schema/migrations for contracts. None of these replaces
 the latest confirmed user instruction or an action-specific permission gate.
 
-### Already integrated; do not implement again
+### Already integrated at the 2026-10-25 readback
+
+This historical table is not an exhaustive current list. Later receiving, OCR and
+policy integrations are described in the current status above; check live #37 and
+the current source before assuming a remaining item below is still absent.
 
 | Slice | Verified merge / existing responsibility | Still outside that delivery |
 | ----- | ----------------------------------------- | --------------------------- |
@@ -65,14 +83,14 @@ the latest confirmed user instruction or an action-specific permission gate.
 | Manual ReceivingDraft and camera | [#153](https://github.com/skydreamer0/startup/pull/153), merged 2026-10-21 as `e18a3be4`; private CAS drafts and local camera evidence | Formal receipt posting, original-image/OCR lifecycle, partial receipt and physical-camera acceptance. |
 | Subsequent source integration | [#160](https://github.com/skydreamer0/startup/pull/160), merged 2026-10-21 as `2f8768ad`; #154–159 source integration | An old open/Draft source PR does not prove its code is missing. Reconcile its ancestry and actual remaining AC before assigning work. |
 
-The system remains two standalone React/Vite SPAs sharing one Express/Prisma/PG
+At that historical readback, the system had two standalone React/Vite SPAs sharing one Express/Prisma/PG
 backend. POS/general sales share the caller-owned inventory posting boundary;
 this does not finish all inventory writers. Checkout unknown/conflict stays
 frozen, refunds do not receive physical stock, ReceivingDraft is not posting,
 and scan/OCR/print cannot change stock. See [CONTEXT](CONTEXT.md) and
 [current architecture](../../docs/architecture.md) before starting a slice.
 
-### Remaining scope and evidence gates
+### Earlier remaining scope and evidence gates（歷史背景）
 
 Use #37's existing P1–P12 index instead of creating a second backlog here.
 Its independent preparation lanes cover existing UI candidates, writer/quantity
