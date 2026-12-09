@@ -37,3 +37,23 @@ Taipei business day. The legacy history table formats some timestamps with brows
 defaults; formal StoreDayPanel and batch trace use explicit Taipei time.
 Do not reinterpret historic exports, change stored dates, or treat an SQL
 DEFAULT inserted through an unidentified client as a proven UTC instant.
+
+## Legacy date form and real row-lock coverage
+
+The browser cell opens the legacy modal before Taipei midnight, reopens it
+after midnight (no reload), then picks a date on the Los Angeles fall DST
+transition. It must post the existing UTC-midnight ISO date carrier and
+retrieve that exact value from the restricted API. Each Node/PostgreSQL
+cell also rejects bare YYYY-MM-DD and reads back its own spring-transition
+date written through the accepted legacy ISO contract. Historical rows and
+the enrolled-store 409 gate do not change. The second command separately
+checks the versioned policy gate and original financial/stock replay.
+
+With `--with-stock`, each cell additionally witnesses a live application
+transaction blocked by the synthetic owner's product row lock via
+`pg_blocking_pids`. Only the injected expiry clock crosses Taipei midnight,
+not the machine clock. Stock debit must then reject and leave the product,
+lot, bin and OUT counts unchanged. This is distinct from the existing
+between-read-and-final-write clock rollover check in the same cell.
+
+See the [Time Core contract and decisions](../../../../docs/plans/2026-12-09-rc2-time-core.md).
