@@ -52,7 +52,8 @@ not yet tested against a live Compose stack; Windows native installation is unsu
 由 Finder 開啟後，日常檢查、啟動及停止不需執行 Terminal 指令。
 
 1. **檢查 Docker 環境**不讀金鑰，不啟動任何服務。它分別指出 CLI、所選
-   Unix socket、本機 Engine、Compose 穩定版本的問題；通過不代表已安裝、資料可用或已登入。
+   Unix socket、本機 Engine、Compose 穩定版本的問題；請選擇 socket 本體（常見於
+   `~/.docker/run/docker.sock`），不要手填指向它的符號連結。通過不代表已安裝、資料可用或已登入。
 2. **已安裝服務狀態**先核對私密安裝 witness，再列出資料庫、後端、後台、收銀與
    入口的容器探測狀態。「已執行／無健康探測」不表示應用健康，資料庫容器的
    探測不代替受限角色實查，也不證明門市 LAN、安全登入或可結帳。
