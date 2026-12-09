@@ -5,9 +5,13 @@ import { requirePermission } from '../../middleware/rbac.middleware';
 import { validate } from '../../middleware/validate.middleware';
 import * as schemas from './operations.schema';
 import { createPurchaseLine, approveReceipt, postDelivery, postPhysicalReturn, releaseReturn, disposePhysicalReturn } from './operations.service';
+import { inventoryOverview, overviewQuery } from './operations.overview';
 import { stockWorkspace } from './operations.workspace';
 
 const router = Router();
+router.get('/overview', requirePermission('read:products'), validate({query:overviewQuery}), async(req,res)=>{
+  res.json({success:true,data:await inventoryOverview(overviewQuery.parse(req.query))});
+});
 router.get('/ledger-replay/:productId', requirePermission('read:products'), validate({ params: z.object({ productId: z.uuid() }) }), async (req, res) => {
   res.json({ success: true, data: await replayProduct(req.params.productId as string) });
 });
