@@ -4,6 +4,8 @@
 
 **目前為開發與驗收階段，尚未完成實店端到端驗收。** 下列是已合入主線的功能與工程切片，不代表可直接投入正式營運。完整交付與上線門檻見 [單店藥局整備 #37](https://github.com/skydreamer0/startup/issues/37)。
 
+**交付入口：** RC.1 是固定來源的有限範圍合成驗收包；RC.2 為持續開發候選，兩者不互相覆蓋。要在隔離機試用時，先核對版本及來源雜湊，再依 [本機安裝指南](systems/enterprise-admin/scripts/recovery/LOCAL-RC.md) 操作；本機入口僅在已啟動後可開啟。實際門市部署、資料遷移與設備啟用需另行核准。
+
 ## 五分鐘看懂專案
 
 1. **現在做什麼：** 先讀下方功能與限制，再看 [ROADMAP 現況](systems/enterprise-admin/ROADMAP.md#current-status)。需求與驗收仍由 [#31](https://github.com/skydreamer0/startup/issues/31)、[#37](https://github.com/skydreamer0/startup/issues/37) 原 AC 及後續確認承接；[#37 差額索引](https://github.com/skydreamer0/startup/issues/37#issuecomment-6331185482) 說明已做、缺口與依賴。
@@ -16,7 +18,7 @@
 
 - **門市 POS：** 員工登入、商品查找、購物車、掛單、付款記錄、退款登記，以及部分結帳重送／重啟復原。保留精確 **SKU** 掃碼；另有人工維護並覆核的原廠／GTIN 包裝查找、候選選擇及 revision 重驗（[#142](https://github.com/skydreamer0/startup/pull/142)）。查到碼不代表已驗過真掃碼槍或所有包裝換算。
 - **商品與庫存：** 商品、分類、供應商、批號效期、初次批次收貨；POS 與一般訂單共用部分扣庫規則，保存 FEFO 批次分攤與稽核紀錄，並有批次更正／放行權限及初次收貨介面。
-- **人工收貨草稿：** 私人草稿、手動保存、版本 CAS、失回應查回及唯讀歷史已進主線（[#153](https://github.com/skydreamer0/startup/pull/153)）；尚不是正式 ReceiptDocument，也不會過帳庫存。
+- **收貨、原圖與人工覆核：** 私人草稿的手動保存、版本 CAS 與查回不會直接過帳；正式收貨另由明確授權及獨立命令處理。原圖可上傳、留存及查回；本機 OCR 提案須人工覆核，再明確帶入未儲存草稿並另行保存（[#275](https://github.com/skydreamer0/startup/pull/275)、[#277](https://github.com/skydreamer0/startup/pull/277)）。此切片不代表 OCR 選型或門市驗收完成。
 - **掃描證據：** 手動文字、圖片與相機可取得本地證據，再明確交給包裝查找；不是 OCR，也不直接寫庫存。
 - **會員與管理：** 會員標籤與購買紀錄、RBAC 權限、操作稽核、商品匯入預覽與確認、Excel／CSV 匯入匯出。
 - **營運資訊：** 訂單、日結、毛利等報表介面，另有費用 API；完整費用操作頁仍待交付。現金流頁已標示「估算，非實際現金流」，不能用來判斷實際可用餘額或對帳。
@@ -98,7 +100,7 @@ API 基底路徑為 `/api/v1/admin`。後端 `/health` 只表示程序存活，`
 - `admin-ui/`、`pos-ui/` 負責操作介面，`packages/types/` 放共用型別；由 **pnpm workspace** 管理。
 - `backend/` 負責權限、租戶隔離、交易與資料持久化，保留獨立 **npm** 安裝邊界。請勿混用 lockfile，見 [依賴管理](systems/enterprise-admin/infrastructure/standards/dependency_management.md)。
 - 實體庫存由後端過帳流程處理；商品匯入只改中繼資料，退款登記不等於實體退貨入庫。完整收退貨、更正與全入口一致性仍有待辦。
-- 人工 ReceivingDraft 已有獨立保存與歷史；來源原圖、OCR proposal 與正式收貨過帳仍是後續工作。掃描、OCR、列印均不能直接改存量。OCR 候選尚未定案，既有範圍禁止使用雲端 OCR／Vision／LLM／AI API。
+- ReceivingDraft、來源原圖、OCR 人工覆核和正式收貨在主線已有分開的有限流程；草稿儲存不等於入庫，須另經正式命令。掃描、OCR、列印均不能直接改存量。Windows 離線 OCR 候選尚未選型，既有範圍不使用雲端 OCR／LLM／AI API；macOS Apple Vision 為本機框架。
 
 模組導覽見 [CONTEXT.md](systems/enterprise-admin/CONTEXT.md)；資料模型以 [Prisma Schema](systems/enterprise-admin/backend/prisma/schema.prisma) 為準，介面契約見 [API 規格](systems/enterprise-admin/infrastructure/api/api_spec.md)。
 
@@ -136,9 +138,9 @@ pnpm --filter pos-ui run test:e2e checkout-flow.spec.ts checkout-recovery.spec.t
 
 ## 限制與下一步
 
-- **結帳／帳務：** 唯一單號已交付；精確金額政策、完整結帳驗收與報表對帳仍待完成。現金流以固定示範期初及近似收支計算，詳見 [#30](https://github.com/skydreamer0/startup/issues/30)。
-- **條碼／收貨：** 已有覆核包裝查找與人工草稿；全店單位政策、真碼制硬體、有碼／無碼正式收貨閉環、照片／單據 OCR 及原圖留存仍未完成。見 [#31](https://github.com/skydreamer0/startup/issues/31)、[#48](https://github.com/skydreamer0/startup/issues/48) 與 [#37](https://github.com/skydreamer0/startup/issues/37)。
-- **庫存：** 實體退貨、庫位／移位、更正對帳及全入口統一過帳仍待完成，見 [#29](https://github.com/skydreamer0/startup/issues/29)。
+- **結帳／帳務：** 唯一單號與版本化單店試行政策的有限切片已交付；正式門市啟用、完整歷史資料升級與報表對帳仍待驗。現金流以固定示範期初及近似收支計算，詳見 [#30](https://github.com/skydreamer0/startup/issues/30)。
+- **條碼／收貨：** 已有覆核包裝查找、人工草稿、原圖與 OCR 人工覆核切片；全店單位政策、實體硬體與完整真店流程尚未驗收。見 [#31](https://github.com/skydreamer0/startup/issues/31)、[#48](https://github.com/skydreamer0/startup/issues/48) 與 [#37](https://github.com/skydreamer0/startup/issues/37)。
+- **庫存：** 受控實體退貨進隔離已有試行切片，預設不重新放行；完整退貨、庫位／移位、更正對帳及全入口統一過帳仍待驗，見 [#29](https://github.com/skydreamer0/startup/issues/29)。
 - **付款／離線：** 拆分付款記錄不代表串接刷卡或 LINE Pay；離線佇列尚未接入正式結帳，不能作為離線收銀。
 - **外部整合／部署：** LINE 需設定憑證；QuickBooks／Xero 仍是 adapter／mock provider；電子發票延後。正式 TLS、機密、資料庫網路、備份還原及標籤真機列印尚待驗收。
 - **整合狀態：** [拆單付款／PIN 焦點 #88](https://github.com/skydreamer0/startup/pull/88) 已於 2026-10-10 合併；[#142](https://github.com/skydreamer0/startup/pull/142)、[#153](https://github.com/skydreamer0/startup/pull/153)、[#160](https://github.com/skydreamer0/startup/pull/160) 也已合入。其限定證據不代表整張 #31／#37 或實店門檻完成。尚未合併的修補只算候選，最新狀態查 PR 與 ROADMAP。

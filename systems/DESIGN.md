@@ -470,6 +470,12 @@ pos-components:
     lineItemColor: "{colors.ink-secondary}"
 ---
 
+
+<!-- Historical Stripe-inspired reference, not the current Admin colour authority.
+For implemented RC.2 cool workstations and status, use ../DESIGN.md and
+enterprise-admin/infrastructure/design-system/MASTER.md; POS and each unconverted page
+retain their actual existing styles until separately reviewed. -->
+
 ## Overview
 
 PharmaSaaS 採用 Stripe 設計語言為基礎，分成兩個獨立 surface：

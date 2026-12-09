@@ -1,5 +1,11 @@
 # ADR-025: Actor-private manual receiving drafts
 
+> Historical proposal at the date below. The draft slice was subsequently merged;
+> the current draft boundary and later explicit receiving/OCR handoff are in
+> [system context](../../CONTEXT.md) and [Admin MODULE](../../admin-ui/MODULE.md).
+> The historical proposal's candidate-only language does not describe current
+> master or establish complete Issue acceptance.
+
 Status: Proposed, draft-only candidate (2026-10-18)
 Related: #31, #37, same-page reducer #144; no issue closure or inventory-posting acceptance.
 
