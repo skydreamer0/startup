@@ -51,6 +51,14 @@ async function fixture(){
  assert.equal(process.env.NODE_ENV,'production');assert.equal(process.env.PHARMACY_FINANCE_PROFILE,undefined);
  const owner=new PrismaClient({datasourceUrl:dsn.href}), now=Date.now(), yest=now-86400000;
  try {
+ if(process.env.RC2_FORMAL_DB_ZONE){
+  assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone, process.env.TZ);
+  for(const [client,role] of [[basePrisma,'policy_runtime'],[owner,'fixture_owner']] as const){
+    const [s]=await client.$queryRaw<{zone:string,role:string,local:boolean}[]>`SELECT current_setting('TimeZone') AS zone,current_user::text AS role,inet_client_addr() IS NULL AS local`;
+    assert.deepEqual(s,{zone:process.env.RC2_FORMAL_DB_ZONE,role,local:true});
+  }
+  console.log('FORMAL_MATRIX_ZONE '+JSON.stringify({nodeZone:process.env.TZ,observedDbZone:process.env.RC2_FORMAL_DB_ZONE}));
+ }
  const [row]=await owner.$queryRaw<{local:boolean}[]>`SELECT inet_client_addr() IS NULL as local`;assert(row.local);
  const st=await owner.tenant.create({data:{name:'Synthetic Trial',slug:'default',plan:'pro'}});
  const role=await owner.role.create({data:{tenantId:st.id,name:'Synthetic operations'}});
