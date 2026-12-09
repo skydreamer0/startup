@@ -200,7 +200,13 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
           const negative = batchTable.getByRole('row').filter({ hasText: 'RECON-NEGATIVE' });
           await expect(negative.getByRole('cell').nth(3)).toContainText('-2');
           await expect(negative).toContainText('負數帳量，需核對');
-          await expect(batchTable.getByRole('row').filter({ hasText: 'RECON-ZERO' }).getByRole('cell').nth(3)).toHaveText('0');
+          const zeroQuantity = batchTable.getByRole('row').filter({ hasText: 'RECON-ZERO' })
+            .locator('td[headers="batch-col-quantity"]');
+          const zeroLabel = zeroQuantity.locator(':scope > .batch-mobile-label');
+          await expect(zeroQuantity.locator(':scope > span:not(.batch-mobile-label)')).toHaveText('0');
+          await expect(zeroLabel).toHaveText('批次帳量');
+          if (viewport.width === 390) await expect(zeroLabel).toBeVisible();
+          else await expect(zeroLabel).toBeHidden();
           await expect(page.getByRole('alert')).toContainText('1 個批次帳量為負數');
           await expect(page).toHaveURL(new RegExp(`productId=${productId}$`));
         }

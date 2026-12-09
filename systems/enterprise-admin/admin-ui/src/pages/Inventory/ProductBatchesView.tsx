@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import BatchTraceDialog, { type BatchTraceSubject } from './BatchTraceDialog';
 import './BatchListPage.css';
+import './ProductBatchesView.css';
 import { isAxiosError } from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getProductBatches } from '../../api/productBatches';
@@ -65,7 +66,7 @@ export default function ProductBatchesView({ productId, onBack }: { productId: s
             </div>
             <button type="button" className="btn btn-ghost product-batches-button" onClick={onBack}>返回商品清單</button>
         </header>
-        <p>唯讀查詢。數量為各批次帳量；已驗收不代表尚未到期或可出庫。</p>
+        <p className="product-batches-notice">唯讀查詢。數量為各批次帳量；已驗收不代表尚未到期或可出庫。</p>
         {loading ? <p role="status">正在確認讀取權限…</p>
             : !allowed ? <p role="alert">權限不足，無法讀取此商品的批次。</p>
                 : batches.isPending || batches.isFetching ? <p role="status">正在載入商品批次…</p>
@@ -76,16 +77,16 @@ export default function ProductBatchesView({ productId, onBack }: { productId: s
                                 <h2>{batches.data[0].product.name}（{batches.data[0].product.sku}）</h2>
                                 <p>{batches.data.length} 筆批次（本次載入）</p>
                                 {negativeBatchCount > 0 && <p role="alert"><strong>{negativeBatchCount} 個批次帳量為負數，需人工核對。</strong> 此頁保留原始帳量，不修正庫存；不得以假批次補平。</p>}
-                                <p id="product-batches-scroll-hint">欄位較多時可在表格內左右捲動；鍵盤可聚焦表格後使用方向鍵。</p>
+                                <p id="product-batches-scroll-hint"><span className="batch-wide-hint">欄位較多時可在表格內左右捲動；鍵盤可聚焦表格後使用方向鍵。</span><span className="batch-mobile-hint">每筆批次依序顯示；可使用鍵盤瀏覽與查看追溯。</span></p>
                                 <div className="table-container product-table-scroll" role="region" aria-label="商品批次清單" aria-describedby="product-batches-scroll-hint" tabIndex={0}>
-                                    <table className="table"><thead><tr>
-                                        <th scope="col">批號</th><th scope="col">到期日（台北）</th><th scope="col">驗收狀態</th><th scope="col">批次帳量</th><th scope="col">唯讀追溯</th>
-                                    </tr></thead><tbody>{batches.data.map(batch => <tr key={batch.id}>
-                                        <td>{batch.batchNumber}</td>
-                                        <td>{new Date(batch.expiryDate).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}</td>
-                                        <td>{batch.status === 'RELEASED' ? '已驗收' : batch.status === 'BLOCKED' ? '封鎖' : '待驗收隔離'}</td>
-                                        <td>{batch.quantity < 0 ? <><strong>{batch.quantity.toLocaleString()}</strong><br /><strong>負數帳量，需核對</strong></> : batch.quantity.toLocaleString()}</td>
-                                        <td><button type="button" className="btn btn-ghost product-batches-button" aria-label={`查看批次 ${batch.batchNumber} 的來源與售出分攤`} onFocus={event => revealFocusedTraceEntry(event.currentTarget)} onClick={() => { if (user && allowed) setSelection({ batch, productId, userId: user.id }); }}>來源／售出分攤</button></td>
+                                    <table className="table" role="table"><thead role="rowgroup"><tr role="row">
+                                        <th role="columnheader" id="batch-col-number" scope="col">批號</th><th role="columnheader" id="batch-col-expiry" scope="col">到期日（台北）</th><th role="columnheader" id="batch-col-status" scope="col">驗收狀態</th><th role="columnheader" id="batch-col-quantity" scope="col">批次帳量</th><th role="columnheader" id="batch-col-trace" scope="col">唯讀追溯</th>
+                                    </tr></thead><tbody role="rowgroup">{batches.data.map(batch => <tr role="row" key={batch.id}>
+                                        <td role="cell" headers="batch-col-number"><span className="batch-mobile-label" aria-hidden="true">批號</span><strong>{batch.batchNumber}</strong></td>
+                                        <td role="cell" headers="batch-col-expiry"><span className="batch-mobile-label" aria-hidden="true">到期日（台北）</span><span>{new Date(batch.expiryDate).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}</span></td>
+                                        <td role="cell" headers="batch-col-status"><span className="batch-mobile-label" aria-hidden="true">驗收狀態</span><span>{batch.status === 'RELEASED' ? '已驗收' : batch.status === 'BLOCKED' ? '封鎖' : '待驗收隔離'}</span></td>
+                                        <td role="cell" headers="batch-col-quantity" className="product-batch-quantity"><span className="batch-mobile-label" aria-hidden="true">批次帳量</span><span>{batch.quantity < 0 ? <><strong>{batch.quantity.toLocaleString()}</strong><br /><strong>負數帳量，需核對</strong></> : batch.quantity.toLocaleString()}</span></td>
+                                        <td role="cell" headers="batch-col-trace"><span className="batch-mobile-label" aria-hidden="true">唯讀追溯</span><button type="button" className="btn btn-ghost product-batches-button" aria-label={`查看批次 ${batch.batchNumber} 的來源與售出分攤`} onFocus={event => revealFocusedTraceEntry(event.currentTarget)} onClick={() => { if (user && allowed) setSelection({ batch, productId, userId: user.id }); }}>來源／售出分攤</button></td>
                                     </tr>)}</tbody></table>
                                 </div>
                             </>}
