@@ -5,7 +5,7 @@
 
 ## Current Status
 
-### 2026-12-09 12:10 台灣時間｜版本與證據入口
+### 2026-12-09 台灣時間｜版本與證據入口
 
 此為有時間的核對點；接件前仍查目前 master、PR、Issue 與候選 SHA。下方舊階段保留作歷史背景，不能用來覆蓋本節或目前原票。
 
@@ -17,7 +17,7 @@
 | OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源安裝包已合併；#291 是 Windows 引擎研究候選。 | 引擎選型、8GB Windows 目標硬體、實體單據及持久工作恢復未完成；#195 保持 open。 |
 | 安裝與恢復 | 原有來源套件與合成資料冷安裝／備份還原有固定版本證據；實際啟動入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | 未部署真實門市；Mac 原生合成 source-kit 有限定冷安裝驗收。Windows WSL2 source＋launcher 候選的乾淨 Windows／WSL2／Docker 安裝、外設、正式資料遷移及營運恢復仍依 #200/#201/#203，不宣稱已通過。 |
 
-以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。#287 鍵盤焦點和 #289 冷快取可靠性仍各自追蹤。
+以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。[#287](https://github.com/skydreamer0/startup/issues/287) 的報表鍵盤焦點已依 #283 同版 macOS／Linux 證據結案；[#289](https://github.com/skydreamer0/startup/issues/289) 冷快取可靠性仍開放。
 
 ### Store-scoped integration（歷史背景）
 
