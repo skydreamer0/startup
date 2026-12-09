@@ -1,8 +1,46 @@
 import AppKit
 import Foundation
 
-let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+// The original temporary launcher supplies the kit directory. A packaged Finder
+// app lives directly beside these scripts; moving the app by itself is not an update.
+let explicitRoot = CommandLine.arguments.count == 2 && CommandLine.arguments[1].hasPrefix("/")
+let root = explicitRoot ? URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) : Bundle.main.bundleURL.deletingLastPathComponent()
 let releasePath = root.appendingPathComponent("local-release.mjs").path
+
+let hostMessages = [
+    "NO_CLI": "找不到 Docker；未安裝或啟動任何服務。",
+    "CLI_ERROR": "無法執行 Docker；未更改服務。",
+    "INVALID_SOCKET": "請選擇本機的 Docker Unix socket。",
+    "SOCKET_UNAVAILABLE": "找不到選定的 Docker socket，或目前沒有讀取權限。",
+    "ENGINE_UNAVAILABLE": "找得到 Docker，但無法連上選定的本機引擎。",
+    "NO_COMPOSE": "找不到可執行的 Docker Compose。",
+    "COMPOSE_UNVERIFIED": "無法確認 Compose 版本；請使用已驗證的穩定版。",
+    "COMPOSE_TOO_OLD": "需要 Docker Compose 2.24.4 以上版本。",
+    "ENGINE_READY": "Docker 與 Compose 可用；尚未檢查藥局服務、帳號或資料。"
+]
+let healthLabels = ["HEALTHY":"健康探測通過", "STARTING":"啟動中", "UNHEALTHY":"探測失敗", "STOPPED":"已停止", "RUNNING_NO_PROBE":"已執行／無健康探測", "UNKNOWN":"狀態未知"]
+let hostServices = ["資料庫","後端","後台","收銀","入口"]
+func observedHealth(_ line: String) -> String? {
+    let codes = line.components(separatedBy: ",")
+    guard codes.count == hostServices.count, codes.allSatisfy({healthLabels[$0] != nil}) else {return nil}
+    return zip(hostServices,codes).map { $0.0 + "：" + healthLabels[$0.1]! }.joined(separator: "　")
+}
+func hostEnvironment() -> [String:String] {
+    var env = ProcessInfo.processInfo.environment
+    env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + NSHomeDirectory() + "/.local/bin:" + (env["PATH"] ?? "")
+    return env
+}
+func diagnoseHost(_ socket: String) -> String {
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    p.arguments = ["node", root.appendingPathComponent("host-preflight.mjs").path, socket]
+    p.environment = hostEnvironment(); p.currentDirectoryURL = root
+    let out = Pipe(); p.standardInput = FileHandle.nullDevice; p.standardOutput = out; p.standardError = FileHandle.nullDevice
+    do { try p.run(); let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        let code = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return hostMessages[code] != nil && (code == "ENGINE_READY" ? p.terminationStatus == 0 : p.terminationStatus == 1) ? code : "UNKNOWN"
+    } catch { return "UNKNOWN" }
+}
+let diagFailure = "無法取得診斷。請確認 Node 與完整來源套件位於原處；未啟動服務。"
 
 func alert(_ title: String, _ text: String) {
     let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal()
@@ -43,14 +81,14 @@ final class Controller: NSObject, NSApplicationDelegate {
     var buttons: [NSButton] = []
     var busy = false
     func applicationDidFinishLaunching(_ notification: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 520), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "Pharmacy RC.1 — 本機試用"
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 560), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        window.title = "藥局中央主機管理 — 本機試用"
         window.center(); window.delegate = self
         let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         window.contentView!.addSubview(stack)
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -20), stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 20)])
-        let heading = NSTextField(labelWithString: "Pharmacy RC.1 本機試用 — 尚未核准門市營運")
+        let heading = NSTextField(labelWithString: "藥局中央主機管理｜限本機試用，尚未核准門市營運")
         heading.font = NSFont.boldSystemFont(ofSize: 18); stack.addArrangedSubview(heading)
         for (label, input, selector) in [("私密金鑰檔", keys, #selector(selectKeys)), ("Docker Unix socket", socket, #selector(selectSocket))] {
             let row = NSStackView(); row.orientation = .horizontal; row.spacing = 8
@@ -64,7 +102,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             }
             stack.addArrangedSubview(row)
         }
-        let labels = [["建立金鑰", "檢查設定", "首次安裝"], ["建立唯讀帳戶", "登記主管", "登記收銀員"], ["狀態", "啟動既有安裝", "停止"], ["開啟後台", "開啟收銀", "安裝說明"], ["設定第一庫位（需先停止）"]]
+        let labels = [["建立金鑰", "檢查設定", "首次安裝"], ["建立唯讀帳戶", "登記主管", "登記收銀員"], ["已安裝服務狀態", "啟動既有安裝", "停止"], ["開啟後台", "開啟收銀", "安裝說明"], ["設定第一庫位（需先停止）", "檢查 Docker 環境"]]
         for (r, rowLabels) in labels.enumerated() {
             let row = NSStackView(); row.orientation = .horizontal; row.spacing = 8
             for (c, label) in rowLabels.enumerated() {
@@ -96,12 +134,23 @@ final class Controller: NSObject, NSApplicationDelegate {
     @objc func selectSocket() { let p = NSOpenPanel(); if p.runModal() == .OK, let u = p.url { socket.stringValue = canonical(u)?.path ?? u.path } }
     @objc func clicked(_ sender: NSButton) {
         let tag = sender.tag
+        if tag == 13 {
+            let sock = socket.stringValue
+            busy = true; buttons.forEach { $0.isEnabled = false }; status.stringValue = "檢查本機環境中…"
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = diagnoseHost(sock)
+                DispatchQueue.main.async {
+                    self.busy = false; self.buttons.forEach { $0.isEnabled = true }; self.status.stringValue = hostMessages[result] ?? diagFailure
+                }
+            }
+            return
+        }
         if (9...11).contains(tag) {
             let value = tag == 9 ? "http://127.0.0.1:18770/" : tag == 10 ? "http://127.0.0.1:18770/pos/" : root.appendingPathComponent("LOCAL-RC.md").absoluteString
             if let u = URL(string: value) { NSWorkspace.shared.open(u) }; return
         }
         guard !keys.stringValue.isEmpty, !socket.stringValue.isEmpty else { alert("缺少路徑", "請指定私密金鑰檔與 Docker socket。") ; return }
-        let command = tag == 12 ? "first-location" : ["init", "check", "start", "first-store", "enroll-operator", "enroll-operator", "status", "resume", "stop"][tag]
+        let command = tag == 12 ? "first-location" : ["init", "check", "start", "first-store", "enroll-operator", "enroll-operator", "host-health", "resume", "stop"][tag]
         var payload: [String: String]? = nil
         if tag == 2 {
             let a = NSAlert(); a.messageText = "首次安裝僅限全新、未使用的本機安裝。"; a.addButton(withTitle:"繼續"); a.addButton(withTitle:"取消")
@@ -131,16 +180,26 @@ final class Controller: NSObject, NSApplicationDelegate {
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             p.arguments = ["node", releasePath, command, key] + (command == "init" ? [] : [sock])
-            var env = ProcessInfo.processInfo.environment
-            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
-            p.environment = env; p.currentDirectoryURL = root
+            p.environment = hostEnvironment(); p.currentDirectoryURL = root
             let pipe = Pipe(); p.standardInput = pipe; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            let out = Pipe()
+            if command == "host-health" { p.standardOutput = out }
             var success = false
+            var observed: String? = nil
             do {
-                try p.run(); try pipe.fileHandleForWriting.write(contentsOf: data); try pipe.fileHandleForWriting.close(); p.waitUntilExit(); success = p.terminationStatus == 0
+                try p.run(); try pipe.fileHandleForWriting.write(contentsOf: data); try pipe.fileHandleForWriting.close()
+                if command == "host-health" {
+                    let data = out.fileHandleForReading.readDataToEndOfFile()
+                    observed = observedHealth(String(data:data,encoding:.utf8)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "")
+                }
+                p.waitUntilExit(); success = p.terminationStatus == 0
             } catch { try? pipe.fileHandleForWriting.close() }
             DispatchQueue.main.async {
                 self.busy = false; self.buttons.forEach { $0.isEnabled = true }
+                if command == "host-health" {
+                    self.status.stringValue = success ? (observed ?? "狀態格式不明，無法確認。") : "無法核對原安裝身分或狀態；不代表服務已停止。"
+                    return
+                }
                 self.status.stringValue = success ? "完成：\(command)。請依安裝說明繼續。" : "未完成：\(command)。請檢查 Node、Docker、私密路徑與安裝說明。"
             }
         }
@@ -148,5 +207,9 @@ final class Controller: NSObject, NSApplicationDelegate {
 }
 extension Controller: NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool { if busy { alert("執行中", "請等待操作完成。"); return false }; NSApp.terminate(nil); return true }
+}
+// Exact same read-only path as the environment button; suitable for unattended QA.
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--diagnose-host" {
+    let code = diagnoseHost(CommandLine.arguments[2]); print(code); exit(code == "ENGINE_READY" ? 0 : 1)
 }
 let app = NSApplication.shared; let controller = Controller(); app.delegate = controller; app.setActivationPolicy(.regular); app.run()

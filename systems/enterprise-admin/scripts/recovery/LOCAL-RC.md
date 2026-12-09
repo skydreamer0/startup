@@ -43,6 +43,26 @@ installation as a first-install target. The GUI does not install Docker, Node,
 or Python, automatically update, restore, or approve use. macOS execution is
 not yet tested against a live Compose stack; Windows native installation is unsupported by the POSIX wrapper.
 
+### RC.2：Mac 主機管理（限本機，不等於門市發布）
+
+已準備好的來源套件可直接在 Finder 開啟同目錄的 **PharmacyHost.app**；
+請整個套件一起保存，不要單獨搬移 App。這是主機管理入口，不是另一套桌面收銀。
+在只有原始碼的目錄，工程人員可使用 `Launch-Pharmacy.command --prepare-finder-app`
+建立同目錄的 App（不取代已存在的 App）；原有的暫時啟動器仍可用。
+由 Finder 開啟後，日常檢查、啟動及停止不需執行 Terminal 指令。
+
+1. **檢查 Docker 環境**不讀金鑰，不啟動任何服務。它分別指出 CLI、所選
+   Unix socket、本機 Engine、Compose 穩定版本的問題；通過不代表已安裝、資料可用或已登入。
+2. **已安裝服務狀態**先核對私密安裝 witness，再列出資料庫、後端、後台、收銀與
+   入口的容器探測狀態。「已執行／無健康探測」不表示應用健康，資料庫容器的
+   探測不代替受限角色實查，也不證明門市 LAN、安全登入或可結帳。
+3. **停止**只依原安裝 witness 停止所查證的服務，按入口至資料庫的順序；不刪資料卷。
+   無法確認原安裝時拒絕操作；不可改用廣域停機或領用殘留卷來取代身分核對。
+   既有安裝用「啟動既有安裝」，不可用「首次安裝」。
+4. 自啟、更新、離機備份及完整圖形化還原不能由這兩項診斷推定可用。
+   沒有對原命令、還原點、原圖、撤權及停寫狀態完成驗收前不得自動回復營業。
+   標準與尚待實測的範圍見 [H1–H8](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)。
+
 ### Retained alternative: Windows 11 / WSL2 trial (not a browser prerequisite)
 
 Use the [Windows WSL2 installation guide](WINDOWS-WSL-TRIAL.md) for the native
