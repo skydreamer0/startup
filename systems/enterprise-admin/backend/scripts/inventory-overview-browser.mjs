@@ -72,6 +72,17 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                     assert.ok(Math.abs(geom.width-width/zoom)<=2,'native zoom not applied: '+JSON.stringify(geom));
                     const buttons=await page.locator('.iw button:visible,.iw input:visible,.iw select:visible,.iw a:visible').evaluateAll(es=>es.map(e=>e.getBoundingClientRect().height));
                     assert.ok(buttons.length>4&&buttons.every(h=>h>=43.9),'touch height below 44: '+buttons);
+                    // Contrast from the browser's computed foreground and nearest opaque painted background.
+                    const ratios=await page.locator('.iw-head h1,.iw-note,.iw-table th,.iw-product strong,.iw-state,.iw-filters button').evaluateAll(els=>{
+                        const parse=color=>color.match(/[.\d]+/g).map(Number);
+                        const luminance=color=>parse(color).slice(0,3).map(c=>c/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+                        return els.filter(el=>el.getBoundingClientRect().width>0).map(el=>{
+                            let bg='rgb(255,255,255)';for(let e=el;e;e=e.parentElement){const b=getComputedStyle(e).backgroundColor;if(parse(b)[3]!==0){bg=b;break;}}
+                            const a=luminance(getComputedStyle(el).color),b=luminance(bg);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+                        });
+                    });
+                    assert.ok(ratios.length>3&&Math.min(...ratios)>=4.5,'contrast '+Math.min(...ratios));
+                    report.results.at(-1).sampledMinContrast=Number(Math.min(...ratios).toFixed(2));
                     if(width===1440 || width===768 || width===390){
                         const start=Date.now();
                         await focusItem.focus();await page.keyboard.press('Enter');
