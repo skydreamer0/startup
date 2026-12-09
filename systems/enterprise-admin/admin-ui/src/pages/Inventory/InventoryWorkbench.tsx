@@ -70,7 +70,7 @@ export default function InventoryWorkbench() {
             <p>先找需要處理的品項，再查批次與庫位。</p></div>
             {allowed&&<Link className="iw-ghost" to="/inventory">商品主檔與管理 <WorkstationIcon name="arrow" size={16}/></Link>}</header>
         {loading?<p role="status" className="iw-notice">正在確認門市權限…</p>:denied?
-            <p role="alert" className="iw-notice">權限不足，無法讀取本店庫存。</p>:<>
+            <div role="alert" className="iw-notice">權限不足，無法讀取本店庫存。{allowed && <button type="button" onClick={()=>void query.refetch()}>重新確認權限</button>}</div>:<>
         <div className="iw-cards" aria-label="符合搜尋與分類的品項統計">
             {cards.map(([key,field,label,icon])=><button key={key} type="button" onClick={()=>filter({risk:risk===key?null:key})}
                 disabled={!valid||valid.summary[field]===null} aria-pressed={risk===key}>
