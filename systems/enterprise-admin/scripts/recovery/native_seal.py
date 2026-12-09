@@ -19,6 +19,16 @@ def digest(root):
     def walk(p):
         s=p.lstat(); rel=p.relative_to(root).as_posix()
         check(s.st_uid==os.getuid())
+        # Prisma creates ONLY these empty, private directories on first initialization;
+        # they are not program bytes. Never ignore an entry/file/link underneath them.
+        if rel in (E+'backend/node_modules/.cache',E+'backend/node_modules/.cache/jiti'):
+            check(stat.S_ISDIR(s.st_mode) and not s.st_mode&0o022)
+            children=list(p.iterdir())
+            if rel.endswith('/jiti'):check(not children)
+            else:
+                check(all(x.name=='jiti' for x in children))
+                for child in children:walk(child)
+            return
         if stat.S_ISLNK(s.st_mode):
             target=os.readlink(p); check(not os.path.isabs(target) and p.exists() and any(p.resolve().is_relative_to(root/x) for x in ROOTS));add([rel,'link',target]);return
         check(not s.st_mode&0o022)
@@ -35,7 +45,7 @@ def digest(root):
 
 # Published 1e84f2b ZIP: c953eb21807e29de2eb89c41be1cfe4a1ae7791c6dc53d7dc0f9faf3ec286803.
 # This is an explicit legacy allowlist, not an arbitrary manifest supplied by an older installation.
-LEGACY=('1e84f2b519f1313e06d20e484324f30db66b2905','3148506c3bf519f8565f8cb2a4df6808fe80b6dc179ad1ad27dbfee85c59c7fe','16aa5f1615abf01a20c265195c437b9ee58587b6388fa91fb28c3015efd6f2fb')
+LEGACY=('1e84f2b519f1313e06d20e484324f30db66b2905','3148506c3bf519f8565f8cb2a4df6808fe80b6dc179ad1ad27dbfee85c59c7fe','15666023ad729faa63bbbf9779d2e9d44d9f277054131c10e52a9643cbaf8d99')
 def verify(kit,cfg):
     fmt=cfg.get('format')
     if fmt=='native-pharmacy/v2':

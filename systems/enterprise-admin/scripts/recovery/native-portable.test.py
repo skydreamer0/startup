@@ -15,6 +15,11 @@ class PortableTests(unittest.TestCase):
             f.chmod(0o700);self.assertNotEqual(original,seal.digest(p)[0]);f.chmod(0o600)
             (a/'extra').write_text('');self.assertNotEqual(original,seal.digest(p)[0]);(a/'extra').unlink()
             link.unlink();link.symlink_to('../outside');(p/'outside').write_text('');self.assertRaises(ValueError,seal.digest,p)
+    def test_only_empty_owned_prisma_cache_directories_ignored(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(seal,'ROOTS',(seal.E+'backend/node_modules',)):
+            p=Path(d).resolve();t=p/seal.ROOTS[0];t.mkdir(parents=True);before=seal.digest(p)
+            j=t/'.cache/jiti';j.mkdir(parents=True);self.assertEqual(before,seal.digest(p))
+            (j/'anything').write_text('reject');self.assertRaises(ValueError,seal.digest,p)
     def test_unpinned_legacy_refused(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);(p/'native-kit.json').write_text('{}');self.assertRaises(ValueError,seal.verify,p,{'format':'native-pharmacy/v1','sourceSha':'0'*40})
