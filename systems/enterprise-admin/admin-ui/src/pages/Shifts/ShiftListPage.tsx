@@ -53,7 +53,7 @@ const emptyCloseForm: CloseShiftForm = {
 
 const emptySettlementForm: SettlementForm = {
     shiftId: '',
-    date: new Date().toISOString().split('T')[0],
+    date: '',
     totalSales: '',
     totalOrders: '',
     cashAmount: '',
@@ -62,6 +62,19 @@ const emptySettlementForm: SettlementForm = {
     otherAmount: '',
     notes: '',
 };
+
+// Legacy dates are recorded instants, not formal store-day labels. Keep the
+// original device rendering, and make another calendar date explicit when it differs.
+function LegacySettlementDate({ value }: { value: string }) {
+    const stamp = new Date(value);
+    const deviceDate = stamp.toLocaleDateString('zh-TW');
+    const taipeiDate = stamp.toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
+    return <>
+        {deviceDate !== taipeiDate && <span>裝置日期 </span>}
+        <time dateTime={value} title={value}>{deviceDate}</time>
+        {deviceDate !== taipeiDate && <small style={{ display: 'block' }}>台北日期 {taipeiDate}</small>}
+    </>;
+}
 
 export default function ShiftListPage() {
     const [activeTab, setActiveTab] = useState<ActiveTab>('shifts');
@@ -150,6 +163,14 @@ export default function ShiftListPage() {
 
     // --- Settlement actions ---
 
+    function openCreateSettlement() {
+        // The date input is a calendar label; opening again reads today's Taipei date.
+        const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
+        setSettlementForm({ ...emptySettlementForm, date });
+        setShowCreateSettlement(true);
+    }
+
+
     async function handleCalculate() {
         if (!calculateShiftId) {
             alert('請選擇班別');
@@ -173,7 +194,9 @@ export default function ShiftListPage() {
         try {
             await settlementsApi.create({
                 shiftId: settlementForm.shiftId,
-                date: settlementForm.date,
+                // Carry the selected date in the legacy endpoint's existing ISO shape.
+                // This is not the instant of the formal store-day close.
+                date: settlementForm.date + 'T00:00:00.000Z',
                 totalSales: Number(settlementForm.totalSales),
                 totalOrders: Number(settlementForm.totalOrders),
                 cashAmount: Number(settlementForm.cashAmount),
@@ -321,7 +344,7 @@ export default function ShiftListPage() {
                         <button className="btn btn-ghost" onClick={() => { setCalculateShiftId(''); setCalculateResult(null); setShowCalculate(true); }}>
                             試算日結
                         </button>
-                        <button className="btn btn-primary" onClick={() => { setSettlementForm(emptySettlementForm); setShowCreateSettlement(true); }}>
+                        <button className="btn btn-primary" onClick={openCreateSettlement}>
                             + 建立日結
                         </button>
                     </div>
@@ -355,7 +378,7 @@ export default function ShiftListPage() {
                                         settlements.map((s) => (
                                             <tr key={s.id}>
                                                 <td style={{ fontWeight: 600 }}>
-                                                    {new Date(s.date).toLocaleDateString('zh-TW')}
+                                                    <LegacySettlementDate value={s.date} />
                                                 </td>
                                                 <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                                     {s.shift?.staff?.fullName || s.shiftId.slice(0, 8)}
