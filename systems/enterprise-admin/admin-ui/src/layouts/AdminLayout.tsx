@@ -8,11 +8,11 @@ import { PlanUpgradeToast } from '../components/PlanUpgradeToast';
 import brandMarkDark from '../assets/brand/flow-capsule-v1/mark-dark.svg?no-inline';
 import './Workstation.css';
 
-type Destination = { to: string; label: string; icon: WorkstationIconName; plan?: PlanName; permission?: string; end?: boolean; aria?: string };
+type Destination = { to: string; search?: string; label: string; icon: WorkstationIconName; plan?: PlanName; permission?: string; end?: boolean; aria?: string };
 const groups: { label: string; items: Destination[] }[] = [
     { label: '門市營運', items: [
         { to: '/dashboard', label: '營運工作台', icon: 'home' },
-        { to: '/inventory', permission: 'read:products', label: '商品庫存', icon: 'stock', end: true },
+        { to: '/inventory', search: '?view=workbench', permission: 'read:products', label: '商品庫存', icon: 'stock', end: true },
         { to: '/receiving', permission: 'read:products', label: '收貨草稿', icon: 'draft', aria: '人工收貨草稿' },
         { to: '/inventory/operations', permission: 'read:products', label: '庫存過帳', icon: 'check' },
         { to: '/inventory/reconciliation', permission: 'read:products', label: '庫存差異對帳', icon: 'list' },
@@ -79,7 +79,7 @@ export default function AdminLayout() {
                 return <div key={group.label}>
                     <div className="ws-caption">{group.label}</div>
                     {items.map(item => (
-                        <NavLink key={item.to} to={item.to} end={item.end} aria-label={item.aria}
+                        <NavLink key={item.to} to={{ pathname: item.to, search: item.search }} end={item.end} aria-label={item.aria}
                             onClick={() => drawer.current?.close()}>
                             <WorkstationIcon name={item.icon} /><span>{item.label}</span>
                         </NavLink>

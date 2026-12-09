@@ -34,7 +34,7 @@ export default function DashboardPage() {
                 </nav>
                 <section className="dashboard-context" aria-labelledby="dashboard-context-heading"><h2 id="dashboard-context-heading">目前工作環境</h2><dl><dt>使用者</dt><dd>{user.fullName || user.email}</dd>{user.roles?.length > 0 && <><dt>角色</dt><dd>{user.roles.join('、')}</dd></>}</dl></section>
             </div>
-            <section className="dashboard-inventory-link"><div><h2>商品庫存</h2><p>查閱單品的數量、批次與補貨門檻。</p></div><Link className="btn btn-ghost" to="/inventory">開啟庫存 <WorkstationIcon name="arrow" size={18} /></Link></section>
+            <section className="dashboard-inventory-link"><div><h2>商品庫存</h2><p>查閱單品的數量、批次與補貨門檻。</p></div><Link className="btn btn-ghost" to="/inventory?view=workbench">開啟庫存 <WorkstationIcon name="arrow" size={18} /></Link></section>
         </>}
         {dashboard || crm || analytics
             ? <DashboardReports actorId={user.id} canReadDashboard={dashboard} canReadCrm={crm} canReadAnalytics={analytics} />
