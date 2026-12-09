@@ -167,6 +167,42 @@ test('a zero-exit child with a residual owned member records and rejects settle 
   } finally { owner.dispose(); cancellationOwner?.dispose(); }
 });
 
+test('clean owned xvfb-run may observe a sole Xvfb exiting without supervisor recovery', async () => {
+  const ownerPath = new URL('../ui-evidence/owned-process.mjs', import.meta.url);
+  const ownerSource = readFileSync(ownerPath, 'utf8').replace(/^import .*;\n/gm, '').replace('export function processOwner', 'function processOwner');
+  const run = async ({ command = 'xvfb-run', mode = 'natural', exitCode = 0, observed = true } = {}) => {
+    const processStub = new EventEmitter(); const signals = []; const timers = [];
+    let residual = true, reads = 0;
+    Object.assign(processStub, { platform: 'linux', kill: (pid, signal) => { signals.push({pid,signal}); residual = false; } });
+    const context = vm.createContext({ process: processStub, clearTimeout,
+      setTimeout: (fn, ms) => { timers.push(ms); return setTimeout(fn, 0); },
+      spawn: () => { const child = new EventEmitter(); child.pid = 123;
+        setImmediate(() => child.emit('close', exitCode, null)); return child; },
+      readdir: async () => residual ? (++reads > 1 && mode === 'natural' ? [] : ['321']) : [],
+      readFile: async () => `321 (${mode === 'chrome' ? 'chrome' : 'Xvfb'}) S 1 123 ${'0 '.repeat(16)}${mode === 'reused' && reads > 1 ? '456' : '444'}`,
+    });
+    vm.runInContext(`${ownerSource}\nglobalThis.makeOwner = processOwner;`, context);
+    const owner = context.makeOwner();
+    try { return { result: await owner.run(command, [], { observeXvfbExit: observed }), signals, timers }; }
+    catch (error) { return { error, signals, timers }; }
+    finally { owner.dispose(); }
+  };
+  const clean = await run(); assert.deepEqual(clean.signals, []); assert.deepEqual(clean.timers,[25]);
+  assert.equal(clean.result.quiescent,true); assert.equal(clean.result.signalCount,0);
+  const reused = await run({mode:'reused'});
+  assert.match(reused.error.message,/identity changed/);assert.deepEqual(reused.signals,[]);
+  for (const {mode, command, exitCode, observed} of [
+    {mode:'stuck'}, {mode:'chrome'}, {command:'unrelated'}, {exitCode:1}, {observed:false}
+  ]) {
+    const bad = await run({mode,command,exitCode,observed});
+    assert.equal(bad.result.signalCount,1);
+    assert.deepEqual(bad.signals,[{pid:-123,signal:'SIGTERM'}]);
+    assert.deepEqual(bad.timers,mode==='stuck'?[25,25,25,25]:[]);
+    await assert.rejects(runOwnedPhaseWithRecoveryReceipt({run:async()=>bad.result},
+      'unused',[],{},async()=>({quiescent:true,signalCount:0,signals:[]})),/recovery signals/);
+  }
+});
+
 test('worker interruption or escaped-child cleanup cannot publish normal acceptance', () => {
   const missingCase = validateNativeLifecycleSet(cases.slice(1).map(healthy), { expectedCases: cases, runNonce });
   assert.equal(missingCase.ok, false);
