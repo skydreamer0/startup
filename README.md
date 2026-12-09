@@ -1,5 +1,7 @@
 # PharmaSaaS｜單店藥局營運工作台
 
+Mac 原生合成試用的[圖形化相容更新與回退](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md)：程式並排、原資料保留，未公證包不能當作門市配發。
+
 **RC.2 主路徑：Mac mini 原生主機，瀏覽器是終端。** 已準備的套件在 Finder 開 `PharmacyHost.app`；
 日常不須 Terminal。原生控制器管同一套 Node API、Admin、POS 與專屬 PostgreSQL，並區分
 停寫備份、隔離還原與實際營運。Docker Compose 保留為替代部署或開發方式，不是 Mac 發布門檻。

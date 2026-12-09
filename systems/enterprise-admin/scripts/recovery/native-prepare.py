@@ -23,7 +23,7 @@ def prepare(kit,sha,node,npm,pnpm):
     files+=[back/'prisma'/'schema.prisma',back/'node_modules/prisma/build/index.js', back/'package-lock.json', root/'pnpm-lock.yaml']
     for base in [root/'admin-ui/dist',root/'pos-ui/dist',back/'dist',back/'prisma/migrations',back/'prisma/roles']:
         files.extend(p for p in sorted(base.rglob('*')) if p.is_file() and (base!=back/'dist' or p.suffix=='.js'))
-    m={'format':'native-pharmacy/v1','sourceSha':sha,'entryHashes':{str(p.relative_to(kit)):H(p) for p in files}}
+    m={'format':'native-pharmacy/preseal','sourceSha':sha,'entryHashes':{str(p.relative_to(kit)):H(p) for p in files}}
     with (kit/'native-kit.json').open('x') as f:json.dump(m,f,sort_keys=True)
 if __name__=='__main__':
     a=argparse.ArgumentParser()

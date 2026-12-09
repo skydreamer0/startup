@@ -1,5 +1,7 @@
 # ADR-011: Mac mini central host and browser-based pharmacy deployment
 
+原生發行包與門市資料目錄須分離。更新及回退只切換已固定程式身分，冷備份另留，不自動覆寫帳務或撤銷紀錄。[操作與限制](../../scripts/recovery/NATIVE-HOST.md)。
+
 **Status: Accepted architecture target; not permission to deploy.** This extends
 the original Compose topology. For deployment decisions it takes precedence
 over historical Windows-host studies, development examples and UI prototypes.

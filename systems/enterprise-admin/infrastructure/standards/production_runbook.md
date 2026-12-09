@@ -1,5 +1,7 @@
 # Mac mini 中央主機｜維運與發布驗收
 
+原生相容程式切換及資料不回捲見 [NATIVE-HOST.md](../../scripts/recovery/NATIVE-HOST.md)。H6 須證明發行包位元、確實停寫、雙版相容與舊資料完整；單機試用不替代異機還原。
+
 **RC.2 uses native Mac services as its primary path. Docker/Compose-specific procedures below apply only to fallback or historical kits; for current release qualification use the [native H1–H8 matrix](#mac-mini-rc2-gates).**
 
 

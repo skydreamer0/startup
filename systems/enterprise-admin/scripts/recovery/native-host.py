@@ -3,6 +3,9 @@
 import argparse, select, fcntl, hashlib, json, os, plistlib, re, secrets, shutil, signal, socket, stat, subprocess as sp, sys, tempfile, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
+sys.dont_write_bytecode=True
+import native_seal
+
 os.umask(0o077)
 def require(ok, code):
     if not ok: raise ValueError(code)
@@ -31,16 +34,20 @@ class Host:
         for p in [self.pg,self.node,self.kit]:require(p.exists(),'MISSING_RUNTIME')
         self.man=self.kit/'native-kit.json';self.dat=self.state/'postgres';self.meta=self.state/'host.json'
         self.config=json.loads(self.man.read_text());self.source=self.config['sourceSha']
-        require(re.fullmatch(r'[a-f0-9]{40}',self.source) and self.config['format']=='native-pharmacy/v1','WRONG_KIT')
+        require(re.fullmatch(r'[a-f0-9]{40}',self.source) and self.config['format'] in ('native-pharmacy/v1','native-pharmacy/v2'),'WRONG_KIT')
         self.env={'PATH':str(self.node.parent)+':/usr/bin:/bin','HOME':str(Path.home()),'LANG':'C','LC_ALL':'C','CHECKPOINT_DISABLE':'1','PRISMA_HIDE_UPDATE_MESSAGE':'1'}
         # A short private socket dir bound to the owned state avoids macOS sun_path limits.
         self.sock=Path('/private/tmp')/('phr-'+str(os.getuid())+'-'+hashlib.sha256(str(self.state).encode()).hexdigest()[:18])
     def verify(self):
+        self.require_bundle_tools()
+        native_seal.verify(self.kit,self.config)
         require(not any(os.path.lexists(self.back/name) for name in ('.env','.env.vault','.env.local')), 'UNPLANNED_ENV')
         for rel,digest in self.config['entryHashes'].items():
             file=self.kit/rel
             require(file.is_file() and file.resolve().is_relative_to(self.kit) and sha(file)==digest,'KIT_MISMATCH')
         require(run([self.node,'--version'],self.env).startswith('v22.') and run([self.pg/'postgres','--version'],self.env).split()[-1].startswith('15.'),'RUNTIME_VERSION')
+    def require_bundle_tools(self):
+        require(self.node==self.kit/'native-tools/node/bin/node' and self.pg==self.kit/'native-tools/postgres/bin','BUNDLED_TOOLS_REQUIRED')
     def checked(self):
         private_dir(self.state); m=load(self.meta)
         require(m.get('version')==1 and m['source']==self.source and m['manifest']==sha(self.man) and m['state']==str(self.state) and m['kit']==str(self.kit) and m['node']==str(self.node) and m['pg']==str(self.pg),'INSTALL_IDENTITY')
@@ -128,7 +135,7 @@ class Host:
         self.verify(); self.socketdir(); atomic(self.state/'desired.json',{'enabled':True})
         try:
             if (self.state/'login.json').exists():
-                self.check_login(m);run(['/bin/launchctl','kickstart','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
+                self.check_login(m);require(load(self.state/'login.json').get('phase','registered')=='registered','LOGIN_STATE_UNKNOWN');run(['/bin/launchctl','kickstart','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
             else:
                 sp.Popen([sys.executable,str(Path(__file__).resolve()),'serve',*self.args()],start_new_session=True,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,env=self.env)
         except Exception:
@@ -143,8 +150,9 @@ class Host:
     def serve(self,m):
         with (self.state/'supervisor.lock').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            m=self.checked()
             if not load(self.state/'desired.json')['enabled']:return {'status':'MANUALLY_STOPPED'}
-            self.pgstart(m)
+            self.verify();self.pgstart(m)
             origin='http://127.0.0.1:'+str(m['port']);proc=None;life_owner=None
             try:
                 # Explicit production env, same-origin and restricted role. No inherited database or restore override.
@@ -208,6 +216,7 @@ class Host:
     def offline(self):
         require(not load(self.state/'desired.json')['enabled'] and not (self.dat/'postmaster.pid').exists() and not self.call(self.checked(),'status'),'STOP_FIRST')
     def files(self,root):
+        private_dir(root)
         out={}
         for parent,ds,fs in os.walk(root):
             for n in ds+fs:
@@ -259,14 +268,29 @@ class Host:
             require(not (self.state/'login.json').exists() and not path.exists(),'DO_NOT_REPLACE_LOGIN_AGENT')
             self.launchplan(m);src=self.state/'maintenance/login-agent.plist'
             with path.open('xb') as f:f.write(src.read_bytes())
-            # If bootstrap fails, leave exact evidence; never remove an unverified external job.
-            atomic(self.state/'login.json',{'digest':sha(path),'install':m['install']})
-            run(['/bin/launchctl','bootstrap','gui/'+str(os.getuid()),path],self.env)
+            marker={'digest':sha(path),'install':m['install']}
+            atomic(self.state/'login.json',marker|{'phase':'pending'})
+            try:run(['/bin/launchctl','bootstrap','gui/'+str(os.getuid()),path],self.env)
+            except (OSError,sp.SubprocessError):
+                # Only discard the specifically witnessed plist after the GUI domain responds
+                # and launchctl confirms this exact label does not exist. Otherwise retain evidence.
+                if self.login_absent(m):
+                    self.check_login(m).unlink();(self.state/'login.json').unlink()
+                raise ValueError('LOGIN_BOOTSTRAP_FAILED')
+            atomic(self.state/'login.json',marker|{'phase':'registered'})
             return {'status':'LOGIN_ENABLED_STOP_RETAINED'}
         self.check_login(m)
         run(['/bin/launchctl','bootout','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
         self.check_login(m).unlink();(self.state/'login.json').unlink()
         return {'status':'LOGIN_DISABLED'}
+    def login_absent(self,m):
+        d='gui/'+str(os.getuid());k=self.label(m)
+        try:
+            # Invalid domain/permission/unknown status is not affirmative absence.
+            a=sp.run(['/bin/launchctl','print',d],stdout=sp.DEVNULL,stderr=sp.DEVNULL,env=self.env,timeout=5)
+            b=sp.run(['/bin/launchctl','print',d+'/'+k],stdout=sp.DEVNULL,stderr=sp.PIPE,env=self.env,timeout=5,text=True)
+            return a.returncode==0 and b.returncode==113 and ('Could not find service "'+k+'"') in b.stderr
+        except (OSError,sp.SubprocessError):return False
     def launchplan(self,m):
         # This generates a reviewable descriptor in private state only; not system boot.
         dest=self.state/'maintenance'/'login-agent.plist';label='local.pharmacy.trial.'+m['install']
@@ -275,47 +299,78 @@ class Host:
         with f.open('xb') as x:plistlib.dump(plist,x)
         os.replace(f,dest)
         return {'status':'LOGIN_PLAN_ONLY','active':False}
-    def update(self):
-        # New and prior artefacts stay side-by-side. Never migrate, replace, or restore business rows here.
-        require(self.a.prior_kit and self.a.expected_manifest and self.a.confirm=='SWITCH_VERIFIED_SOURCE','EXPLICIT_UPDATE_REQUIRED')
-        prior=Path(self.a.prior_kit);require(prior.resolve()==prior and prior!=self.kit,'UPDATE_CANDIDATE')
-        digest=sha(self.man);require(secrets.compare_digest(digest,self.a.expected_manifest),'WRONG_EXPECTED_MANIFEST')
-        old=Host(argparse.Namespace(**(vars(self.a)|{'kit':str(prior)})));m=old.checked()
-        with (self.state/'operator.lock').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);old.offline();old.verify();self.verify()
-            require(not (self.state/'login.json').exists(),'DISABLE_LOGIN_FIRST')
-            # Reject changed migrations, roles and generated contract before touching pointer.
-            def authority(host):
-                return {p:h for p,h in host.config['entryHashes'].items() if '/backend/' in p or p.endswith('.sql')}
-            require(authority(self)==authority(old),'REVIEW_DB_AND_POLICY_CHANGE')
-            old.backup(m);old.restore(m)
-            atomic(self.state/'maintenance'/('previous-source-'+ident()+'.json'),{'source':old.source,'manifest':sha(old.man),'kit':str(prior)})
-            atomic(self.meta,m|{'source':self.source,'manifest':digest,'kit':str(self.kit)})
-            return {'status':'SOURCE_SWITCHED_STOPPED','source':self.source}
+    def program(self):
+        return {'source':self.source,'manifest':sha(self.man),'kit':str(self.kit),'node':str(self.node),'pg':str(self.pg)}
+    def read_program(self,m):
+        vals={k:m.get(k) for k in ('kit','pg','node','source','manifest')}
+        require(all(isinstance(v,str) for v in vals.values()),'PROGRAM_IDENTITY')
+        paths=[Path(vals[k]) for k in ('kit','pg','node')]
+        require(all(p.is_absolute() and p==p.resolve() for p in paths),'PROGRAM_PATH')
+        h=Host(argparse.Namespace(**(vars(self.a)|{'kit':vals['kit'],'pg_bin':vals['pg'],'node':vals['node']})))
+        require(h.program()==vals,'PROGRAM_IDENTITY');h.require_bundle_tools();return h
+    def update(self,backwards=False):
+        require(self.a.confirm==('ROLLBACK_VERIFIED_SOURCE' if backwards else 'SWITCH_VERIFIED_SOURCE'),'EXPLICIT_UPDATE_REQUIRED')
+        private_dir(self.state)
+        require(not (self.state/'RECOVERY-HOLD').exists(),'RECOVERY_HOLD')
+        with (self.state/'operator.lock').open('a') as op:
+            fcntl.flock(op,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            m=load(self.meta)
+            old=self.read_program(m)
+            require(old.checked()==m,'INSTALL_IDENTITY')
+            if backwards:
+                require(old.program()==self.program() and isinstance(m.get('previousRelease'),dict),'NO_PREVIOUS_PROGRAM')
+                target=self.read_program(m['previousRelease'])
+            else:
+                require(self.a.prior_kit and self.a.expected_manifest and os.fspath(old.kit)==self.a.prior_kit,'PREVIOUS_PROGRAM_MISMATCH')
+                require(self.config['format']=='native-pharmacy/v2' and secrets.compare_digest(sha(self.man),self.a.expected_manifest),'WRONG_EXPECTED_MANIFEST')
+                target=self
+            require(old.kit!=target.kit and old.source!=target.source,'UPDATE_CANDIDATE')
+            for h in [old,target]:
+                require(not h.kit.is_relative_to(self.state) and not self.state.is_relative_to(h.kit),'PROGRAM_DATA_OVERLAP')
+                # No executable in an unvalidated bundle is run during verification.
+                h.verify()
+            old.offline();require(not (self.state/'login.json').exists(),'DISABLE_LOGIN_FIRST')
+            with (self.state/'supervisor.lock').open('a') as sup:
+                fcntl.flock(sup,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                require(old.pgsystem()==target.pgsystem()==m['system'],'PG_IDENTITY')
+                require(sha(old.kit/'native-tools/tool-manifest.json')==sha(target.kit/'native-tools/tool-manifest.json'),'REVIEW_RUNTIME_CHANGE')
+                def authority(h):return {p:v for p,v in h.config['entryHashes'].items() if '/backend/' in p or p.endswith('.sql')}
+                require(authority(old)==authority(target),'REVIEW_DB_AND_POLICY_CHANGE')
+                old.backup(m);old.restore(m)
+                new=m|target.program()
+                if backwards:new.pop('previousRelease',None)
+                else:new['previousRelease']=old.program()
+                # The only commit point: one replacement contains the entire program identity
+                # and its rollback receipt. Business state is never replaced.
+                atomic(self.meta,new)
+                return {'status':'PREVIOUS_PROGRAM_RESTORED_STOPPED' if backwards else 'SOURCE_SWITCHED_STOPPED','source':target.source}
     def process(self,cmd):
         if cmd=='diagnose':
             self.verify();return {'status':'NATIVE_TOOLS_READY'}
         if cmd=='init':return self.install()
-        if cmd=='switch-source':return self.update()
-        m=self.checked()
-        if cmd=='serve':return self.serve(m)
+        if cmd in ('switch-source','rollback-source'):return self.update(cmd=='rollback-source')
+        private_dir(self.state)
+        if cmd=='serve':return self.serve(self.checked())
         with (self.state/'operator.lock').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            m=self.checked()  # re-read identity after acquiring the shared admission lock
             if cmd=='start':return self.start(m)
             if cmd=='stop':return self.stop(m)
             if cmd=='status':
                 r=self.call(m,'status')
                 if r:return r
                 return {'status':'OFFLINE_UNCONFIRMED' if load(self.state/'desired.json')['enabled'] or (self.dat/'postmaster.pid').exists() else 'STOPPED'}
-            if cmd=='backup':return self.backup(m)
-            if cmd=='restore-verify':return self.restore(m)
+            if cmd in ('backup','restore-verify'):
+                with (self.state/'supervisor.lock').open('a') as sup:
+                    fcntl.flock(sup,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    return self.backup(m) if cmd=='backup' else self.restore(m)
             if cmd=='login-plan':return self.launchplan(m)
             if cmd in ('enable-login','disable-login'):return self.login(m,cmd=='enable-login')
             if cmd=='update-check':
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','status','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','status','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
     for key in ['prior-kit','expected-manifest','confirm']:a.add_argument('--'+key)
     a.add_argument('--port',type=int,default=18771);opts=a.parse_args()

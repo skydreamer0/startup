@@ -1,5 +1,7 @@
 # Enterprise Admin Roadmap
 
+#303 原生主機相容更新核對以 [NATIVE-HOST.md](scripts/recovery/NATIVE-HOST.md) 與固定 SHA 收據為準；資料分離、人工切換與回退不等於商店部署、開機恢復或異機備援。
+
 > This is the engineering status and evidence index for `systems/enterprise-admin`.
 > Completed historical phase detail lives in git history, not in working-tree archive files.
 
