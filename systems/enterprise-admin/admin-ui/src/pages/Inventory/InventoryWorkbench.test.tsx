@@ -63,6 +63,12 @@ describe('門市工作台：唯讀數量與查詢安全',()=>{
         expect(within(r).getByText('可售缺貨')).toBeInTheDocument();
         expect(get).toHaveBeenCalledWith('/inventory/operations/overview',expect.objectContaining({params:{q:'SYNTH',categoryId:'c',page:1,limit:25,risk:'sellable-zero'}}));
     });
+    it('keeps conflicting original signed observations for review and not sale',async()=>{
+        get.mockResolvedValueOnce(ok({items:[{...row,dataQuality:'mismatch',sourceObservations:{storedBalanceQuantity:'80',physicalBatchProjection:'-5'},reasonCodes:['NEGATIVE_QUANTITY']}]}));
+        setup();fireEvent.click(await screen.findByRole('button',{name:/隔離測試/}));const pane=screen.getByRole('complementary');
+        expect(within(pane).getByText('-5')).toBeInTheDocument();expect(within(pane).getByText('帳差來源（非可售量）')).toBeInTheDocument();
+        expect(within(pane).getByText('帳量為負數')).toBeInTheDocument();
+    });
     it('rejects wrong-page, malformed, and duplicate-ID responses',async()=>{
         for(const body of [ok({page:2}),ok({items:[row,row]}),ok({items:[{...row,nextExpiryDate:'2026-13-99'}]})]){
             get.mockResolvedValueOnce(body);await expect(getInventoryOverview({q:'',categoryId:'',page:1,limit:25,risk:'all'},new AbortController().signal)).rejects.toThrow('不完整');

@@ -35,6 +35,9 @@ export function InventoryDetails({ row, close, batches }: { row:Item; close:()=>
         <p>{row.categoryName ?? '分類未確認'} · {row.strength ?? '規格未確認'}</p>
         <dl>{fields.map(([label,n])=><div key={label}><dt>{label}</dt><dd>{quantity(n,row.stockUnitLabel)}</dd></div>)}
             <div><dt>最近未來效期（台北）</dt><dd>{row.nextExpiryDate ?? '未確認'}</dd></div></dl>
+        {row.dataQuality==='mismatch' && row.sourceObservations && <div><h3>帳差來源（非可售量）</h3>
+            <dl><div><dt>庫位餘額原值</dt><dd>{row.sourceObservations.storedBalanceQuantity ?? '無紀錄'}</dd></div>
+            <div><dt>批次帳量原值</dt><dd>{row.sourceObservations.physicalBatchProjection ?? '無紀錄'}</dd></div></dl></div>}
         <h3>庫位</h3><p>{row.locations.length ? row.locations.map(l=>l.code+' '+l.name).join('、') : '沒有可顯示的庫位'}
             {row.locationCount > row.locations.length && '（僅顯示 '+row.locations.length+' 個，共 '+row.locationCount+' 個）'}</p>
         <h3>數量與狀態說明</h3><p>{quality[row.dataQuality]} · {statusText(row)}</p>
