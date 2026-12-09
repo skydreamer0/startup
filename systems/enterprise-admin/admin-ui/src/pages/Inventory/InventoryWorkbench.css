@@ -29,3 +29,5 @@
 @media(max-width:390px){.iw-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.iw-filters{gap:6px}.iw-head>div{min-width:0}}
 
 @media(max-width:390px){.iw-cards button:last-child{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between}.iw-cards button:last-child strong{margin:0}}
+
+.iw-signals{display:block;line-height:1.5}.iw-signals:empty{display:none}@media(max-width:700px){.iw-signals{grid-column:2}}

@@ -96,11 +96,15 @@ export default function InventoryWorkbench() {
             <span>台北 {new Intl.DateTimeFormat('zh-TW',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Taipei'}).format(new Date(valid.observedAt))} 更新</span></div>
         <div className={'iw-split'+(selected?' iw-open':'')}><div>
         {valid.items.length===0?<p role="status" className="iw-notice">沒有符合條件的品項。</p>:
-        <table className="iw-table" role="table"><caption className="iw-sr">本店商品庫存，數字為門市快照</caption><thead role="rowgroup"><tr role="row">{['商品','帳面','可售','狀態','最近效期','庫位'].map((label,i)=><th role="columnheader" key={label} scope="col" className={i>=4?'iw-extra':''}>{label}</th>)}</tr></thead>
+        <table className="iw-table" role="table"><caption className="iw-sr">本店商品庫存，數字為門市快照</caption><thead role="rowgroup"><tr role="row">{['商品','帳面','可售','狀態','隔離','最近效期','庫位'].map((label,i)=><th role="columnheader" key={label} scope="col" className={i>=4?'iw-extra':''}>{label}</th>)}</tr></thead>
             <tbody role="rowgroup">{valid.items.map(row=><tr key={row.id} role="row" data-selected={row.id===selected?.id}>
-                <td role="cell"><button type="button" id={'iw-item-'+row.id} className="iw-product" onClick={()=>{focusReturn.current=row.id;change({item:row.id});}}><strong>{row.name}</strong><span>{row.sku} · {row.categoryName??'分類未確認'}</span></button></td>
+                <td role="cell"><button type="button" id={'iw-item-'+row.id} className="iw-product" onClick={()=>{focusReturn.current=row.id;change({item:row.id});}}><strong>{row.name}</strong><span>{row.sku} · {row.categoryName??'分類未確認'}{row.strength?' · '+row.strength:''}</span></button></td>
                 <td role="cell" data-label="帳面">{quantity(row.bookQuantity,row.stockUnitLabel)}</td><td role="cell" data-label="可售">{quantity(row.sellableQuantity,row.stockUnitLabel)}</td>
-                <td role="cell" data-label="狀態"><span className={'iw-state '+(row.dataQuality==='mismatch'||row.sellableStockoutState==='zero'?'iw-flag':'')}>{statusText(row)}</span></td>
+                <td role="cell" data-label="狀態"><span className={'iw-state '+(row.dataQuality==='mismatch'||row.sellableStockoutState==='zero'?'iw-flag':'')}>{statusText(row)}</span><small className="iw-signals">{[
+                    row.reasonCodes.includes('QUARANTINED')?'隔離':null,row.reasonCodes.includes('BLOCKED')?'封鎖':null,
+                    row.reasonCodes.includes('NEAR_EXPIRY')?'近效期':null,row.reasonCodes.includes('EXPIRY_DAY_OR_PAST')?'已到期':null
+                ].filter(Boolean).join(' · ')}</small></td>
+                <td role="cell" data-label="隔離" className="iw-extra">{quantity(row.quarantineQuantity,row.stockUnitLabel)}</td>
                 <td role="cell" data-label="最近效期" className="iw-extra">{row.nextExpiryDate??'未確認'}</td>
                 <td role="cell" data-label="庫位" className="iw-extra">{row.locations.map(l=>l.code).join('、')||'未確認'}{row.locationCount>row.locations.length?' 等 '+row.locationCount+' 處':''}</td>
             </tr>)}</tbody></table>}

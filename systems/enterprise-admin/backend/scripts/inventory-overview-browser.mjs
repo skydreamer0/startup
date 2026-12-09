@@ -63,7 +63,7 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                     if(width===1440 || width===768 || width===390){
                         const start=Date.now();
                         await focusItem.focus();await page.keyboard.press('Enter');
-                        const pane=page.getByRole('complementary');await expect(pane.getByRole('heading',{name:'A 綜合庫存藥品'})).toBeFocused();
+                        const pane=page.getByRole('complementary',{name:'A 綜合庫存藥品'});await expect(pane.getByRole('heading',{name:'A 綜合庫存藥品'})).toBeFocused();
                         await expect(pane).toContainText('A-03 架位 A-03');await expect(pane).toContainText('50 顆');
                         await expect(pane).toContainText('20 顆');await expect(pane).toContainText('30 顆');
                         await seal(page,'detail-'+width);
