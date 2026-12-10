@@ -58,3 +58,5 @@ and [Roadmap](../../ROADMAP.md#current-status) for the exact source, archive,
 host and terminal test evidence. Record implemented mechanisms, synthetic tests,
 physical host/device results, and approved store operation separately. This ADR
 changes no configuration, permissions, runtime code, release artifacts or data.
+
+**Bounded native trial entry (not store authorization).** An opt-in, expiring TLS listener may share the original native HTTP application and authenticated roles while the independent loopback HTTP listener stays unchanged. The TLS stream terminates at that application: rate limiting and login/logout audit use its actual socket peer, not an external forwarded header. Only explicitly listed, on-link IPv4 clients, an exact Host/origin and an operator-supplied valid certificate are supported. The RC host manager exposes GUI on/off and active-URL copy; client trust, hardware UI and business readback still require separate evidence. See the [operator steps](../../scripts/recovery/NATIVE-HOST.md#私有-https-合成試用與本機模式分開).

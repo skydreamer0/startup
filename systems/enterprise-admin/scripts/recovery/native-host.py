@@ -132,7 +132,7 @@ class Host:
         require(stat.S_ISSOCK(st.st_mode) and st.st_uid==os.getuid() and not st.st_mode&0o077,'UNSAFE_CONTROL')
         try:
             with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
-                c.settimeout(6);c.connect(str(path));c.sendall((json.dumps([m['control'],cmd])+'\n').encode())
+                c.settimeout(7);c.connect(str(path));c.sendall((json.dumps([m['control'],cmd])+'\n').encode())
                 with c.makefile('rb') as file:r=json.loads(file.readline(2048))
         except (FileNotFoundError,ConnectionRefusedError):return None
         require(r.get('install')==m['install'],'FOREIGN_CONTROL');return r
@@ -271,15 +271,15 @@ class Host:
             if self.recovery_blocked():return {'status':'CLEANUP_UNCONFIRMED'}
             if not load(self.state/'desired.json')['enabled']:return {'status':'MANUALLY_STOPPED'}
             self.verify();guard,watch,nodeLife=self.guard_open(lock);stopping=[False];armed=False;pgStopped=False
-            origin='http://127.0.0.1:'+str(m['port']);proc=None;life_owner=None
+            origin='http://127.0.0.1:'+str(m['port']);proc=None;life_owner=None;lan=None
             try:
                 require(load(self.state/'desired.json').get('enabled'),'MANUALLY_STOPPED')
                 # Explicit production env, same-origin and restricted role. No inherited database or restore override.
                 env=self.env|{'DATABASE_URL':self.dsn(m),'NODE_ENV':'production','URL':origin,'FRONTEND_URL':origin,'CORS_ORIGIN':origin,'JWT_ACCESS_SECRET':m['access'],'JWT_REFRESH_SECRET':m['refresh'],'PHARMACY_RECEIPT_ORIGINAL_ROOT':str(self.state/'originals')}
-                rd,wr=os.pipe();life,life_owner=os.pipe()
+                rd,wr=os.pipe();life,life_owner=os.pipe();lan,child=socket.socketpair()
                 try:
-                    proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env|{'PH_NATIVE_BOUND_FD':str(wr),'PH_NATIVE_OWNER_FD':str(life)},pass_fds=(wr,life,nodeLife),stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
-                finally:os.close(wr);os.close(life);os.close(nodeLife);nodeLife=None
+                    proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env|{'PH_NATIVE_LAN_FD':str(child.fileno()),'PH_NATIVE_BOUND_FD':str(wr),'PH_NATIVE_OWNER_FD':str(life)},pass_fds=(wr,life,nodeLife,child.fileno()),stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+                finally:child.close();os.close(wr);os.close(life);os.close(nodeLife);nodeLife=None
                 try:require(select.select([rd],[],[],12)[0] and os.read(rd,80).strip()==('NATIVE_BOUND '+str(proc.pid)+' '+str(m['port'])).encode(),'LISTEN_NOT_OWNED')
                 finally:os.close(rd)
                 def ready():
@@ -311,8 +311,18 @@ class Host:
                             with c:
                                 try:
                                     c.settimeout(1)
-                                    with c.makefile('rb') as f:key,cmd=json.loads(f.readline(160))
-                                    if not secrets.compare_digest(key,m['control']) or cmd not in ['status','stop']:continue
+                                    with c.makefile('rb') as f:key,cmd=json.loads(f.readline(8192))
+                                    if not secrets.compare_digest(key,m['control']):continue
+                                    if isinstance(cmd,dict) and cmd.get('cmd') in ('lan-enable','lan-disable','lan-status'):
+                                        r={'status':'REFUSED','code':'LAN_CONTROL_UNAVAILABLE'}
+                                        if lan:
+                                            try:
+                                                lan.settimeout(3);lan.sendall((json.dumps(cmd)+'\n').encode())
+                                                with lan.makefile('rb') as lf:r=json.loads(lf.readline(2048))
+                                            except (OSError,ValueError):
+                                                lan.close();lan=None
+                                        c.sendall((json.dumps(r|{'install':m['install']})+'\n').encode());continue
+                                    if cmd not in ['status','stop']:continue
                                     if cmd=='stop':stopping[0]=True
                                     r={'install':m['install'],'status':('STOPPING' if stopping[0] else 'READY' if ready() else 'DEGRADED'),'origin':origin}
                                     c.sendall((json.dumps(r)+'\n').encode())
@@ -320,6 +330,7 @@ class Host:
                     finally:path.unlink(missing_ok=True)
                     if not stopping[0] and proc.poll() is not None:raise ValueError('UNEXPECTED_EXIT')
             finally:
+                if lan:lan.close()
                 if life_owner is not None:os.close(life_owner)
                 if proc and proc.poll() is None:
                     proc.terminate()
@@ -502,6 +513,16 @@ class Host:
         with (self.state/'operator.lock').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.checked()  # re-read identity after acquiring the shared admission lock
+            if cmd in ('lan-enable','lan-disable','lan-status'):
+                request={'cmd':cmd}
+                if cmd=='lan-enable':
+                    require(self.a.confirm=='ENABLE_PRIVATE_TEST_LAN','CONFIRM_PRIVATE_LAN')
+                    request['profile']={'name':self.a.lan_name,'bind':self.a.lan_bind,'port':self.a.lan_port,
+                                        'peers':self.a.lan_peer or [],'cert':self.a.lan_cert,'key':self.a.lan_key}
+                require(len(json.dumps(request).encode())<7000,'INVALID_LAN_PROFILE')
+                result=self.call(m,request)
+                require(result is not None,'START_LOCAL_FIRST')
+                return result
             if cmd=='start':return self.start(m)
             if cmd=='stop':return self.stop(m)
             if cmd=='status':
@@ -518,10 +539,10 @@ class Host:
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','guard','status','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','guard','status','lan-status','lan-enable','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
-    for key in ['prior-kit','expected-manifest','confirm']:a.add_argument('--'+key)
-    a.add_argument('--port',type=int,default=18771);opts=a.parse_args()
+    for key in ['prior-kit','expected-manifest','confirm','lan-name','lan-bind','lan-cert','lan-key']:a.add_argument('--'+key)
+    a.add_argument('--lan-port',type=int,default=8443);a.add_argument('--lan-peer',action='append');a.add_argument('--port',type=int,default=18771);opts=a.parse_args()
     try:print(json.dumps(Host(opts).process(opts.action),ensure_ascii=True));return 0
     except (ValueError,OSError,KeyError,TypeError,sp.SubprocessError) as e:
         # Never emit env, passwords, SQL, arguments, native logs or record contents.

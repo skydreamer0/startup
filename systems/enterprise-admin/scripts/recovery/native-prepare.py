@@ -19,7 +19,7 @@ def prepare(kit,sha,node,npm,pnpm):
     run([pnpm,'install','--frozen-lockfile','--offline'],root)
     run([pnpm,'--dir','admin-ui','build'],root);run([pnpm,'--dir','pos-ui','build'],root,{'VITE_BASE':'/pos/'})
     # Checkpoint the built entries, all web assets, API JS and migration sources.
-    files=[root/'scripts/recovery'/f for f in ['native-host.py','native-serve.mjs','rc1-clean-writer.sql','first-store-admin.cjs','enroll-store-operator.cjs','provision-first-location.sql']]
+    files=[root/'scripts/recovery'/f for f in ['native-host.py','native-serve.mjs','native-private-https.mjs','rc1-clean-writer.sql','first-store-admin.cjs','enroll-store-operator.cjs','provision-first-location.sql']]
     files+=[back/'prisma'/'schema.prisma',back/'node_modules/prisma/build/index.js', back/'package-lock.json', root/'pnpm-lock.yaml']
     for base in [root/'admin-ui/dist',root/'pos-ui/dist',back/'dist',back/'prisma/migrations',back/'prisma/roles']:
         files.extend(p for p in sorted(base.rglob('*')) if p.is_file() and (base!=back/'dist' or p.suffix=='.js'))

@@ -45,9 +45,9 @@ let diagFailure = "無法取得診斷。請確認 Node 與完整來源套件位�
 func alert(_ title: String, _ text: String) {
     let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal()
 }
-func form(_ title: String, _ fields: [(String, String, Bool)]) -> [String: String]? {
+func form(_ title: String, _ fields: [(String, String, Bool)], hint: String = "請安全記錄識別碼；中斷後必須使用完全相同的資料重試。") -> [String: String]? {
     let a = NSAlert(); a.messageText = title
-    a.informativeText = "請安全記錄識別碼；中斷後必須使用完全相同的資料重試。"
+    a.informativeText = hint
     a.addButton(withTitle: "繼續"); a.addButton(withTitle: "取消")
     let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 5
     var entries: [(String, NSTextField)] = []
@@ -255,13 +255,13 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         return p
     }
     func applicationDidFinishLaunching(_ n:Notification) {
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:790,height:375),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
+        window=NSWindow(contentRect:NSRect(x:0,y:0,width:810,height:420),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
         window.title="藥局 RC.2｜Mac 原生主機";window.delegate=self
         let st=NSStackView(); st.orientation = .vertical; st.alignment = .leading; st.spacing=12
         let title=NSTextField(labelWithString:"門市主機管理｜本機合成試用");title.font = .boldSystemFont(ofSize:21);st.addArrangedSubview(title)
         st.addArrangedSubview(NSTextField(labelWithString:"PostgreSQL 僅限本機私有 socket；關閉本視窗不會停止服務。"))
-        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止"],["開啟後台","開啟收銀","檢視試用帳號"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"]]
-        let ops=[["diagnose","init","status","start","stop"],["admin","pos","credentials"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"]]
+        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止"],["開啟後台","開啟收銀","檢視試用帳號"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","關閉私有 HTTPS","複製後台網址","複製收銀網址"]]
+        let ops=[["diagnose","init","status","start","stop"],["admin","pos","credentials"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-disable","copy-admin","copy-pos"]]
         for (i,r) in rows.enumerated(){let row=NSStackView();row.spacing=6
             for (j,text) in r.enumerated(){let b=NSButton(title:text,target:self,action:#selector(clicked(_:)));b.identifier=NSUserInterfaceItemIdentifier(ops[i][j]);row.addArrangedSubview(b);buttons.append(b)}
             st.addArrangedSubview(row)}
@@ -282,6 +282,15 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         if op=="credentials" {let f=state.appendingPathComponent("trial-accounts.json");guard manager.fileExists(atPath:f.path),confirm("只在自己的螢幕顯示合成試用帳號密碼？") else{return};NSWorkspace.shared.open(f);return}
         if ["init","stop","enable-login","disable-login","switch-source","rollback-source"].contains(op) && !confirm(["init":"僅在全新目錄建立合成門市，不接觸現有門市。繼續？","stop":"停止主機會讓此試用門市的瀏覽器暫時離線。已核對沒有未決操作？","enable-login":"允許在本人的 Mac 登入帳號加入啟動項目？不是無人登入自啟；手動停止仍有效。","disable-login":"移除這一套已核對的登入項目？","rollback-source":"回到上一個已驗證的程式與工具，不回復資料。請先核對各櫃台無未決交易並停止主機。","switch-source":"只切換至已另行核對的新套件。先確認全部終端無未決交易，主機已停寫。"][op]!) {return}
         var args:[String]=[]
+        if op=="lan-enable" {
+            let hint="限隔離合成試用。僅開放指定裝置；兩小時內自動關閉，重新啟動後仍關閉。不安裝憑證、不改防火牆。"
+            guard let f=form("開啟私有 HTTPS",[("本機私網 IPv4","",false),("憑證名稱或 IP","",false),("HTTPS 連接埠","8443",false),("允許的裝置 IP","",false)],hint:hint+" 多台 IP 用逗號分隔。"),
+                  let bind=f["本機私網 IPv4"],let name=f["憑證名稱或 IP"],let port=f["HTTPS 連接埠"],let peers=f["允許的裝置 IP"],
+                  let cert=choose("選擇已核准的主機憑證鏈（PEM）",false),let key=choose("選擇與憑證相符、僅本帳號可讀的私鑰（PEM）",false),
+                  confirm("開放 "+name+":"+port+" 給 "+peers+"？請先確認網段、裝置與瀏覽器信任。") else{return}
+            args=["--confirm","ENABLE_PRIVATE_TEST_LAN","--lan-name",name,"--lan-bind",bind,"--lan-port",port,"--lan-cert",cert,"--lan-key",key]
+            for peer in peers.split(separator:",") {args += ["--lan-peer",peer.trimmingCharacters(in:.whitespacesAndNewlines)]}
+        }
         if op=="rollback-source" {args=["--confirm","ROLLBACK_VERIFIED_SOURCE"]}
         if op=="switch-source" {
             guard let previous=choose("選擇目前已安裝的舊套件根目錄",true) else{return}
@@ -290,7 +299,8 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         }
         if op=="enable-login" || op=="disable-login"{args=["--confirm","PERSONAL_LOGIN_CHANGE"]}
         let open=op=="admin" || op=="pos"
-        let p=operation(open ? "status":op,args)
+        let copyURL=op=="copy-admin" || op=="copy-pos"
+        let p=operation(open ? "status":copyURL ? "lan-status":op,args)
         let pipe=Pipe();p.standardOutput=pipe;p.standardError=FileHandle.nullDevice;p.standardInput=FileHandle.nullDevice
         busy=true;buttons.forEach{$0.isEnabled=false};result.stringValue="正在處理，請稍候…"
         DispatchQueue.global(qos:.userInitiated).async {
@@ -300,6 +310,13 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 self.busy=false;self.buttons.forEach{$0.isEnabled=true};let code=value["status"] as? String ?? "REFUSED"
                 let labels=["NATIVE_TOOLS_READY":"原生套件、Node 與 PostgreSQL 版本已核對。","INSTALLED_STOPPED":"全新合成門市已建立，目前已停止。","READY":"後端與原資料庫就緒。","STOPPED":"已停止，原資料保留。","COLD_BACKUP_VERIFIED":"已建立並核對停機備份。","VERIFIED_COPY_HELD":"已還原至新的隔離副本，未覆蓋或開放營業。","NO_VERIFIED_UPDATE":"目前沒有已獨立放行的升級套件。","SOURCE_SWITCHED_STOPPED":"已切換版本；請從新套件啟動。","PREVIOUS_PROGRAM_RESTORED_STOPPED":"已回到上一版，資料未回捲。請開舊套件並啟動。","LOGIN_PLAN_ONLY":"已準備登入啟動描述，尚未啟用。","LOGIN_ENABLED_STOP_RETAINED":"已啟用本人登入後啟動；人工停止仍有效。","LOGIN_DISABLED":"已停用登入啟動。","DEGRADED":"健康檢查未通過。","OFFLINE_UNCONFIRMED":"連線或程序狀態不明，尚未證明停止。"]
                 self.result.stringValue=labels[code] ?? ("拒絕或未成功："+(value["code"] as? String ?? "未知")+"。不得當作完成。")
+                if code=="LAN_ON",let raw=value["origin"] as? String,let u=URL(string:raw),u.scheme=="https",u.host != nil,u.user==nil,u.password==nil{
+                    let href=op=="copy-pos" ? u.appendingPathComponent("pos/"):u.appendingPathComponent("")
+                    if copyURL {let pb=NSPasteboard.general;pb.clearContents();pb.setString(href.absoluteString,forType:.string)}
+                    self.result.stringValue=(copyURL ? "已複製：" : "私有試用入口已開啟：")+href.absoluteString+"　請從已信任憑證的指定終端登入。"
+                } else if code=="LAN_OFF" {self.result.stringValue="私有入口已關閉；未複製網址。本機服務不受影響。"}
+                let lanErrors=["START_LOCAL_FIRST":"請先以本機模式啟動主機。","INTERFACE_CHANGED":"指定 IPv4 不在本機實體介面上；請核對網路。","INVALID_PEER_LIST":"請填入同一網段各台指定裝置的 IP。","INVALID_LAN_NAME":"名稱必須是指定的內網 IP 或本地 .local 名稱。","CERT_NAME_MISMATCH":"網址不在憑證 SAN 列表。","CERT_KEY_MISMATCH":"憑證和私鑰不配對。","INVALID_LEAF":"憑證已過期、尚未生效或無法供 HTTPS 使用。","UNSAFE_PEM":"請選有效 PEM 檔，私鑰須由本帳號持有且不供其他人讀取。","LAN_CONFIG_OR_BIND":"未能讀取憑證或開啟選定的私網連接埠。","LAN_ALREADY_ENABLED":"已開啟；要更改裝置或憑證請先關閉。"]
+                if let err=value["code"] as? String,let hint=lanErrors[err]{self.result.stringValue=hint}
                 let recoveries=["RESTART_ATTEMPTED":"本輪已使用一次自動復原。", "RESTART_MANUALLY":"已停止舊程序；請核對狀態再啟動。", "RECOVERY_LIMIT":"再次異常，已停止自動重試。請先檢查主機。", "CLEANUP_UNCONFIRMED":"無法核對舊程序歸屬。已鎖住啟動，勿自行刪鎖或刪資料。"]
                 if let n=value["recovery"] as? String,let h=recoveries[n]{self.result.stringValue += "　"+h}
                 if code=="READY",let s=value["origin"] as? String,let u=URL(string:s),u.scheme=="http",u.host=="127.0.0.1",u.port != nil{self.result.stringValue += "　"+s;if open {NSWorkspace.shared.open(op=="pos" ? u.appendingPathComponent("pos/"):u)}}
