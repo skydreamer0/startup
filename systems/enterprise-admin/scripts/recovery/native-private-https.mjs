@@ -1,6 +1,5 @@
 // The same app receives the original TLSSocket. Never infer client identity from headers.
 import {createServer} from 'node:https';
-import {ServerResponse} from 'node:http';
 import {isIPv4} from 'node:net';
 import {networkInterfaces} from 'node:os';
 import {X509Certificate,createPrivateKey} from 'node:crypto';
@@ -51,8 +50,12 @@ export function admission(req,p,owned){
   return 0;
 }
 // This is same-origin only. Do not advertise the loopback CORS policy on the independent TLS listener.
-class SameOriginResponse extends ServerResponse {
-  setHeader(name,value) {if(/^access-control-/i.test(name)) return this; return super.setHeader(name,value);}
+export function sameOriginResponse(res) {
+  // Express swaps the response prototype per application. A subclass override is lost.
+  const set=res.setHeader;
+  Object.defineProperty(res,'setHeader',{value:function(name,value) {
+    return /^access-control-/i.test(name)?this:set.call(this,name,value);
+  }});
 }
 export function privateIngress(app) {
   let current=null,draining=null;
@@ -83,13 +86,13 @@ export function privateIngress(app) {
     const sockets=new Set(), until=Math.min(Date.now()+120*60_000,Date.parse(leaf.validTo));
     let server;
     try {
-      server=createServer({cert,key,ServerResponse:SameOriginResponse,minVersion:'TLSv1.2',handshakeTimeout:5000,headersTimeout:10000,requestTimeout:30000,maxHeaderSize:16384},(req,res)=>{
+      server=createServer({cert,key,minVersion:'TLSv1.2',handshakeTimeout:5000,headersTimeout:10000,requestTimeout:30000,maxHeaderSize:16384},(req,res)=>{
         const s=current;
         if(!s || s.server!==server || !valid(s)) {res.destroy();if(s?.server===server)void disable();return;}
         const code=admission(req,p,owned);
         if(code){res.writeHead(code,{'Cache-Control':'no-store',Connection:'close'}).end();return;}
         if(req.url.startsWith('/api/'))res.setHeader('Cache-Control','no-store');
-        app(req,res);
+        sameOriginResponse(res);app(req,res);
       });
       server.maxConnections=64;server.keepAliveTimeout=5000;
       server.prependListener('connection',sock=>{

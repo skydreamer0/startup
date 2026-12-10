@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateProfile,admission,privateIngress} from './native-private-https.mjs';
+import {validateProfile,admission,privateIngress,sameOriginResponse} from './native-private-https.mjs';
 const p={bind:'192.168.40.10',port:8443,name:'pharmacy.local',peers:['192.168.40.11','192.168.40.12']};
 const n={en0:[{family:'IPv4',address:p.bind,netmask:'255.255.255.0',internal:false}]}, scope=validateProfile(p,n);
 const request=(o={})=>({socket:{encrypted:true,localAddress:p.bind,remoteAddress:p.peers[0],servername:p.name},headers:{host:'pharmacy.local:8443',origin:scope.origin},headersDistinct:{host:['pharmacy.local:8443'],origin:[scope.origin]},method:'POST',url:'/api/v1/admin/auth/login',...o});
@@ -21,4 +21,13 @@ test('bound TLS peer, SNI, single authority and independent browser origin',()=>
 test('inactive by default; disabling an inactive entry never starts the loopback host',async()=>{
   const ctrl=privateIngress(()=>assert.fail());assert.deepEqual(await ctrl('lan-status'),{status:'LAN_OFF'});
   assert.deepEqual(await ctrl('lan-disable'),{status:'LAN_OFF'});
+});
+
+test('the TLS-only CORS policy survives Express reparenting; other headers stay intact',()=>{
+  const received={}, expressResponse={setHeader(n,v){received[n]=v;return this;}};
+  const res=Object.create(expressResponse);
+  sameOriginResponse(res);Object.setPrototypeOf(res,{...expressResponse});
+  res.setHeader('Access-Control-Allow-Origin','http://127.0.0.1:18770');
+  res.setHeader('Content-Type','application/json');
+  assert.deepEqual(received,{'Content-Type':'application/json'});
 });
