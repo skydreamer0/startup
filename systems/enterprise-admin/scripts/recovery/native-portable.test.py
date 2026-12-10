@@ -79,4 +79,55 @@ class PortableTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'CLEANUP_UNCONFIRMED'):h.start({})
             for old in ['STOPPED','READY']:
                 self.assertEqual(h.add_diagnostic({'status':old,'origin':'http://127.0.0.1'}),{'status':'OFFLINE_UNCONFIRMED','recovery':'CLEANUP_UNCONFIRMED'})
+    def start_fixture(self,state,registered,ready_after):
+        h=object.__new__(host.Host);h.state=state;h.env={}
+        events=[];clock=[0];m={'install':'fixture'}
+        if registered:host.atomic(state/'login.json',{'phase':'registered'})
+        h.verify=lambda:events.append('verified');h.socketdir=lambda:None
+        h.check_login=lambda _:events.append('owned-login')
+        h.spawn_service=lambda:events.append('local-spawn')
+        endpoint={'status':'READY','origin':'http://127.0.0.1:19771'}
+        h.call=lambda *_:endpoint if 'kickstart' in events and ready_after is not None and clock[0]>=ready_after else None
+        def launch(args,*_):
+            self.assertEqual(args[1:],['kickstart','gui/'+str(os.getuid())+'/local.pharmacy.trial.fixture'])
+            events.append('kickstart')
+        def sleep(seconds):clock[0]+=seconds
+        return h,m,events,clock,launch,sleep,endpoint
+    def test_registered_start_waits_for_owned_service_beyond_old_window(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            h,m,events,clock,launch,sleep,endpoint=self.start_fixture(p,True,16)
+            with patch.object(host,'run',side_effect=launch),patch.object(host.time,'monotonic',side_effect=lambda:clock[0]),patch.object(host.time,'sleep',side_effect=sleep):
+                self.assertEqual(h.start(m),endpoint)
+            self.assertGreaterEqual(clock[0],16)
+            self.assertEqual(events,['verified','owned-login','kickstart'])
+            self.assertEqual(host.load(p/'desired.json')['remaining'],1)
+    def test_unready_registered_start_still_expires_and_clears_intent(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            h,m,events,clock,launch,sleep,_=self.start_fixture(p,True,None)
+            with patch.object(host,'run',side_effect=launch),patch.object(host.time,'monotonic',side_effect=lambda:clock[0]),patch.object(host.time,'sleep',side_effect=sleep):
+                with self.assertRaisesRegex(ValueError,'START_UNCONFIRMED'):h.start(m)
+            self.assertGreaterEqual(clock[0],16)
+            self.assertLessEqual(clock[0],60.01)
+            self.assertEqual(events,['verified','owned-login','kickstart'])
+            self.assertEqual(host.load(p/'desired.json'),{'enabled':False})
+    def test_unregistered_start_keeps_its_existing_confirmation_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            h,m,events,clock,_,sleep,_=self.start_fixture(p,False,None)
+            with patch.object(host,'run',side_effect=AssertionError('must not kickstart without registration')),patch.object(host.time,'monotonic',side_effect=lambda:clock[0]),patch.object(host.time,'sleep',side_effect=sleep):
+                with self.assertRaisesRegex(ValueError,'START_UNCONFIRMED'):h.start(m)
+            self.assertAlmostEqual(clock[0],12)
+            self.assertEqual(events,['verified','local-spawn'])
+            self.assertEqual(host.load(p/'desired.json'),{'enabled':False})
+    def test_unverified_registration_never_kickstarts_or_leaves_an_intent(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            h,m,events,clock,_,sleep,_=self.start_fixture(p,True,None)
+            host.atomic(p/'login.json',{'phase':'pending'})
+            with patch.object(host,'run',side_effect=AssertionError('must not kickstart a pending login marker')),patch.object(host.time,'monotonic',side_effect=lambda:clock[0]),patch.object(host.time,'sleep',side_effect=sleep):
+                with self.assertRaisesRegex(ValueError,'LOGIN_STATE_UNKNOWN'):h.start(m)
+            self.assertEqual(events,['verified','owned-login'])
+            self.assertEqual(host.load(p/'desired.json'),{'enabled':False})
 if __name__=='__main__':unittest.main()

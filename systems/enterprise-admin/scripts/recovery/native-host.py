@@ -142,16 +142,24 @@ class Host:
         if r:return self.add_diagnostic(r)
         self.verify(); self.socketdir(); atomic(self.state/'desired.json',{'enabled':True,'intent':ident(),'remaining':1})
         try:
-            if (self.state/'login.json').exists():
+            registered=(self.state/'login.json').exists()
+            if registered:
                 self.check_login(m);require(load(self.state/'login.json').get('phase','registered')=='registered','LOGIN_STATE_UNKNOWN');run(['/bin/launchctl','kickstart','gui/'+str(os.getuid())+'/'+self.label(m)],self.env)
             else:
                 self.spawn_service()
         except Exception:
             atomic(self.state/'desired.json',{'enabled':False});raise
-        for _ in range(120):
+        # A Background launchd job still has to verify the sealed bundle, start
+        # guarded PostgreSQL and bring up the loopback Node API after kickstart.
+        # Allow up to a minute here without spawning a second owner or extending
+        # the existing direct-start path.
+        deadline=time.monotonic()+60 if registered else None
+        attempts=120
+        while (time.monotonic()<deadline if registered else attempts>0):
             r=self.call(m,'status')
             if r:return self.add_diagnostic(r)
-            time.sleep(.1)
+            attempts-=1
+            time.sleep(.1 if deadline is None else min(.1,max(0,deadline-time.monotonic())))
         atomic(self.state/'desired.json',{'enabled':False})
         raise ValueError('START_UNCONFIRMED')
     def args(self):return ['--state',str(self.state),'--kit',str(self.kit),'--node',str(self.node),'--pg-bin',str(self.pg)]
