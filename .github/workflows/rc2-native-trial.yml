@@ -1,0 +1,83 @@
+name: RC.2 native trial
+on:
+  push:
+    branches: [fix/rc2-business-trial]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  context:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: ./scripts/validate-agent-context.sh
+      - run: node scripts/architecture/generate-checkout-context.mjs --check
+      - run: node scripts/architecture/generate-command-contract.mjs --check
+      - run: node scripts/validate-dependency-locks.mjs
+      - run: node scripts/architecture/check-boundaries.mjs
+      - run: node --test scripts/architecture/check-boundaries.test.mjs
+  frontend:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [admin-ui, pos-ui]
+    defaults:
+      run:
+        working-directory: systems/enterprise-admin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: systems/enterprise-admin/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.app == 'admin-ui'
+        run: pnpm --filter admin-ui lint
+      - run: pnpm audit --audit-level=low
+      - run: pnpm --filter "${{ matrix.app }}" test
+      - run: pnpm --filter "${{ matrix.app }}" build
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: systems/enterprise-admin/backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: systems/enterprise-admin/backend/package-lock.json
+      - run: npm install --global npm@11.21.0
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npx --no-install prisma generate
+      - run: node --import tsx scripts/checkout-openapi.ts --check
+      - run: npm run lint
+      - run: npm run build
+      - name: Test using an isolated PostgreSQL cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp -d /tmp/rc2-pg.XXXXXXXX)
+          pg_bin=$(pg_config --bindir)
+          "$pg_bin/initdb" -D "$fixture/db" --auth-local=trust --auth-host=reject -U rc2_ci --no-locale -E UTF8
+          "$pg_bin/pg_ctl" -D "$fixture/db" -l "$fixture/pg.log" -o "-h '' -k $fixture" -w start
+          trap '"$pg_bin/pg_ctl" -D "$fixture/db" -m fast -w stop' EXIT
+          "$pg_bin/createdb" -h "$fixture" -U rc2_ci rc2_test
+          export DATABASE_URL="postgresql://rc2_ci@localhost/rc2_test?host=$fixture"
+          npx --no-install prisma migrate deploy
+          npx --no-install prisma db seed
+          npm test
