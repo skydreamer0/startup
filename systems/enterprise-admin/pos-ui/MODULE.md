@@ -99,6 +99,13 @@ Web Locks still coordinate the local frozen draft. Older open tabs are refused n
 writes by the native server and may recover already committed commands. Non-native
 deployments that do not advertise this protocol retain their existing lookup/replay API.
 The older two-tab HTTP fixture remains available via `cross-tab.test-config.ts`.
+For an extracted native candidate, use its bundled Node to run
+`pos-ui/e2e/native-business-trial.mjs <candidate-kit> <19fe60d-kit> <candidate-manifest-sha256> <output-parent> <chrome>`
+from the checkout with locked POS dependencies. Use a clean environment and a
+separate output directory. The driver verifies both sealed trees and creates
+its own Unix-socket PostgreSQL cluster, synthetic operators, loopback HTTP/TLS
+servers and Chromium profiles. The output records Chrome's input emulation and
+real transaction outcomes. Physical Windows and iPad acceptance remain separate.
 
 ### Split payment and manager PIN keyboard ownership
 
