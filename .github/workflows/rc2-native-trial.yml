@@ -73,7 +73,7 @@ jobs:
       - name: Install PostgreSQL 15 tools
         run: |
           if ! test -x /usr/lib/postgresql/15/bin/initdb; then
-            sudo apt-get update
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
             sudo apt-get -o Dpkg::Options::=--force-confold install -y --no-install-recommends postgresql-15
           fi
       - name: Test using an isolated PostgreSQL cluster
