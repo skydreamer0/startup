@@ -24,7 +24,7 @@ if [ "${1:-}" = "--prepare-finder-app" ]; then
   # Create a new adjacent bundle, never modify an existing installation.
   # Write Info.plist last so a partial copy isn't advertised as launchable.
   target="$root/PharmacyHost.app"
-  test ! -e "$target" && test ! -e "$root/PharmacyTrialCertificates.app" || exit 1
+  test ! -e "$target" && test ! -e "$root/PharmacyCandidate.app" && test ! -e "$root/PharmacyTrialCertificates.app" || exit 1
   test ! -e "$root/VisionOCR" || exit 1
   /usr/bin/swiftc -O "$root/../../../../scripts/ocr-evaluation/vision/VisionOCR.swift" -o "$build/VisionOCR"
   /bin/sh "$root/mac-trial-tls/prepare-app.sh" "$build"
@@ -35,6 +35,13 @@ if [ "${1:-}" = "--prepare-finder-app" ]; then
   /bin/cp -R "$app/Contents/_CodeSignature" "$target/Contents/"
   /bin/cp "$app/Contents/Info.plist" "$target/Contents/Info.plist"
   /usr/bin/codesign --verify --strict "$target"
+  candidate="$build/PharmacyCandidate.app"
+  /bin/cp -R "$app" "$candidate"
+  /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.pharmacy.trial.candidate' "$candidate/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c 'Set :CFBundleName PharmacyCandidate' "$candidate/Contents/Info.plist"
+  /usr/bin/codesign --force --sign - "$candidate"
+  /usr/bin/codesign --verify --strict "$candidate"
+  /bin/mv "$candidate" "$root/PharmacyCandidate.app"
   /bin/mv "$build/VisionOCR" "$root/VisionOCR"
   /bin/mv "$build/PharmacyTrialCertificates.app" "$root/PharmacyTrialCertificates.app"
   printf '%s\n' "$target"

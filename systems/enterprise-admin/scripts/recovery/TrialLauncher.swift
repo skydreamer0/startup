@@ -244,33 +244,98 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     var buttons:[NSButton]=[], busy=false, origin:URL?
     let manager = FileManager.default
     var kit:URL {root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()}
-    var state:URL {manager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pharmacy-Native-RC2")}
+    let candidate = Bundle.main.bundleIdentifier == "local.pharmacy.trial.candidate"
+    var state:URL {manager.homeDirectoryForCurrentUser.appendingPathComponent(
+        candidate ? "Library/Application Support/Pharmacy-Native-RC2-Candidate" : "Library/Application Support/Pharmacy-Native-RC2")}
+    let entryLabel=NSTextField(wrappingLabelWithString:"正在查詢私有入口…")
+    var grant:[String:Any] = [:], pollInFlight=false, monitorGeneration=0, remindedRevision:String?
+    let wireDate:ISO8601DateFormatter = {
+        let date=ISO8601DateFormatter();date.formatOptions=[.withInternetDateTime,.withFractionalSeconds];return date
+    }()
+    func localDate(_ date:Date)->String {
+        DateFormatter.localizedString(from:date,dateStyle:.medium,timeStyle:.short)
+    }
+    func verifyInstall()->Bool {
+        let p=operation("check-install")
+        p.standardInput=FileHandle.nullDevice;p.standardOutput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice
+        do {try p.run();p.waitUntilExit();if p.terminationStatus==0 {return true}}catch{}
+        result.stringValue="這個套件未綁定所選門市。請確認 App 及安裝版本。";return false
+    }
+    func updateEntry(_ value:[String:Any]) {
+        grant=value
+        let code=value["status"] as? String
+        guard code=="LAN_ON",let until=value["until"] as? String,let end=wireDate.date(from:until),
+              let certificate=value["certificateUntil"] as? String,let certEnd=wireDate.date(from:certificate),
+              let seconds=value["remainingSeconds"] as? Int else {
+            let error=value["code"] as? String
+            entryLabel.stringValue=code=="LAN_OFF" ? "私有 HTTPS 已關閉" :
+                (error=="START_LOCAL_FIRST" ? "本機服務尚未啟動，無法查詢入口。" : "目前無法確認私有入口狀態。")
+            return
+        }
+        let mins=Int(ceil(Double(seconds)/60))
+        let warning=mins<=15 ? "即將到期，請續期或完成進行中的交易。 " : ""
+        entryLabel.stringValue="私有 HTTPS 剩餘約 "+String(mins)+" 分鐘，"+localDate(end)+" 關閉。 "+warning+" 主機憑證到期 "+localDate(certEnd)+"。"
+        if mins<=15,let revision=value["revision"] as? String,revision != remindedRevision {
+            remindedRevision=revision;NSApp.requestUserAttention(.informationalRequest)
+        }
+    }
+    func refreshEntry() {
+        guard !busy && !pollInFlight else{return}
+        let generation=monitorGeneration,p=operation("lan-status"),out=Pipe()
+        p.standardInput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice;p.standardOutput=out;pollInFlight=true
+        DispatchQueue.global().async {
+            var snapshot:[String:Any]=[:]
+            do {try p.run();let data=out.fileHandleForReading.readDataToEndOfFile();p.waitUntilExit()
+                snapshot=(try JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]}catch{}
+            let value=snapshot
+            DispatchQueue.main.async {self.pollInFlight=false
+                if !self.busy && generation==self.monitorGeneration {self.updateEntry(value)}
+            }
+        }
+    }
+    func chooseDeadline(_ previous:Date?=nil, certificate:Date?=nil)->Date? {
+        let now=Date(),latest=min(now.addingTimeInterval(24*3600),certificate ?? Date.distantFuture)
+        let earliest=max(now,previous ?? now).addingTimeInterval(1)
+        guard earliest<=latest else {alert("無法延長","請核對目前入口與憑證到期時間。");return nil}
+        let a=NSAlert(),picker=NSDatePicker()
+        picker.datePickerStyle = .textFieldAndStepper;picker.datePickerElements=[.yearMonthDay,.hourMinute]
+        picker.minDate=earliest;picker.maxDate=latest
+        picker.dateValue=min(latest,max(earliest,(previous ?? now).addingTimeInterval(8*3600)))
+        picker.sizeToFit();a.accessoryView=picker;a.messageText="選擇入口關閉時間"
+        a.informativeText="採這台 Mac 的時間（"+TimeZone.current.identifier+"），最長 24 小時。登入工作階段與憑證各自到期。"
+        a.addButton(withTitle:"繼續");a.addButton(withTitle:"取消")
+        return a.runModal() == .alertFirstButtonReturn ? picker.dateValue : nil
+    }
     var tools:[String:String] {
         return ["node":kit.appendingPathComponent("native-tools/node/bin/node").path,"pg":kit.appendingPathComponent("native-tools/postgres/bin").path]
     }
     func operation(_ action:String, _ extra:[String]=[]) -> Process {
         let p=Process(), t=tools
         p.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
-        p.arguments=[root.appendingPathComponent("native-host.py").path,action,"--kit",kit.path,"--state",state.path,"--node",t["node"]!,"--pg-bin",t["pg"]!]+extra
+        p.arguments=[root.appendingPathComponent("native-host.py").path,action,"--kit",kit.path,"--state",state.path,"--node",t["node"]!,"--pg-bin",t["pg"]!,"--port",candidate ? "19773" : "18771"]+extra
         return p
     }
     func applicationDidFinishLaunching(_ n:Notification) {
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:810,height:420),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
-        window.title="藥局 RC.2｜Mac 原生主機";window.delegate=self
+        window=NSWindow(contentRect:NSRect(x:0,y:0,width:850,height:460),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
+        window.title=candidate ? "藥局 RC.2｜獨立候選試用" : "藥局 RC.2｜Mac 原生主機";window.delegate=self
         let st=NSStackView(); st.orientation = .vertical; st.alignment = .leading; st.spacing=12
-        let title=NSTextField(labelWithString:"門市主機管理｜本機合成試用");title.font = .boldSystemFont(ofSize:21);st.addArrangedSubview(title)
+        let title=NSTextField(labelWithString:candidate ? "獨立候選試用｜合成門市" : "門市主機管理｜本機合成試用");title.font = .boldSystemFont(ofSize:21);st.addArrangedSubview(title)
         st.addArrangedSubview(NSTextField(labelWithString:"PostgreSQL 僅限本機私有 socket；關閉本視窗不會停止服務。"))
-        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止"],["開啟後台","開啟收銀","檢視試用帳號","產生離線 OCR 建議"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","關閉私有 HTTPS","複製後台網址","複製收銀網址","憑證與續期"]]
-        let ops=[["diagnose","init","status","start","stop"],["admin","pos","credentials","ocr"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-disable","copy-admin","copy-pos","certificates"]]
+        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止"],["開啟後台","開啟收銀","檢視試用帳號","產生離線 OCR 建議"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","延長入口","關閉私有 HTTPS","複製後台網址","複製收銀網址","憑證與續期"]]
+        let ops=[["diagnose","init","status","start","stop"],["admin","pos","credentials","ocr"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-renew","lan-disable","copy-admin","copy-pos","certificates"]]
         for (i,r) in rows.enumerated(){let row=NSStackView();row.spacing=6
             for (j,text) in r.enumerated(){let b=NSButton(title:text,target:self,action:#selector(clicked(_:)));b.identifier=NSUserInterfaceItemIdentifier(ops[i][j]);row.addArrangedSubview(b);buttons.append(b)}
             st.addArrangedSubview(row)}
+        entryLabel.maximumNumberOfLines=2;st.addArrangedSubview(entryLabel)
         result.maximumNumberOfLines=3; st.addArrangedSubview(result);st.translatesAutoresizingMaskIntoConstraints=false
         window.contentView!.addSubview(st)
         NSLayoutConstraint.activate([st.topAnchor.constraint(equalTo:window.contentView!.topAnchor,constant:20),st.leadingAnchor.constraint(equalTo:window.contentView!.leadingAnchor,constant:20),st.trailingAnchor.constraint(lessThanOrEqualTo:window.contentView!.trailingAnchor,constant:-16)])
         if let problem=nativeSetupIssue(root,Bundle.main.bundleURL) {
             result.stringValue=nativeSetupProblems[problem] ?? problem
-            buttons.forEach{$0.isEnabled=false}
+            buttons.forEach{$0.isEnabled=false};entryLabel.stringValue=""
+        } else {
+            refreshEntry()
+            Timer.scheduledTimer(withTimeInterval:15,repeats:true){[weak self] _ in self?.refreshEntry()}
         }
         window.center();window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
     }
@@ -278,7 +343,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func choose(_ prompt:String,_ dir:Bool)->String? {let p=NSOpenPanel();p.message=prompt;p.canChooseDirectories=dir;p.canChooseFiles = !dir
         return p.runModal() == .OK ? p.url?.resolvingSymlinksInPath().path : nil}
     func showTrialAccounts() {
-        guard confirm("只在自己的螢幕顯示合成試用帳號密碼？") else {return}
+        guard verifyInstall(),confirm("只在自己的螢幕顯示合成試用帳號密碼？") else {return}
         let file=state.appendingPathComponent("trial-accounts.json")
         guard file.resolvingSymlinksInPath().path==file.path,
               let info=try? manager.attributesOfItem(atPath:file.path),
@@ -310,6 +375,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         panel.runModal()
     }
     func prepareOCRReview() {
+        guard verifyInstall() else{return}
         guard manager.fileExists(atPath:state.appendingPathComponent("trial-accounts.json").path) else {
             result.stringValue="請先完成本機合成門市安裝。"; return
         }
@@ -359,13 +425,23 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         if ["init","stop","enable-login","disable-login","switch-source","rollback-source"].contains(op) && !confirm(["init":"建立全新合成門市、設定讀者、收銀及主管帳號？這位主管管理商品與進貨，並獲任命為此合成門市的營業規則核准人。","stop":"停止主機會讓此試用門市的瀏覽器暫時離線。已核對沒有未決操作？","enable-login":"允許在本人的 Mac 登入帳號加入啟動項目？不是無人登入自啟；手動停止仍有效。","disable-login":"移除這一套已核對的登入項目？","rollback-source":"回到上一個已驗證的程式與工具，不回復資料。請先核對各櫃台無未決交易並停止主機。","switch-source":"只切換至已另行核對的新套件。先確認全部終端無未決交易，主機已停寫。"][op]!) {return}
         var args:[String]=[]
         if op=="lan-enable" {
-            let hint="限隔離合成試用。僅開放指定裝置；兩小時內自動關閉，重新啟動後仍關閉。不安裝憑證、不改防火牆。"
-            guard let f=form("開啟私有 HTTPS",[("本機私網 IPv4","",false),("憑證名稱或 IP","",false),("HTTPS 連接埠","8443",false),("允許的裝置 IP","",false)],hint:hint+" 多台 IP 用逗號分隔。"),
+            let hint="限隔離合成試用。僅開放指定裝置；在指定時間自動關閉，重新啟動後仍關閉。不安裝憑證、不改防火牆。"
+            guard let f=form("開啟私有 HTTPS",[("本機私網 IPv4","",false),("憑證名稱或 IP","",false),("HTTPS 連接埠",candidate ? "8444" : "8443",false),("允許的裝置 IP","",false)],hint:hint+" 多台 IP 用逗號分隔。"),
                   let bind=f["本機私網 IPv4"],let name=f["憑證名稱或 IP"],let port=f["HTTPS 連接埠"],let peers=f["允許的裝置 IP"],
                   let cert=choose("選擇已核准的主機憑證鏈（PEM）",false),let key=choose("選擇與憑證相符、僅本帳號可讀的私鑰（PEM）",false),
-                  confirm("開放 "+name+":"+port+" 給 "+peers+"？請先確認網段、裝置與瀏覽器信任。") else{return}
-            args=["--confirm","ENABLE_PRIVATE_TEST_LAN","--lan-name",name,"--lan-bind",bind,"--lan-port",port,"--lan-cert",cert,"--lan-key",key]
+                  let deadline=chooseDeadline(),confirm("開放 "+name+":"+port+" 給 "+peers+" 至 "+localDate(deadline)+"？請先確認網段、裝置與瀏覽器信任。") else{return}
+            args=["--confirm","ENABLE_PRIVATE_TEST_LAN","--lan-name",name,"--lan-bind",bind,"--lan-port",port,"--lan-cert",cert,"--lan-key",key,"--lan-until",wireDate.string(from:deadline)]
             for peer in peers.split(separator:",") {args += ["--lan-peer",peer.trimmingCharacters(in:.whitespacesAndNewlines)]}
+        }
+        if op=="lan-renew" {
+            guard let raw=grant["until"] as? String,let previous=wireDate.date(from:raw),
+                  let cert=grant["certificateUntil"] as? String,let certEnd=wireDate.date(from:cert),
+                  let revision=grant["revision"] as? String,let active=grant["origin"] as? String else {
+                result.stringValue="請先確認私有入口已開啟。";refreshEntry();return
+            }
+            guard let deadline=chooseDeadline(previous,certificate:certEnd),
+                  confirm("維持目前的指定裝置，延長 "+active+" 至 "+localDate(deadline)+"？") else{return}
+            args=["--confirm","RENEW_PRIVATE_TEST_LAN","--lan-until",wireDate.string(from:deadline),"--lan-revision",revision]
         }
         if op=="rollback-source" {args=["--confirm","ROLLBACK_VERIFIED_SOURCE"]}
         if op=="switch-source" {
@@ -376,6 +452,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         if op=="enable-login" || op=="disable-login"{args=["--confirm","PERSONAL_LOGIN_CHANGE"]}
         let open=op=="admin" || op=="pos"
         let copyURL=op=="copy-admin" || op=="copy-pos"
+        monitorGeneration += 1
         let p=operation(open ? "status":copyURL ? "lan-status":op,args)
         let pipe=Pipe();p.standardOutput=pipe;p.standardError=FileHandle.nullDevice;p.standardInput=FileHandle.nullDevice
         busy=true;buttons.forEach{$0.isEnabled=false};result.stringValue="正在處理，請稍候…"
@@ -386,12 +463,13 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 self.busy=false;self.buttons.forEach{$0.isEnabled=true};let code=value["status"] as? String ?? "REFUSED"
                 let labels=["NATIVE_TOOLS_READY":"原生套件、Node 與 PostgreSQL 版本已核對。","INSTALLED_STOPPED":"全新合成門市已建立，目前已停止。","READY":"後端與原資料庫就緒。","STOPPED":"已停止，原資料保留。","COLD_BACKUP_VERIFIED":"已建立並核對停機備份。","VERIFIED_COPY_HELD":"已還原至新的隔離副本，未覆蓋或開放營業。","NO_VERIFIED_UPDATE":"目前沒有已獨立放行的升級套件。","SOURCE_SWITCHED_STOPPED":"已切換版本；請從新套件啟動。","PREVIOUS_PROGRAM_RESTORED_STOPPED":"已回到上一版，資料未回捲。請開舊套件並啟動。","LOGIN_PLAN_ONLY":"已準備登入啟動描述，尚未啟用。","LOGIN_ENABLED_STOP_RETAINED":"已啟用本人登入後啟動；人工停止仍有效。","LOGIN_DISABLED":"已停用登入啟動。","DEGRADED":"健康檢查未通過。","OFFLINE_UNCONFIRMED":"連線或程序狀態不明，尚未證明停止。"]
                 self.result.stringValue=labels[code] ?? ("拒絕或未成功："+(value["code"] as? String ?? "未知")+"。不得當作完成。")
+                if code=="LAN_ON" || code=="LAN_OFF" {self.updateEntry(value)} else {self.refreshEntry()}
                 if code=="LAN_ON",let raw=value["origin"] as? String,let u=URL(string:raw),u.scheme=="https",u.host != nil,u.user==nil,u.password==nil{
                     let href=op=="copy-pos" ? u.appendingPathComponent("pos/"):u.appendingPathComponent("")
                     if copyURL {let pb=NSPasteboard.general;pb.clearContents();pb.setString(href.absoluteString,forType:.string)}
                     self.result.stringValue=(copyURL ? "已複製：" : "私有試用入口已開啟：")+href.absoluteString+"　請從已信任憑證的指定終端登入。"
                 } else if code=="LAN_OFF" {self.result.stringValue="私有入口已關閉；未複製網址。本機服務不受影響。"}
-                let lanErrors=["START_LOCAL_FIRST":"請先以本機模式啟動主機。","INTERFACE_CHANGED":"指定 IPv4 不在本機實體介面上；請核對網路。","INVALID_PEER_LIST":"請填入同一網段各台指定裝置的 IP。","INVALID_LAN_NAME":"名稱必須是指定的內網 IP 或本地 .local 名稱。","CERT_NAME_MISMATCH":"網址不在憑證 SAN 列表。","CERT_KEY_MISMATCH":"憑證和私鑰不配對。","INVALID_LEAF":"憑證已過期、尚未生效或無法供 HTTPS 使用。","UNSAFE_PEM":"請選有效 PEM 檔，私鑰須由本帳號持有且不供其他人讀取。","LAN_CONFIG_OR_BIND":"未能讀取憑證或開啟選定的私網連接埠。","LAN_ALREADY_ENABLED":"已開啟；要更改裝置或憑證請先關閉。"]
+                let lanErrors=["INVALID_LAN_DEADLINE":"關閉時間需晚於現在，且在 24 小時內。","CERT_EXPIRES_BEFORE_ENTRY":"憑證會先到期，請縮短開放時間或先續發憑證。","LAN_INACTIVE":"入口已關閉。請重新核對指定終端再開放。","RENEW_MUST_EXTEND":"新的到期時間需晚於目前到期時間。","LAN_GRANT_CHANGED":"入口狀態已變更。請重新核對後再續期。","START_LOCAL_FIRST":"請先以本機模式啟動主機。","INTERFACE_CHANGED":"指定 IPv4 不在本機實體介面上；請核對網路。","INVALID_PEER_LIST":"請填入同一網段各台指定裝置的 IP。","INVALID_LAN_NAME":"名稱必須是指定的內網 IP 或本地 .local 名稱。","CERT_NAME_MISMATCH":"網址不在憑證 SAN 列表。","CERT_KEY_MISMATCH":"憑證和私鑰不配對。","INVALID_LEAF":"憑證已過期、尚未生效或無法供 HTTPS 使用。","UNSAFE_PEM":"請選有效 PEM 檔，私鑰須由本帳號持有且不供其他人讀取。","LAN_CONFIG_OR_BIND":"未能讀取憑證或開啟選定的私網連接埠。","LAN_ALREADY_ENABLED":"已開啟；要更改裝置或憑證請先關閉。"]
                 if let err=value["code"] as? String,let hint=lanErrors[err]{self.result.stringValue=hint}
                 let recoveries=["RESTART_ATTEMPTED":"本輪已使用一次自動復原。", "RESTART_MANUALLY":"已停止舊程序；請核對狀態再啟動。", "RECOVERY_LIMIT":"再次異常，已停止自動重試。請先檢查主機。", "CLEANUP_UNCONFIRMED":"無法核對舊程序歸屬。已鎖住啟動，勿自行刪鎖或刪資料。"]
                 if let n=value["recovery"] as? String,let h=recoveries[n]{self.result.stringValue += "　"+h}

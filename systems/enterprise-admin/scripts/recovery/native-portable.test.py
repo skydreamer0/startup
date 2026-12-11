@@ -7,6 +7,21 @@ import native_seal as seal
 spec=importlib.util.spec_from_file_location('native_host',Path(__file__).with_name('native-host.py'))
 host=importlib.util.module_from_spec(spec);spec.loader.exec_module(host)
 class PortableTests(unittest.TestCase):
+    def test_renewal_requires_owner_confirmation_and_current_grant(self):
+        with tempfile.TemporaryDirectory() as d:
+            h=object.__new__(host.Host);h.state=Path(d).resolve()
+            h.a=argparse.Namespace(confirm=None,lan_revision='original',lan_until='2070-01-01T02:00:00Z')
+            calls=[];h.checked=lambda:{'install':'synthetic'}
+            h.call=lambda m,cmd:calls.append((m,cmd)) or {'status':'LAN_ON'}
+            with self.assertRaisesRegex(ValueError,'CONFIRM_PRIVATE_LAN'):h.process('lan-renew')
+            self.assertEqual(calls,[])
+            h.a.confirm='RENEW_PRIVATE_TEST_LAN'
+            self.assertEqual(h.process('lan-renew'),{'status':'LAN_ON'})
+            self.assertEqual(calls,[({'install':'synthetic'},{'cmd':'lan-renew','profile':{'revision':'original','until':h.a.lan_until}})])
+            h.checked=lambda:host.require(False,'INSTALL_IDENTITY')
+            for action in ('check-install','lan-status','lan-renew'):
+                with self.assertRaisesRegex(ValueError,'INSTALL_IDENTITY'):h.process(action)
+            self.assertEqual(len(calls),1)
     def test_identity_covers_content_execbit_extras_and_symlink(self):
         with tempfile.TemporaryDirectory() as d,patch.object(seal,'ROOTS',('a',)):
             p=Path(d).resolve();a=p/'a';a.mkdir();f=a/'bin';f.write_text('one');f.chmod(0o600)

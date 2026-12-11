@@ -293,7 +293,7 @@ class Host:
             try:
                 require(load(self.state/'desired.json').get('enabled'),'MANUALLY_STOPPED')
                 # Explicit production env, same-origin and restricted role. No inherited database or restore override.
-                env=self.env|{'DATABASE_URL':self.dsn(m),'NODE_ENV':'production','URL':origin,'FRONTEND_URL':origin,'CORS_ORIGIN':origin,'JWT_ACCESS_SECRET':m['access'],'JWT_REFRESH_SECRET':m['refresh'],'PHARMACY_RECEIPT_ORIGINAL_ROOT':str(self.state/'originals')}
+                env=self.env|{'DATABASE_URL':self.dsn(m),'NODE_ENV':'production','URL':origin,'FRONTEND_URL':origin,'CORS_ORIGIN':origin,'JWT_ACCESS_SECRET':m['access'],'JWT_REFRESH_SECRET':m['refresh'],'PHARMACY_RECEIPT_ORIGINAL_ROOT':str(self.state/'originals'),'PHARMACY_POS_DURABLE_RECOVERY':'1'}
                 rd,wr=os.pipe();life,life_owner=os.pipe();lan,child=socket.socketpair()
                 try:
                     proc=sp.Popen([self.node,self.rec/'native-serve.mjs'],cwd=self.back,env=env|{'PH_NATIVE_LAN_FD':str(child.fileno()),'PH_NATIVE_BOUND_FD':str(wr),'PH_NATIVE_OWNER_FD':str(life)},pass_fds=(wr,life,nodeLife,child.fileno()),stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
@@ -331,7 +331,7 @@ class Host:
                                     c.settimeout(1)
                                     with c.makefile('rb') as f:key,cmd=json.loads(f.readline(8192))
                                     if not secrets.compare_digest(key,m['control']):continue
-                                    if isinstance(cmd,dict) and cmd.get('cmd') in ('lan-enable','lan-disable','lan-status'):
+                                    if isinstance(cmd,dict) and cmd.get('cmd') in ('lan-enable','lan-renew','lan-disable','lan-status'):
                                         r={'status':'REFUSED','code':'LAN_CONTROL_UNAVAILABLE'}
                                         if lan:
                                             try:
@@ -528,15 +528,25 @@ class Host:
         private_dir(self.state)
         if cmd=='serve':return self.serve(self.checked())
         if cmd=='guard':return self.guard(self.checked())
+        if cmd=='check-install':
+            self.checked();return {'status':'INSTALL_VERIFIED'}
+        if cmd=='lan-status':
+            result=self.call(self.checked(),{'cmd':cmd})
+            require(result is not None,'START_LOCAL_FIRST')
+            return result
         with (self.state/'operator.lock').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.checked()  # re-read identity after acquiring the shared admission lock
-            if cmd in ('lan-enable','lan-disable','lan-status'):
+            if cmd in ('lan-enable','lan-renew','lan-disable'):
                 request={'cmd':cmd}
                 if cmd=='lan-enable':
                     require(self.a.confirm=='ENABLE_PRIVATE_TEST_LAN','CONFIRM_PRIVATE_LAN')
                     request['profile']={'name':self.a.lan_name,'bind':self.a.lan_bind,'port':self.a.lan_port,
                                         'peers':self.a.lan_peer or [],'cert':self.a.lan_cert,'key':self.a.lan_key}
+                    if self.a.lan_until is not None:request['profile']['until']=self.a.lan_until
+                if cmd=='lan-renew':
+                    require(self.a.confirm=='RENEW_PRIVATE_TEST_LAN','CONFIRM_PRIVATE_LAN')
+                    request['profile']={'revision':self.a.lan_revision,'until':self.a.lan_until}
                 require(len(json.dumps(request).encode())<7000,'INVALID_LAN_PROFILE')
                 result=self.call(m,request)
                 require(result is not None,'START_LOCAL_FIRST')
@@ -557,9 +567,9 @@ class Host:
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','guard','status','lan-status','lan-enable','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','guard','status','check-install','lan-status','lan-enable','lan-renew','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
-    for key in ['prior-kit','expected-manifest','confirm','lan-name','lan-bind','lan-cert','lan-key']:a.add_argument('--'+key)
+    for key in ['prior-kit','expected-manifest','confirm','lan-name','lan-bind','lan-cert','lan-key','lan-until','lan-revision']:a.add_argument('--'+key)
     a.add_argument('--lan-port',type=int,default=8443);a.add_argument('--lan-peer',action='append');a.add_argument('--port',type=int,default=18771);opts=a.parse_args()
     try:print(json.dumps(Host(opts).process(opts.action),ensure_ascii=True));return 0
     except (ValueError,OSError,KeyError,TypeError,sp.SubprocessError) as e:
