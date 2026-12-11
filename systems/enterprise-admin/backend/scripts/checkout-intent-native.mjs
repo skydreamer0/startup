@@ -109,10 +109,28 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     });
     const intent = (p) => ({ commandId: p.commandId, shiftId, payloadVersion: 1, payloadHash: checkoutPayloadHash(p) });
     const initial = (await call('/pos/checkout-context', ct)).checkoutDraftWatermark;
-    const reserve = (p, watermark = initial, choice = {}) =>
-      call('/pos/checkout-intents', ct, { ...intent(p), payload: p, draftWatermark: watermark, ...choice });
+    const tickets = new Map();
+    const reserve = async (p, watermark = initial, choice = {}) => {
+      const row = await call('/pos/checkout-intents', ct, {
+        ...intent(p),
+        payload: p,
+        draftWatermark: watermark,
+        ...choice,
+      });
+      if (row.canSubmit) {
+        assert.match(row.reservationToken, /^[a-f0-9]{64}$/);
+        tickets.set(row.commandId, row.reservationToken);
+      } else assert.equal(row.reservationToken, undefined);
+      return row;
+    };
     const post = (p, code = 201, reservation = true) =>
-      call('/pos/checkout', ct, p, code, reservation ? { 'X-Checkout-Reservation': p.commandId } : {});
+      call(
+        '/pos/checkout',
+        ct,
+        p,
+        code,
+        reservation && tickets.has(p.commandId) ? { 'X-Checkout-Reservation': tickets.get(p.commandId) } : {},
+      );
     const lookup = (id) => call('/pos/checkout-intents/' + id, ct);
     const ack = (p) =>
       call('/pos/checkout-intents/' + p.commandId + '/ack', ct, { payloadHash: intent(p).payloadHash });
@@ -140,6 +158,15 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     );
     assert.equal((await lookup(loser.commandId)).needsIdentification, false);
     assert.equal((await reserve(p)).canSubmit, false);
+    assert.equal((await lookup(p.commandId)).reservationToken, undefined);
+    assert(!JSON.stringify(await call('/pos/checkout-intents', ct)).includes(tickets.get(p.commandId)));
+    const journal = await owner.checkoutCommand.findFirstOrThrow({
+      where: { kind: 'POS_CHECKOUT_INTENT', commandId: p.commandId },
+    });
+    assert(!JSON.stringify(journal).includes(tickets.get(p.commandId)));
+    await call('/pos/checkout', ct, p, 409, { 'X-Checkout-Reservation': p.commandId });
+    await call('/pos/checkout', ct, p, 409, { 'X-Checkout-Reservation': '0'.repeat(64) });
+    assert.equal((await lookup(p.commandId)).status, 'PREPARED');
     const racing = await Promise.all(
       [1, 2].map(() =>
         fetch(api + '/pos/checkout', {
@@ -147,7 +174,7 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
           headers: {
             Authorization: 'Bearer ' + ct,
             'Content-Type': 'application/json',
-            'X-Checkout-Reservation': p.commandId,
+            'X-Checkout-Reservation': tickets.get(p.commandId),
           },
           body: JSON.stringify(p),
         }),
@@ -254,6 +281,7 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
       allocations: 3,
       endingStock: 3,
       reviewDecisions: 7,
+      singleUsePermit: 'verified',
       olderUnattributedSale: 'supervisor verified',
       inFlightDraftAfterAck: 'identified',
       equalBasketNewCustomer: 'explicit',

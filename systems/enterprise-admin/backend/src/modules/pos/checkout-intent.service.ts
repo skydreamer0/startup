@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   digest,
   commandUuid,
@@ -39,6 +39,7 @@ type Meta = {
   originalCommandId?: string;
   possibleOriginals?: { commandId: string; createdAt: string; status: string }[];
   matchSet?: string;
+  reservationDigest?: string;
   touched?: string;
   decision?: Decision['decision'] | 'POST_REJECTED';
 };
@@ -318,12 +319,14 @@ export async function reserveIntent(b: Reservation) {
         : await insert(tx, s, b, 'IDENTIFY', choice);
       return { ...(await describe(tx, s, row)), canSubmit: false };
     }
+    const reservationToken = randomBytes(32).toString('hex');
+    const reservationDigest = createHash('sha256').update(reservationToken).digest('hex');
     if (row) {
       const m = meta(row);
       if (!b.distinctFrom || m.originalCommandId !== b.distinctFrom) throw held();
-      row = await evidence(tx, s, row, { ...m, status: 'PREPARED' }, 'DISTINCT_CUSTOMER_CONFIRMED');
-    } else row = await insert(tx, s, b, 'PREPARED');
-    return { ...(await describe(tx, s, row)), canSubmit: true };
+      row = await evidence(tx, s, row, { ...m, status: 'PREPARED', reservationDigest }, 'DISTINCT_CUSTOMER_CONFIRMED');
+    } else row = await insert(tx, s, b, 'PREPARED', { reservationDigest });
+    return { ...(await describe(tx, s, row)), canSubmit: true, reservationToken };
   });
   if (answer instanceof AppError) throw answer;
   return answer;
@@ -545,9 +548,18 @@ export async function beginPosting(b: Identity, reservation: string | undefined)
       else await insert(tx, s, b, 'UNKNOWN');
       return reloadRequired();
     }
-    if (reservation !== b.commandId) return reloadRequired();
-    if (meta(row).status !== 'PREPARED') return held();
-    await evidence(tx, s, row, { ...meta(row), status: 'UNKNOWN' });
+    const pending = meta(row);
+    if (pending.status !== 'PREPARED') return held();
+    if (
+      !reservation ||
+      !digest.safeParse(reservation).success ||
+      !pending.reservationDigest ||
+      !timingSafeEqual(createHash('sha256').update(reservation).digest(), Buffer.from(pending.reservationDigest, 'hex'))
+    )
+      return reloadRequired();
+    const spent = { ...pending };
+    delete spent.reservationDigest;
+    await evidence(tx, s, row, { ...spent, status: 'UNKNOWN' });
     return {};
   });
   if (answer instanceof AppError) throw answer;

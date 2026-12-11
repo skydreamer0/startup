@@ -181,7 +181,7 @@ HTTP Status Code 需精確映射錯誤類別：
 
 | 路由 | 資料與結果 |
 | --- | --- |
-| `POST /pos/checkout-intents` | 送 `commandId, shiftId, payloadHash, payloadVersion, payload, draftWatermark`，可附 `observedTotal`。伺服器驗證本人班別與完整 payload 的既有正規化 hash。新保留成功才回 `canSubmit: true`；結帳 POST 攜帶 `X-Checkout-Reservation` 與同一 UUID。第一個 POST 先持久標記 UNKNOWN，於銷售交易中一併提交原單與成功狀態。 |
+| `POST /pos/checkout-intents` | 送 `commandId, shiftId, payloadHash, payloadVersion, payload, draftWatermark`，可附 `observedTotal`。伺服器驗證本人班別與完整 payload 的既有正規化 hash。新保留成功才回 `canSubmit: true` 與一次性 `reservationToken`。結帳 POST 以 `X-Checkout-Reservation` 傳該值，body 沿用同一 UUID。查回、清單及重複保留只讀結果；伺服器僅保存票證摘要。第一個 POST 先持久標記 UNKNOWN，於銷售交易中一併提交原單與成功狀態。 |
 | `GET /pos/checkout-intents`、`GET /pos/checkout-intents/:commandId` | 僅本人、本店可讀。清除瀏覽器儲存後可列出待辦與未讀成功；成功結果取自原始命令的收據，沿用其 hash。 |
 | `POST /pos/checkout-intents/:commandId/identify` | 遇不同 UUID 的同內容候選，保留雙方 ID，回 `submittedCommandId, needsIdentification: true, canSubmit: false`。收銀員確認同一顧客時送 `originalCommandId`，別名成為唯讀連結。確認為另一筆新交易時，以原保留請求加 `distinctFrom`；伺服器再次核對候選集合。 |
 | `POST /pos/checkout-intents/:commandId/review`、`/ack` | 前者接受 `shiftId, payloadVersion, payloadHash, reason`，可附原 payload 及顯示金額，匯入遺留 UNKNOWN 或 CONFLICT。後者只接受匹配原單的 `payloadHash`，回下一筆草稿可用的快照。 |
