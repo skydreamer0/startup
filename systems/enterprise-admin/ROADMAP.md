@@ -7,6 +7,12 @@
 
 ## Current Status
 
+### 2026-12-11｜RC.2 營業時段與交易恢復候選
+
+Mac mini 目前使用 `19fe60d`。候選分支 `fix/rc2-business-trial` 承接隔離修正 `19c3c3a`，以獨立合成資料、原生 PostgreSQL 和獨立主機 App 驗收。原生入口允許主機管理者設定、續期與收回營業時段。收銀使用伺服器交易紀錄查回原單；付款不明時交由受任主管核對。測試與套件須使用同一提交。版本、CI 與當次驗收結果記在 [#37](https://github.com/skydreamer0/startup/issues/37)。
+
+實體試用先以 4070 Chrome 收銀、Mac mini 主管查庫存及原單，再另約 iPad Safari 操作。入口啟用及指定終端根憑證信任均由管理者明確授權。整機重啟、異機還原及收據／標籤設備各自保留現場驗收項目。[候選主機操作說明](scripts/recovery/NATIVE-HOST.md)
+
 ### 2026-12-11 台灣時間｜RC.2 私有區網試用
 
 [#303](https://github.com/skydreamer0/startup/pull/303) 的本次核對 head 為 `19fe60d`，承接 `fc0cd40`，保留 `d140b1b`、RC.1 `ef19396`。同版 Mac Chrome 與 PostgreSQL 已有合成營業日、撤權及同機還原收據。Mac mini 已在真實登入階段實點 AppKit 啟停；以設定讀者及收銀員初始化後無人能辦理進貨，故新合成安裝增設獨立主管與試用政策任命。POS 修正繁中輸入法組字期間誤送登入及觸發快捷鍵。

@@ -9,6 +9,8 @@
 
 **跨裝置試用尚未驗收。** 原生套件預設只開放主機 loopback，另有預設關閉、限指定終端的私有 HTTPS 入口；同版主機本機 TLS 驗證不代表實體終端已受信或可用。4070 Chrome 與 iPad Safari 的憑證信任、登入及跨裝置流程仍須實測，正式門市尚未放行。依 [原生主機操作手冊](../../scripts/recovery/NATIVE-HOST.md) 使用受控入口；不得放寬 Origin／權限或以 Tunnel 代替驗收。六月 scaffold 的直接部署與覆寫還原指令已從本入口移除；歷史版本仍保存在 git，不能充當門市操作手冊。
 
+本輪 `19fe60d` 與營業時段候選各有獨立的程式、資料及連接埠。原生主機切版會核對後端與 SQL 身分；交易協定變更的候選使用 `PharmacyCandidate.app` 和新合成門市演練。復原演練需比對原單、付款、庫存、待對帳命令與原圖，並在隔離副本保留 Recovery Hold。跨裝置試用按 4070、iPad 的實際登入結果各自登記。[驗收範圍與固定版本](../../ROADMAP.md#current-status)
+
 ## 1. Deployment Topology
 
 The following **bare development scaffold** is shown for identification, not as an install configuration. The guarded trial fixes these bindings (see §11); neither is an approved LAN profile:
