@@ -175,6 +175,20 @@ HTTP Status Code 需精確映射錯誤類別：
 - UI 首次 POST 前必須成功保存 frozen payload／commandId；unknown 保留草稿與持續可見的恢復入口，refresh 後恢復為 unknown。409 保留證據。確認成功才清對應意圖；不得保存 PIN 或 token 到意圖紀錄。
 - 此片不承諾不同 command 的唯一單號、business date、精確金額、歷史成本或退款對帳；不完成 #30/#29/#31/#37 或 G1/G2/G4，也沒有正式部署。
 
+#### 原生 RC.2 交易查回與對帳
+
+原生主機以 `PHARMACY_POS_DURABLE_RECOVERY=1` 啟用以下契約。登入後的 `GET /pos/checkout-context` 回傳 `checkoutRecoveryVersion: 2`、`canReconcileCheckout` 和 `checkoutDraftWatermark`。草稿建立時取得的簽章值綁定店、操作員與 PostgreSQL 快照。客戶端凍結交易時須保存該值，以便發現另一台裝置在此草稿開啟後完成並已讀取的相同購物內容。
+
+| 路由 | 資料與結果 |
+| --- | --- |
+| `POST /pos/checkout-intents` | 送 `commandId, shiftId, payloadHash, payloadVersion, payload, draftWatermark`，可附 `observedTotal`。伺服器驗證本人班別與完整 payload 的既有正規化 hash。新保留成功才回 `canSubmit: true`；結帳 POST 攜帶 `X-Checkout-Reservation` 與同一 UUID。第一個 POST 先持久標記 UNKNOWN，於銷售交易中一併提交原單與成功狀態。 |
+| `GET /pos/checkout-intents`、`GET /pos/checkout-intents/:commandId` | 僅本人、本店可讀。清除瀏覽器儲存後可列出待辦與未讀成功；成功結果取自原始命令的收據，沿用其 hash。 |
+| `POST /pos/checkout-intents/:commandId/identify` | 遇不同 UUID 的同內容候選，保留雙方 ID，回 `submittedCommandId, needsIdentification: true, canSubmit: false`。收銀員確認同一顧客時送 `originalCommandId`，別名成為唯讀連結。確認為另一筆新交易時，以原保留請求加 `distinctFrom`；伺服器再次核對候選集合。 |
+| `POST /pos/checkout-intents/:commandId/review`、`/ack` | 前者接受 `shiftId, payloadVersion, payloadHash, reason`，可附原 payload 及顯示金額，匯入遺留 UNKNOWN 或 CONFLICT。後者只接受匹配原單的 `payloadHash`，回下一筆草稿可用的快照。 |
+| `GET /pos/checkout-reviews`、`POST /pos/checkout-reviews/:commandId/resolve` | 本店受任主管／負責人以密碼登入，具 `manage:pos` 與 `manage:shifts`，逐案檢查實體付款、商品摘要及原單。送 `decision` 與必填 `note`。有原單時採 `ORIGINAL_VERIFIED`；無原單時可記錄 `NO_PAYMENT`（已確認未收款）或 `PAYMENT_VERIFIED`（已在外部核實收款，仍無系統原單）。三者均保留操作員、理由與原命令；對帳操作無收款、過帳、收據或庫存副作用。 |
+
+保留摘要記載當時的商品／數量、付款方式與金額來源。顯示金額、型錄估算及申報的付款分項均與伺服器原單分欄。舊分頁對新候選送出未保留交易時，伺服器留下可查回的疑義紀錄並要求重載。若舊 ID 已有同操作員的同內容原單，僅取回既存結果。已知衝突或查無原單時禁止自動重送。查回某筆交易不會凍結其他不同內容的交易。
+
 ## 4. API 開發防呆規範 (Best Practices)
 1. **輸入過濾 (Input Sanitization)**: 所有外部輸入 `body`, `query`, `params` 皆須經 Schema Validator (如 Zod, Class-Validator) 的過濾，防止 SQL Injection 與 XSS。
 2. **分頁參數 (Pagination)**: `GET` 列表類型 API 強制支援 `?page=1&limit=20` 或 `cursor`，並限制 最大 `limit` (避免撈取整表拖垮 DB)。

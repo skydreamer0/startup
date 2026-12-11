@@ -53,6 +53,16 @@ constraints beyond Prisma DSL. Existing SKU lookup remains unchanged. Native
 ownership guards, PG15 and current browser evidence are described in
 `../infrastructure/verification/pos-manufacturer-barcode-contract/README.md`.
 
+### Native checkout recovery
+
+`src/modules/pos/checkout-intent.service.ts` coordinates native RC.2 reservations, saved original
+receipts, explicit same-content identification and appointed supervisor reconciliation. It uses
+a separate versioned kind in the existing CheckoutCommand ledger and the existing append-only
+runtime AuditLog grant. Sale effects still use the original CheckoutCommand transaction. See
+the [POS checkout API](../infrastructure/api/api_spec.md#原生-rc2-交易查回與對帳). From the backend,
+`node --import tsx scripts/checkout-intent-native.mjs /absolute/path/to/postgres/bin` runs the
+HTTP suite against a new private-socket PostgreSQL cluster with restricted runtime grants.
+
 ### Verify existing checkout recovery and refund boundaries
 
 `scripts/pos-recovery-browser-fixture.ts` is test-only and requires the existing

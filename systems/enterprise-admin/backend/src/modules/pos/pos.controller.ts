@@ -7,6 +7,7 @@ import { getPosCategories, listPosProducts } from '../catalog/public';
 import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
 import { Request, Response, NextFunction } from 'express';
+import { checkoutRecoveryContext } from './checkout-intent.service';
 import { CheckoutService } from './checkout.service';
 import { CheckoutCommandService } from './checkout-command.service';
 import { parseCheckoutContextV1 } from './checkout-context.generated';
@@ -35,7 +36,7 @@ export class PosController {
 
   static async checkout(req: Request, res: Response, next: NextFunction) {
     try {
-      const order = await CheckoutService.checkout(req.body);
+      const order = await CheckoutService.checkout(req.body, undefined, req.get('X-Checkout-Reservation'));
       res.status(201).json({ success: true, data: order });
     } catch (err) { next(err); }
   }
@@ -76,7 +77,8 @@ export class PosController {
 
   static async getCheckoutContext(req: Request, res: Response, next: NextFunction) {
     try {
-      res.json({ success: true, data: parseCheckoutContextV1({ tenantId: requireTenantId(), userId: req.user!.userId }) });
+      const identity = parseCheckoutContextV1({ tenantId: requireTenantId(), userId: req.user!.userId });
+      res.json({ success: true, data: { ...identity, ...await checkoutRecoveryContext() } });
     } catch (err) { next(err); }
   }
 

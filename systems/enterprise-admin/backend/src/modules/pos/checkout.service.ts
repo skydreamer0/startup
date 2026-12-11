@@ -65,7 +65,7 @@ function priceLegacySale(dto: CheckoutDto, products: Map<string, Product>, lines
 }
 
 export class CheckoutService {
-  static async checkout(dto: CheckoutDto, clock: Clock = systemClock) {
+  static async checkout(dto: CheckoutDto, clock: Clock = systemClock, reservation?: string) {
     const tenant = tenantPersistence();
 
     return CheckoutCommandService.execute(dto, async (tx, dto) => {
@@ -160,7 +160,7 @@ export class CheckoutService {
       await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
 
       return order;
-    });
+    }, reservation);
   }
 
   // Compatibility for consumers of the original POS service API.
