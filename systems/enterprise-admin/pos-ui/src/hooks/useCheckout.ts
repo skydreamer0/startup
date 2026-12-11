@@ -280,7 +280,8 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       if (row.canSubmit === true && row.status === 'PREPARED' && row.commandId === key.commandId &&
           row.payloadHash === key.payloadHash && row.shiftId === key.shiftId && row.payloadVersion === key.payloadVersion) {
         useCheckoutRecoveryStore.getState().assertSharedIntent();
-        await posApi.checkout(intent.payload, true);
+        if (typeof row.reservationToken !== 'string' || !/^[a-f0-9]{64}$/.test(row.reservationToken)) throw new Error('無法確認付款送出權限');
+        await posApi.checkout(intent.payload, row.reservationToken);
         // The authoritative receipt and its hash come from the same command read as refresh recovery.
       }
     }

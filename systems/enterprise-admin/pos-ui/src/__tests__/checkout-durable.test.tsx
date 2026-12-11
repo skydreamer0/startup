@@ -27,7 +27,7 @@ beforeEach(() => {
     tenantId:'tenant', userId:'cashier', checkoutRecoveryVersion:2,checkoutDraftWatermark:'server-v1',canReconcileCheckout:false,
   }}} as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
   vi.mocked(checkoutIntents.list).mockResolvedValue([]);
-  vi.mocked(checkoutIntents.reserve).mockImplementation(async key => (saved = {...key,status:'PREPARED',canSubmit:true}));
+  vi.mocked(checkoutIntents.reserve).mockImplementation(async key => (saved = {...key,status:'PREPARED',canSubmit:true,reservationToken:'b'.repeat(64)}));
   vi.mocked(checkoutIntents.get).mockImplementation(async () => ({...saved,status:'SUCCEEDED',result:receipt}));
 });
 afterEach(() => {vi.restoreAllMocks();vi.unstubAllGlobals();});

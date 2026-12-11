@@ -19,6 +19,7 @@ export interface CheckoutIntent extends IntentKey {
   originalOrder?: {id:string; orderNumber:string; payments:{method:string; amount:string | number}[]};
   result?: unknown;
   canSubmit?: boolean;
+  reservationToken?: string;
   submittedCommandId?: string;
   needsIdentification?: boolean;
   possibleOriginals?: {commandId:string;createdAt:string;status:string;orderNumber?:string}[];

@@ -607,7 +607,7 @@ const res = await isolated(bin, async ({ cluster, base }) => {
         const held = await request('POST', route + 'checkout-intents', cashToken, intent);
         assert(held.body.data.canSubmit);
         await dropNextResponseAtExpiry();
-        await assert.rejects(request('POST', route + 'checkout', cashToken, payload, payload.commandId), {
+        await assert.rejects(request('POST', route + 'checkout', cashToken, payload, held.body.data.reservationToken), {
           code: 'ECONNRESET',
         });
         assert(wasResponseHeld());

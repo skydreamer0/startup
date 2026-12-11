@@ -53,10 +53,10 @@ export const posApi = {
   getActiveShift: () =>
     api.get<ApiSuccess<ActiveShift | null>>('/pos/shift/active'),
 
-  checkout: (payload: CheckoutPayload, reserved = false) => {
+  checkout: (payload: CheckoutPayload, reservationToken?: string) => {
     const path = payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout';
-    return reserved
-      ? api.post<ApiSuccess<CheckoutResult>>(path, payload, {headers:{'X-Checkout-Reservation':payload.commandId}})
+    return reservationToken
+      ? api.post<ApiSuccess<CheckoutResult>>(path, payload, {headers:{'X-Checkout-Reservation':reservationToken}})
       : api.post<ApiSuccess<CheckoutResult>>(path, payload);
   },
 
