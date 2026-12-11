@@ -35,7 +35,7 @@ export default function CheckoutCases({ rows, canReview, refresh, viewOriginal }
     setNote('');
   }
   const selectedReview = reviews?.find(row => row.commandId === selected);
-  const pending = rows.filter(row => row.status !== 'RECONCILED');
+  const pending = rows.filter(row => row.needsIdentification || row.status !== 'RECONCILED');
   return (
     <section aria-label="交易查回與對帳" style={{padding:'4px 12px', fontSize:14}}>
       {pending.map(row => <p key={row.submittedCommandId ?? row.commandId}>{labels[row.status]} · {row.commandId}

@@ -1,6 +1,7 @@
 import { webcrypto } from 'node:crypto';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import CheckoutCases from '../components/CheckoutCases';
 import { useCheckout } from '../hooks/useCheckout';
 import { checkoutIntents, type CheckoutIntent } from '../api/checkoutIntents';
 import { posApi } from '../api/pos';
@@ -68,4 +69,14 @@ it('reads server records and disables new sales when browser storage cannot be r
   expect(h.result.current.contextReady).toBe(false);
   await act(() => h.result.current.handleCheckout());
   expect(checkoutIntents.reserve).not.toHaveBeenCalled(); expect(posApi.checkout).not.toHaveBeenCalled();
+});
+
+it('keeps a pending candidate visible after its suggested original has been reconciled on another terminal',async () => {
+  const original = {commandId:priorId,status:'RECONCILED',createdAt:'2026-12-11T00:00:00Z'};
+  const alias:CheckoutIntent = {...original,status:'RECONCILED',shiftId,payloadHash:'a'.repeat(64),payloadVersion:1,
+    submittedCommandId:'20000000-0000-4000-8000-000000000002',needsIdentification:true,possibleOriginals:[original]};
+  const view = vi.fn().mockResolvedValue(undefined);
+  render(<CheckoutCases rows={[alias]} canReview={false} refresh={vi.fn()} viewOriginal={view}/>);
+  await act(async () => {fireEvent.click(screen.getByRole('button',{name:'確認為 '+priorId+'，查回原單'}));});
+  expect(view).toHaveBeenCalledWith(alias,priorId);
 });
