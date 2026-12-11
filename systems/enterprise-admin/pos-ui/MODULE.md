@@ -89,7 +89,9 @@ Before switching versions, close every old POS tab: older code does not take thi
 This does not repair the separate case where persisting an observed conflict fails and
 a later reload sees the previous non-conflict state. The two-tab browser regression
 uses intercepted synthetic HTTP; it does not establish server-side financial effects
-or physical iPad acceptance.
+or physical iPad acceptance. Run it with `pnpm exec playwright test --config
+cross-tab.test-config.ts`; the config owns a loopback Vite process and rejects an
+already-listening test port. `CROSS_TAB_CHROME` can select an installed Chrome.
 
 ### Split payment and manager PIN keyboard ownership
 
