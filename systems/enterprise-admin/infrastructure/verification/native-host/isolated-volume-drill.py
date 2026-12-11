@@ -70,7 +70,14 @@ try:
     src=f/'backups'/b['id'];saved=scope/'detached-backup';shutil.copytree(src,saved)
     rec=json.loads((saved/'receipt.json').read_text());blob=json.dumps(rec['seal'],sort_keys=True,separators=(',',':')).encode()
     need(hmac.compare_digest(hmac.digest(bytes.fromhex(meta['control']),blob,'sha256').hex(),rec['hmac']),'HMAC_WRONG')
-    files=fileset(saved);files.pop('receipt.json');need(rec['seal'].get('format')=='native-cold/v2' and files==rec['seal']['tree'],'CROSS_VOLUME_TREE');need(rec['seal']['system']==dbid and rec['seal']['install']==meta['install'],'CROSS_VOLUME_BINDING')
+    tree=fileset(saved);tree.pop('receipt.json')
+    if rec['seal'].get('format')=='native-cold/v2':
+        need(tree==rec['seal']['tree'],'CROSS_VOLUME_TREE')
+        receipt['archiveTreeVerified']=True
+    else:
+        need('format' not in rec['seal'] and {p:e[2] for p,e in tree.items() if e[0]=='file'}==rec['seal']['files'],'CROSS_VOLUME_HASH')
+        receipt['archiveTreeVerified']=False
+    need(rec['seal']['system']==dbid and rec['seal']['install']==meta['install'],'CROSS_VOLUME_BINDING')
     # The sealed archive/held copies are never started; explore only an additional disposable DB copy.
     cp=scope/'disposable-cluster';shutil.copytree(saved/'postgres',cp);need((scope/'RECOVERY-HOLD').touch(exist_ok=False) is None,'HOLD')
     ss=Path(tempfile.mkdtemp(prefix='phdr-',dir='/private/tmp')); pgport=24491
