@@ -121,10 +121,28 @@ class Host:
         r=call('first-store-admin.cjs',[],{'tenantId':tenant,'adminId':reader,'storeName':'RC2 合成試用','adminName':'試用設定','adminEmail':'operator@example.test','password':password})
         require(r['status']=='CREATED','FIRST_ACCOUNT')
         run([self.pg/'psql','-Xq',*self.pgargs(),'-v','ON_ERROR_STOP=1','-v','tenant_id='+tenant,'-v','store_id='+tenant,'-v','location_id='+location,'-v','location_code=QA','-v','location_name=試用庫位','-f',self.rec/'provision-first-location.sql'],self.pgenv(m))
-        cashier=ident(); pwd=secrets.token_urlsafe(32)
-        r=call('enroll-store-operator.cjs',['ENROLL'],{'tenantId':tenant,'storeId':tenant,'readerId':reader,'userId':cashier,'operationId':ident(),'profile':'CASHIER','email':'cashier@example.test','fullName':'試用收銀','password':pwd,'reason':'Explicit local synthetic trial','confirmation':'ENROLL:'+tenant+':'+cashier+':CASHIER'})
-        require(r['status']=='ENROLLED','CASHIER')
-        atomic(self.state/'trial-accounts.json',{'operator@example.test':password,'cashier@example.test':pwd})
+        accounts={'operator@example.test':password}
+        roles=[('CASHIER','cashier@example.test','試用收銀'),
+               ('SUPERVISOR','supervisor@example.test','試用主管')]
+        for profile,email,label in roles:
+            user=ident()
+            pwd=secrets.token_urlsafe(32)
+            enrollment={'tenantId':tenant,'storeId':tenant,'readerId':reader,
+                        'userId':user,'operationId':ident(),'profile':profile,
+                        'email':email,'fullName':label,'password':pwd,
+                        'reason':'Explicit local synthetic trial',
+                        'confirmation':f'ENROLL:{tenant}:{user}:{profile}'}
+            result=call('enroll-store-operator.cjs',['ENROLL'],enrollment)
+            require(result['status']=='ENROLLED','TRIAL_ENROLLMENT')
+            accounts[email]=pwd
+            if profile=='SUPERVISOR':
+                run([self.pg/'psql','-Xq',*self.pgargs(),'-v','ON_ERROR_STOP=1',
+                     '-v','tenant_id='+tenant,'-v','store_id='+tenant,
+                     '-v','actor_id='+user,'-v','operation_id='+ident(),
+                     '-v','expected_office=NONE','-v','new_office=OWNER',
+                     '-v','reason=Explicit synthetic trial policy owner',
+                     '-f',self.rec/'appoint-store-policy-officer.sql'],self.pgenv(m))
+        atomic(self.state/'trial-accounts.json',accounts)
     def call(self,m,cmd):
         path=self.sock/'host.sock'
         if not path.exists(): return None

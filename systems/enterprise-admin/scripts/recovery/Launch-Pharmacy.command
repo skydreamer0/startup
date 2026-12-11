@@ -24,6 +24,10 @@ if [ "${1:-}" = "--prepare-finder-app" ]; then
   # Create a new adjacent bundle, never modify an existing installation.
   # Write Info.plist last so a partial copy isn't advertised as launchable.
   target="$root/PharmacyHost.app"
+  test ! -e "$target" && test ! -e "$root/PharmacyTrialCertificates.app" || exit 1
+  test ! -e "$root/VisionOCR" || exit 1
+  /usr/bin/swiftc -O "$root/../../../../scripts/ocr-evaluation/vision/VisionOCR.swift" -o "$build/VisionOCR"
+  /bin/sh "$root/mac-trial-tls/prepare-app.sh" "$build"
   /bin/mkdir -m 700 "$target"
   /bin/mkdir -p "$target/Contents/MacOS"
   /bin/cp "$app/Contents/MacOS/PharmacyTrial" "$target/Contents/MacOS/"
@@ -31,6 +35,8 @@ if [ "${1:-}" = "--prepare-finder-app" ]; then
   /bin/cp -R "$app/Contents/_CodeSignature" "$target/Contents/"
   /bin/cp "$app/Contents/Info.plist" "$target/Contents/Info.plist"
   /usr/bin/codesign --verify --strict "$target"
+  /bin/mv "$build/VisionOCR" "$root/VisionOCR"
+  /bin/mv "$build/PharmacyTrialCertificates.app" "$root/PharmacyTrialCertificates.app"
   printf '%s\n' "$target"
 else
   /usr/bin/open -W -n "$app" --args "$root"

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import StaffSwitchModal from '../components/StaffSwitchModal';
 import { PosStaff } from '../api/pos';
@@ -56,6 +56,19 @@ describe('StaffSwitchModal', () => {
     await user.keyboard('{Escape}');
 
     expect(props.onClose).toHaveBeenCalledOnce();
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])('keeps the current salesperson during IME selection (%j)', ime => {
+    const props = setup({ staffList: [{ ...staffList[0], fullName: '測試店員' }] });
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: '測試' } });
+    for (const key of ['Enter', 'Escape']) {
+      expect(fireEvent.keyDown(input, { key, ...ime })).toBe(true);
+    }
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onSelect).toHaveBeenCalledExactlyOnceWith('s1');
   });
 
   it('selects staff when a row is clicked', async () => {

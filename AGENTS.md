@@ -35,6 +35,8 @@ Do not crawl source files broadly before selecting a task route. Prefer context 
 - **Evidence:** record exact head/build, test data ownership, cases, results, not-run checks, cleanup and rollback. Unit, mock/SSR, real API/PostgreSQL, same-build browser and device/store gates are separate. A successful test, merge and deployment are different outcomes.
 - **Safety:** no use of store data in automated tests, no external OCR/AI for the existing local-only scope, no permissions/security/billing changes, external publishing, release or hardware operations merely because a task document mentions them. Preserve existing approval and deployment rules.
 
+For RC.2 terminal acceptance, record the installed manifest, the private ingress state, and separate browser login/readback on each named device. Reuse same-build operating-day evidence for unchanged flows. Keep private hostnames, device addresses, enrollment certificates, key material and trial credentials on the operator’s machines. The [native host runbook](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md) links the GUI enrollment and renewal steps.
+
 ## Encoding policy
 
 This repository contains Traditional Chinese documentation. Treat all text files as UTF-8.

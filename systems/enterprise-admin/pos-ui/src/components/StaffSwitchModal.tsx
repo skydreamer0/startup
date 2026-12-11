@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PosStaff } from '../api/pos';
+import { isImeKey } from '../lib/ime';
 
 interface Props {
   staffList: PosStaff[];
@@ -22,6 +23,7 @@ export default function StaffSwitchModal({ staffList, currentStaffId, onSelect, 
   );
 
   function handleKey(event: React.KeyboardEvent) {
+    if (isImeKey(event.nativeEvent)) return;
     if (event.key === 'Escape') onClose();
     if (event.key === 'Enter' && filtered.length === 1) onSelect(filtered[0].id);
   }

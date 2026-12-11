@@ -2,6 +2,7 @@ import brandMarkLight from '../assets/brand/flow-capsule-v1/mark-light.svg?no-in
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { isImeKey } from '../lib/ime';
 import { posApi, PosStaff, PosOrderSummary } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
@@ -252,6 +253,7 @@ export default function POSCheckoutPage() {
   }
 
   const handleKeydown = useCallback((event: KeyboardEvent) => {
+    if (isImeKey(event)) return;
     if (checkoutResult) {
       // Even a key targeted at the window must not operate the background POS.
       if (/^F[2-8]$/.test(event.key) || ((event.key === 'Enter' || event.key === ' ')

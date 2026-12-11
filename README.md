@@ -12,9 +12,9 @@ Mac 原生合成試用的[圖形化相容更新與回退](systems/enterprise-adm
 
 **目前為開發與驗收階段，尚未完成實店端到端驗收。** 下列是已合入主線的功能與工程切片，不代表可直接投入正式營運。完整交付與上線門檻見 [單店藥局整備 #37](https://github.com/skydreamer0/startup/issues/37)。
 
-**正式產品怎麼用：** 門市只在一台 Mac mini 集中安裝與維護；收銀台用 Windows 或 Mac 的瀏覽器、藥師用 iPad Safari，連同一個門市網址即可使用 Admin 或 POS。這是[已核定的架構](systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md)，不是現成的 LAN 入口。目前試用包只開放主機本機，尚未放行其他裝置連線。
+**在 Mac mini 開始試用。** 在完整原生套件中開啟 PharmacyHost.app，按「狀態」。新安裝選「首次安裝（合成）」及「啟動」，已安裝的門市直接啟動。按「檢視試用帳號」取得本機隨機產生的密碼。新建合成門市使用 supervisor@example.test 操作後台，cashier@example.test 操作 POS；operator@example.test 供設定查閱。既有安裝保留原帳號與撤權紀錄。
 
-**交付入口：** RC.1 固定來源包保留。RC.2 原生候選由 Finder 的主機 App 進入，啟動並取得健康狀態後開後台或 POS。原生 localhost 網址不能由 Windows/iPad 直接使用；另見[原生操作與 H1–H8](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md)。舊 Compose 啟動器、歷史 RC 及其 URL 保留但非預設。
+**讓 4070 或 iPad 連線。** 同一套件的 PharmacyTrialCertificates.app 可建立及續發主機憑證。兩台終端由管理者信任同一個公開根憑證後，在主機選「開啟私有 HTTPS」，填入逐台核准的 IP，再複製後台或收銀網址。放行進度及實際裝置驗收見 [#303](https://github.com/skydreamer0/startup/pull/303) 及 [#37](https://github.com/skydreamer0/startup/issues/37)。[圖形操作、回退與維護](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md) · [裝置信任與續期](systems/enterprise-admin/scripts/recovery/mac-trial-tls/裝置信任與續期.txt)。
 
 ## 五分鐘看懂專案
 

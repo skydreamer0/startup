@@ -92,6 +92,20 @@ describe('package lookup POS confirmation dialog', () => {
     expect(apiMock.lookup).not.toHaveBeenCalled();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])('leaves candidate confirmation and cancellation to the IME (%j)', async ime => {
+    const { input, onClose } = setup();
+    fireEvent.change(input, { target: { value: '試用包裝' } });
+    for (const key of ['Enter', 'Escape']) {
+      expect(fireEvent.keyDown(input, { key, ...ime })).toBe(true);
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    expect(apiMock.lookup).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(apiMock.lookup).toHaveBeenCalledExactlyOnceWith(
+      { namespace: 'MANUFACTURER', value: '試用包裝' }, expect.any(AbortSignal),
+    ));
+  });
+
   it('keeps scanned literal exact, defaults to manufacturer namespace, and has no cart effect before explicit confirmation', async () => {
     const user = userEvent.setup(); setup(vi.fn(), scan);
     expect(screen.getByLabelText('識別碼種類')).toHaveValue('MANUFACTURER');

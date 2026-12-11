@@ -7,6 +7,12 @@
 
 ## Current Status
 
+### 2026-12-11 台灣時間｜RC.2 私有區網試用
+
+[#303](https://github.com/skydreamer0/startup/pull/303) 承接 `fc0cd40`，保留 `d140b1b`、RC.1 `ef19396`。同版 Mac Chrome 與 PostgreSQL 已有合成營業日、撤權及同機還原收據。Mac mini 已在真實登入階段實點 AppKit 啟停；以設定讀者及收銀員初始化後無人能辦理進貨，故新合成安裝增設獨立主管與試用政策任命。POS 修正繁中輸入法組字期間誤送登入及觸發快捷鍵。
+
+[終端信任與續期](scripts/recovery/mac-trial-tls/裝置信任與續期.txt) 說明指定終端註冊、固定名稱與 90 日主機憑證。跨裝置試用須在實體 4070 Chrome、iPad Safari 使用預設驗證登入同一門市，實測庫存讀回、輸入法及觸控後在 [#37](https://github.com/skydreamer0/startup/issues/37) 更新決定。真實 iPad 操作由 [#288](https://github.com/skydreamer0/startup/issues/288) 追蹤；整機重啟、[#201 異機還原](https://github.com/skydreamer0/startup/issues/201) 與實體周邊另列。
+
 ### 2026-12-09 台灣時間｜版本與證據入口
 
 此為有時間的核對點；接件前仍查目前 master、PR、Issue 與候選 SHA。下方舊階段保留作歷史背景，不能用來覆蓋本節或目前原票。

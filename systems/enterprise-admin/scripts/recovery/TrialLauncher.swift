@@ -260,8 +260,8 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         let st=NSStackView(); st.orientation = .vertical; st.alignment = .leading; st.spacing=12
         let title=NSTextField(labelWithString:"門市主機管理｜本機合成試用");title.font = .boldSystemFont(ofSize:21);st.addArrangedSubview(title)
         st.addArrangedSubview(NSTextField(labelWithString:"PostgreSQL 僅限本機私有 socket；關閉本視窗不會停止服務。"))
-        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止"],["開啟後台","開啟收銀","檢視試用帳號"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","關閉私有 HTTPS","複製後台網址","複製收銀網址"]]
-        let ops=[["diagnose","init","status","start","stop"],["admin","pos","credentials"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-disable","copy-admin","copy-pos"]]
+        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止"],["開啟後台","開啟收銀","檢視試用帳號","產生離線 OCR 建議"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","關閉私有 HTTPS","複製後台網址","複製收銀網址","憑證與續期"]]
+        let ops=[["diagnose","init","status","start","stop"],["admin","pos","credentials","ocr"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-disable","copy-admin","copy-pos","certificates"]]
         for (i,r) in rows.enumerated(){let row=NSStackView();row.spacing=6
             for (j,text) in r.enumerated(){let b=NSButton(title:text,target:self,action:#selector(clicked(_:)));b.identifier=NSUserInterfaceItemIdentifier(ops[i][j]);row.addArrangedSubview(b);buttons.append(b)}
             st.addArrangedSubview(row)}
@@ -277,10 +277,54 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func confirm(_ s:String)->Bool {let a=NSAlert();a.messageText=s;a.addButton(withTitle:"取消");a.addButton(withTitle:"確認");return a.runModal() == .alertSecondButtonReturn }
     func choose(_ prompt:String,_ dir:Bool)->String? {let p=NSOpenPanel();p.message=prompt;p.canChooseDirectories=dir;p.canChooseFiles = !dir
         return p.runModal() == .OK ? p.url?.resolvingSymlinksInPath().path : nil}
+    func prepareOCRReview() {
+        guard manager.fileExists(atPath:state.appendingPathComponent("trial-accounts.json").path) else {
+            result.stringValue="請先完成本機合成門市安裝。"; return
+        }
+        guard let binding=choose("選擇從收貨草稿下載的離線辨識用識別檔（JSON）",false),
+              let png=choose("選擇從同一筆收貨草稿下載的 PNG 原圖",false) else { return }
+        let process=Process(), output=Pipe()
+        process.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        process.arguments=["-I","-B",kit.appendingPathComponent("scripts/ocr-evaluation/vision/prepare_review.py").path,
+                           "--engine",root.appendingPathComponent("VisionOCR").path,"--binding",binding,"--png",png]
+        process.standardInput=FileHandle.nullDevice;process.standardError=FileHandle.nullDevice;process.standardOutput=output
+        let folder=state.appendingPathComponent("OCR建議",isDirectory:true)
+        busy=true;buttons.forEach{$0.isEnabled=false};result.stringValue="Apple Vision 正在本機辨識…"
+        DispatchQueue.global(qos:.userInitiated).async {
+            var saved:URL?
+            do {
+                try process.run()
+                let data=output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                if process.terminationStatus==0 && !data.isEmpty {
+                    try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                    let file=folder.appendingPathComponent("收貨建議-"+UUID().uuidString+".json")
+                    try data.write(to:file,options:.withoutOverwriting)
+                    saved=file
+                }
+            } catch {}
+            let file=saved
+            DispatchQueue.main.async {
+                self.busy=false;self.buttons.forEach{$0.isEnabled=true}
+                if let file=file {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    self.result.stringValue="已在 Finder 選取建議檔。回到同一份原圖的「離線 OCR 人工核對」，選擇此檔並逐欄核對。"
+                } else {
+                    self.result.stringValue="無法產生建議。請從同一筆草稿版本重新下載識別檔和 PNG 原圖，或手動核對收貨。"
+                }
+            }
+        }
+    }
     @objc func clicked(_ b:NSButton) {
         guard !busy, let op=b.identifier?.rawValue else{return}
+        if op=="ocr" {prepareOCRReview();return}
+        if op=="certificates" {
+            let assistant=root.appendingPathComponent("PharmacyTrialCertificates.app")
+            if !NSWorkspace.shared.open(assistant) {result.stringValue="找不到私網憑證管理工具，請核對完整主機套件。"}
+            return
+        }
         if op=="credentials" {let f=state.appendingPathComponent("trial-accounts.json");guard manager.fileExists(atPath:f.path),confirm("只在自己的螢幕顯示合成試用帳號密碼？") else{return};NSWorkspace.shared.open(f);return}
-        if ["init","stop","enable-login","disable-login","switch-source","rollback-source"].contains(op) && !confirm(["init":"僅在全新目錄建立合成門市，不接觸現有門市。繼續？","stop":"停止主機會讓此試用門市的瀏覽器暫時離線。已核對沒有未決操作？","enable-login":"允許在本人的 Mac 登入帳號加入啟動項目？不是無人登入自啟；手動停止仍有效。","disable-login":"移除這一套已核對的登入項目？","rollback-source":"回到上一個已驗證的程式與工具，不回復資料。請先核對各櫃台無未決交易並停止主機。","switch-source":"只切換至已另行核對的新套件。先確認全部終端無未決交易，主機已停寫。"][op]!) {return}
+        if ["init","stop","enable-login","disable-login","switch-source","rollback-source"].contains(op) && !confirm(["init":"建立全新合成門市、設定讀者、收銀及主管帳號？這位主管管理商品與進貨，並獲任命為此合成門市的營業規則核准人。","stop":"停止主機會讓此試用門市的瀏覽器暫時離線。已核對沒有未決操作？","enable-login":"允許在本人的 Mac 登入帳號加入啟動項目？不是無人登入自啟；手動停止仍有效。","disable-login":"移除這一套已核對的登入項目？","rollback-source":"回到上一個已驗證的程式與工具，不回復資料。請先核對各櫃台無未決交易並停止主機。","switch-source":"只切換至已另行核對的新套件。先確認全部終端無未決交易，主機已停寫。"][op]!) {return}
         var args:[String]=[]
         if op=="lan-enable" {
             let hint="限隔離合成試用。僅開放指定裝置；兩小時內自動關閉，重新啟動後仍關閉。不安裝憑證、不改防火牆。"
