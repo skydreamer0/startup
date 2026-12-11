@@ -56,7 +56,9 @@ class Host:
     def require_bundle_tools(self):
         require(self.node==self.kit/'native-tools/node/bin/node' and self.pg==self.kit/'native-tools/postgres/bin','BUNDLED_TOOLS_REQUIRED')
     def checked(self):
-        private_dir(self.state); m=load(self.meta)
+        private_dir(self.state)
+        require(os.path.lexists(self.meta),'INSTALL_INCOMPLETE_OR_UNKNOWN')
+        m=load(self.meta)
         require(m.get('version')==1 and m['source']==self.source and m['manifest']==sha(self.man) and m['state']==str(self.state) and m['kit']==str(self.kit) and m['node']==str(self.node) and m['pg']==str(self.pg),'INSTALL_IDENTITY')
         require(not (self.state/'RECOVERY-HOLD').exists(),'RECOVERY_HOLD')
         return m
@@ -89,7 +91,12 @@ class Host:
         self.pgowned(m);run([self.pg/'pg_ctl','-D',self.dat,'-w','-t','20','-m','fast','stop'],self.env)
     def install(self):
         self.verify()
-        require(not self.state.exists() and self.state.parent.is_dir() and not self.sock.exists(),'NEW_INSTALL_ONLY')
+        if os.path.lexists(self.state):
+            private_dir(self.state)
+            require(os.path.lexists(self.meta),'INSTALL_INCOMPLETE_OR_UNKNOWN')
+            raise ValueError('NEW_INSTALL_ONLY')
+        require(self.state.parent.is_dir() and not os.path.lexists(self.sock),'NEW_INSTALL_ONLY')
+        require(isinstance(self.a.port,int) and 1024<=self.a.port<=65535,'INVALID_PORT')
         self.state.mkdir(mode=0o700);self.socketdir()
         for s in ['originals','backups','maintenance']: (self.state/s).mkdir(mode=0o700)
         m={'version':1,'source':self.source,'manifest':sha(self.man),'kit':str(self.kit),'state':str(self.state),'pg':str(self.pg),'node':str(self.node),'owner':secrets.token_hex(32),'runtime':secrets.token_hex(32),'access':secrets.token_hex(32),'refresh':secrets.token_hex(32),'control':secrets.token_hex(32),'install':ident()}
@@ -98,7 +105,7 @@ class Host:
         with (self.dat/'postgresql.conf').open('a') as f:
             f.write("\nlisten_addresses = ''\nunix_socket_permissions = 0700\nunix_socket_directories = '"+str(self.sock)+"'\n")
         m['system']=self.pgsystem()
-        require(isinstance(self.a.port,int) and 1024<=self.a.port<=65535,'INVALID_PORT');m['port']=self.a.port
+        m['port']=self.a.port
         try:
             self.pgstart(m)
             run([self.pg/'createdb','-h',self.sock,'-p','5432','-U','pharmacy_owner','-T','template0','pharmacy'],self.pgenv(m))
@@ -379,25 +386,37 @@ class Host:
     def offline(self):
         require(not self.recovery_blocked(),'CLEANUP_UNCONFIRMED')
         require(not load(self.state/'desired.json')['enabled'] and not (self.dat/'postmaster.pid').exists() and not self.call(self.checked(),'status'),'STOP_FIRST')
-    def files(self,root):
+    def backup_tree(self,root):
         private_dir(root)
-        out={}
-        for parent,ds,fs in os.walk(root):
-            for n in ds+fs:
-                path=Path(parent)/n;st=path.lstat()
-                require(not path.is_symlink() and (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)) and st.st_uid==os.getuid(),'REJECT_LINK_OR_SPECIAL')
-                if stat.S_ISREG(st.st_mode):out[str(path.relative_to(root))]=sha(path)
-        return out
+        tree={}
+        def onerror(error):raise error
+        for parent,ds,fs in os.walk(root,onerror=onerror):
+            for name in ds+fs:
+                path=Path(parent)/name
+                info=path.lstat()
+                mode=stat.S_IMODE(info.st_mode)
+                require(info.st_uid==os.getuid() and not mode&0o7077,'UNSAFE_BACKUP_ENTRY')
+                if stat.S_ISDIR(info.st_mode):entry=['directory',mode]
+                else:
+                    require(stat.S_ISREG(info.st_mode) and info.st_nlink==1,'REJECT_LINK_OR_SPECIAL')
+                    entry=['file',mode,sha(path)]
+                tree[str(path.relative_to(root))]=entry
+        return tree
     def backup(self,m):
         self.offline();dest=self.state/'backups'/ident();dest.mkdir(mode=0o700)
         for n in ['postgres','originals']:
-            manifest=self.files(self.state/n);shutil.copytree(self.state/n,dest/n)
-            require(self.files(dest/n)==manifest,'COPY_MISMATCH')
-        seal={'source':self.source,'install':m['install'],'system':m['system'],'files':self.files(dest)}
+            source=self.state/n
+            tree=self.backup_tree(source)
+            shutil.copytree(source,dest/n)
+            require(stat.S_IMODE(source.stat().st_mode)==stat.S_IMODE((dest/n).stat().st_mode)
+                    and self.backup_tree(dest/n)==tree,'COPY_MISMATCH')
+        seal={'format':'native-cold/v2','source':self.source,'install':m['install'],'system':m['system'],'tree':self.backup_tree(dest)}
         import hmac
         blob=json.dumps(seal,sort_keys=True,separators=(',',':')).encode()
         auth=hmac.digest(bytes.fromhex(m['control']),blob,'sha256').hex()
-        atomic(dest/'receipt.json',{'seal':seal,'hmac':auth})
+        receipt={'seal':seal,'hmac':auth}
+        require(len(json.dumps(receipt).encode())<=32*1024*1024,'BACKUP_RECEIPT_TOO_LARGE')
+        atomic(dest/'receipt.json',receipt)
         atomic(self.state/'last-backup.json',{'id':dest.name});return {'status':'COLD_BACKUP_VERIFIED','id':dest.name}
     def restore(self,m):
         self.offline()
@@ -408,13 +427,22 @@ class Host:
         r=json.loads(p.read_text());seal=r['seal'];import hmac
         require(hmac.compare_digest(r['hmac'],hmac.digest(bytes.fromhex(m['control']),json.dumps(seal,sort_keys=True,separators=(',',':')).encode(),'sha256').hex()),'BACKUP_HMAC')
         require((seal['source'],seal['install'],seal['system'])==(self.source,m['install'],m['system']),'BACKUP_WRONG_INSTALL')
-        actual=self.files(src);actual.pop('receipt.json');require(actual==seal['files'],'BACKUP_CHANGED')
+        legacy='format' not in seal
+        require(legacy or seal['format']=='native-cold/v2','BACKUP_FORMAT')
+        def compare(directory,marker,error):
+            tree=self.backup_tree(directory)
+            tree.pop(marker)
+            if legacy:
+                hashes={path:entry[2] for path,entry in tree.items() if entry[0]=='file'}
+                require(hashes==seal['files'],error)
+            else:require(tree==seal['tree'],error)
+        compare(src,'receipt.json','BACKUP_CHANGED')
         dest=self.state/'maintenance'/('restore-hold-'+ident());dest.mkdir(mode=0o700)
         (dest/'RECOVERY-HOLD').touch(mode=0o600)
         for n in ['postgres','originals']:shutil.copytree(src/n,dest/n)
-        actual=self.files(dest);actual.pop('RECOVERY-HOLD');require(actual==seal['files'],'RESTORE_CHANGED')
+        compare(dest,'RECOVERY-HOLD','RESTORE_CHANGED')
         # Not a resumable host: no host.json or credentials; never run postgres on this directory.
-        return {'status':'VERIFIED_COPY_HELD','id':dest.name}
+        return {'status':'LEGACY_HASH_COPY_HELD' if legacy else 'VERIFIED_COPY_HELD','id':dest.name}
     def label(self,m):return 'local.pharmacy.trial.'+m['install']
     def login_path(self,m):
         parent=Path.home()/'Library/LaunchAgents';st=parent.lstat()
@@ -524,8 +552,9 @@ class Host:
         if cmd=='diagnose':
             self.verify();return {'status':'NATIVE_TOOLS_READY'}
         if cmd=='init':return self.install()
-        if cmd in ('switch-source','rollback-source'):return self.update(cmd=='rollback-source')
         private_dir(self.state)
+        require(os.path.lexists(self.meta),'INSTALL_INCOMPLETE_OR_UNKNOWN')
+        if cmd in ('switch-source','rollback-source'):return self.update(cmd=='rollback-source')
         if cmd=='serve':return self.serve(self.checked())
         if cmd=='guard':return self.guard(self.checked())
         if cmd=='check-install':

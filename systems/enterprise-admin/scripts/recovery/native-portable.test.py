@@ -10,6 +10,7 @@ class PortableTests(unittest.TestCase):
     def test_renewal_requires_owner_confirmation_and_current_grant(self):
         with tempfile.TemporaryDirectory() as d:
             h=object.__new__(host.Host);h.state=Path(d).resolve()
+            h.meta=h.state/'host.json';h.meta.touch(mode=0o600)
             h.a=argparse.Namespace(confirm=None,lan_revision='original',lan_until='2070-01-01T02:00:00Z')
             calls=[];h.checked=lambda:{'install':'synthetic'}
             h.call=lambda m,cmd:calls.append((m,cmd)) or {'status':'LAN_ON'}
@@ -22,6 +23,56 @@ class PortableTests(unittest.TestCase):
             for action in ('check-install','lan-status','lan-renew'):
                 with self.assertRaisesRegex(ValueError,'INSTALL_IDENTITY'):h.process(action)
             self.assertEqual(len(calls),1)
+    def cold_fixture(self,root):
+        h=object.__new__(host.Host);h.state=root;h.source='synthetic-sha';h.offline=lambda:None
+        for name in ['backups','maintenance','postgres','originals','postgres/pg_notify']:
+            (root/name).mkdir(mode=0o700)
+        (root/'postgres/PG_VERSION').write_text('15')
+        (root/'postgres/PG_VERSION').chmod(0o600)
+        m={'install':'synthetic','system':'test-cluster','control':'12'*32}
+        b=h.backup(m)
+        return h,m,root/'backups'/b['id']
+    def test_v2_restore_checks_empty_directories_and_file_permissions(self):
+        for change,code in [('empty','BACKUP_CHANGED'),('unsafe','UNSAFE_BACKUP_ENTRY'),('owner','BACKUP_CHANGED')]:
+            with self.subTest(change=change),tempfile.TemporaryDirectory() as d:
+                h,m,b=self.cold_fixture(Path(d).resolve())
+                self.assertEqual(host.load(b/'receipt.json')['seal']['format'],'native-cold/v2')
+                if change=='empty':(b/'postgres/pg_notify').rmdir()
+                else:(b/'postgres/PG_VERSION').chmod(0o644 if change=='unsafe' else 0o400)
+                with self.assertRaisesRegex(ValueError,code):h.restore(m)
+                self.assertFalse(list((h.state/'maintenance').iterdir()))
+    def test_v2_restore_verifies_after_copy_and_keeps_failed_result_held(self):
+        with tempfile.TemporaryDirectory() as d:
+            h,m,b=self.cold_fixture(Path(d).resolve())
+            self.assertEqual(h.restore(m)['status'],'VERIFIED_COPY_HELD')
+            copy=host.shutil.copytree
+            def changed(src,dest,*args,**kw):
+                result=copy(src,dest,*args,**kw)
+                if src==b/'postgres':(dest/'pg_notify').rmdir()
+                return result
+            with patch.object(host.shutil,'copytree',side_effect=changed),self.assertRaisesRegex(ValueError,'RESTORE_CHANGED'):
+                h.restore(m)
+            self.assertTrue(all((p/'RECOVERY-HOLD').is_file() for p in (h.state/'maintenance').iterdir()))
+    def test_old_hash_only_receipt_reports_legacy_held_copy(self):
+        import hmac
+        with tempfile.TemporaryDirectory() as d:
+            h,m,b=self.cold_fixture(Path(d).resolve())
+            receipt=host.load(b/'receipt.json');seal=receipt['seal']
+            del seal['format']
+            seal['files']={key:entry[2] for key,entry in seal.pop('tree').items() if entry[0]=='file'}
+            blob=json.dumps(seal,sort_keys=True,separators=(',',':')).encode()
+            host.atomic(b/'receipt.json',{'seal':seal,'hmac':hmac.digest(bytes.fromhex(m['control']),blob,'sha256').hex()})
+            self.assertEqual(h.restore(m)['status'],'LEGACY_HASH_COPY_HELD')
+    def test_interrupted_first_install_preserves_state_and_refuses_control(self):
+        with tempfile.TemporaryDirectory() as d:
+            h=object.__new__(host.Host);h.state=Path(d).resolve()
+            h.meta=h.state/'host.json';h.verify=lambda:None
+            partial=h.state/'postgres';partial.mkdir();evidence=partial/'PG_VERSION';evidence.write_text('15')
+            before={p.relative_to(h.state) for p in h.state.rglob('*')}
+            for command in ('init','status','check-install','lan-status','stop','backup','rollback-source'):
+                with self.assertRaisesRegex(ValueError,'INSTALL_INCOMPLETE_OR_UNKNOWN'):h.process(command)
+            self.assertEqual(before,{p.relative_to(h.state) for p in h.state.rglob('*')})
+            self.assertEqual(evidence.read_text(),'15')
     def test_identity_covers_content_execbit_extras_and_symlink(self):
         with tempfile.TemporaryDirectory() as d,patch.object(seal,'ROOTS',('a',)):
             p=Path(d).resolve();a=p/'a';a.mkdir();f=a/'bin';f.write_text('one');f.chmod(0o600)

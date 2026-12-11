@@ -12,7 +12,8 @@ def fileset(p):
     out={}
     for f in p.rglob('*'):
         st=f.lstat();need(st.st_uid==os.getuid() and not f.is_symlink() and (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)),'NON_FIXTURE_ENTRY')
-        if f.is_file():out[f.relative_to(p).as_posix()]=sha(f)
+        mode=stat.S_IMODE(st.st_mode);need(not mode&0o7077,'UNSAFE_FIXTURE_MODE')
+        out[f.relative_to(p).as_posix()]=['directory',mode] if f.is_dir() else ['file',mode,sha(f)]
     return out
 kit,out,volume=[Path(x).resolve() for x in sys.argv[1:]]
 need(sys.platform=='darwin' and kit.is_dir() and out.is_dir() and not list(out.iterdir()) and out.stat().st_uid==os.getuid() and not out.stat().st_mode&0o077,'NEW_PRIVATE_OUTPUT_REQUIRED')
@@ -69,7 +70,7 @@ try:
     src=f/'backups'/b['id'];saved=scope/'detached-backup';shutil.copytree(src,saved)
     rec=json.loads((saved/'receipt.json').read_text());blob=json.dumps(rec['seal'],sort_keys=True,separators=(',',':')).encode()
     need(hmac.compare_digest(hmac.digest(bytes.fromhex(meta['control']),blob,'sha256').hex(),rec['hmac']),'HMAC_WRONG')
-    files=fileset(saved);files.pop('receipt.json');need(files==rec['seal']['files'],'CROSS_VOLUME_HASH');need(rec['seal']['system']==dbid and rec['seal']['install']==meta['install'],'CROSS_VOLUME_BINDING')
+    files=fileset(saved);files.pop('receipt.json');need(rec['seal'].get('format')=='native-cold/v2' and files==rec['seal']['tree'],'CROSS_VOLUME_TREE');need(rec['seal']['system']==dbid and rec['seal']['install']==meta['install'],'CROSS_VOLUME_BINDING')
     # The sealed archive/held copies are never started; explore only an additional disposable DB copy.
     cp=scope/'disposable-cluster';shutil.copytree(saved/'postgres',cp);need((scope/'RECOVERY-HOLD').touch(exist_ok=False) is None,'HOLD')
     ss=Path(tempfile.mkdtemp(prefix='phdr-',dir='/private/tmp')); pgport=24491
