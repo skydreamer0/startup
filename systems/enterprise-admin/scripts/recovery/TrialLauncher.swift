@@ -239,6 +239,31 @@ func nativeSetupIssue(_ scripts:URL,_ bundle:URL) -> String? {
     let (ok,_)=run("/usr/bin/python3",["-I","-S","-c","import sys;sys.exit(0 if sys.version_info >= (3,9) else 1)"])
     return ok ? nil:"APPLE_PYTHON_REQUIRED"
 }
+// Keep trial secrets in the Finder process. Hold the same operator lock used by
+// source switches while verifying the installation and reading its pinned file.
+func readTrialAccounts(_ state:URL, verify:()->Bool)->[String:String]? {
+    guard state.resolvingSymlinksInPath().path==state.path else{return nil}
+    let dir=open(state.path,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC)
+    guard dir >= 0 else{return nil}
+    defer {close(dir)}
+    func owned(_ fd:Int32, _ kind:mode_t)->Bool {
+        var info=stat()
+        guard fstat(fd,&info)==0, info.st_mode & S_IFMT == kind, info.st_uid==getuid(), info.st_mode & 0o077 == 0 else{return false}
+        return kind==S_IFDIR || info.st_nlink==1
+    }
+    guard owned(dir,S_IFDIR) else{return nil}
+    let lock=openat(dir,"operator.lock",O_RDWR|O_CREAT|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC,mode_t(0o600))
+    guard lock >= 0 else{return nil}
+    defer {close(lock)}
+    guard owned(lock,S_IFREG), flock(lock,LOCK_SH|LOCK_NB)==0,verify() else{return nil}
+    let fd=openat(dir,"trial-accounts.json",O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC)
+    guard fd >= 0 else{return nil}
+    let input=FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+    guard owned(fd,S_IFREG), let data=try? input.read(upToCount:32769),
+          data.count<=32768,let accounts=try? JSONDecoder().decode([String:String].self,from:data),
+          !accounts.isEmpty else{return nil}
+    return accounts
+}
 final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window:NSWindow!, result=NSTextField(wrappingLabelWithString:"只在這台 Mac 上管理原生服務；沒有 Docker 也可使用。")
     var buttons:[NSButton]=[], busy=false, origin:URL?
@@ -343,18 +368,9 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func choose(_ prompt:String,_ dir:Bool)->String? {let p=NSOpenPanel();p.message=prompt;p.canChooseDirectories=dir;p.canChooseFiles = !dir
         return p.runModal() == .OK ? p.url?.resolvingSymlinksInPath().path : nil}
     func showTrialAccounts() {
-        guard verifyInstall(),confirm("只在自己的螢幕顯示合成試用帳號密碼？") else {return}
-        let file=state.appendingPathComponent("trial-accounts.json")
-        guard file.resolvingSymlinksInPath().path==file.path,
-              let info=try? manager.attributesOfItem(atPath:file.path),
-              info[.type] as? FileAttributeType == .typeRegular,
-              let owner=info[.ownerAccountID] as? NSNumber, owner.uint32Value==getuid(),
-              let mode=info[.posixPermissions] as? NSNumber, mode.intValue & 0o077 == 0,
-              let size=info[.size] as? NSNumber, size.intValue <= 32768,
-              let data=try? Data(contentsOf:file),
-              let accounts=try? JSONDecoder().decode([String:String].self,from:data),
-              !accounts.isEmpty else {
-            result.stringValue="無法讀取這個安裝的私人試用帳號檔。請先確認已完成安裝。";return
+        guard confirm("只在自己的螢幕顯示合成試用帳號密碼？") else {return}
+        guard let accounts=readTrialAccounts(state,verify:verifyInstall) else {
+            result.stringValue="無法核對這個安裝的私人試用帳號。請確認 App 版本及門市，並等候維護完成。";return
         }
         let panel=NSAlert()
         panel.messageText="本機合成試用帳號"
