@@ -277,6 +277,38 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func confirm(_ s:String)->Bool {let a=NSAlert();a.messageText=s;a.addButton(withTitle:"取消");a.addButton(withTitle:"確認");return a.runModal() == .alertSecondButtonReturn }
     func choose(_ prompt:String,_ dir:Bool)->String? {let p=NSOpenPanel();p.message=prompt;p.canChooseDirectories=dir;p.canChooseFiles = !dir
         return p.runModal() == .OK ? p.url?.resolvingSymlinksInPath().path : nil}
+    func showTrialAccounts() {
+        guard confirm("只在自己的螢幕顯示合成試用帳號密碼？") else {return}
+        let file=state.appendingPathComponent("trial-accounts.json")
+        guard file.resolvingSymlinksInPath().path==file.path,
+              let info=try? manager.attributesOfItem(atPath:file.path),
+              info[.type] as? FileAttributeType == .typeRegular,
+              let owner=info[.ownerAccountID] as? NSNumber, owner.uint32Value==getuid(),
+              let mode=info[.posixPermissions] as? NSNumber, mode.intValue & 0o077 == 0,
+              let size=info[.size] as? NSNumber, size.intValue <= 32768,
+              let data=try? Data(contentsOf:file),
+              let accounts=try? JSONDecoder().decode([String:String].self,from:data),
+              !accounts.isEmpty else {
+            result.stringValue="無法讀取這個安裝的私人試用帳號檔。請先確認已完成安裝。";return
+        }
+        let panel=NSAlert()
+        panel.messageText="本機合成試用帳號"
+        panel.informativeText="選取需要的帳號或密碼登入，使用後關閉此視窗。"
+        let fields=NSStackView()
+        fields.orientation = .vertical;fields.alignment = .leading;fields.spacing=5
+        for email in accounts.keys.sorted() {
+            let name=NSTextField(labelWithString:email)
+            name.font = .boldSystemFont(ofSize:13);name.isSelectable=true
+            fields.addArrangedSubview(name)
+            let password=NSTextField(labelWithString:accounts[email] ?? "")
+            password.font = .monospacedSystemFont(ofSize:12,weight:.regular);password.isSelectable=true
+            fields.addArrangedSubview(password)
+        }
+        fields.frame.size=fields.fittingSize
+        panel.accessoryView=fields
+        panel.addButton(withTitle:"關閉")
+        panel.runModal()
+    }
     func prepareOCRReview() {
         guard manager.fileExists(atPath:state.appendingPathComponent("trial-accounts.json").path) else {
             result.stringValue="請先完成本機合成門市安裝。"; return
@@ -323,7 +355,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
             if !NSWorkspace.shared.open(assistant) {result.stringValue="找不到私網憑證管理工具，請核對完整主機套件。"}
             return
         }
-        if op=="credentials" {let f=state.appendingPathComponent("trial-accounts.json");guard manager.fileExists(atPath:f.path),confirm("只在自己的螢幕顯示合成試用帳號密碼？") else{return};NSWorkspace.shared.open(f);return}
+        if op=="credentials" {showTrialAccounts();return}
         if ["init","stop","enable-login","disable-login","switch-source","rollback-source"].contains(op) && !confirm(["init":"建立全新合成門市、設定讀者、收銀及主管帳號？這位主管管理商品與進貨，並獲任命為此合成門市的營業規則核准人。","stop":"停止主機會讓此試用門市的瀏覽器暫時離線。已核對沒有未決操作？","enable-login":"允許在本人的 Mac 登入帳號加入啟動項目？不是無人登入自啟；手動停止仍有效。","disable-login":"移除這一套已核對的登入項目？","rollback-source":"回到上一個已驗證的程式與工具，不回復資料。請先核對各櫃台無未決交易並停止主機。","switch-source":"只切換至已另行核對的新套件。先確認全部終端無未決交易，主機已停寫。"][op]!) {return}
         var args:[String]=[]
         if op=="lan-enable" {

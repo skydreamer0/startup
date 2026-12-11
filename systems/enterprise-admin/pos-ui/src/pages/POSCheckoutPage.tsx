@@ -169,7 +169,15 @@ export default function POSCheckoutPage() {
 
   const { data: reorderForecast = [], isError: forecastError, isFetching: fetchingForecast } = useQuery({
     queryKey: ['pos-reorder-forecast', checkoutScope],
-    queryFn: () => posApi.getReorderForecast(8).then((r) => r.data.data),
+    queryFn: async () => {
+      try {
+        return (await posApi.getReorderForecast(8)).data.data;
+      } catch (error) {
+        if (isAxiosError(error) && error.response?.status === 403
+          && error.response.data?.error?.code === 'PLAN_UPGRADE_REQUIRED') return [];
+        throw error;
+      }
+    },
     staleTime: 60_000,
     retry: false,
     enabled: !!checkoutScope,

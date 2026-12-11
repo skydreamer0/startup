@@ -91,6 +91,40 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); vi.unstubAllGlobals(); });
 
 describe('POS inventory refresh after confirmed mutations (synthetic API, real query cache)', () => {
+  const planUnavailable = { isAxiosError: true, response: { status: 403, data: { error: { code: 'PLAN_UPGRADE_REQUIRED' } } } };
+
+  it('removes cached optional forecasts on plan denial while keeping the current catalog usable', async () => {
+    const key = ['pos-reorder-forecast', scope];
+    vi.mocked(posApi.getReorderForecast).mockResolvedValue(response([{
+      productId: product.id, name: product.name, sku: product.sku, stockQuantity: 3, safetyStock: 1,
+      dailySalesVelocity: 1, estimatedDaysUntilStockout: 3, urgency: 'SOON',
+    }]));
+    const { client } = renderPage();
+    await screen.findByRole('button', { name: /reorder forecast/i });
+    vi.mocked(posApi.getReorderForecast).mockRejectedValue(planUnavailable);
+    await act(async () => { await client.invalidateQueries({ queryKey: key }); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /reorder forecast/i })).not.toBeInTheDocument());
+    expect(client.getQueryData(key)).toEqual([]);
+    expect(screen.queryByText(/商品或庫存資料更新失敗/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('product-card-' + product.id)).toBeVisible();
+
+    vi.mocked(posApi.getProducts).mockRejectedValue(planUnavailable);
+    await act(async () => { await client.invalidateQueries({ queryKey: ['pos-products', scope] }); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('商品或庫存資料更新失敗');
+  });
+
+  it.each([
+    ['forecast forbidden without a plan code', 'getReorderForecast', { isAxiosError: true, response: { status: 403 } }],
+    ['forecast server error', 'getReorderForecast', { isAxiosError: true, response: { status: 500 } }],
+    ['forecast network error', 'getReorderForecast', new Error('Network unavailable')],
+    ['recommendations denied', 'getHotRecommendations', planUnavailable],
+  ] as const)('preserves the read failure warning for %s', async (_name, reader, error) => {
+    vi.mocked(posApi[reader]).mockRejectedValue(error);
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('商品或庫存資料更新失敗');
+    expect(screen.getByRole('button', { name: '重新整理庫存' })).toBeEnabled();
+  });
+
   it('refetches confirmed checkout stock and invalidates every same-scope search/category cache only', async () => {
     const { client } = renderPage();
     expect(await screen.findByText('帳面 3 件')).toBeInTheDocument();
