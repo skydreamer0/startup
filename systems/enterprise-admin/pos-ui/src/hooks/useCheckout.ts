@@ -172,35 +172,58 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     }
   }
 
+  async function withCheckoutLock(scope: string, work: () => Promise<void>) {
+    if (!navigator.locks?.request) {
+      setRecoveryError('此瀏覽器無法安全協調多個收銀分頁，本次操作未執行。若有原意圖，請保留並核對，勿另開新單');
+      return;
+    }
+    await navigator.locks.request(`pos-checkout-intent-v1:${scope}`, { ifAvailable: true }, async lock => {
+      if (!lock) {
+        if (mounted.current) setRecoveryError('另一個分頁正在處理結帳，請先在該分頁完成核對');
+        return;
+      }
+      if (!mounted.current || useCheckoutRecoveryStore.getState().scope !== scope) return;
+      try { useCheckoutRecoveryStore.getState().assertSharedIntent(); }
+      catch {
+        setRecoveryError('另一個分頁的結帳紀錄已變更，或無法讀取紀錄；本次操作未執行。請保留紀錄並重新載入，核對原意圖，勿另開新單');
+        return;
+      }
+      await work();
+    });
+  }
+
   async function handleCheckout(splitPayments?: PaymentEntry[]) {
     if (busy.current || !contextReady) return;
     busy.current = true;
     setCheckoutLoading(true);
     try {
-      const recovery = useCheckoutRecoveryStore.getState();
-      if (!checkoutScope || recovery.scope !== checkoutScope || recovery.pending?.status === 'conflict') return;
-      const mode = recovery.pending ? 'retry' : 'submit';
-      let intent = recovery.pending;
-      if (!intent) {
-        const cart = useCartStore.getState();
-        if (!shiftId || !cart.items.length) {
-          showToast({ type: 'error', message: '請確認開啟班別及購物車商品' });
-          return;
+      if (!checkoutScope) return;
+      await withCheckoutLock(checkoutScope, async () => {
+        const recovery = useCheckoutRecoveryStore.getState();
+        if (recovery.scope !== checkoutScope || recovery.pending?.status === 'conflict') return;
+        const mode = recovery.pending ? 'retry' : 'submit';
+        let intent = recovery.pending;
+        if (!intent) {
+          const cart = useCartStore.getState();
+          if (!shiftId || !cart.items.length) {
+            showToast({ type: 'error', message: '請確認開啟班別及購物車商品' });
+            return;
+          }
+          intent = recovery.prepare({ commandId: crypto.randomUUID(), ...buildCheckoutPayload({
+            items: cart.items, paymentMethod: cart.paymentMethod, splitPayments,
+            orderDiscountAmount: cart.orderDiscountAmount, orderDiscountNote: cart.orderDiscountNote,
+            customerId: cart.customerId ?? undefined, shiftId, salesStaffId: cart.currentSalesStaffId,
+          }) }, {
+            items: cart.items, paymentMethod: cart.paymentMethod,
+            orderDiscountAmount: cart.orderDiscountAmount, orderDiscountNote: cart.orderDiscountNote,
+            currentSalesStaffId: cart.currentSalesStaffId,
+          });
+          submittedDraft.current = { commandId: intent.payload.commandId, revision: cart.draftRevision };
         }
-        intent = recovery.prepare({ commandId: crypto.randomUUID(), ...buildCheckoutPayload({
-          items: cart.items, paymentMethod: cart.paymentMethod, splitPayments,
-          orderDiscountAmount: cart.orderDiscountAmount, orderDiscountNote: cart.orderDiscountNote,
-          customerId: cart.customerId ?? undefined, shiftId, salesStaffId: cart.currentSalesStaffId,
-        }) }, {
-          items: cart.items, paymentMethod: cart.paymentMethod,
-          orderDiscountAmount: cart.orderDiscountAmount, orderDiscountNote: cart.orderDiscountNote,
-          currentSalesStaffId: cart.currentSalesStaffId,
-        });
-        submittedDraft.current = { commandId: intent.payload.commandId, revision: cart.draftRevision };
-      }
-      await recover(intent, mode);
+        await recover(intent, mode);
+      });
     } catch {
-      setRecoveryError('無法保存結帳意圖，尚未送出。請保留購物車並檢查瀏覽器儲存空間');
+      setRecoveryError('本次操作未完成。請保留購物車與原意圖，核對交易結果後再繼續，勿另開新單');
     } finally {
       busy.current = false;
       setCheckoutLoading(false);
@@ -212,8 +235,11 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     if (busy.current || !contextReady || !intent) return;
     busy.current = true;
     setCheckoutLoading(true);
-    try { await recover(intent, 'query'); }
-    finally { busy.current = false; setCheckoutLoading(false); }
+    try {
+      if (checkoutScope) await withCheckoutLock(checkoutScope, () => recover(intent, 'query'));
+    } catch {
+      if (mounted.current) setRecoveryError('無法核對分頁結帳狀態，請保留原意圖並重新載入');
+    } finally { busy.current = false; setCheckoutLoading(false); }
   }
 
   return { checkoutResult, setCheckoutResult, checkoutLoading, handleCheckout, queryCheckout, pending, recoveryError, contextReady, checkoutScope };

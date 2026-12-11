@@ -77,6 +77,20 @@ limits: `../infrastructure/verification/pos-manufacturer-barcode-contract/README
 5. Update context if workflow meaning, task routing, or API contract assumptions change.
 6. Checkout recovery uses `src/store/checkoutRecoveryStore.ts`, `src/hooks/useCheckout.ts` and `CheckoutRecovery`. Authenticated checkout context scopes the frozen pre-submit intent to tenant/user, independently of modal and token renewal. Pending/unknown/conflict blocks cart mutations. The shared v1 checkout context decoder rejects missing or ambiguous identity keys. Query verifies both the command ID and saved normalized payloadHash before clearing the original authenticated operator’s confirmed intent. Unexpected status freezes the original; late replies may not change the next operator’s intent. Known conflict requires manual investigation and stays frozen through failed/successful lookup, reauthentication and refresh; it cannot be downgraded to unknown or automatically confirmed. See ADR-018 and `e2e/checkout-recovery.spec.ts`. Full offline synchronization remains separate. The older origin-wide IndexedDB records have no provable tenant/cashier. `src/services/offlineQueue.ts` checks only for records needing review. `LegacyCheckoutNotice` directs the original operator to reconcile the shift’s orders and payment records; it leaves every row intact.
 
+### Checkout across same-account tabs
+
+Each checkout submit, retry and query takes an exclusive Web Lock for its authenticated
+scope and holds it through the response and recovery-state update. Under that lock,
+the tab rereads and compares the saved intent before any request. A stale tab or an
+unavailable lock/storage is blocked and told to retain and reconcile the original
+intent. Confirm only clears an identical saved command and draft. Browsers without
+Web Locks cannot submit or query; physical-device behavior still requires acceptance.
+Before switching versions, close every old POS tab: older code does not take this lock.
+This does not repair the separate case where persisting an observed conflict fails and
+a later reload sees the previous non-conflict state. The two-tab browser regression
+uses intercepted synthetic HTTP; it does not establish server-side financial effects
+or physical iPad acceptance.
+
 ### Split payment and manager PIN keyboard ownership
 
 `SplitPaymentModal` owns its focus, cancellation and function keys while editable;

@@ -100,6 +100,7 @@ interface RecoveryState {
   scope: string | null;
   pending: PendingCheckout | null;
   hydrate: (scope: string) => PendingCheckout | null;
+  assertSharedIntent: () => void;
   prepare: (payload: CheckoutPayload, draft: CheckoutDraft) => PendingCheckout;
   mark: (status: PendingCheckout['status']) => void;
   confirm: (commandId: string) => boolean;
@@ -117,10 +118,24 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     set({ scope, pending });
     return pending;
   },
+  assertSharedIntent: () => {
+    const { scope, pending } = get();
+    if (!scope) throw new Error('CHECKOUT_IDENTITY');
+    const raw = localStorage.getItem(storageKey(scope));
+    const saved = raw === null ? null : readFrozenIntent(JSON.parse(raw));
+    // Run under the per-scope Web Lock: another tab's changed intent must
+    // never be replaced, retried, marked, or cleared by this stale tab.
+    if (!!saved !== !!pending || (saved && pending && (
+      JSON.stringify(saved.payload) !== JSON.stringify(pending.payload) ||
+      JSON.stringify(saved.draft) !== JSON.stringify(pending.draft) ||
+      (saved.status === 'conflict') !== (pending.status === 'conflict')
+    ))) throw new Error('CHECKOUT_OTHER_TAB');
+  },
   prepare: (payload, draft) => {
     const { scope, pending } = get();
     if (!scope) throw new Error('尚未確認結帳身分，請稍後再試');
     if (pending) return pending;
+    if (localStorage.getItem(storageKey(scope)) !== null) throw new Error('CHECKOUT_OTHER_TAB');
     const intent: PendingCheckout = JSON.parse(JSON.stringify({ payload: safePayload(payload), draft: safeDraft(draft), status: 'pending' }));
     // A storage exception must occur before the caller can send any request.
     localStorage.setItem(storageKey(scope), JSON.stringify(intent));
@@ -133,6 +148,13 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     // A known payload conflict requires manual investigation. Transport failures
     // and later lookups cannot downgrade this evidence or re-enable submission.
     if (pending.status === 'conflict') return;
+    try {
+      const raw = localStorage.getItem(storageKey(scope));
+      const saved = raw === null ? null : readFrozenIntent(JSON.parse(raw));
+      if (!saved || JSON.stringify(saved.payload) !== JSON.stringify(pending.payload) ||
+          JSON.stringify(saved.draft) !== JSON.stringify(pending.draft)) return;
+      if (saved.status === 'conflict') { set({ pending: { ...pending, status: 'conflict' } }); return; }
+    } catch { return; }
     const next = { ...pending, status };
     set({ pending: next });
     // Even if this write fails, the pre-submit frozen intent remains recoverable.
@@ -141,6 +163,10 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
   confirm: (commandId) => {
     const { scope, pending } = get();
     if (!scope || pending?.payload.commandId !== commandId) return false;
+    const raw = localStorage.getItem(storageKey(scope));
+    const saved = raw === null ? null : readFrozenIntent(JSON.parse(raw));
+    if (!saved || JSON.stringify(saved.payload) !== JSON.stringify(pending.payload) ||
+        JSON.stringify(saved.draft) !== JSON.stringify(pending.draft) || saved.status === 'conflict') return false;
     localStorage.removeItem(storageKey(scope));
     set({ pending: null });
     return true;

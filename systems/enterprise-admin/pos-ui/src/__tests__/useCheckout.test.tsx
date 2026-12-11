@@ -16,6 +16,7 @@ function hook() { return renderHook(() => useCheckout({ shiftId: 'shift-1', onSu
 beforeEach(() => {
   vi.restoreAllMocks(); vi.clearAllMocks(); localStorage.clear();
   vi.stubGlobal("crypto", webcrypto);
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (_name: string, _options: unknown, callback: (lock: unknown) => unknown) => callback({}) } });
   useCheckoutRecoveryStore.setState({ scope: null, pending: null });
   useCartStore.setState({ items: [{ product, quantity: 1, discountRate: 0 }], orderDiscountAmount: 0, orderDiscountNote: '', paymentMethod: 'CASH', currentSalesStaffId: 'cashier-1', heldCarts: [], draftScope: null, customerId: null, selectedCustomer: null });
   vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: true, data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
@@ -312,7 +313,7 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Quota exceeded'); });
     await act(async () => { await h.result.current.handleCheckout(); });
     expect(posApi.checkout).not.toHaveBeenCalled(); expect(useCartStore.getState().items).toHaveLength(1);
-    expect(h.result.current.recoveryError).toContain('尚未送出');
+    expect(h.result.current.recoveryError).toContain('本次操作未完成');
   });
 
   it('keeps conflict evidence and blocks automatic replacement or resend', async () => {
@@ -482,5 +483,57 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     vi.mocked(posApi.getCheckoutContext).mockResolvedValue({ data: { success: true, data: { tenantId: 'tenant-1', userId: 'cashier-1' } } } as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
     const restored = hook(); await waitFor(() => expect(restored.result.current.pending?.status).toBe('unknown'));
     expect(restored.result.current.pending?.payload.commandId).toBe(vi.mocked(posApi.checkout).mock.calls[0][0].commandId);
+  });
+});
+
+describe('Cross-tab checkout protection', () => {
+  it('does not send or replace another tab’s unknown intent; reload restores it', async () => {
+    const a = hook(); await waitFor(() => expect(a.result.current.contextReady).toBe(true));
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('response lost'));
+    await act(() => a.result.current.handleCheckout());
+    const original = a.result.current.pending;
+    const key = 'pos-checkout-intent-v1:tenant-1:cashier-1';
+    const bytes = localStorage.getItem(key);
+    // A second tab hydrated before the first one submitted.
+    act(() => useCheckoutRecoveryStore.setState({ pending: null }));
+    await act(() => a.result.current.handleCheckout());
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(key)).toBe(bytes);
+    expect(a.result.current.recoveryError).toContain('另一個分頁');
+    a.unmount();
+    const restored = hook(); await waitFor(() => expect(restored.result.current.pending?.payload).toEqual(original?.payload));
+  });
+  it('refuses to send if Web Locks is unavailable', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(() => h.result.current.handleCheckout());
+    expect(posApi.checkout).not.toHaveBeenCalled();
+    expect(h.result.current.recoveryError).toContain('無法安全協調');
+  });
+  it('does not send if saved state cannot be read at the locked boundary', async () => {
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('storage unavailable'); });
+    await act(() => h.result.current.handleCheckout());
+    expect(posApi.checkout).not.toHaveBeenCalled();
+    expect(h.result.current.recoveryError).toContain('無法讀取紀錄');
+  });
+  it('refuses concurrent operations while a different tab owns the lock', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (_: string, __: unknown, callback: (lock: unknown) => unknown) => callback(null) } });
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(() => h.result.current.handleCheckout());
+    expect(posApi.checkout).not.toHaveBeenCalled();
+    expect(h.result.current.recoveryError).toContain('另一個分頁正在處理');
+  });
+  it('does not delete a different saved command on a stale confirmation', async () => {
+    const h = hook(); await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('lost'));
+    await act(() => h.result.current.handleCheckout());
+    const first = h.result.current.pending!;
+    const key = 'pos-checkout-intent-v1:tenant-1:cashier-1';
+    const different = JSON.parse(localStorage.getItem(key)!);
+    different.payload.commandId = '00000000-0000-4000-8000-000000000002';
+    const bytes = JSON.stringify(different); localStorage.setItem(key, bytes);
+    expect(useCheckoutRecoveryStore.getState().confirm(first.payload.commandId)).toBe(false);
+    expect(localStorage.getItem(key)).toBe(bytes);
   });
 });

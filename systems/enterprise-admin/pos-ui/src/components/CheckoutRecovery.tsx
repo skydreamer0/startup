@@ -15,7 +15,7 @@ export default function CheckoutRecovery({ pending, error, loading, onQuery, onR
   if (!pending && !error) return null;
   return (
     <section role="status" aria-live="polite" data-testid="checkout-recovery" style={{ padding: 16, background: '#fff4d6', color: '#572e00', fontSize: 14, lineHeight: 1.5 }}>
-      <strong>{pending?.status === 'conflict' ? '結帳意圖衝突，請保留紀錄並聯絡管理員' : '尚未確認結帳結果'}</strong>
+      <strong>{!pending ? '無法進行結帳' : pending.status === 'conflict' ? '結帳意圖衝突，請保留紀錄並聯絡管理員' : '尚未確認結帳結果'}</strong>
       <p>{error ?? '購物車已保留。請查詢原訂單，或重送同一意圖。'}</p>
       {pending && <>
         <p>原意圖 {pending.payload.commandId} · {pending.payload.cartItems.length} 項商品</p>
