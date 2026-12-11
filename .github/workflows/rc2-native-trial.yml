@@ -70,13 +70,19 @@ jobs:
       - run: node --import tsx scripts/checkout-openapi.ts --check
       - run: npm run lint
       - run: npm run build
+      - name: Install PostgreSQL 15 tools
+        run: |
+          if ! test -x /usr/lib/postgresql/15/bin/initdb; then
+            sudo apt-get update
+            sudo apt-get -o Dpkg::Options::=--force-confold install -y --no-install-recommends postgresql-15
+          fi
       - name: Test using an isolated PostgreSQL cluster
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           fixture=$(mktemp -d /tmp/rc2-pg.XXXXXXXX)
-          pg_bin=$(pg_config --bindir)
+          pg_bin=/usr/lib/postgresql/15/bin
           pg_password=$(openssl rand -hex 24)
           "$pg_bin/initdb" -D "$fixture/db" --auth-local=trust --auth-host=scram-sha-256 -U test --pwfile=<(echo "$pg_password") --no-locale -E UTF8
           "$pg_bin/pg_ctl" -D "$fixture/db" -l "$fixture/pg.log" -o "-h 127.0.0.1 -p 55438 -k $fixture" -w start
