@@ -7,7 +7,7 @@
 
 **決策入口：[ADR-011](../adr/adr_011_production_deployment.md)。** 本手冊說明如何驗收，不另定架構，也不是門市開站指令。依 [ROADMAP](../../ROADMAP.md) 與 [#37](https://github.com/skydreamer0/startup/issues/37) 追蹤缺口。先看 [Mac mini 放行表](#mac-mini-rc2-gates)；需要同機試用時再看 [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md)。
 
-**目前不能用 iPad 連現有試用站。** 套件只允許主機自己的 loopback；LAN 與 HTTPS 是產品目標，沒有完成或開放。不得改綁位址、放寬 Origin／權限或以 Tunnel 代替驗收。六月 scaffold 的直接部署與覆寫還原指令已從本入口移除；歷史版本仍保存在 git，不能充當門市操作手冊。
+**跨裝置試用尚未驗收。** 原生套件預設只開放主機 loopback，另有預設關閉、限指定終端的私有 HTTPS 入口；同版主機本機 TLS 驗證不代表實體終端已受信或可用。4070 Chrome 與 iPad Safari 的憑證信任、登入及跨裝置流程仍須實測，正式門市尚未放行。依 [原生主機操作手冊](../../scripts/recovery/NATIVE-HOST.md) 使用受控入口；不得放寬 Origin／權限或以 Tunnel 代替驗收。六月 scaffold 的直接部署與覆寫還原指令已從本入口移除；歷史版本仍保存在 git，不能充當門市操作手冊。
 
 ## 1. Deployment Topology
 
