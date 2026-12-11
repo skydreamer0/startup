@@ -94,3 +94,7 @@ jobs:
           npx --no-install prisma migrate deploy
           npx --no-install prisma db seed
           npm test
+      - name: Verify persisted checkout and supervisor reconciliation
+        env:
+          PHARMACY_QA_TMPDIR: /tmp
+        run: node --import tsx scripts/checkout-intent-native.mjs /usr/lib/postgresql/15/bin
