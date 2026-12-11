@@ -43,7 +43,7 @@ function clickClear() {
 function freezeCheckout(status: PendingCheckout['status']) {
   const recovery = useCheckoutRecoveryStore.getState();
   recovery.prepare({
-    commandId: 'synthetic-command', shiftId: 'synthetic-shift',
+    commandId: '10000000-0000-4000-8000-000000000000', shiftId: 'synthetic-shift',
     cartItems: [{ productId: productA.id, quantity: 1, discountRate: 0 }],
     paymentMethod: 'CASH', orderDiscountAmount: 0,
   }, useCartStore.getState());
@@ -189,7 +189,7 @@ describe('CartPanel clear confirmation belongs to its editable draft', () => {
     clickClear();
     act(() => {
       freezeCheckout('pending');
-      useCheckoutRecoveryStore.getState().confirm('synthetic-command');
+      useCheckoutRecoveryStore.getState().confirm('10000000-0000-4000-8000-000000000000');
     });
     clickClear();
     expect(useCartStore.getState().items).toHaveLength(1);
@@ -209,7 +209,7 @@ describe('CartPanel clear confirmation belongs to its editable draft', () => {
     const clearButton = screen.getByRole('button', { name: /清空/ });
     act(() => {
       freezeCheckout('pending');
-      useCheckoutRecoveryStore.getState().confirm('synthetic-command');
+      useCheckoutRecoveryStore.getState().confirm('10000000-0000-4000-8000-000000000000');
       clearButton.click();
     });
     expect(useCartStore.getState().items.map((item) => item.product.id)).toEqual([productA.id]);

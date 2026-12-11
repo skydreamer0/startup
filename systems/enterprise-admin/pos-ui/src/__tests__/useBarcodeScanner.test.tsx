@@ -66,7 +66,7 @@ async function finish(lookup: ReturnType<typeof deferredLookup>, products = [pro
 }
 function checkoutDraft() {
   const { items, orderDiscountAmount, orderDiscountNote, paymentMethod, currentSalesStaffId } = useCartStore.getState();
-  return { items, orderDiscountAmount, orderDiscountNote, paymentMethod, currentSalesStaffId };
+  return { items:items.length ? items : [{product,quantity:1,discountRate:0}], orderDiscountAmount, orderDiscountNote, paymentMethod, currentSalesStaffId };
 }
 
 describe('useBarcodeScanner', () => {
@@ -202,7 +202,7 @@ describe('useBarcodeScanner', () => {
       }
       if (boundary === 'pending') {
         useCheckoutRecoveryStore.getState().prepare({
-          commandId: 'synthetic-command', cartItems: [{ productId: product.id, quantity: 1, discountRate: 0 }],
+          commandId: '10000000-0000-4000-8000-000000000000', cartItems: [{ productId: product.id, quantity: 1, discountRate: 0 }],
           shiftId: 'synthetic-shift', paymentMethod: 'CASH', orderDiscountAmount: 0,
         }, checkoutDraft());
       }
@@ -478,7 +478,7 @@ describe('useBarcodeScanner', () => {
     act(() => {
       const draft = checkoutDraft();
       const intent = useCheckoutRecoveryStore.getState().prepare({
-        commandId: 'synthetic-command', cartItems: [{ productId: second.id, quantity: 1, discountRate: 0 }],
+        commandId: '10000000-0000-4000-8000-000000000000', cartItems: [{ productId: second.id, quantity: 1, discountRate: 0 }],
         shiftId: 'synthetic-shift', paymentMethod: 'CASH', orderDiscountAmount: 0,
       }, draft);
       if (unlock) useCheckoutRecoveryStore.getState().confirm(intent.payload.commandId);
@@ -565,8 +565,8 @@ describe('useBarcodeScanner', () => {
     const showToast = vi.fn();
     lookupProduct.mockResolvedValue({ data: { data: [product] } });
     const draft = checkoutDraft();
-    useCheckoutRecoveryStore.getState().prepare({ commandId: 'synthetic-conflict',
-      cartItems: [], shiftId: 'synthetic-shift', paymentMethod: 'CASH', orderDiscountAmount: 0 }, draft);
+    useCheckoutRecoveryStore.getState().prepare({ commandId: '10000000-0000-4000-8000-000000000001',
+      cartItems: [{productId:product.id,quantity:1,discountRate:0}], shiftId: 'synthetic-shift', paymentMethod: 'CASH', orderDiscountAmount: 0 }, draft);
     useCheckoutRecoveryStore.getState().mark('conflict');
     const stored = localStorage.getItem('pos-checkout-intent-v1:synthetic-tenant:cashier');
     render(<Harness products={source === 'local' ? [product] : []} showToast={showToast} />);
@@ -730,9 +730,9 @@ describe('useBarcodeScanner', () => {
         if (boundary === 'hold') cart.holdCurrentCart();
         if (boundary === 'recall') cart.recallHeldCart(cart.heldCarts[0].id);
         if (boundary === 'pending ABA') {
-          useCheckoutRecoveryStore.getState().prepare({ commandId: 'synthetic-partial',
-            cartItems: [], shiftId: 'synthetic-shift', paymentMethod: 'CASH', orderDiscountAmount: 0 }, checkoutDraft());
-          useCheckoutRecoveryStore.getState().confirm('synthetic-partial');
+          useCheckoutRecoveryStore.getState().prepare({ commandId: '10000000-0000-4000-8000-000000000002',
+            cartItems: [{productId:product.id,quantity:1,discountRate:0}], shiftId: 'synthetic-shift', paymentMethod: 'CASH', orderDiscountAmount: 0 }, checkoutDraft());
+          useCheckoutRecoveryStore.getState().confirm('10000000-0000-4000-8000-000000000002');
         }
         if (boundary === 'scope ABA') {
           useCheckoutRecoveryStore.getState().hydrate('other-synthetic-tenant:cashier');

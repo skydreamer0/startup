@@ -79,19 +79,26 @@ limits: `../infrastructure/verification/pos-manufacturer-barcode-contract/README
 
 ### Checkout across same-account tabs
 
-Each checkout submit, retry and query takes an exclusive Web Lock for its authenticated
-scope and holds it through the response and recovery-state update. Under that lock,
-the tab rereads and compares the saved intent before any request. A stale tab or an
-unavailable lock/storage is blocked and told to retain and reconcile the original
-intent. Confirm only clears an identical saved command and draft. Browsers without
-Web Locks cannot submit or query; physical-device behavior still requires acceptance.
-Before switching versions, close every old POS tab: older code does not take this lock.
-This does not repair the separate case where persisting an observed conflict fails and
-a later reload sees the previous non-conflict state. The two-tab browser regression
-uses intercepted synthetic HTTP; it does not establish server-side financial effects
-or physical iPad acceptance. Run it with `pnpm exec playwright test --config
-cross-tab.test-config.ts`; the config owns a loopback Vite process and rejects an
-already-listening test port. `CROSS_TAB_CHROME` can select an installed Chrome.
+The native host advertises `checkoutRecoveryVersion:2`. The POS freezes its command,
+cart, displayed amount and server-issued draft watermark before reserving the transaction.
+Only the creator of a fresh server reservation can send its first payment. Recovery after
+reload, reconnect or a lost response queries the original ID, version, scope and hash.
+A confirmed receipt remains on the server until the cashier acknowledges it. If browser
+storage cannot be read, the authenticated operator can still consult server records.
+
+Two commands with equal baskets can belong to different customers. The server returns
+the matching transaction and records the candidate ID. The cashier can explicitly link
+the IDs to read the original, or retain an editable second cart and confirm its own
+payment. This also covers drafts opened before another device acknowledged its receipt.
+A frozen conflict or unknown payment can be left on the server for the appointed
+supervisor. Their review records its evidence and decision without posting a sale. The
+register can continue with unrelated carts. `CheckoutCases` provides the server record
+list and supervisor actions.
+
+Web Locks still coordinate the local frozen draft. Older open tabs are refused new sale
+writes by the native server and may recover already committed commands. Non-native
+deployments that do not advertise this protocol retain their existing lookup/replay API.
+The older two-tab HTTP fixture remains available via `cross-tab.test-config.ts`.
 
 ### Split payment and manager PIN keyboard ownership
 
