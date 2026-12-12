@@ -49,6 +49,8 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
         'purchase-lines', 'receipt-approvals', 'deliveries', 'returns', 'return-releases', 'return-dispositions',
     ].map(action => '/api/v1/admin/inventory/operations/' + action), checkoutErrorContract);
     app.get('/api/v1/admin/inventory/operations/commands/:commandId', checkoutErrorContract);
+    app.post('/api/v1/admin/orders/v2/commands', checkoutErrorContract);
+    app.get('/api/v1/admin/orders/v2/commands/:commandId', checkoutErrorContract);
     app.post('/api/v1/admin/pos/orders/:orderId/refund', checkoutErrorContract);
     app.post('/api/v1/admin/pos/checkout', checkoutErrorContract);
     app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);

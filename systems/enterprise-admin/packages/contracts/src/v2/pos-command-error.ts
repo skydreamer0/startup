@@ -1,4 +1,5 @@
-import { classifyCheckoutFailure, parseCommandErrorV2 } from './command-error';
+import { parseCommandErrorV2 } from './command-error';
+import { consistentCommandFailure } from './command-failure';
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -13,13 +14,12 @@ export function posCommandFailure(error: unknown, post?: { path: string; body: u
   const { status, data, config } = response;
   if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) return;
   const uncertain = { status, config: undefined, data: undefined };
-  if (!record(data) || data.success !== false || !record(data.error) || typeof data.error.code !== 'string') return uncertain;
+  if (!consistentCommandFailure(status, data) || !record(data) || data.success !== false || !record(data.error) || typeof data.error.code !== 'string') return uncertain;
   if (post?.path === '/pos/refund-commands' && typeof data.error.message !== 'string') return uncertain;
   if (post && config !== undefined && (!record(config) || config.method !== 'post' || config.url !== post.path
       || (config.data !== undefined && config.data !== JSON.stringify(post.body)))) return uncertain;
   try {
     const command = data.error.command === undefined ? undefined : parseCommandErrorV2(data.error.command);
-    if (command && command.code !== classifyCheckoutFailure(status)) return uncertain;
     return {
       status,
       config: post && config !== undefined ? { method: 'post', url: post.path } : undefined,

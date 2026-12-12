@@ -1,5 +1,6 @@
 import { csvDateRange } from '../../kernel/v1/catalog.generated';
 import { Router } from 'express';
+import { generalOrderCommand, generalOrderParams } from './general-order.generated';
 import { OrderController } from './order.controller';
 import { CsvController } from '../inventory/csv.controller';
 import { authMiddleware } from '../../middleware/auth.middleware';
@@ -13,6 +14,10 @@ const router = Router();
 router.use(authMiddleware);
 router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
 
+router.post('/v2/commands', requirePermission('read:orders'), requirePermission('create:orders'),
+    validate({ body: generalOrderCommand }), OrderController.createCommand);
+router.get('/v2/commands/:commandId', requirePermission('read:orders'), requirePermission('create:orders'),
+    validate({ params: generalOrderParams }), OrderController.readCommand);
 router.post('/', requirePermission('create:orders'), validate({ body: createOrderBody }), OrderController.create);
 router.get('/', requirePermission('read:orders'), validate({ query: orderFilter }), OrderController.list);
 router.get('/:id', requirePermission('read:orders'), validate({ params: orderParams }), OrderController.getById);

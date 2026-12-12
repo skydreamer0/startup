@@ -1,10 +1,12 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ordersApi, Order } from '../../api/orders';
 import { crmApi, Customer } from '../../api/crm';
 import { inventoryApi, Product } from '../../api/inventory';
 import { excelApi } from '../../api/excel';
+import { OrderNotice, recoverOrder, submitOrder } from '../../api/generalOrders';
+import { orderPointers, samePointer, type OrderPointer } from '../../lib/orderPointers';
 import { useReaderSession } from '../../hooks/useReaderSession';
 import PlanGate from '../../components/PlanGate';
 
@@ -26,10 +28,10 @@ export default function OrderListPage() {
     const { user, loading, scope } = useReaderSession();
     if (loading) return null;
     if (!user?.permissions.includes('read:orders')) return <p role="alert">無法讀取訂單，請確認權限。</p>;
-    return <ScopedOrders key={scope} scope={scope} permissions={user.permissions} />;
+    return <ScopedOrders key={scope} scope={scope} actorId={user.id} permissions={user.permissions} />;
 }
 
-function ScopedOrders({ scope, permissions }: { scope: string; permissions: readonly string[] }) {
+function ScopedOrders({ scope, actorId, permissions }: { scope: string; actorId: string; permissions: readonly string[] }) {
     const canReadContacts = permissions.includes('read:crm');
     const canCreate = canReadContacts && permissions.includes('create:orders') && permissions.includes('read:products');
     const [statusFilter, setStatusFilter] = useState('');
@@ -37,8 +39,23 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
     const [orderForm, setOrderForm] = useState<OrderForm>(emptyOrderForm);
     const [saving, setSaving] = useState(false);
     const sending = useRef(false);
+    // ScopedOrders is keyed by actor, grant set and login generation.
+    const activeAttempt = useRef<AbortController | null>(null);
+    useLayoutEffect(() => () => activeAttempt.current?.abort(), []);
     const [detailId, setDetailId] = useState<string | null>(null);
-    const [review, setReview] = useState<'unverified' | 'refreshing' | 'failed' | 'ready' | null>(null);
+    const [pending, setPending] = useState<OrderPointer | null>(null);
+    const [storage, setStorage] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+    const [checked, setChecked] = useState(false);
+    const [confirmedId, setConfirmedId] = useState('');
+    const canInspect = permissions.includes('create:orders');
+    useEffect(() => {
+        if (!canInspect) return;
+        let current = true;
+        void orderPointers.read(actorId).then(row => {
+            if (current) { setPending(row); setStorage('ready'); }
+        }).catch(() => { if (current) setStorage('unavailable'); });
+        return () => { current = false; };
+    }, [actorId, canInspect]);
     const [feedback, setFeedback] = useState('');
     const [exportFrom, setExportFrom] = useState('');
     const [exportTo, setExportTo] = useState('');
@@ -77,7 +94,7 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
     const products: Product[] = productsQuery.data?.data || [];
     const pickerError = customersQuery.isError || productsQuery.isError || orderError;
     const pickerBusy = customersQuery.isPending || productsQuery.isPending;
-    const canSubmit = canCreate && !pickerError && !pickerBusy && !review
+    const canSubmit = canCreate && !pickerError && !pickerBusy && storage === 'ready' && (!pending || checked)
         && customers.some(row => row.id === orderForm.customerId)
         && products.some(row => row.id === orderForm.productId);
 
@@ -91,7 +108,8 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
     };
 
     function openCreate() {
-        if (sending.current || review || orderError || !canCreate) return;
+        if (sending.current || pending || storage !== 'ready' || orderError || !canCreate) return;
+        setConfirmedId('');
         setFeedback('');
         setOrderForm(emptyOrderForm);
         setShowCreate(true);
@@ -103,49 +121,111 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
         setOrderForm(emptyOrderForm);
     }
 
-    async function checkList() {
-        setReview('refreshing');
-        const result = await reloadOrders();
-        setReview(result.isSuccess ? 'ready' : 'failed');
+    async function refreshPending() {
+        try {
+            const stored = await orderPointers.read(actorId);
+            if (pending && (!stored || !samePointer(stored, pending))) {
+                setOrderForm(emptyOrderForm);
+                setShowCreate(false);
+                setChecked(false);
+                setFeedback('原命令已由其他分頁處理或本機紀錄已變更。請先核對門市訂單。');
+            }
+            setPending(stored);
+            setStorage('ready');
+        } catch {
+            setStorage('unavailable');
+        }
+    }
+
+    function confirmSaved(id: string) {
+        setPending(null);
+        setFeedback('');
+        setConfirmedId(id);
+        setStatusFilter('');
+        setDetailId(id);
+        setChecked(false);
+        setShowCreate(false);
+        setOrderForm(emptyOrderForm);
+        void queryClient.invalidateQueries({ queryKey: ['orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
+        void queryClient.invalidateQueries({ queryKey: ['crm', 'customers'] });
+    }
+
+    async function checkOriginal() {
+        if (sending.current || !pending || !canInspect) return;
+        sending.current = true;
+        const controller = new AbortController();
+        activeAttempt.current = controller;
+        setSaving(true);
+        setChecked(false);
+        setFeedback('');
+        try {
+            const receipt = await recoverOrder(actorId, pending, controller.signal);
+            if (controller.signal.aborted) return;
+            if (receipt) confirmSaved(receipt.result.id);
+            else {
+                setChecked(true);
+                setFeedback('原單結果仍未確認。請核對原來輸入的顧客、商品、單價、件數及地址。');
+            }
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            setFeedback(error instanceof OrderNotice ? error.message : '無法讀取原命令，請確認權限與連線。');
+            await refreshPending();
+        } finally {
+            activeAttempt.current = null;
+            sending.current = false;
+            if (!controller.signal.aborted) setSaving(false);
+        }
     }
 
     async function createOrder(e: React.FormEvent) {
         e.preventDefault();
         if (sending.current || !canSubmit) return;
+        const product = products.find(row => row.id === orderForm.productId);
+        if (!product) return;
         sending.current = true;
+        const controller = new AbortController();
+        activeAttempt.current = controller;
         setSaving(true);
         setFeedback('');
+        let claimed = pending;
         try {
-            await ordersApi.createOrder({
+            const receipt = await submitOrder(actorId, {
                 customerId: orderForm.customerId,
-                shippingAddress: orderForm.shippingAddress.trim() || undefined,
-                items: [{ productId: orderForm.productId, quantity: Number(orderForm.quantity) }],
-            }, permissions);
-            setShowCreate(false);
-            setOrderForm(emptyOrderForm);
-            void queryClient.invalidateQueries({ queryKey: ['orders'] });
-            void queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
+                ...(orderForm.shippingAddress.trim() && { shippingAddress: orderForm.shippingAddress.trim() }),
+                items: [{
+                    productId: product.id, quantity: Number(orderForm.quantity),
+                    expectedUnitPrice: String(product.retailPrice),
+                }],
+            }, pending ?? undefined, intent => { claimed = intent; }, controller.signal);
+            if (controller.signal.aborted) return;
+            confirmSaved(receipt.result.id);
         } catch (error) {
-            const http = (error as { response?: { status?: number } })?.response?.status;
-            if (http === 400 || http === 422) {
-                setFeedback('訂單未受理，請核對商品、數量與可入帳金額。');
-            } else if (http === 401 || http === 403) {
+            if (controller.signal.aborted) return;
+            setFeedback(error instanceof OrderNotice ? error.message :
+                '無法確認命令版本、連線或本機紀錄。請檢查原單，不會改用舊版提交。');
+            setChecked(false);
+            try {
+                const pointer = await orderPointers.read(actorId);
+                if (controller.signal.aborted) return;
+                setPending(pointer);
+                if (pointer || claimed) setShowCreate(false);
+                if ((claimed || pointer) && !(claimed && pointer && samePointer(claimed, pointer))) {
+                    setOrderForm(emptyOrderForm);
+                    if (!(error instanceof OrderNotice && error.rejected)) {
+                        setFeedback('原命令已由其他分頁處理或本機紀錄已變更。請先核對門市訂單。');
+                        void queryClient.invalidateQueries({ queryKey: ['orders'] });
+                    }
+                }
+            } catch {
+                setStorage('unavailable');
                 setShowCreate(false);
-                setOrderForm(emptyOrderForm);
-                setFeedback('無法建立訂單，請重新確認帳號權限。');
-                void queryClient.invalidateQueries({ queryKey: ['orders'] });
-            } else {
-                // No durable idempotency key on this legacy writer. An
-                // interrupted POST never authorizes an automatic second sale.
-                setShowCreate(false);
-                setOrderForm(emptyOrderForm);
-                setStatusFilter('');
-                setDetailId(null);
-                setReview('unverified');
+                if (claimed) setOrderForm(emptyOrderForm);
             }
         } finally {
+            activeAttempt.current = null;
             sending.current = false;
-            setSaving(false);
+            if (!controller.signal.aborted) setSaving(false);
         }
     }
 
@@ -161,7 +241,7 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
                         className="input-control"
                         style={{ width: '180px' }}
                         value={statusFilter}
-                        disabled={saving || !!review}
+                        disabled={saving}
                         onChange={(e) => { setDetailId(null); setStatusFilter(e.target.value); }}
                     >
                         <option value="">All Statuses</option>
@@ -194,19 +274,27 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
                             {exportMutation.isPending ? 'Exporting...' : 'Export Excel'}
                         </button>
                     </PlanGate>
-                    {canCreate && <button className="btn btn-primary" onClick={openCreate} disabled={saving || !!review || loading || orderError}>+ Create Order</button>}
+                    {canCreate && <button className="btn btn-primary" onClick={openCreate} disabled={saving || !!pending || storage !== 'ready' || loading || orderError}>+ Create Order</button>}
                 </div>
             </header>
 
-            {review && (
+            {confirmedId && <p role="status">已核對一般訂單 {confirmedId}，建立時尚未收款。</p>}
+            {canInspect && storage === 'unavailable' && <section className="card" role="alert">
+                無法確認本機原單紀錄。為避免重複出庫，目前暫停建立訂單。
+                <button className="btn btn-ghost" type="button" disabled={saving} onClick={() => void refreshPending()}>重新讀取本機紀錄</button>
+            </section>}
+            {pending && !showCreate && (
                 <section className="card" role="alert">
-                    <p>建立結果未確認。請查閱原訂單明細及庫存流水，核對後再操作，避免重複出庫。</p>
-                    <button className="btn btn-ghost" disabled={review === 'refreshing'} onClick={() => void checkList()}>
-                        {review === 'refreshing' ? '核對清單中…' : '再查一次訂單'}
+                    <p>建立結果未確認。請先查回原命令，避免重複出庫。</p>
+                    <p>若售價已變更或找不到原商品，請保留命令並交由主管核對，避免另建新單。</p>
+                    <p>原命令 <code style={{ overflowWrap: 'anywhere' }}>{pending.commandId}</code></p>
+                    <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => void checkOriginal()}>
+                        {saving ? '核對中…' : '查回原命令'}
                     </button>
-                    {review === 'failed' && <span>訂單重查未完成，請先確認連線或權限。</span>}
-                    <button className="btn btn-primary" disabled={review !== 'ready' || orderError || loading || saving}
-                        onClick={() => setReview(null)}>已人工核對，返回操作</button>
+                    {checked && canCreate && <button type="button" className="btn btn-primary"
+                        disabled={saving || orderError || storage !== 'ready'} onClick={() => { setFeedback(''); setShowCreate(true); }}>
+                        核對原內容
+                    </button>}
                 </section>
             )}
             {!showCreate && feedback && <p role="alert">{feedback}</p>}
@@ -292,7 +380,8 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
             {showCreate && (
                 <div className="modal-overlay" onClick={closeCreate}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
-                        <h2 className="modal-title">Create Order</h2>
+                        <h2 className="modal-title">{pending ? '核對原訂單' : 'Create Order'}</h2>
+                        {pending && <p>只會重送相同命令。更改顧客、商品、單價、數量或地址都不會送出。</p>}
                         <form onSubmit={createOrder}>
                             {feedback && <p role="alert">{feedback}</p>}
                             {pickerError ? <div role="alert">
@@ -322,7 +411,7 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
                                         <option value="">Select product</option>
                                         {products.map((product) => (
                                             <option key={product.id} value={product.id}>
-                                                {product.sku} - {product.name} ({product.stockQuantity ?? '未確認'} 帳面量)
+                                                {product.sku} - {product.name} · 單價 {String(product.retailPrice)} ({product.stockQuantity ?? '未確認'} 帳面量)
                                             </option>
                                         ))}
                                     </select>
@@ -341,7 +430,7 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
                             <div className="modal-actions">
                                 <button type="button" className="btn btn-ghost" disabled={saving} onClick={closeCreate}>Cancel</button>
                                 <button type="submit" className="btn btn-primary" disabled={saving || !canSubmit}>
-                                    {saving ? 'Creating...' : 'Create Order'}
+                                    {saving ? '核對中…' : pending ? '確認相同內容並重送' : 'Create Order'}
                                 </button>
                             </div>
                         </form>

@@ -6,7 +6,11 @@ import { scaledInteger } from '../../kernel/common/exact-decimal.generated';
 
 const id = z.string().min(1);
 const count = z.int().positive().max(2_147_483_647);
-const money = z.union([z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d+)?(?![\s\S])/), z.number().nonnegative()]);
+const decimal = z.union([z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d+)?(?![\s\S])/), z.number().nonnegative()]);
+// Legacy decimals may be numbers or strings. Check the corresponding
+// stored column bounds before showing a figure, keeping six places for rates.
+const money = decimal.refine(value => /^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?(?![\s\S])/.test(String(value)));
+const discountRateExact = decimal.refine(value => /^(?:0|[1-9]\d{0,5})(?:\.\d{1,6})?(?![\s\S])/.test(String(value)));
 const lifecycle = z.enum(['pending', 'paid', 'shipped', 'completed', 'cancelled']);
 export const orderParams = z.strictObject({ id });
 export const todayOrdersQuery = z.strictObject({ shiftId: id.optional() });
@@ -33,7 +37,7 @@ const allocation = z.object({
 const line = z.object({
   id, orderId: id.optional(), productId: id, quantity: count, unitPrice: money,
   finalUnitPrice: money.nullable(), discountRate: z.number().optional(),
-  discountRateExact: money.nullable().optional(), netAmount: money.nullable().optional(),
+  discountRateExact: discountRateExact.nullable().optional(), netAmount: money.nullable().optional(),
   packageRevisionId: id.nullable().optional(), packageCount: count.nullable().optional(),
   unitsPerPackage: count.nullable().optional(), stockUnitAtSale: z.string().nullable().optional(),
 });

@@ -55,11 +55,12 @@ const refund = (await read('packages/contracts/src/v2/refund.ts'))
   .replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
 // The final backend image is built from backend/ alone. The two SPAs
 // consume the same contract sources directly from packages/contracts.
-const v1Modules = ['catalog', 'customer', 'identity', 'identifier', 'probes', 'receiving', 'register', 'scan-input', 'till'];
+const v1Modules = ['catalog', 'customer', 'identity', 'identifier', 'probes', 'receipt-print', 'receiving', 'register', 'scan-input', 'till'];
 const standalone = [
   ...v1Modules.map(name => ['v1/' + name, 'kernel/v1/' + name]),
   ['v1/checkout-command', 'modules/pos/checkout-command'],
   ['v1/orders', 'modules/orders/order-contract'],
+  ['v2/general-order', 'modules/orders/general-order'],
   ['v2/stock-operations', 'modules/inventory/operations.contract'],
   ['v2/inventory-overview', 'modules/inventory/inventory-overview'],
   ['v2/stock-ledger-replay', 'modules/inventory/stock-ledger-replay'],
@@ -68,7 +69,7 @@ const artifacts = [
   ...await Promise.all(standalone.map(async ([contract, target]) => {
     const source = 'packages/contracts/src/' + contract + '.ts';
     let contents = await read(source);
-    if (contract === 'v1/orders') {
+    if (contract === 'v1/orders' || contract === 'v2/general-order') {
       contents = contents.replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
     }
     if (target.startsWith('kernel/v1/')) {

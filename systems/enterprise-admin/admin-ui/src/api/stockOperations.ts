@@ -1,7 +1,7 @@
 import {
   readPendingPost, readStockReceipt, recordPostFailure, type PendingPost,
 } from '../../../packages/contracts/src/v2/browser-command';
-import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
+import { consistentCommandFailure } from '../../../packages/contracts/src/v2/command-failure';
 import {
   stockActions, stockCommandQuery, stockCommandResponse, stockFailure, stockKinds, stockRequests, stockResponses,
 } from '../../../packages/contracts/src/v2/stock-operations';
@@ -71,18 +71,11 @@ export async function stockPayloadHash(scope: Scope, saved: PendingPost) {
 
 function failure(error: unknown) {
   const response = (error as { response?: { status?: number; data?: unknown } } | null)?.response;
-  if (!response || typeof response.status !== 'number') return;
+  if (!response || typeof response.status !== 'number' || !consistentCommandFailure(response.status, response.data)) return;
   const { status } = response;
   const parsed = stockFailure.safeParse(response.data);
   if (!parsed.success) return;
-  const { command, code } = parsed.data.error;
-  // Pre-upgrade responses had no command object. A present but inconsistent
-  // object may not be downcast to a legacy rejection.
-  if (command !== undefined) {
-    try {
-      if (parseCommandErrorV2(command).code !== classifyCheckoutFailure(status)) return;
-    } catch { return; }
-  }
+  const { code } = parsed.data.error;
   return { status, code };
 }
 

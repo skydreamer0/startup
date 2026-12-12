@@ -177,6 +177,9 @@
     "postDeliveryV2": [
       "reference:api/stockOperations.ts"
     ],
+    "postGeneralOrderV2": [
+      "call:api/generalOrders.ts"
+    ],
     "previewProductImportV1": [
       "call:api/excel.ts"
     ],
@@ -231,6 +234,9 @@
     ],
     "readDashboardKpisV1": [
       "call:api/dashboard.ts"
+    ],
+    "readGeneralOrderV2": [
+      "call:api/generalOrders.ts"
     ],
     "readInventoryOverviewV2": [
       "call:api/inventoryOverview.ts"

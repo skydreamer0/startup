@@ -180,3 +180,18 @@ it('never reinterprets a future local envelope as a legacy intent', () => {
   expect(() => readStockPost(key)).toThrow('命令版本不相容');
   expect(sessionStorage.getItem(key)).toBe(original);
 });
+it.each([false, true])('keeps a saved intent if error projection would drop another version or data, replay=%s', replay => {
+  const intent = freezePost(key, stockActions, 'deliveries', { approvalId });
+  const before = sessionStorage.getItem(key);
+  const status = replay ? 409 : 400;
+  const error = { code: replay ? 'RECEIPT_PACKAGE_MISMATCH' : 'VALIDATION_FAILED', message: 'fixture' };
+  for (const fields of [
+    { error, schemaVersion: 99 }, { error, data: {} }, { error: { ...error, payloadVersion: 2 } },
+    { error: { ...error, data: {} } },
+    { error: { ...error, command: { ...describeCheckoutFailure(status, 'test'), version: 99 } } },
+  ]) {
+    const rejected = { response: { status, data: { success: false, ...fields } } };
+    expect(stockPostFailure(key, intent, replay, rejected)).toContain('UNKNOWN');
+    expect(sessionStorage.getItem(key)).toBe(before);
+  }
+});

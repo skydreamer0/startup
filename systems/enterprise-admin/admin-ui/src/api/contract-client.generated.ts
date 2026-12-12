@@ -320,6 +320,11 @@ export function postDeliveryV2(body: unknown, options?: Options) {
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
 }
 
+export function postGeneralOrderV2(body: unknown, options?: Options) {
+    const url = '/orders/v2/commands';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
 export function previewProductImportV1(body: unknown, options?: Options) {
     const url = '/excel/import/products/preview';
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
@@ -412,6 +417,11 @@ export function readCustomerV1(params: { id: string }, options?: Options) {
 
 export function readDashboardKpisV1(options?: Options) {
     const url = '/dashboard/kpis';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function readGeneralOrderV2(params: { commandId: string }, options?: Options) {
+    const url = '/orders/v2/commands/' + segment(params.commandId);
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 

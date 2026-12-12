@@ -1,4 +1,4 @@
-import { getTodayPosOrders, getPosOrderById } from '../orders/public';
+import { generalOrderKind, getTodayPosOrders, getPosOrderById } from '../orders/public';
 import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
@@ -199,13 +199,32 @@ export class CheckoutService {
 
       const discountNote = [order.discountNote, reason ? `[退款] ${reason}` : '[退款]'].filter(Boolean).join('\n');
       const result = await tx.order.updateMany({
-        where: tenant.where({ id: orderId, status: 'completed', financePolicyVersion: null }),
+        where: tenant.where({
+          id: orderId, status: 'completed', financePolicyVersion: null,
+          // General order fulfilment can be completed before collection. Only
+          // exclude a positively linked unpaid order. Unallocated historical
+          // rows may lack payment records and retain their legacy treatment.
+          NOT: { AND: [
+            { orderNumber: null, shiftId: null, paymentStatus: 'unpaid', payments: { none: {} } },
+            { OR: [
+              { batchAllocations: { some: {} } },
+              { checkoutCommands: { some: { kind: generalOrderKind, status: 'SUCCEEDED' as const } } },
+            ] },
+          ] },
+        }),
         data: {
           status: 'refunded',
           discountNote,
         },
       });
-      if (result.count !== 1) throw new AppError(409, '訂單狀態已變更，請重新確認');
+      if (result.count !== 1) throw new AppError(409, '未登記退款，請核對原單狀態及收款紀錄');
+
+      // The UPDATE may have waited through the store's first activation.
+      // Match the v2 refund lock order (order, then shared policy lock).
+      // A subsequent revocation must not reopen this legacy path either.
+      if (scope && (await activePolicy(tx, scope) || await hasEnrolledBefore(tx, scope))) {
+        throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
+      }
 
       // Register the monetary refund only. Receipt of physical goods needs its
       // own validated return operation; never guess lots or release stock here.

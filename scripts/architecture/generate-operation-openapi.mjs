@@ -13,6 +13,7 @@ require('tsx/cjs');
 const { z } = require('zod');
 const load = name => require(fileURLToPath(new URL('backend/src/' + name + '.generated.ts', root)));
 const orders = load('modules/orders/order-contract');
+const general = load('modules/orders/general-order');
 const stock = load('modules/inventory/operations.contract');
 const overview = load('modules/inventory/inventory-overview');
 const ledger = load('modules/inventory/stock-ledger-replay');
@@ -116,6 +117,16 @@ add('/pos/refund-commands/{commandId}', 'readRefundCommandV2',
 add('/pos/orders/{orderId}/refund', 'registerLegacyRefundV1',
   'Legacy whole order status change. Minimal consumer projection of the returned order, not a v2 refund event.',
   schema(checkout.refundOrderResponse), { params: checkout.refundOrderSchema.params, body: checkout.refundOrderSchema.body });
+
+add('/orders/v2/commands', 'postGeneralOrderV2',
+  'Create one unpaid general order using the active actor and store. Requires read:orders and create:orders. '
+  + 'Exact unit prices are checked after product locks. Revision zero denotes creation. Replay only the identical command. '
+  + 'The receipt contains no contact details, delivery address, inventory cost or payment.',
+  schema(general.generalOrderPosted, 'output'), { body: general.generalOrderCommand, code: 201 });
+add('/orders/v2/commands/{commandId}', 'readGeneralOrderV2',
+  'Same actor, store and grants. Read the immutable creation receipt even after later status changes. '
+  + 'UNKNOWN must never trigger a fallback to the unkeyed POST. No writes or payment actions.',
+  schema(general.generalOrderRead, 'output'), { params: general.generalOrderParams, readOnly: true });
 
 const document = {
   openapi: '3.1.0', info: { title: 'Inventory activity, order and refund contracts', version: '2.0.0' },

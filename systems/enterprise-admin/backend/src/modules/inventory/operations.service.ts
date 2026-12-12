@@ -7,9 +7,12 @@ import { AppError } from '../../lib/errors';
 import { InventoryPostingService } from '../../lib/inventory-posting';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
 import { requireRequestScope } from '../../platform/access/request-context';
-import { executeScopedCommand, type CommandTransaction, type CommandScope } from '../../platform/commands/unit-of-work';
+import {
+  executeScopedCommand, type CommandTransaction, type CommandScope, type CommandResultAssertion,
+} from '../../platform/commands/unit-of-work';
 import { resolvePackagePostingSnapshot } from '../catalog/public';
 import { checkReceiptSource } from './receipt-source';
+import { assertApprovalReceipt, assertDeliveryReceipt } from './receipt-command-proof';
 import * as schemas from './operations.schema';
 
 export const releasePolicyEnabled = () => process.env.NODE_ENV === 'test'
@@ -18,10 +21,11 @@ export const releasePolicyEnabled = () => process.env.NODE_ENV === 'test'
 type Context = { tx: CommandTransaction; scope: CommandScope };
 
 function operation<T extends { commandId: string }, R extends Prisma.InputJsonObject>(kind: string,
-  capability: string | readonly string[], input: T, work: (ctx: Context) => Promise<R>, expectedRevision = 0) {
+  capability: string | readonly string[], input: T, work: (ctx: Context) => Promise<R>, expectedRevision = 0,
+  assertCommandResult?: CommandResultAssertion) {
   const scope = requireRequestScope();
   const { commandId, ...payload } = input;
-  return executeScopedCommand({ scope, capability, kind, commandId, expectedRevision,
+  return executeScopedCommand({ scope, capability, kind, commandId, expectedRevision, assertCommandResult,
     assertReceiptAccess: kind === 'RETURN_DISPOSITION' ? requireDispositionOffice : undefined,
     payloadVersion: 2, resultVersion: 2, payload: payload as Prisma.InputJsonObject },
   tx => work({ tx, scope })).then(receipt => ({ ...receipt.result, commandId: receipt.commandId }));
@@ -76,7 +80,7 @@ export function approveReceipt(input: z.infer<typeof schemas.receiptApproval>) {
     const row = await tx.receiptApproval.create({ data: { ...keys(scope), ...data, ...pack, stockLocationId: line.stockLocationId,
       expiryDate: new Date(input.expiryDate), approvedBy: scope.actorId } });
     return { id: row.id, purchaseLineId: line.id, lineRevision: current.revision };
-  }, input.lineRevision);
+  }, input.lineRevision, assertApprovalReceipt(input));
 }
 
 export function postDelivery(input: z.infer<typeof schemas.delivery>) {
@@ -106,7 +110,7 @@ export function postDelivery(input: z.infer<typeof schemas.delivery>) {
       stockLocationId: line.stockLocationId, approvalId: approval.id, movementId } });
     await appendReceiptPosted(tx, scope, id, input.commandId);
     return { id, purchaseLineId: line.id, approvalId: approval.id, movementId, revision: approval.lineRevision + 1 };
-  });
+  }, 0, assertDeliveryReceipt(input));
 }
 
 export function postPhysicalReturn(input: z.infer<typeof schemas.physicalReturn>) {

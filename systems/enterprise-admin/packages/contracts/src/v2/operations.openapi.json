@@ -5231,6 +5231,495 @@
           }
         }
       }
+    },
+    "/api/v1/admin/orders/v2/commands": {
+      "post": {
+        "operationId": "postGeneralOrderV2",
+        "description": "Create one unpaid general order using the active actor and store. Requires read:orders and create:orders. Exact unit prices are checked after product locks. Revision zero denotes creation. Replay only the identical command. The receipt contains no contact details, delivery address, inventory cost or payment.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "commandId": {
+                    "type": "string",
+                    "allOf": [
+                      {
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "pattern": "^[0-9a-f-]{36}(?![\\s\\S])"
+                      }
+                    ]
+                  },
+                  "payloadVersion": {
+                    "type": "number",
+                    "const": 2
+                  },
+                  "expectedRevision": {
+                    "type": "number",
+                    "const": 0
+                  },
+                  "scope": {
+                    "type": "object",
+                    "properties": {
+                      "tenantId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "storeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "actorId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "tenantId",
+                      "storeId",
+                      "actorId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "customerId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "items": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "productId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "quantity": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 2147483647
+                            },
+                            "expectedUnitPrice": {
+                              "type": "string",
+                              "pattern": "^(?:0|[1-9]\\d{0,7})(?:\\.\\d{1,4})?(?![\\s\\S])"
+                            }
+                          },
+                          "required": [
+                            "productId",
+                            "quantity",
+                            "expectedUnitPrice"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "shippingAddress": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "customerId",
+                      "items"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "commandId",
+                  "payloadVersion",
+                  "expectedRevision",
+                  "scope",
+                  "payload"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Server DTO as consumed by the versioned reader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "commandId": {
+                          "type": "string",
+                          "allOf": [
+                            {
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "pattern": "^[0-9a-f-]{36}(?![\\s\\S])"
+                            }
+                          ]
+                        },
+                        "payloadVersion": {
+                          "type": "number",
+                          "const": 2
+                        },
+                        "expectedRevision": {
+                          "type": "number",
+                          "const": 0
+                        },
+                        "scope": {
+                          "type": "object",
+                          "properties": {
+                            "tenantId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "storeId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "actorId": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "tenantId",
+                            "storeId",
+                            "actorId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "status": {
+                          "type": "string",
+                          "const": "SUCCEEDED"
+                        },
+                        "resultVersion": {
+                          "type": "number",
+                          "const": 2
+                        },
+                        "payloadHash": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+                        },
+                        "result": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "status": {
+                              "type": "string",
+                              "const": "pending"
+                            },
+                            "paymentStatus": {
+                              "type": "string",
+                              "const": "unpaid"
+                            },
+                            "totalAmount": {
+                              "type": "string",
+                              "pattern": "^(?:0|[1-9]\\d{0,7})(?![\\s\\S])"
+                            },
+                            "lineCount": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "paymentStatus",
+                            "totalAmount",
+                            "lineCount"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "commandId",
+                        "payloadVersion",
+                        "expectedRevision",
+                        "scope",
+                        "status",
+                        "resultVersion",
+                        "payloadHash",
+                        "result"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Preserve the intent on unknown, conflict or transport failure. Legacy responses may omit command metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/v2/commands/{commandId}": {
+      "get": {
+        "operationId": "readGeneralOrderV2",
+        "description": "Same actor, store and grants. Read the immutable creation receipt even after later status changes. UNKNOWN must never trigger a fallback to the unkeyed POST. No writes or payment actions.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "commandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]{36}(?![\\s\\S])"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server DTO as consumed by the versioned reader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "commandId": {
+                              "type": "string",
+                              "allOf": [
+                                {
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "pattern": "^[0-9a-f-]{36}(?![\\s\\S])"
+                                }
+                              ]
+                            },
+                            "payloadVersion": {
+                              "type": "number",
+                              "const": 2
+                            },
+                            "expectedRevision": {
+                              "type": "number",
+                              "const": 0
+                            },
+                            "scope": {
+                              "type": "object",
+                              "properties": {
+                                "tenantId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "storeId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "actorId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "tenantId",
+                                "storeId",
+                                "actorId"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "status": {
+                              "type": "string",
+                              "const": "SUCCEEDED"
+                            },
+                            "resultVersion": {
+                              "type": "number",
+                              "const": 2
+                            },
+                            "payloadHash": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+                            },
+                            "result": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "const": "pending"
+                                },
+                                "paymentStatus": {
+                                  "type": "string",
+                                  "const": "unpaid"
+                                },
+                                "totalAmount": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d{0,7})(?![\\s\\S])"
+                                },
+                                "lineCount": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "status",
+                                "paymentStatus",
+                                "totalAmount",
+                                "lineCount"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "commandId",
+                            "payloadVersion",
+                            "expectedRevision",
+                            "scope",
+                            "status",
+                            "resultVersion",
+                            "payloadHash",
+                            "result"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "commandId": {
+                              "type": "string",
+                              "allOf": [
+                                {
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "pattern": "^[0-9a-f-]{36}(?![\\s\\S])"
+                                }
+                              ]
+                            },
+                            "payloadVersion": {
+                              "type": "number",
+                              "const": 2
+                            },
+                            "expectedRevision": {
+                              "type": "number",
+                              "const": 0
+                            },
+                            "scope": {
+                              "type": "object",
+                              "properties": {
+                                "tenantId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "storeId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "actorId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "tenantId",
+                                "storeId",
+                                "actorId"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "resultVersion": {
+                              "type": "number",
+                              "const": 2
+                            },
+                            "status": {
+                              "type": "string",
+                              "const": "UNKNOWN"
+                            }
+                          },
+                          "required": [
+                            "commandId",
+                            "payloadVersion",
+                            "expectedRevision",
+                            "scope",
+                            "resultVersion",
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Read failed. Do not substitute an empty list or zero.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -123,6 +123,20 @@ test('protects each read, write and request/response shape, including distinct m
   assert.throws(() => compareOperations(baseline, changed), /components/);
 });
 
+test('protects the two general order operations without resetting the earlier 20 pins', () => {
+  const frozen = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/general-order-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n','\n');
+  assert.equal(createHash('sha256').update(frozen).digest('hex'), '054622230e64a1ff65ecab2eee31526c40a73ea34aaf0f46fe9b68e238702bff');
+  const policy = JSON.parse(frozen);
+  compareOperations(policy, operations, 2);
+  for (const key of Object.keys(policy.operations)) {
+    assert(!Object.hasOwn(JSON.parse(pin).operations, key));
+    const [method, path] = key.split(' ');
+    const candidate = structuredClone(operations);
+    delete candidate.paths[path][method.toLowerCase()].responses;
+    assert.throws(() => compareOperations(policy, candidate, 2), /Changed/);
+  }
+});
+
 const adminPin = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/admin-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const adminSurface = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', import.meta.url), 'utf8'));
 

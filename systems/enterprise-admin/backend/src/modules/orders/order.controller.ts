@@ -3,7 +3,7 @@ import { OrderService } from './order.service';
 import { orderCreatedResponse, orderDetailResponse, orderStatusResponse,
     orderFilter, readSameOrder, visibleOrder, readOrderList, verifyPendingOrder } from './order-contract.generated';
 import { orderWire } from './order-wire';
-
+import { postGeneralOrder, readGeneralOrder } from './general-order.service';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { effectivePermissions } from '../../platform/access/capabilities';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
@@ -14,6 +14,18 @@ function currentReader() {
 }
 
 export class OrderController {
+    static async createCommand(req: Request, res: Response, next: NextFunction) {
+        try {
+            res.status(201).json(await postGeneralOrder(req.body));
+        } catch (error) { next(error); }
+    }
+
+    static async readCommand(req: Request, res: Response, next: NextFunction) {
+        try {
+            res.json(await readGeneralOrder(req.params));
+        } catch (error) { next(error); }
+    }
+
     static async create(req: Request, res: Response, next: NextFunction) {
         try {
             const order = await OrderService.createOrder(req.body);
