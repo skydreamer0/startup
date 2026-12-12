@@ -6,7 +6,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compatible, compareOperations } from './check-v1-compatibility.mjs';
+import { compatible, compareOperations, compareFeatures, features } from './check-v1-compatibility.mjs';
+
+const featurePin = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/feature-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+test('feature contracts cannot silently change or disappear from an integrated release', t => {
+  assert.equal(createHash('sha256').update(featurePin).digest('hex'), '6edfde9fd6f94d5c6d6df3d83df67901778bbd386b3f458f39c2b72f632584c6');
+  const pin = JSON.parse(featurePin);
+  assert.equal(Object.values(features).reduce((a, b) => a + b, 0), 14);
+  const temp = mkdtempSync(join(tmpdir(), 'optional-contracts-')) + '/';
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  assert.equal(compareFeatures(pin, false, temp), 0);
+  assert.throws(() => compareFeatures(pin, true, temp), /Missing feature contract/);
+  writeFileSync(temp + 'reservations.ts', 'export {};');
+  assert.throws(() => compareFeatures(pin, false, temp), /reservations/);
+  delete pin.reservations;
+  assert.throws(() => compareFeatures(pin), /Incomplete feature baselines/);
+});
 
 const legacy = { type: 'object', required: ['amount'], properties: { amount: { type: 'string' } } };
 test('allows optional extensions and descriptions', () => {

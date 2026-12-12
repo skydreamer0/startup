@@ -160,6 +160,7 @@ jobs:
       run: |
         node scripts/architecture/generate-stock-workspace.mjs --check
         node scripts/architecture/generate-operation-openapi.mjs --check
+        node scripts/architecture/generate-reader-openapi.mjs --check
         node scripts/architecture/generate-surface-openapi.mjs --check
         node scripts/architecture/generate-http-clients.mjs --check
         node scripts/architecture/contract-routes.mjs

@@ -1,0 +1,46 @@
+{
+  "near-expiry-assistant": {
+    "components": "7365cc1cdd08ea965a0aa887c22a67e453de87b2964e25737da16c6731417b5a",
+    "format": "operations/1",
+    "operations": {
+      "GET /api/v1/admin/extensions/near-expiry-assistant": "ec738839d0b15fb143f1aa7b79ea89f7d5f3b528dfa00d8579c7d158b7d30c1f"
+    }
+  },
+  "posted-margin": {
+    "components": "7365cc1cdd08ea965a0aa887c22a67e453de87b2964e25737da16c6731417b5a",
+    "format": "operations/1",
+    "operations": {
+      "GET /api/v1/admin/reports/posted-margin": "eb4b9ae32cd60a377e5841941d8aa6ba5c9730622847a16dfe393b908802b3fc"
+    }
+  },
+  "receipt-ocr": {
+    "components": "7365cc1cdd08ea965a0aa887c22a67e453de87b2964e25737da16c6731417b5a",
+    "format": "operations/1",
+    "operations": {
+      "DELETE /api/v1/admin/receiving-drafts/{id}/history/{revision}/originals/{assetId}/ocr/{jobId}": "de5f1883129794a926cc4302cb23d814e73b3ee6ff9b8e70fa213eef3771ca5b",
+      "GET /api/v1/admin/receiving-drafts/{id}/history/{revision}/originals/{assetId}/ocr": "35c469ca5cd33dd3925f7aa0df92297cf6a2065a67729a4e48b6e149fd666f3d",
+      "GET /api/v1/admin/receiving-drafts/{id}/history/{revision}/originals/{assetId}/ocr/{jobId}/proposal": "b156b27f74ded4dbf6c94cf430d3a59b4de3c4510ea384a2b5ad1238ab48ffa0",
+      "POST /api/v1/admin/receiving-drafts/{id}/history/{revision}/originals/{assetId}/ocr": "edd70774276800800406a0deee37d33b07c8b3cb101ad15a1677a4c0e27ec608"
+    }
+  },
+  "replenishment-preview": {
+    "components": "7365cc1cdd08ea965a0aa887c22a67e453de87b2964e25737da16c6731417b5a",
+    "format": "operations/1",
+    "operations": {
+      "GET /api/v1/admin/extensions/replenishment-preview": "3bad33d9df7e246f48b9dd0b9367b0559b96f81b9535cd4b491d57ee7d1f6460"
+    }
+  },
+  "reservations": {
+    "components": "9b7ebc5db783d9d28050f0706e61d483de38286c86af4690330282713b524de6",
+    "format": "operations/1",
+    "operations": {
+      "GET /api/v1/admin/inventory/operations/reservation-commands/{commandId}": "3a715392ea603f488b941b17164598f840d0c97332641da0b37cd6448e8ce289",
+      "GET /api/v1/admin/inventory/operations/reservation-replay/{productId}": "938e2f58ecbc94b1ea767871f7be6a38237a61ce4d5f2801b7a65550cdff9c1e",
+      "GET /api/v1/admin/inventory/operations/reservations": "33dd678f1c41fd93c4fb047bfa385ad9eaa0742cfd8d3a660dc1edc36b7f951a",
+      "GET /api/v1/admin/inventory/operations/reservations/{reservationId}": "d2cda0be8a9f11632d50952aa87abf9dcef09d7c04d6fcb440e9ceb6cf5ce519",
+      "GET /api/v1/admin/pos/reserved-checkouts/{commandId}": "9f1f0598c412cf675f710d4bf81186c26177d2c4b5b63a2ddc864f9fb2f1be9f",
+      "POST /api/v1/admin/inventory/operations/reservations": "cbf751b5d4e3d8a5e2b9f667883bbf99eca61e361fedfd03fd2f118ef1b71c2d",
+      "POST /api/v1/admin/pos/reserved-checkouts": "135a5be64f0b40b74f8857da76b9742743cf18eacd5d3521d7a4ffe9f36b6412"
+    }
+  }
+}

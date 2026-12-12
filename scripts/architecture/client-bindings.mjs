@@ -152,7 +152,7 @@ export function listUsage(rows, read = target => sources(join(system,target,'src
   return Object.fromEntries(['admin-ui','pos-ui'].map(target => {
     const files = read(target);
     const bindings = inspect(files);
-    const allowed = rows.filter(row => targets(row.path).includes(target));
+    const allowed = rows.filter(row => targets(row.path, row.method).includes(target));
     for (const key of Object.keys(bindings)) assert(allowed.some(row=>row.id===key),'Wrong client or missing operation: '+key);
     return [target, Object.fromEntries(allowed.map(({id,path,method}) => {
       const callers = bindings[id]??[];
