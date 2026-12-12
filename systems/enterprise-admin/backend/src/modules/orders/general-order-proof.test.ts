@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { expect, it, vi } from 'vitest';
 import type { CommandTransaction } from '../../platform/commands/unit-of-work';
-import { confirmGeneralOrder } from './general-order-proof';
+import { confirmGeneralOrder, originalLineEvidence } from './general-order-proof';
 
 const store = { tenantId: 't', storeId: 's' };
 const scope = { ...store, actorId: 'actor' };
@@ -18,16 +18,20 @@ function fixture() {
         productId: line.productId, quantity: line.quantity,
     })).reverse();
     const entries = ['A', 'A', 'B'].map((id, i) => ({
+        stockLocationId: i ? 'L' + i : null,
         movementId: 'M' + id, productId: 'P' + id, batchId: id, disposition: 'RELEASED', delta: i === 1 ? -2 : -1,
     }));
     const order = { totalAmount: new Prisma.Decimal(1), items };
+    const debits = entries.map(e => ({ ...e, lineId: e.movementId.slice(1) })).reverse();
+    const audit = [{ newValue: originalLineEvidence(scope, 'c', 'o', [...items].reverse(), debits) }];
     const tx = {
+        auditLog: { findMany: vi.fn().mockResolvedValue(audit) },
         order: { findFirst: vi.fn().mockResolvedValue(order) },
         inventoryTransaction: { findMany: vi.fn().mockResolvedValue(movements) },
         stockEntry: { findMany: vi.fn().mockResolvedValue(entries) },
     };
     return { call: () => check(tx as unknown as CommandTransaction, scope, result, result.id),
-        tx, order, items, entries, movements };
+        tx, order, items, entries, movements, audit };
 }
 
 it('binds the original order and command to the exact outbound amounts across locations', async () => {
@@ -43,6 +47,12 @@ it('binds the original order and command to the exact outbound amounts across lo
 });
 
 const mismatches: Record<string, (f: ReturnType<typeof fixture>) => void> = {
+    'missing audit': f => { f.audit.length = 0; },
+    'duplicate audit': f => { f.audit.push(f.audit[0]); },
+    'counterbalancing prices with unchanged total': f => {
+        f.items[0].unitPrice = new Prisma.Decimal('0.1002');
+        f.items[1].unitPrice = new Prisma.Decimal('0.6994');
+    },
     'wrong total': f => { f.order.totalAmount = new Prisma.Decimal('1.0001'); },
     'wrong original item price': f => { f.items[0].unitPrice = new Prisma.Decimal('0.1000'); },
     'wrong store': f => { f.items[0].storeId = 'other'; },
@@ -51,6 +61,9 @@ const mismatches: Record<string, (f: ReturnType<typeof fixture>) => void> = {
     'wrong item': f => { f.movements[0].sourceId = 'A'; },
     'missing movement': f => { f.movements.pop(); },
     'missing location': f => { f.entries.shift(); },
+    'different locations under the same batch': f => { f.entries[0].stockLocationId = 'L1'; },
+    'compensating changes to location quantities': f => { f.entries[0].delta = -2; f.entries[1].delta = -1; },
+    'split from a single debit at the same location': f => { f.entries[1].delta = -1; f.entries.push({ ...f.entries[1] }); },
     'wrong batch': f => { f.entries[1].batchId = 'B'; },
     'wrong disposition': f => { f.entries[0].disposition = 'QUARANTINE'; },
     'missing allocation': f => { f.items[0].batchAllocations.length = 0; },

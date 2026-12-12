@@ -183,6 +183,13 @@ describe('scoped general-order creation and recovery (real PostgreSQL)', () => {
       expectedRevision: 0, payloadVersion: 2, resultVersion: 2, result: a.data.result });
     expect(await basePrisma.order.count({ where })).toBe(1);
     expect(await basePrisma.orderPayment.count({ where })).toBe(0);
+    const evidence = await basePrisma.auditLog.findMany({ where: {
+      ...where, userId: scope.actorId, storeId: scope.storeId, resourceId: id, commandId: command.commandId,
+      action: 'GENERAL_ORDER_CREATE', resourceType: 'Order',
+    } });
+    expect(evidence).toHaveLength(1);
+    expect(JSON.parse(evidence[0].newValue!)).toEqual({ version: 1, lineDigest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.stringify(evidence)).not.toMatch(/PRIVATE-ADDRESS|customerId|unitPrice|retailPrice|costPrice/);
     expect(await basePrisma.saleBatchAllocation.count({ where: { ...where, orderId: id } })).toBe(1);
     expect(await basePrisma.inventoryTransaction.count({ where: { ...where, commandId: command.commandId } })).toBe(1);
     expect(await basePrisma.customer.findFirst({ where })).toMatchObject({ purchaseCount: 1, totalSpent: 200 });

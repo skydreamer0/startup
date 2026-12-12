@@ -142,7 +142,7 @@ export async function postPendingOrder(tx: OrderPosting, input: { legacy: Create
         }
     });
 
-    return { order, checkWindow: () => assertSaleWindow(lines, systemClock()) };
+    return { order, debits: lines, checkWindow: () => assertSaleWindow(lines, systemClock()) };
 }
 
 export class OrderService {

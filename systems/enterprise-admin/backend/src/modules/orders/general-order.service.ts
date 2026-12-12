@@ -1,7 +1,7 @@
 import { AppError } from '../../lib/errors';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { executeScopedCommand, readScopedCommand } from '../../platform/commands/unit-of-work';
-import { confirmGeneralOrder } from './general-order-proof';
+import { confirmGeneralOrder, recordGeneralOrder } from './general-order-proof';
 import { postPendingOrder } from './order.service';
 import {
     generalOrderCommand, generalOrderParams, generalOrderReceipt, generalOrderRead,
@@ -25,7 +25,7 @@ export async function postGeneralOrder(input: unknown) {
         scope, kind: generalOrderKind, commandId, payloadVersion, expectedRevision,
         resultVersion: 2, capability, payload, orderLink, assertCommandResult: confirmGeneralOrder(commandId),
     }, async (tx, beforeCommit) => {
-        const { order, checkWindow } = await postPendingOrder(tx, { command });
+        const { order, debits, checkWindow } = await postPendingOrder(tx, { command });
         beforeCommit(checkWindow);
         const result = generalOrderReceipt.parse({
             id: order.id, status: order.status, paymentStatus: order.paymentStatus,
@@ -34,6 +34,7 @@ export async function postGeneralOrder(input: unknown) {
         if (result.totalAmount !== quotedOrderTotal(payload)) {
             throw new AppError(409, '請再次核對商品與金額', 'ORDER_PRICE_CHANGED');
         }
+        await recordGeneralOrder(tx, scope, commandId, order, debits);
         return result;
     });
     return generalOrderPosted.parse({ success: true, data: { ...posted, scope, payloadVersion, expectedRevision } });
