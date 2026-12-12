@@ -58,7 +58,8 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
 }
 async function checkout() {
   fireEvent.click(screen.getByRole('button', { name: '開始結帳' }));
-  fireEvent.click(await screen.findByRole('button', { name: '確認結帳' }));
+  const confirm = await screen.findByRole('button', { name: '確認結帳' });
+  await act(async () => { fireEvent.click(confirm); });
 }
 async function openRefund() {
   fireEvent.click(screen.getByRole('button', { name: '📋 訂單 (F7)' }));
