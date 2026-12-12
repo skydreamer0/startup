@@ -1,25 +1,9 @@
-import { createHash } from 'node:crypto';
+import { packageProof, type PackageProofLine as Line } from '../../platform/commands/package-proof';
 import type { prisma } from '../../lib/prisma';
 import type { RequestScope } from '../../platform/access/request-context';
 import type { CheckoutDto } from './pos.schema';
 
-type Line = {
-  id: string; productId: string; quantity: number; discountRate: number;
-  packageRevisionId?: string | null; packageCount?: number | null;
-  unitsPerPackage?: number | null; stockUnitAtSale?: string | null;
-  netAmount?: string | { toFixed(): string } | null;
-};
 type Audit = Pick<typeof prisma, 'auditLog'>;
-
-function packageProof(lines: readonly Line[], scope: RequestScope, commandId: string, orderId: string) {
-  const rows = lines.map(line => JSON.stringify([
-    line.id, line.productId, line.quantity, line.discountRate, line.packageRevisionId ?? null,
-    line.packageCount ?? null, line.unitsPerPackage ?? null, line.stockUnitAtSale ?? null,
-    typeof line.netAmount === 'string' ? line.netAmount : line.netAmount?.toFixed() ?? null,
-  ])).sort();
-  const raw = JSON.stringify([1, scope.tenantId, scope.storeId, scope.actorId, commandId, orderId, rows]);
-  return JSON.stringify({ version: 1, packageDigest: createHash('sha256').update(raw).digest('hex') });
-}
 
 const key = (scope: RequestScope, commandId: string, orderId: string) => ({
   action: 'POS_PACKAGE_POST', resourceType: 'Order', tenantId: scope.tenantId, storeId: scope.storeId,
