@@ -38,7 +38,7 @@ export function StockWorkspaceView({ ws }: { ws: StockWorkspace }) {
         <tbody>
           {ws.balances.map(b => (
             <tr key={b.id ?? JSON.stringify([b.batchId, b.stockLocationId, b.disposition])}>
-              <td><span aria-hidden="true">批號與台北效期</span>{b.batchNumber ?? '未辨識'}<br />{b.expiryDay ?? '效期未確認'}</td>
+              <td><span aria-hidden="true">批號與台北效期</span>{b.batchNumber ?? '未辨識'}<br />{'expiryDay' in b && b.expiryDay ? b.expiryDay : '效期未確認'}</td>
               <td><span aria-hidden="true">庫位</span>{b.stockLocationId ? locations.get(b.stockLocationId) ?? b.stockLocationId : '未知庫位'}</td>
               <td><span aria-hidden="true">批次狀態</span>{b.lotStatus ? states[b.lotStatus] : '未確認'}</td>
               <td><span aria-hidden="true">庫存處置</span>{states[b.disposition]}</td>

@@ -70,7 +70,7 @@ it('rejects mismatched requests, draft owner, receipt scopes, malformed versions
   }
 });
 it('shows the older-server caveat without synthesizing a watermark or a Taipei calendar day', async () => {
-  get.mockResolvedValueOnce(reply(older));
+  get.mockResolvedValueOnce(reply({ ...older, balances: [{ ...balance, expiryDay: '2098-12-31' }] }));
   await open();
   expect(await screen.findByText(/舊版未提供/)).toBeVisible();
   expect(screen.getByRole('table')).toHaveTextContent('效期未確認');
@@ -128,4 +128,19 @@ it('ignores late product and identity responses without publishing the prior sel
   expect(get.mock.calls[1][1].signal.aborted).toBe(true);
   expect(screen.getByLabelText('商品')).toHaveValue('');
   expect(screen.queryByLabelText('作業')).not.toBeInTheDocument();
+});
+it('cross-checks leap midnight, keeps unknown days unknown and strips untrusted legacy day extensions', () => {
+  const expiryDate = '2028-02-29T16:00:00.000Z';
+  const midnight = { ...balance, expiryDate, expiryDay: '2028-03-01' };
+  const read = (lot: object) => parse({ ...current, balances: [lot] }).balances[0];
+  expect(read(midnight)).toMatchObject({ expiryDate, expiryDay: '2028-03-01' });
+  expect(read({ ...balance, expiryDate: '2028-02-29T15:59:59.999Z', expiryDay: '2028-02-29' })).toMatchObject({ expiryDay: '2028-02-29' });
+  for (const expiryDay of ['2028-02-29', '2028-03-02', null]) {
+    expect(() => read({ ...midnight, expiryDay })).toThrow();
+    const result = parse({ ...older, balances: [{ ...midnight, expiryDay }] }).balances[0];
+    expect(result.expiryDate).toBe(expiryDate);
+    expect(result).not.toHaveProperty('expiryDay');
+  }
+  expect(read({ ...balance, batchId: null, batchNumber: null, lotStatus: null, expiryDate: null, expiryDay: null }))
+    .toMatchObject({ expiryDate: null, expiryDay: null });
 });

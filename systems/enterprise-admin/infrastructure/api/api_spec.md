@@ -329,7 +329,7 @@ The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://git
 - 有效庫位依代碼、ID 由小到大。餘額依 ID 由小到大取前 200 筆。訂購行、出庫分攤、實物退回、成本層及過帳流水各依建立時間、ID 由新到舊取前 100 筆。`hasMore` 為這六組各自授權範圍內是否另有資料。多取的一筆不輸出。庫位全列，核准與交貨依可見訂購行全列，按建立時間與 ID 降冪。分錄依可見流水全列，按 ID 升冪。沒有下一頁參數。不可加總這些資料推估全店帳量或可售數。
 - `productId` 選商品及關聯單據。`orderId` 只限出庫分攤及可見分攤的退回紀錄。原分攤的已退數量採該分攤在本店的全部退回。若分攤還有其他資料，清單不涵蓋未顯示分攤的退回。
 - 無 `read:orders` 時分攤、退回為空，流水只列 RECEIPT_DELIVERY、INITIAL_RECEIPT、LOT_STATUS_CHANGE、OPENING。有 `create:products`、`update:products` 或 `read:reports` 才可見四位小數字串成本。其餘角色的核准成本為 null，成本層為空。受限制空清單不能視為無交易或零成本。
-- 既有 `expiryDate` 為 UTC 時刻，新增 `expiryDay` 為後端依台北日曆計出的日期，未知為 null。`lotStatus` 與 `disposition` 分別表示批次狀態與餘額處置。保留餘額 ID、店別、批次與庫位代碼供既有窄讀者識別。沒有擴充可售量算法。
+- 既有 `expiryDate` 為 UTC 時刻，新增 `expiryDay` 為後端依台北日曆計出的日期，未知為 null。新版在兩端以 Asia/Taipei 時區核對時刻與日期是否相符，矛盾時整份拒絕。舊格式若附加效期日則忽略，仍保留原 UTC 欄位。`lotStatus` 與 `disposition` 分別表示批次狀態與餘額處置。保留餘額 ID、店別、批次與庫位代碼供既有窄讀者識別。沒有擴充可售量算法。
 - 核准 `sourceRevision` 沿用選填規格，只輸出本人核准的有效 `rd1` 草稿行連結。原核准的 posted 來自同一快照的交貨，未顯示不能用來判斷可再收貨。手輸來源、核准人、原因、註記、命令、其他內部欄位不向讀者轉傳。最後檢查仍在既有命令交易內。
 - 讀者丟棄新增的未知欄位。無版本的舊回應仍須通過原身分、篩選及欄位核對，缺少的時標和截斷狀態保持未知。未支援的版本、錯誤範圍與不一致資料不開啟提交，保留原待核命令。重現方式見[測試說明](../verification/stock-workspace/README.md)。
 

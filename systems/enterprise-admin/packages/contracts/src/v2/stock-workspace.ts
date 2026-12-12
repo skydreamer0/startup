@@ -79,7 +79,11 @@ const legacy = current.extend({
     approvedBy: id.optional(), sourceRevision: id.optional(),
   })),
   deliveries: z.array(delivery).optional(),
-  balances: z.array(balance.partial({ id: true, tenantId: true, storeId: true, lotStatus: true, expiryDate: true, expiryDay: true })).max(balanceLimit),
+  // Unversioned peers never established a trusted calendar day. Strip any
+  // such extra field before exposing the row, even if it looks like a date.
+  balances: z.array(balance.omit({ expiryDay: true }).partial({
+    id: true, tenantId: true, storeId: true, lotStatus: true, expiryDate: true,
+  })).max(balanceLimit),
   returns: z.array(physicalReturn.partial({ disposedQuantity: true })).max(workspaceLimit),
   costLayers: z.array(cost.extend({ unitCost: price.nullish() })).max(workspaceLimit),
   movements: z.array(movement.partial({ productId: true, entries: true })).max(workspaceLimit),
@@ -91,6 +95,24 @@ const legacy = current.extend({
 }));
 
 export type StockWorkspace = z.infer<typeof current> | z.infer<typeof legacy>;
+
+// Check the redundant display field against the original instant on both
+// endpoints. Use the IANA calendar, including historical offset changes.
+const taipei = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Taipei', calendar: 'gregory', numberingSystem: 'latn',
+  year: 'numeric', month: '2-digit', day: '2-digit',
+});
+function consistentLot(row: z.infer<typeof balance>) {
+  const { batchId, batchNumber, lotStatus, expiryDate, expiryDay } = row;
+  if (!lotStatus) return batchNumber === null && expiryDate === null && expiryDay === null;
+  if (!batchId || batchNumber === null || !expiryDate || !expiryDay) return false;
+  const ms = Date.parse(expiryDate);
+  if (!Number.isFinite(ms)) return false;
+  const parts = taipei.formatToParts(ms);
+  const field = (type: string) => parts.find(part => part.type === type)?.value;
+  return expiryDay === [field('year')?.padStart(4, '0'), field('month'), field('day')].join('-');
+}
+
 function consistent(data: StockWorkspace, filter: WorkspaceFilter) {
   const { policy: rights, scope, hasMore: more } = data;
   if (more && Object.entries(more).some(([key, truncated]) =>
@@ -98,7 +120,8 @@ function consistent(data: StockWorkspace, filter: WorkspaceFilter) {
   if (!rights.canSeeCost && (data.costLayers.length || data.approvals.some(a => a.unitCost != null))) return false;
   if (!rights.canSeeOrders && (filter.orderId || data.allocations.length || data.returns.length ||
     data.movements.some(m => !inventorySources.some(source => source === m.sourceType)))) return false;
-  if (data.schemaVersion === 2 && data.approvals.some(a => (a.unitCost !== null) !== rights.canSeeCost)) return false;
+  if (data.schemaVersion === 2 && (!data.balances.every(consistentLot)
+    || data.approvals.some(a => (a.unitCost !== null) !== rights.canSeeCost))) return false;
   const lines = new Set(data.purchaseLines.map(p => p.id));
   const deliveries = new Map(data.deliveries?.map(d => [d.approvalId, d]));
   const allocations = new Set(data.allocations.map(a => a.id));
@@ -113,8 +136,7 @@ function consistent(data: StockWorkspace, filter: WorkspaceFilter) {
       && (!a.posted || deliveries.get(a.id)?.purchaseLineId === a.purchaseLineId))))
     && (!data.deliveries || (deliveries.size === data.deliveries.length && deliveries.size === data.approvals.filter(a => a.posted).length))
     && data.balances.every(b => selected(b) && b.reserved <= b.quantity
-      && (b.tenantId === undefined || b.tenantId === scope.tenantId) && (b.storeId === undefined || b.storeId === scope.storeId)
-      && (data.schemaVersion !== 2 || ((!!b.batchId || !b.lotStatus) && !!b.lotStatus === !!b.expiryDate && !!b.lotStatus === !!b.expiryDay && !!b.lotStatus === (b.batchNumber !== null))))
+      && (b.tenantId === undefined || b.tenantId === scope.tenantId) && (b.storeId === undefined || b.storeId === scope.storeId))
     && data.allocations.every(a => selected(a) && a.returnedQuantity <= a.quantity && (!filter.orderId || a.orderId === filter.orderId))
     && data.returns.every(r => selected(r) && r.releasedQuantity + (r.disposedQuantity ?? 0) <= r.quantity && (!filter.orderId || allocations.has(r.allocationId)))
     && data.costLayers.every(selected)

@@ -75,3 +75,19 @@ it('distinguishes exact windows from overflow and rejects a leaked sentinel', ()
   expect(ok({ balances: [...balances, balance] })).toBe(false);
   expect(ok({ purchaseLines: [...purchaseLines, { ...line, id: 'extra' }] })).toBe(false);
 });
+it.each([
+  ['2028-02-29T15:59:59.999Z', '2028-02-29', true],
+  ['2028-02-29T16:00:00.000Z', '2028-03-01', true],
+  ['2028-02-29T16:00:00.000Z', '2028-02-29', false],
+  ['2028-02-29T16:00:00.000Z', '2028-03-02', false],
+  ['1979-07-01T15:00:00.000Z', '1979-07-02', true],
+  ['1979-07-01T15:00:00.000Z', '1979-07-01', false],
+] as const)('binds %s to the actual Asia/Taipei day %s', (expiryDate, expiryDay, valid) => {
+  expect(ok({ balances: [{ ...balance, expiryDate, expiryDay }] })).toBe(valid);
+});
+it('allows unknown lot information only with both expiry fields absent as null', () => {
+  const unknown = { ...balance, batchId: null, batchNumber: null, lotStatus: null, expiryDate: null, expiryDay: null };
+  expect(ok({ balances: [unknown] })).toBe(true);
+  expect(ok({ balances: [{ ...unknown, expiryDay: '2028-03-01' }] })).toBe(false);
+  expect(ok({ balances: [{ ...unknown, expiryDate: balance.expiryDate }] })).toBe(false);
+});
