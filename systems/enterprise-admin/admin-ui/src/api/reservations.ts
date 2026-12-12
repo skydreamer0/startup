@@ -44,7 +44,7 @@ export function payload(reply: { status: number; data: unknown }) {
     const response = object(reply.data);
     ensure(response.success === true && response.error == null && supportedTransport(response));
     const data = object(response.data);
-    ensure(data.error == null && data.payloadVersion === undefined);
+    ensure(data.error == null && data.payloadVersion === undefined && (data.success === undefined || data.success === true));
     return data;
 }
 function text(value: unknown) {
@@ -109,7 +109,10 @@ export async function readQueue(actorId: string, filter: Filter, signal: AbortSi
 export type Queue = Awaited<ReturnType<typeof readQueue>>;
 
 async function fetchReservationReplay(productId: string, signal: AbortSignal) {
-    const response = await compareReservationsV2({ productId }, { signal, timeout: 15000 });
+    // The operator requested a single read. Keep a denial visible even if a
+    // refresh token is still present, and leave a new read to the operator.
+    const config = { signal, timeout: 15000, _retry: true };
+    const response = await compareReservationsV2({ productId }, config);
     return payload(response);
 }
 
@@ -122,8 +125,15 @@ export async function readReservationReplay(scope: Scope, line: Line, signal: Ab
     // Current responses do not echo scope. Reject a contradictory explicit
     // identity before the shared contract strips optional transport metadata.
     function checkIdentity(value: Record<string, unknown>) {
-        ensure(supportedTransport(value));
-        if (value.scope !== undefined) checkScope(object(value.scope), scope, true);
+        ensure(supportedTransport(value) && value.error == null
+            && (value.success === undefined || value.success === true)
+            && value.result === undefined && value.data === undefined);
+        if (value.scope !== undefined) {
+            const identity = object(value.scope);
+            checkScope(identity, scope, true);
+            ensure(supportedTransport(identity) && identity.error == null
+                && (identity.success === undefined || identity.success === true));
+        }
         if ((value.tenantId !== undefined && value.tenantId !== scope.tenantId)
             || (value.storeId !== undefined && value.storeId !== scope.storeId)
             || (value.actorId !== undefined && value.actorId !== scope.actorId)) throw new AccessChanged();

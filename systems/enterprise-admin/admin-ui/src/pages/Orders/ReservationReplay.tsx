@@ -88,7 +88,7 @@ export default function ReservationReplay({ reader, line }: { reader: Reader; li
             <button type="button" aria-disabled={state === 'busy'} aria-describedby={id + '-hint'} aria-controls={id}
                 onClick={() => void check()}>核對保留量</button>
         </div>
-        <p className="rv-muted" id={id + '-hint'}>查閱本店同商品所有批次與庫位的保留紀錄，包含其他預訂。不會調整庫存。</p>
+        <p className="rv-muted" id={id + '-hint'}>查閱本店同商品所有批次與庫位的保留紀錄，包含其他預訂。不會調整庫存。若送出結果未確認，仍須查回原命令。</p>
         <div id={id}>
             {state === 'busy' && <p role="status">正在核對保留量…</p>}
             {state === 'expired' && <p role="status">原核對結果已失效，請再次核對保留量。</p>}
