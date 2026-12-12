@@ -135,3 +135,33 @@ it('does not confirm a cancellation for another job or retry the write',async()=
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('重新排入辨識')).toBeNull();
 });
+
+it.each([
+  ['CANCELLING', 'DONE', 2], ['CANCELLED', 'READY', 2], ['CANCELLED', 'CANCELLING', 2],
+  ['CANCELLING', 'CANCELLED', 1], ['CANCELLING', 'CANCELLED', 3],
+] as const)('rejects a contradictory cancellation %s followed by %s at fence %i', async (receipt, observed, fence)=>{
+  api.get.mockResolvedValueOnce(state('RUNNING'))
+    .mockResolvedValueOnce(wrap({ enabled:true, job:{ ...job(observed), fence } }));
+  api.delete.mockResolvedValueOnce(wrap({ ...job(receipt), fence:2 }));
+  mount();
+  await click('查詢主機辨識進度');
+  await click('取消這次辨識');
+  await screen.findByRole('alert');
+  expect(api.delete).toHaveBeenCalledTimes(1);
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('開啟建議並人工核對')).toBeNull();
+  expect(screen.queryByText('重新排入辨識')).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('does not accept a cancellation for an older attempt of the same job',async()=>{
+  api.get.mockResolvedValueOnce(wrap({ enabled:true, job:{ ...job('RUNNING'), fence:2 } }));
+  api.delete.mockResolvedValueOnce(wrap(job('CANCELLED')));
+  mount();
+  await click('查詢主機辨識進度');
+  await click('取消這次辨識');
+  await screen.findByRole('alert');
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(api.delete).toHaveBeenCalledTimes(1);
+  expect(api.post).not.toHaveBeenCalled();
+});
