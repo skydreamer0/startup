@@ -19,6 +19,10 @@
 
 以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。[#287](https://github.com/skydreamer0/startup/issues/287) 的報表鍵盤焦點已依 #283 同版 macOS／Linux 證據結案；[#289](https://github.com/skydreamer0/startup/issues/289) 冷快取可靠性仍開放。
 
+### Architecture V2 · AR-16 候選
+
+[#196](https://github.com/skydreamer0/startup/issues/196) 的[效期助理](infrastructure/adr/adr_033_inventory_extension_slot.md)沿用 #297 的門市快照與 #298 的工作台。這個候選涵蓋第一方唯讀模組、版本與相依檢查、門市啟停和故障隔離。預設關閉。仍須獨立審查與同版整合，後續任務、外部整合、裝置與跨終端更新依 #193、#197–199 另驗。
+
 ### Store-scoped integration（歷史背景）
 
 The scope and migration slice preserves v1 identities and receipts, validates primary-store mapping, and checks membership and isolation with a restricted PostgreSQL login. Unknown historical bins and costs remain explicit. The integration order and same-version verification are tracked on [Roadmap #37](https://github.com/skydreamer0/startup/issues/37) and [PR #258](https://github.com/skydreamer0/startup/pull/258). This earlier checkpoint predates #276's bounded trial policy; do not infer formal store activation.

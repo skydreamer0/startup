@@ -8,6 +8,7 @@ import { checkoutErrorContract } from './middleware/checkout-error.middleware';
 import { errorMiddleware } from './middleware/error.middleware';
 
 // Route imports
+import extensionRoutes from './composition/module-registry';
 import organizationRoutes from './modules/organization/organization.routes';
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
@@ -70,6 +71,7 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
     apiRouter.use(defaultRateLimit);
     apiRouter.use(setTenantContext);
 
+    apiRouter.use('/extensions', extensionRoutes);
     apiRouter.use('/organization', organizationRoutes);
     apiRouter.use('/auth', authRoutes);
     apiRouter.use('/users', usersRoutes);
