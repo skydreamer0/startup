@@ -7,37 +7,46 @@ import * as schemas from './operations.schema';
 import { createPurchaseLine, approveReceipt, postDelivery, postPhysicalReturn, releaseReturn, disposePhysicalReturn } from './operations.service';
 import { inventoryOverview, overviewQuery } from './operations.overview';
 import { stockWorkspace } from './operations.workspace';
-import { reservationCommand, reservationCommandParams, reservationCommandQuery, reservationFilter, reservationHistory, reservationParams } from './reservations.schema';
+import { AppError } from '../../lib/errors';
+import { reservationCommand, reservationCommandParams, reservationCommandQuery, reservationFilter, reservationHistory,
+  reservationParams, currentReservationPage, reservationDetail, reservationPosted, reservationRecovered, reservationReplay } from './reservations.schema';
 import { applyReservation, getReservation, getReservationCommand } from './reservations.service';
 import { listReservations } from './reservations.query';
+
+function projected(schema: z.ZodType, data: unknown) {
+  // Dates and command-result JSON must have exactly the browser's wire shape.
+  const result = schema.safeParse(JSON.parse(JSON.stringify(data)));
+  if (!result.success) throw new AppError(500, '保留結果無法核對，請查回原命令。', 'RESERVATION_RESULT_UNKNOWN');
+  return { success: true, data: result.data };
+}
 
 const router = Router();
 router.get('/reservation-commands/:commandId', requirePermission('read:products'), requirePermission('read:orders'),
   validate({ params: reservationCommandParams, query: reservationCommandQuery }), async (req, res) => {
     const { commandId } = reservationCommandParams.parse(req.params);
     const { action } = reservationCommandQuery.parse(req.query);
-    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await getReservationCommand(commandId, action) });
+    res.set('Cache-Control', 'private, no-store').json(projected(reservationRecovered, await getReservationCommand(commandId, action)));
   });
 router.get('/reservations', requirePermission('read:products'), requirePermission('read:orders'),
   validate({ query: reservationFilter }), async (req, res) => {
-    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await listReservations(reservationFilter.parse(req.query), req.user!.permissions) });
+    res.set('Cache-Control', 'private, no-store').json(projected(currentReservationPage, await listReservations(reservationFilter.parse(req.query), req.user!.permissions)));
   });
 router.post('/reservations', requirePermission('read:products'), requirePermission('read:orders'),
   validate({ body: reservationCommand }), async (req, res) => {
-    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await applyReservation(req.body) });
+    res.set('Cache-Control', 'private, no-store').json(projected(reservationPosted, await applyReservation(req.body)));
   });
 router.get('/reservations/:reservationId', requirePermission('read:products'), requirePermission('read:orders'),
   validate({ params: reservationParams, query: reservationHistory }), async (req, res) => {
     const { reservationId } = reservationParams.parse(req.params);
     const { beforeRevision } = reservationHistory.parse(req.query);
-    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await getReservation(reservationId, beforeRevision) });
+    res.set('Cache-Control', 'private, no-store').json(projected(reservationDetail, await getReservation(reservationId, beforeRevision)));
   });
 router.get('/overview', requirePermission('read:products'), validate({query:overviewQuery}), async(req,res)=>{
   res.json({success:true,data:await inventoryOverview(overviewQuery.parse(req.query))});
 });
 router.get('/reservation-replay/:productId', requirePermission('read:products'),
   validate({ params: z.object({ productId: z.uuid() }) }), async (req, res) => {
-    res.json({ success: true, data: await replayReservations(String(req.params.productId).toLowerCase()) });
+    res.set('Cache-Control', 'private, no-store').json(projected(reservationReplay, await replayReservations(String(req.params.productId).toLowerCase())));
   });
 router.get('/ledger-replay/:productId', requirePermission('read:products'), validate({ params: z.object({ productId: z.uuid() }) }), async (req, res) => {
   res.json({ success: true, data: await replayProduct(req.params.productId as string) });

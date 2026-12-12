@@ -16,6 +16,16 @@ cross-module imports.
 - Prisma-backed data model or persistence changes.
 - Backend test failures.
 
+### Reservation reads and delivery
+
+The inventory and POS modules implement [ADR-030](../infrastructure/adr/adr_030_located_reservations.md).
+The reservation queue, history, hold command, replay and reserved checkout
+contracts live under `packages/contracts/src/v2/{reservations,reserved-checkout}.ts`.
+Generate the backend copies with `scripts/architecture/generate-command-contract.mjs`
+and their OpenAPI with `backend/scripts/checkout-openapi.ts`. The clients use the
+same queue projection. Scope and availability remain server decisions. A
+closed or ineligible hold stays visible for audit, release and acknowledgement.
+
 ## Directory map
 
 | Path | Purpose |
