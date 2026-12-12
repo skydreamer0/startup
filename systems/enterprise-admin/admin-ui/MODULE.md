@@ -90,6 +90,15 @@ tracked in `../infrastructure/verification/pos-manufacturer-barcode-contract/REA
 2. `pages/Inventory/BatchListPage.tsx` consumes paginated product data, sends a complete expiry date and refreshes both batch/product queries after receipt. Show API errors and keep expiry/inspection states distinct, using Asia/Taipei dates.
 3. `src/__tests__/batchReceipt.test.tsx` exercises the real AuthProvider and receipt client through synthetic HTTP-boundary fixtures. `create:products` gates receipt; `release:product_batches` additionally gates RELEASED with a trimmed 1–1000 character reason. QUARANTINE/BLOCKED omit the reason. Keep failed drafts and inline permission/error states, block duplicate submission and cancellation while pending, and reset cancelled drafts. These JSDOM cases do not replace a real API/browser receipt flow. Physical return uses a separate authorized operation; #276 includes a bounded quarantine trial, not automatic resale. Broader return and device acceptance remain open under #190.
 
+### Review expiry on the store workbench
+
+`InventoryWorkbench` hosts the optional `InventoryExtensionSlot` for a valid
+snapshot. On explicit open the slot checks the server descriptor, then passes
+only visible expiry fields to `ExpiryAssistant`. Keep per-page priorities
+separate from the server's cross-page counts. Scope changes cancel pending
+reads. The original product detail and risk filter retain navigation.
+See [ADR-033](../infrastructure/adr/adr_033_inventory_extension_slot.md).
+
 ### Change inventory product pagination
 
 1. `inventoryApi.getProducts` consumes ApiSuccess<InventoryProductPage> with total/page/limit/data, not the shared meta/items pagination types.

@@ -1,11 +1,13 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { useState } from 'react';
 import { AuthContext } from '../../hooks/authContext';
 import InventoryWorkbench from './InventoryWorkbench';
+import * as Assistant from './ExpiryAssistant';
+import { advanceAuthGeneration } from '../../api/authSession';
 import { getInventoryOverview, type InventoryOverview, type InventoryOverviewItem } from '../../api/inventoryOverview';
 const { get }=vi.hoisted(()=>({get:vi.fn()}));
 vi.mock('../../api/client',()=>({default:{get}}));
@@ -73,5 +75,110 @@ describe('門市工作台：唯讀數量與查詢安全',()=>{
         for(const body of [ok({page:2}),ok({items:[row,row]}),ok({items:[{...row,nextExpiryDate:'2026-13-99'}]})]){
             get.mockResolvedValueOnce(body);await expect(getInventoryOverview({q:'',categoryId:'',page:1,limit:25,risk:'all'},new AbortController().signal)).rejects.toThrow('不完整');
         }
+    });
+});
+
+const extension = (overrides: Record<string, unknown> = {}) => ({ data: { success: true, data: {
+    id: 'near-expiry-assistant', slot: 'inventory.workbench', version: 1, storeId: 'store',
+    config: { previewLimit: 2 }, ...overrides,
+} } });
+const expiryRows = [
+    { ...row, name: '待確認來源' },
+    { ...row, id: 'late', name: '較晚到期', expiredQuantity: 0, nearExpiryQuantity: 5, nextExpiryDate: '2027-01-03' },
+    { ...row, id: 'first', name: '下批接近到期', expiredQuantity: 0, nearExpiryQuantity: 3, nextExpiryDate: '2026-12-29' },
+    { ...row, id: 'today', name: '有到期庫存', expiredQuantity: 7, nearExpiryQuantity: 2, nextExpiryDate: '2027-01-03', stockUnitLabel: '袋' },
+];
+const toggle = () => screen.getByRole('button', { name: '效期助理' });
+const slot = () => within(screen.getByRole('region', { name: '效期助理' }));
+describe('效期助理的唯讀工作台插槽', () => {
+    it('reuses only the current page, separates unknown coverage, and returns focus to the opener', async () => {
+        get.mockResolvedValueOnce(ok({ items: expiryRows })).mockResolvedValueOnce(extension());
+        setup('/inventory?view=workbench&q=SYNTH&categoryId=c');
+        await screen.findByText('有到期庫存');
+        expect(get).toHaveBeenCalledTimes(1);
+        fireEvent.click(toggle());
+        await slot().findByText(/已確認 3 項/);
+        expect(slot().getByText(/1 項效期數量未確認/)).toBeInTheDocument();
+        expect(slot().getByRole('list').children).toHaveLength(2);
+        expect(slot().queryByText('較晚到期')).not.toBeInTheDocument();
+        expect(slot().getByText(/今日到期或已過期 7 袋/)).toBeInTheDocument();
+        expect(slot().getByText(/30 天內到期 2 袋/)).toBeInTheDocument();
+        expect(slot().getByText(/3（單位待確認）/)).toBeInTheDocument();
+        const first = slot().getAllByRole('button')[0];
+        expect(first).toHaveTextContent('有到期庫存');
+        expect(get).toHaveBeenCalledTimes(2);
+        fireEvent.click(first);
+        fireEvent.keyDown(screen.getByRole('complementary'), { key: 'Escape' });
+        await waitFor(() => expect(first).toHaveFocus());
+        fireEvent.click(slot().getByRole('button', { name: /今日到期或已過期（4 項）/ }));
+        await waitFor(() => expect(get).toHaveBeenLastCalledWith('/inventory/operations/overview', expect.objectContaining({
+            params: { q: 'SYNTH', categoryId: 'c', page: 1, limit: 25, risk: 'expired' },
+        })));
+        expect(screen.queryByRole('region', { name: '效期助理' })).not.toBeInTheDocument();
+        expect(screen.getByLabelText('狀態')).toHaveFocus();
+    });
+
+    it('rechecks disabled, unsupported and re-enabled contracts on each explicit open or retry', async () => {
+        get.mockResolvedValueOnce(ok({ items: expiryRows })).mockResolvedValueOnce(extension({ config: null }))
+            .mockResolvedValueOnce(extension({ version: 2 })).mockResolvedValueOnce(extension());
+        setup(); await screen.findByText('有到期庫存');
+        fireEvent.click(toggle());
+        await slot().findByText(/本店未啟用/);
+        expect(slot().queryByRole('list')).not.toBeInTheDocument();
+        fireEvent.click(toggle()); fireEvent.click(toggle());
+        fireEvent.click(await slot().findByRole('button', { name: '重試' }));
+        await slot().findByText(/已確認 3 項/);
+    });
+
+    it.each([401, 403, 'wrong-store'])('rechecks the host and discards the old snapshot on %s', async failure => {
+        const denied = { isAxiosError: true, response: { status: 403 } };
+        get.mockResolvedValueOnce(ok({ items: expiryRows }));
+        if (failure === 'wrong-store') get.mockResolvedValueOnce(extension({ storeId: 'other' }));
+        else get.mockRejectedValueOnce({ ...denied, response: { status: failure } });
+        get.mockRejectedValueOnce(denied);
+        setup(); await screen.findByText('有到期庫存'); fireEvent.click(toggle());
+        await screen.findByText(/權限不足/);
+        expect(screen.queryByText('有到期庫存')).not.toBeInTheDocument();
+    });
+
+    it('drops late configuration after a session switch, even for the same user ID', async () => {
+        let finish!: (response: unknown) => void;
+        get.mockResolvedValueOnce(ok({ items: expiryRows })).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        setup(); await screen.findByText('有到期庫存'); fireEvent.click(toggle());
+        const signal = get.mock.calls[1][1].signal;
+        act(() => advanceAuthGeneration());
+        await screen.findByText('隔離測試');
+        expect(signal.aborted).toBe(true);
+        await act(async () => finish(extension()));
+        expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByText('有到期庫存')).not.toBeInTheDocument();
+    });
+
+    it('times out a stalled reader, stops the request, and keeps the stock list usable', async () => {
+        get.mockResolvedValueOnce(ok()).mockImplementationOnce(() => new Promise(() => {}));
+        setup(); const product = await screen.findByRole('button', { name: /隔離測試/ });
+        vi.useFakeTimers();
+        try {
+            fireEvent.click(toggle());
+            act(() => vi.advanceTimersByTime(5000));
+            expect(get.mock.calls[1][1].signal.aborted).toBe(true);
+            expect(slot().getByRole('alert')).toHaveTextContent('無法開啟');
+            fireEvent.click(product);
+            expect(screen.getByRole('complementary')).toBeInTheDocument();
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('contains a component failure and can reopen without losing the inventory list', async () => {
+        const crash = vi.spyOn(Assistant, 'ExpiryAssistant').mockImplementation(() => { throw new Error('synthetic'); });
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            get.mockResolvedValueOnce(ok()).mockResolvedValue(extension());
+            setup(); await screen.findByText('隔離測試'); fireEvent.click(toggle());
+            expect(await slot().findByRole('alert')).toHaveTextContent('助理無法顯示');
+            expect(screen.getByText('隔離測試')).toBeInTheDocument();
+            crash.mockRestore();
+            fireEvent.click(toggle()); fireEvent.click(toggle());
+            await slot().findByText(/1 項效期數量未確認/);
+        } finally { crash.mockRestore(); log.mockRestore(); }
     });
 });

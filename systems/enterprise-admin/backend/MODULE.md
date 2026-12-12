@@ -168,6 +168,14 @@ are tracked in `../infrastructure/verification/product-batch-change-integration.
 
 Product's optional englishName, strength, dosageForm, genericName, nhiCode and licenseNumber are reviewed medicine identity metadata for an internal item label. The actual storage location is selected at print time and is not a Product field or stock posting field. These fields do not identify a stock lot, prove a manufacturer barcode match, or authorize dispensing. Existing rows remain null until reviewed. See ADR-023 and the inventory product contract in `../infrastructure/api/api_spec.md`.
 
+### Register a trusted inventory reader
+
+`src/composition/module-registry.ts` mounts the read-only descriptor for the
+[expiry assistant](../infrastructure/adr/adr_033_inventory_extension_slot.md).
+`src/platform/extensions/manifest.ts` checks each installation and its dependencies.
+Keep settings local, run the existing authentication and product permission
+guards, and preserve the inventory overview as the only stock query.
+
 ### Change product-list pagination
 
 1. Read API spec §3.6 and `src/modules/inventory/inventory.service.ts`.
