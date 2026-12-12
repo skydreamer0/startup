@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { isolated } from '../../scripts/recovery/owned-postgres-test.mjs';
@@ -30,11 +31,16 @@ async function browserChecks(app, seed) {
   await mkdir(evidence, { recursive: false, mode: 0o700 });
   web.use('/api', (req, res) => { req.url = '/api' + req.url; app(req, res); });
   web.use(express.static(dist));
-  web.get(/.*/u, (_req, res) => res.sendFile('index.html', { root: dist }));
+  web.get(/.*/u, rateLimit({
+    windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  }), (_req, res) => res.sendFile('index.html', { root: dist }));
   const server = web.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
   try {
+    await request(server).get('/login').expect(200).expect('Content-Type', /text\/html/u)
+      .expect('RateLimit-Limit', '20').expect('RateLimit-Remaining', '19');
+    console.log('PASS SPA rate limit 20 per minute, 19 remaining after first navigation');
     for (const zoom of [1, 2]) {
       const profile = await mkdtemp(join(tmpdir(), 'expiry-assistant-'));
       let context;
