@@ -1,4 +1,4 @@
-import type { CheckoutCommandResult, CheckoutPayload, CheckoutResult } from '../../../types/src';
+import type { CheckoutCommandResult, CheckoutPayload, CheckoutResult, PaymentMethod } from '../../../types/src';
 
 function record(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw);
@@ -25,6 +25,9 @@ function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+const tender = (value: unknown): value is PaymentMethod =>
+  value === 'CASH' || value === 'CARD' || value === 'LINE_PAY' || value === 'TRANSFER' || value === 'OTHER';
+
 function amount(value: unknown): value is string | number {
   return typeof value === 'number' ? Number.isFinite(value) && value >= 0
     : typeof value === 'string' && /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?![\s\S])/.test(value);
@@ -34,7 +37,7 @@ export function parseCheckoutReceiptV1(raw: unknown, requestVersion?: number): C
   if (!record(raw) || !supported(raw, requestVersion) || !nonempty(raw.id) || !nonempty(raw.orderNumber)
       || (raw.status !== undefined && raw.status !== 'completed')
       || (raw.paymentStatus !== undefined && raw.paymentStatus !== 'paid')
-      || !amount(raw.totalAmount) || !nonempty(raw.paymentMethod) || !Array.isArray(raw.items) || !raw.items.length) {
+      || !amount(raw.totalAmount) || !tender(raw.paymentMethod) || !Array.isArray(raw.items) || !raw.items.length) {
     throw new Error('Invalid checkout receipt');
   }
   if (raw.payments !== undefined && (!Array.isArray(raw.payments) || !raw.payments.length
@@ -42,6 +45,23 @@ export function parseCheckoutReceiptV1(raw: unknown, requestVersion?: number): C
         || (payment.orderId !== undefined && payment.orderId !== raw.id)
         || (raw.tenantId !== undefined && payment.tenantId !== undefined && payment.tenantId !== raw.tenantId)
         || (payment.amount !== undefined && !amount(payment.amount))))) throw new Error('Invalid checkout payments');
+  // The frozen command JSON stays unchanged. Project only the two display
+  // fields, never payment IDs, customer data, or other nested objects. Some
+  // early single-tender readers supplied just a method without an amount.
+  const payments: NonNullable<CheckoutResult['payments']> = [];
+  if (Array.isArray(raw.payments)) {
+    const ids = new Set<string>();
+    for (const row of raw.payments) {
+      if (!tender(row.method)) throw new Error('Invalid payment method');
+      if (row.id !== undefined) {
+        if (!nonempty(row.id) || ids.has(row.id)) throw new Error('Invalid payment identity');
+        ids.add(row.id);
+      }
+      if (row.amount === undefined && raw.payments.length === 1 && row.method === raw.paymentMethod) continue;
+      if (!amount(row.amount)) throw new Error('Missing checkout payment');
+      payments.push({ method: row.method, amount: row.amount });
+    }
+  }
   const items = raw.items.map((item: unknown) => {
     if (!record(item) || !supported(item, requestVersion) || !nonempty(item.productId) || (item.orderId !== undefined && item.orderId !== raw.id)
         || (raw.tenantId !== undefined && item.tenantId !== undefined && item.tenantId !== raw.tenantId)
@@ -51,7 +71,8 @@ export function parseCheckoutReceiptV1(raw: unknown, requestVersion?: number): C
     }
     return { productId: item.productId, quantity: item.quantity, unitPrice: item.unitPrice, finalUnitPrice: item.finalUnitPrice };
   });
-  return { id: raw.id, orderNumber: raw.orderNumber, totalAmount: raw.totalAmount, paymentMethod: raw.paymentMethod, items };
+  return { id: raw.id, orderNumber: raw.orderNumber, totalAmount: raw.totalAmount, paymentMethod: raw.paymentMethod, items,
+    ...(payments.length ? { payments } : {}) };
 }
 
 export function readCheckoutSaleV1(raw: unknown, requestVersion: 1 | 2) {
@@ -92,7 +113,21 @@ export function readCheckoutCommandV1(raw: unknown, expectedId: string, requestV
 // PostgreSQL does not promise receipt row order. Compare individual sale lines
 // with multiplicity, keeping distinct loose and reviewed-package quantities.
 // Prices are assigned at posting. Never reconstruct them from the current cart.
-export function verifyCheckoutLines(result: CheckoutResult, payload: Pick<CheckoutPayload, 'paymentMethod' | 'cartItems'>) {
+export function verifyCheckoutLines(result: CheckoutResult, payload: Pick<CheckoutPayload, 'paymentMethod' | 'cartItems' | 'payments'>) {
+  if (payload.payments?.length) {
+    // Numeric 4 and persisted decimal "4.0000" describe the same amount.
+    const key = (p: { method: string; amount: number | string }) => {
+      const raw = String(p.amount);
+      return JSON.stringify([p.method, raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') : raw]);
+    };
+    const asked = payload.payments.map(key).sort();
+    const paid = (result.payments ?? []).map(key).sort();
+    if (asked.length !== paid.length || asked.some((entry, i) => entry !== paid[i])) {
+      throw new CheckoutResultConflict('Checkout payment mismatch');
+    }
+  } else if (result.payments && (result.payments.length !== 1 || result.payments[0].method !== payload.paymentMethod)) {
+    throw new CheckoutResultConflict('Unexpected checkout tender');
+  }
   const lineKey = (line: { productId: string; quantity: number }) => JSON.stringify([line.productId.toLowerCase(), line.quantity]);
   const expected = payload.cartItems.map(lineKey).sort();
   const actual = result.items.map(lineKey).sort();

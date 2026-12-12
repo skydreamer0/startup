@@ -1,8 +1,9 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 import { CheckoutResult } from '../api/pos';
+import { printReceipt, type ReceiptOutcome, type ReceiptPreview } from '../services/receiptService';
 import { PAYMENT_LABELS } from '../constants';
 import { useScannerSafeButtons } from '../hooks/useScannerSafeButtons';
 
@@ -10,12 +11,37 @@ interface Props {
   order: CheckoutResult;
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
-  onPrint: () => Promise<void>;
+  onPrint: () => Promise<ReceiptPreview | void>;
 }
 
 export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: Props) {
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState(false);
+  const [document, setDocument] = useState<ReceiptPreview>();
+  const [outcome, setOutcome] = useState<ReceiptOutcome>();
+  const busy = useRef(false);
+  const preview = document?.orderId === order.id ? document : undefined;
+
+  async function requestPrint() {
+    if (busy.current || outcome) return;
+    busy.current = true;
+    setPrinting(true);
+    setPrintError(false);
+    try {
+      if (preview) {
+        setOutcome(await printReceipt(preview));
+      } else {
+        const next = await onPrint();
+        if (!next || next.orderId !== order.id) throw new Error('不同訂單');
+        setDocument(next);
+      }
+    } catch {
+      setPrintError(true);
+    } finally {
+      busy.current = false;
+      setPrinting(false);
+    }
+  }
 
   const titleId = useId();
   // Start on the summary, not Print: a scanner's stray Enter must not open the cash drawer.
@@ -27,7 +53,7 @@ export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: P
       keys.abandonKeys();
       dialog.onPointerDown(event);
     }} data-testid="receipt-modal" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 400, boxShadow: 'var(--shadow-lg)', textAlign: 'center' }}>
+      <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 400, maxWidth: 'calc(100vw - 24px)', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box', boxShadow: 'var(--shadow-lg)', textAlign: 'center' }}>
         <div style={{ fontSize: 32, marginBottom: 8 }}>完成</div>
         <h3 id={titleId} style={{ margin: '0 0 4px' }}>結帳完成</h3>
         <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 16 }}>{order.orderNumber}</div>
@@ -35,26 +61,31 @@ export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: P
           ${checkoutDisplayAmount(order.totalAmount)} 元
         </div>
         <div style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 24 }}>
-          付款方式：{PAYMENT_LABELS[order.paymentMethod as keyof typeof PAYMENT_LABELS] ?? order.paymentMethod}
+          {order.payments?.length ? (
+            <div aria-label="原單付款明細" role="group">
+              {order.payments.map((p, i) => (
+                <div key={i}>{PAYMENT_LABELS[p.method]} ${checkoutDisplayAmount(p.amount)} 元</div>
+              ))}
+            </div>
+          ) : <>付款方式：{PAYMENT_LABELS[order.paymentMethod as keyof typeof PAYMENT_LABELS] ?? order.paymentMethod}</>}
         </div>
+        {preview && <section aria-label="原單收據預覽" style={{ textAlign: 'left', marginBottom: 16 }}>
+          <strong>收據預覽</strong>
+          <pre style={{ fontSize: 12, lineHeight: 1.6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+            background: 'var(--bg-page)', maxHeight: '28vh', overflowY: 'auto', padding: 8 }}>{preview.text}</pre>
+          <small>文件指紋 {preview.sha256.slice(0, 12)} · 僅限核對本次預覽</small>
+        </section>}
+        {!outcome && <p style={{ fontSize: 12, marginBottom: 12 }}>
+          {preview ? '確認後開啟瀏覽器列印視窗，請自行核對是否出紙。' : '先預覽收據。預覽不會列印或開啟錢櫃。'}
+        </p>}
         <div style={{ display: 'flex', gap: 12 }}>
           <button
             type="button"
-            onClick={async () => {
-              setPrinting(true);
-              setPrintError(false);
-              try {
-                await onPrint();
-              } catch {
-                setPrintError(true);
-              } finally {
-                setPrinting(false);
-              }
-            }}
-            disabled={printing}
+            onClick={requestPrint}
+            disabled={printing || Boolean(outcome)}
             style={{ flex: 1, padding: '10px', border: printError ? '1px solid #dc2626' : '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: printError ? '#fef2f2' : 'var(--bg-card)', color: printError ? '#b91c1c' : 'inherit', cursor: printing ? 'not-allowed' : 'pointer', fontSize: 14 }}
           >
-            {printing ? '列印中...' : printError ? '重試列印' : '列印收據'}
+            {printing ? '核對中…' : outcome ? '待核對出紙' : preview ? '開啟瀏覽器列印' : '列印收據'}
           </button>
           <button
             type="button"
@@ -65,11 +96,14 @@ export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: P
             下一筆交易
           </button>
         </div>
-        {printError && (
-          <div style={{ marginTop: 10, color: '#b91c1c', fontSize: 12 }}>
-            列印失敗，請確認印表機後重試
-          </div>
-        )}
+        {printError && <p role="alert">
+          {preview ? '無法開啟列印視窗，請核對瀏覽器設定。' : '無法核對收據，請查詢原單。'} 已完成的結帳不受影響。
+        </p>}
+        {outcome && <p role="status">
+          {outcome === 'DIALOG_OPENED' ? '已開啟瀏覽器列印視窗。' : outcome === 'UNKNOWN'
+            ? '裝置回覆不明。' : '裝置已接收。'}
+          請核對紙本，勿重複送出。原單已完成結帳。
+        </p>}
       </div>
     </div>, document.body,
   );

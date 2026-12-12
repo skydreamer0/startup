@@ -184,6 +184,8 @@ export interface CheckoutResult {
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
   totalAmount: number | string;
   paymentMethod: string;
+  /** Original payment rows when present. Only method and exact amount may enter the receipt view. */
+  payments?: { method: PaymentMethod; amount: number | string }[];
   items: {
     productId: string;
     quantity: number;

@@ -2,24 +2,41 @@ import { Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import { ReceiptService } from './receipt.service';
 
-const { findOrder } = vi.hoisted(() => ({ findOrder: vi.fn() }));
-vi.mock('../../lib/prisma', () => ({
-  prisma: { order: { findFirst: findOrder }, tenant: { findUnique: async () => null } },
+const { findOrder, grant } = vi.hoisted(() => ({ findOrder: vi.fn(), grant: vi.fn() }));
+vi.mock('../../platform/access/request-context', () => ({
+  requireRequestScope: () => ({ tenantId: 't', storeId: 's', actorId: 'a' }),
 }));
-vi.mock('../../lib/tenant.context', () => ({ requireTenantId: () => 'synthetic-store' }));
+vi.mock('../../platform/access/scoped-db', () => ({
+  withScopedTransaction: async (_scope: unknown, read: (tx: unknown) => unknown) =>
+    read({ order: { findFirst: findOrder } }),
+}));
+vi.mock('../../platform/access/capabilities', () => ({ requireCapability: grant }));
+
+const scope = { tenantId: 't', storeId: 's' };
+const original = {
+  status: 'completed', paymentStatus: 'paid', tenant: { name: '合成門市' }, payments: [],
+};
+const D = Prisma.Decimal;
+const sale = () => ({
+  ...original, id: 'sample', orderNumber: 'O-1', createdAt: new Date(0), paymentMethod: 'CASH',
+  items: [{ ...scope, product: { tenantId: 't', name: '長藥名測試共二十一個字請勿截斷尾端成份與劑量' },
+    unitPrice: new D('10'), finalUnitPrice: null, quantity: 1, discountRate: 0, netAmount: new D(10) }],
+  discountAmount: new D(0), totalAmount: new D(10),
+  payments: [{ ...scope, method: 'CASH', amount: new D('4.0001') }, { ...scope, method: 'CARD', amount: new D('5.9999') }],
+});
+const print = async () => Buffer.from(await ReceiptService.generateBuffer('sample'), 'base64').toString('utf8');
 
 describe('ESC/POS sale amounts', () => {
   it('prints persisted unit prices, extended amounts, order discount and total at their stored precision', async () => {
-    const D = Prisma.Decimal;
     findOrder.mockResolvedValue({
-      id: 'original', createdAt: new Date(0), paymentMethod: 'CASH',
+      ...original, id: 'original', createdAt: new Date(0), paymentMethod: 'CASH',
       items: [
-        { product: { name: 'Original item' }, unitPrice: new D('1.10'), finalUnitPrice: null, quantity: 3, discountRate: 0 },
-        { product: { name: 'Reduced item' }, unitPrice: new D('2.05'), finalUnitPrice: new D('1.5375'), quantity: 2, discountRate: 25 },
+        { ...scope, product: { tenantId: 't', name: 'Original item' }, unitPrice: new D('1.10'), finalUnitPrice: null, quantity: 3, discountRate: 0 },
+        { ...scope, product: { tenantId: 't', name: 'Reduced item' }, unitPrice: new D('2.05'), finalUnitPrice: new D('1.5375'), quantity: 2, discountRate: 25 },
       ],
       discountAmount: new D('0.3333'), totalAmount: new D('6.0417'),
     });
-    const raw = Buffer.from(await ReceiptService.generateBuffer('original'), 'base64').toString('latin1');
+    const raw = Buffer.from(await ReceiptService.generateBuffer('original'), 'base64').toString('utf8');
     expect(raw).toMatch(/@1\.1 +3\.3\n/);
     expect(raw).toMatch(/@1\.5375 +3\.075\n/);
     expect(raw).toContain('6.375\n');
@@ -33,15 +50,73 @@ describe('ESC/POS sale amounts', () => {
     { storedTotal: '2.9999', discount: '0', difference: '-0.0001' },
     { storedTotal: '0', discount: '4', difference: '+1' },
   ])('reconciles historical line snapshots to posted total $storedTotal', async ({ storedTotal, discount, difference }) => {
-    const D = Prisma.Decimal;
     findOrder.mockResolvedValue({
-      id: 'historic', createdAt: new Date(0), paymentMethod: 'CASH',
-      items: [{ product: { name: 'Legacy' }, unitPrice: new D('1.0001'), finalUnitPrice: new D(1), quantity: 3, discountRate: 0.005 }],
+      ...original, id: 'historic', createdAt: new Date(0), paymentMethod: 'CASH',
+      items: [{ ...scope, product: { tenantId: 't', name: 'Legacy' }, unitPrice: new D('1.0001'), finalUnitPrice: new D(1), quantity: 3, discountRate: 0.005 }],
       discountAmount: new D(discount), totalAmount: new D(storedTotal),
     });
-    const raw = Buffer.from(await ReceiptService.generateBuffer('historic'), 'base64').toString('latin1');
+    const raw = Buffer.from(await ReceiptService.generateBuffer('historic'), 'base64').toString('utf8');
     expect(raw).toMatch(/@1 +3\n/);
     expect(raw).toContain(difference + '\n');
     expect(raw).toContain(storedTotal + ' ');
+  });
+});
+
+describe('scoped original tender details', () => {
+  it('preserves the split and UTF-8 text without borrowing buyer, note or catalog costs', async () => {
+    const row = sale();
+    findOrder.mockResolvedValue({ ...row, financePolicyVersion: 'SYNTHETIC',
+      paymentStatus: 'partially_refunded', discountNote: 'PRIVATE', salesStaff: { tenantId: 'other', fullName: 'PRIVATE' } });
+    const content = await print();
+    expect(content).toContain('合成門市');
+    expect(content.replaceAll('\n', '')).toContain(row.items[0].product.name);
+    expect(content).toContain('原單已部分退款');
+    expect(content).toMatch(/CASH +4\.0001\nCARD +5\.9999/);
+    expect(content).toMatch(/原付款合計 +10/);
+    expect(content).not.toContain('PRIVATE');
+    expect(findOrder).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: 'sample', ...scope } }));
+    expect(JSON.stringify(findOrder.mock.calls.at(-1))).not.toMatch(/costPrice|shippingAddress|discountNote|customer/);
+  });
+
+  it('does not inject catalog or store text as a second printer command or footer', async () => {
+    const row = sale();
+    row.tenant.name = '甲\n乙\u001b@';
+    row.items[0].product.name = '中文\u001dV\u0000\n名稱';
+    findOrder.mockResolvedValue(row);
+    const content = await print();
+    expect(content).toContain('甲 乙 @');
+    expect(content).toContain('中文 V  名稱');
+    expect(content.split('\u001b@')).toHaveLength(2);
+    expect(content.split('\u001dV')).toHaveLength(2);
+  });
+
+  it('keeps legacy tender differences visible without repricing or fabricating missing rows', async () => {
+    const row = sale();
+    row.payments[0].amount = new D('4');
+    findOrder.mockResolvedValue(row);
+    expect(await print()).toMatch(/付款減原單，待核對 +-0\.0001/);
+    findOrder.mockResolvedValue({ ...row, payments: [] });
+    expect(await print()).toContain('缺少原付款分錄');
+  });
+
+  it('blocks unpaid, mixed scope, unknown method and incomplete versioned receipts', async () => {
+    const row = sale();
+    for (const patch of [
+      { paymentStatus: 'unpaid' }, { status: 'pending' }, { items: [] },
+      { items: [{ ...row.items[0], product: { tenantId: 'other', name: 'HIDDEN' } }] },
+      { payments: [{ ...row.payments[0], storeId: 'other' }] },
+      { payments: [{ ...row.payments[0], method: 'future' }] },
+      { financePolicyVersion: 'TEST', payments: row.payments.slice(1) },
+      { financePolicyVersion: 'TEST', items: [{ ...row.items[0], netAmount: null }] },
+    ]) {
+      findOrder.mockResolvedValue({ ...row, ...patch });
+      await expect(print()).rejects.toThrow();
+    }
+  });
+
+  it('rechecks the reader after the order lookup', async () => {
+    grant.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('revoked'));
+    findOrder.mockResolvedValue(sale());
+    await expect(print()).rejects.toThrow('revoked');
   });
 });

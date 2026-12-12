@@ -22,7 +22,7 @@ import HoldOrderBar from '../components/HoldOrderBar';
 import OrderLookupModal from '../components/OrderLookupModal';
 import RefundModal from '../components/RefundModal';
 import ShiftReportModal from '../components/ShiftReportModal';
-import { printReceipt, openCashDrawer } from '../services/receiptService';
+import { prepareReceipt } from '../services/receiptService';
 import OfflineStatus from '../components/OfflineStatus';
 import LegacyCheckoutNotice from '../components/LegacyCheckoutNotice';
 import PrinterStatus from '../components/PrinterStatus';
@@ -336,12 +336,7 @@ export default function POSCheckoutPage() {
   async function handlePrint() {
     if (!checkoutResult) return;
     const response = await posApi.getReceipt(checkoutResult.id);
-    await printReceipt(response.data.data.buffer);
-    // Open cash drawer if payment was (or includes) CASH
-    if (checkoutResult.paymentMethod === 'CASH') {
-      await openCashDrawer();
-    }
-    showToast({ type: 'success', message: '收據已送出列印' });
+    return prepareReceipt(response.data.data.buffer, checkoutResult);
   }
 
   const recoveryPanel = <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
@@ -350,7 +345,7 @@ export default function POSCheckoutPage() {
   if (!shift.activeShift) return (
     <>
       {recoveryPanel}
-      {checkoutResult && <ReceiptModal order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={() => setCheckoutResult(null)} />}
+      {checkoutResult && <ReceiptModal key={checkoutResult.id} order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={() => setCheckoutResult(null)} />}
       <fieldset ref={openShiftPanel} disabled={!!pending || !contextReady} style={{ border: 0, padding: 0, margin: 0 }}>
     <ShiftOpenScreen
       lookup={shift.shiftLookup}
@@ -526,6 +521,7 @@ export default function POSCheckoutPage() {
       )}
       {checkoutResult && (
         <ReceiptModal
+          key={checkoutResult.id}
           returnFocus={receiptReturnFocus}
           order={checkoutResult}
           onPrint={handlePrint}

@@ -172,3 +172,32 @@ it('loads checkout context through the generated GET and projects only the scope
     await expect(posApi.getCheckoutContext()).rejects.toThrow();
   }
 });
+
+describe.each([1, 2] as const)('preserved tender details on v%i recovery', version => {
+  const lookup = version === 1 ? posApi.getCheckoutCommand : posApi.getPackageCheckoutCommand;
+  const cash = { id: paymentId, orderId, tenantId: 't', method: 'CASH', amount: '4.0000' };
+  const card = { id: 'card', orderId, tenantId: 't', method: 'CARD', amount: '16.0002' };
+  const intent = { paymentMethod: 'CASH' as const,
+    payments: [{ method: 'CASH' as const, amount: 4 }, { method: 'CARD' as const, amount: 16.0002 }],
+    cartItems: [{ productId, quantity: 2, discountRate: 0 }] };
+  it('binds methods and amounts with multiplicity, disclosing only display fields', async () => {
+    vi.spyOn(client, 'get').mockResolvedValue(wrapper({ ...success,
+      result: { ...receipt, tenantId: 't', payments: [{ ...card, extra: 'private' }, cash] } }));
+    const response = (await lookup(commandId)).data.data;
+    if (response.status !== 'SUCCEEDED') throw new Error('missing receipt');
+    const sale = response.result;
+    expect(sale.payments).toEqual([{ method: 'CARD', amount: '16.0002' }, { method: 'CASH', amount: '4.0000' }]);
+    expect(() => verifyCheckoutLines(sale, intent)).not.toThrow();
+    expect(() => verifyCheckoutLines(sale, { ...intent, payments: [intent.payments[0], intent.payments[0]] }))
+      .toThrow(CheckoutResultConflict);
+    expect(() => verifyCheckoutLines({ ...sale, payments: undefined }, intent)).toThrow(CheckoutResultConflict);
+    expect(() => verifyCheckoutLines(sale, { ...intent, payments: undefined })).toThrow(CheckoutResultConflict);
+  });
+  it('refuses duplicate IDs, unknown methods and partly missing tender amounts', async () => {
+    const get = vi.spyOn(client, 'get');
+    for (const row of [{ ...card, id: paymentId }, { ...card, method: 'FUTURE' }, { ...card, amount: undefined }]) {
+      get.mockResolvedValue(wrapper({ ...success, result: { ...receipt, payments: [cash, row] } }));
+      await expect(lookup(commandId)).rejects.toThrow();
+    }
+  });
+});
