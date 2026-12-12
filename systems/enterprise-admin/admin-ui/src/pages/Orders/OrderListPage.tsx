@@ -240,44 +240,48 @@ function ScopedOrders({ scope, permissions }: { scope: string; permissions: read
                                 </tr>
                             ) : (
                                 orders.map((o) => (
-                                <Fragment key={o.id}>
-                                    <tr>
-                                        <td>
-                                            <div style={{ fontFamily: 'JetBrains Mono', fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600 }}>
-                                                #{o.id.slice(0, 8).toUpperCase()}
-                                            </div>
-                                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                                                {new Date(o.createdAt).toLocaleString()}
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <div style={{ fontWeight: 600 }}>{canReadContacts ? o.customer?.name || 'Walk-in' : '未顯示顧客資料'}</div>
-                                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{canReadContacts && o.customer?.phone}</div>
-                                        </td>
-                                        <td>
-                                            <span style={{ color: 'var(--text-muted)' }}>{o._count?.items || 0} items</span>
-                                        </td>
-                                        <td>
-                                            <div style={{ fontWeight: 800, color: 'var(--text-primary)' }}>
-                                                ${String(o.totalAmount)}
-                                            </div>
-                                            <div style={{ fontSize: '11px', color: o.paymentStatus === 'paid' ? '#10b981' : '#f59e0b' }}>
-                                                {o.paymentStatus.toUpperCase()}
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <span className={`badge ${getStatusBadgeClass(o.status)}`}>
-                                                {o.status}
-                                            </span>
-                                        </td>
-                                        <td style={{ textAlign: 'right' }}>
-                                            <button className="btn btn-ghost" style={{ padding: '6px 14px', fontSize: '13px' }}
-                                                type="button" aria-expanded={detailId === o.id}
-                                                onClick={() => setDetailId(detailId === o.id ? null : o.id)}>
-                                                {detailId === o.id ? '收合明細' : 'Details'}
-                                            </button>
-                                        </td>
-                                    </tr>
+                                    <Fragment key={o.id}>
+                                        <tr>
+                                            <td>
+                                                <div style={{ fontFamily: 'JetBrains Mono', fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600 }}>
+                                                    #{o.id.slice(0, 8).toUpperCase()}
+                                                </div>
+                                                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                                    {new Date(o.createdAt).toLocaleString()}
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div style={{ fontWeight: 600 }}>{canReadContacts ? o.customer?.name || 'Walk-in' : '未顯示顧客資料'}</div>
+                                                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{canReadContacts && o.customer?.phone}</div>
+                                            </td>
+                                            <td>
+                                                <span style={{ color: 'var(--text-muted)' }}>{o._count?.items || 0} items</span>
+                                            </td>
+                                            <td>
+                                                <div style={{ fontWeight: 800, color: 'var(--text-primary)' }}>
+                                                    ${String(o.totalAmount)}
+                                                </div>
+                                                <div style={{ fontSize: '11px', color: o.paymentStatus === 'paid' ? '#10b981' : '#f59e0b' }}>
+                                                    {o.paymentStatus.toUpperCase()}
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <span className={`badge ${getStatusBadgeClass(o.status)}`}>
+                                                    {o.status}
+                                                </span>
+                                            </td>
+                                            <td style={{ textAlign: 'right' }}>
+                                                <button className="btn btn-ghost" style={{ padding: '6px 14px', fontSize: '13px' }}
+                                                    type="button" aria-expanded={detailId === o.id}
+                                                    onClick={() => setDetailId(detailId === o.id ? null : o.id)}>
+                                                    {detailId === o.id ? '收合明細' : 'Details'}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        {detailId === o.id && <tr><td colSpan={6}>
+                                            <OrderDetail id={o.id} scope={scope} permissions={permissions} />
+                                        </td></tr>}
+                                    </Fragment>
                                 ))
                             )}
                         </tbody>

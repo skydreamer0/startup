@@ -39,6 +39,10 @@ test('losing the only SPA reference or enabling a retired writer needs explicit 
   }
 });
 
+test('a broken component is never counted as a connected reader', () => {
+  assert.throws(()=>inspect({'main.tsx':'export const row = <><tr></tr>;'}),/Cannot parse SPA source/);
+});
+
 test('generated clients require explicit named imports for traceability', () => {
   assert.throws(()=>inspect({'main.tsx':"import * as client from './api/contract-client.generated'; client.act();"}),
     /named client import/);

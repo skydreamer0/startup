@@ -33,6 +33,7 @@ function modules(files) {
     const deps = new Set();
     edges.set(file,deps);
     const node = ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true);
+    assert.equal(node.parseDiagnostics.length,0,'Cannot parse SPA source '+file);
     tree.set(file,node);
     function visit(part) {
       const spec = ts.isImportDeclaration(part) && !part.importClause?.isTypeOnly ? part.moduleSpecifier
