@@ -1,4 +1,4 @@
 {
-  "sha256": "89f971ae14f6b39f68cdd217fb52d4ec7a29b7a2df92574b6f3854bfacbd4122",
+  "sha256": "b4dbf3441c7009d7257a69d3f126afde87bda2451a16de4a9efdfcebab0b4206",
   "fixtureImpact": "The reader fixture posts no bin moves. Existing movements keep SQL NULL for transfer evidence. The additional trigger records only new internal moves and leaves historical sale costs unchanged."
 }

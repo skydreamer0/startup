@@ -2,6 +2,29 @@ BEGIN;
 -- Leave every existing movement and allocation as recorded. A move is not a
 -- receipt, and it never creates another financial ledger or receipt cost layer.
 ALTER TABLE inventory_transactions ADD COLUMN transfer_cost_evidence jsonb;
+CREATE INDEX stock_move_command_idx ON inventory_transactions(tenant_id,store_id,command_id)
+  WHERE source_type='STOCK_MOVE' OR type='LOCATION_TRANSFER';
+CREATE INDEX stock_move_source_idx ON inventory_transactions(tenant_id,store_id,source_id)
+  WHERE source_type='STOCK_MOVE' OR type='LOCATION_TRANSFER';
+
+-- Pure shape and amount check on the supplied snapshot only. No table access.
+-- A malformed historical value cannot abort the next sale by a numeric cast.
+CREATE FUNCTION pharmacy_move_unit_cost(snapshot jsonb, units integer) RETURNS numeric
+  LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE SECURITY INVOKER SET search_path=pg_catalog AS $$
+DECLARE
+  price numeric;
+  sources jsonb;
+BEGIN
+  IF (units>0 AND snapshot->>'unitCost' ~ '^(0|[1-9][0-9]{0,7})([.][0-9]{0,3}[1-9])?$'
+    AND jsonb_typeof(snapshot->'sourceMovements')='array'
+    AND snapshot->'sourceMovements'<>'[]'::jsonb) IS NOT TRUE THEN RETURN NULL; END IF;
+  price := (snapshot->>'unitCost')::numeric;
+  SELECT jsonb_agg(DISTINCT id ORDER BY id) INTO sources
+    FROM jsonb_array_elements_text(snapshot->'sourceMovements') AS names(id) WHERE id<>'';
+  IF snapshot IS DISTINCT FROM jsonb_build_object('version',1,'unitCost',trim_scale(price)::text,
+    'amount',trim_scale(price*units)::text,'sourceMovements',sources) THEN RETURN NULL; END IF;
+  RETURN price;
+END $$;
 
 -- Same proof for a sale and an internal move. A transfer snapshots its source
 -- BEFORE its two entries. A sale is evidenced AFTER its own debit. The product
@@ -62,7 +85,8 @@ BEGIN
     ), transfers AS (
       -- Check both sides and the original completed command. A credit alone
       -- can never turn into a new priced receipt, even after a partial restore.
-      SELECT m.id
+      SELECT m.id,m.stock_location_id AS source_bin,m.transfer_cost_evidence->'sourceMovements' AS sources,
+        pharmacy_move_unit_cost(m.transfer_cost_evidence,m.quantity) AS price
       FROM inventory_transactions m
       JOIN stock_entries e ON (e.tenant_id,e.store_id,e.product_id,e.movement_id)=
         (m.tenant_id,m.store_id,m.product_id,m.id)
@@ -72,6 +96,10 @@ BEGIN
         (NEW.tenant_id,NEW.store_id,NEW.product_id,NEW.batch_id)
         AND m.writer_generation=2 AND m.type='LOCATION_TRANSFER' AND m.source_type='STOCK_MOVE'
         AND m.stock_location_id<>m.reference_id AND m.quantity>0 AND m.command_id=m.source_id
+        AND NOT EXISTS (SELECT FROM inventory_transactions other
+          WHERE (other.tenant_id,other.store_id)=(m.tenant_id,m.store_id) AND other.id<>m.id
+            AND (other.source_type='STOCK_MOVE' OR other.type='LOCATION_TRANSFER')
+            AND (other.command_id=m.command_id OR other.source_id=m.command_id))
         AND c.status='SUCCEEDED' AND c.payload_version=2 AND c.result_version=2 AND c.expected_revision=0
         AND c.order_id IS NULL AND c.result=jsonb_build_object('movementId',m.id,'productId',m.product_id,
           'batchId',m.batch_id,'fromLocationId',m.stock_location_id,'toLocationId',m.reference_id,'quantity',m.quantity)
@@ -79,8 +107,8 @@ BEGIN
       HAVING count(*)=2 AND bool_and(e.batch_id IS NOT DISTINCT FROM m.batch_id AND e.disposition='RELEASED')
         AND count(*) FILTER (WHERE e.stock_location_id=m.stock_location_id AND e.delta=-m.quantity::bigint)=1
         AND count(*) FILTER (WHERE e.stock_location_id=m.reference_id AND e.delta=m.quantity)=1
-    ), entries AS (
-      SELECT e.stock_location_id,e.delta,e.movement_id,
+    ), observed AS (
+      SELECT e.stock_location_id,e.delta,e.movement_id,t.id AS transfer_id,t.source_bin,t.sources,
         CASE WHEN m.type='LOCATION_TRANSFER' OR m.source_type='STOCK_MOVE' THEN t.id IS NOT NULL ELSE true END AS paired,
         CASE WHEN m.writer_generation=2 AND m.type='IN'
           AND m.source_type IN ('INITIAL_RECEIPT','RECEIPT_DELIVERY')
@@ -90,10 +118,10 @@ BEGIN
           AND m.batch_id=e.batch_id THEN l.unit_cost
         WHEN m.writer_generation=2 AND m.source_type='RETURN_INSPECTION' AND m.type='DISPOSITION_TRANSFER'
           AND r.batch_id=e.batch_id AND r.stock_location_id=e.stock_location_id
-          AND a.batch_id=e.batch_id THEN (a.cost_evidence->>'unitCost')::numeric
-        WHEN t.id IS NOT NULL AND e.delta>0 AND m.transfer_cost_evidence->>'version'='1'
-          AND (m.transfer_cost_evidence->>'unitCost')::numeric*m.quantity=(m.transfer_cost_evidence->>'amount')::numeric
-          THEN (m.transfer_cost_evidence->>'unitCost')::numeric END AS unit_cost
+          AND a.batch_id=e.batch_id
+          AND a.cost_evidence->>'unitCost' ~ '^(0|[1-9][0-9]{0,7})([.][0-9]{0,3}[1-9])?$'
+          THEN (a.cost_evidence->>'unitCost')::numeric
+        WHEN t.id IS NOT NULL AND e.delta>0 THEN t.price END AS unit_cost
       FROM stock_entries e JOIN inventory_transactions m ON m.id=e.movement_id
         AND (m.tenant_id,m.store_id,m.product_id)=(e.tenant_id,e.store_id,e.product_id)
       LEFT JOIN layers l ON l.movement_id=m.id AND e.delta>0
@@ -104,6 +132,17 @@ BEGIN
         (r.tenant_id,r.store_id,r.product_id,r.allocation_id)
       WHERE (e.tenant_id,e.store_id,e.product_id,e.batch_id)=
         (NEW.tenant_id,NEW.store_id,NEW.product_id,NEW.batch_id) AND e.disposition='RELEASED'
+    ), entries AS (
+      -- Check listed positive sources only. Later receipts in the original
+      -- bin cannot change a price already evidenced at the time of a move.
+      SELECT o.stock_location_id,o.delta,o.movement_id,o.paired,
+        CASE WHEN o.transfer_id IS NULL OR o.delta<0 OR o.sources=(
+          SELECT jsonb_agg(DISTINCT s.movement_id ORDER BY s.movement_id)
+          FROM observed s
+          WHERE s.stock_location_id=o.source_bin AND s.movement_id<>o.transfer_id
+            AND s.delta>0 AND s.paired AND s.unit_cost=o.unit_cost AND o.sources ? s.movement_id
+        ) THEN o.unit_cost END AS unit_cost
+      FROM observed o
     ), evidence AS (
       SELECT b.stock_location_id,b.qty,
         CASE WHEN sum(e.delta)>=CASE WHEN moving THEN b.qty ELSE 0 END AND bool_and(e.paired)
