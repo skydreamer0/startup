@@ -17,6 +17,21 @@ const states = {
   STALE: '草稿版本已變更。請重新開啟目前版本。',
   DONE: '辨識建議已備妥。尚未帶入草稿或入庫。',
 };
+type Job = NonNullable<OcrStatus['job']>;
+
+// A cancelled lease cannot be claimed again. A manual requeue has a new ID.
+// Do not accept a delayed status response that would re-enable a proposal.
+function follows(previous: Job, next: Job | null): boolean {
+  if (!next || next.id !== previous.id || next.fence < previous.fence) return false;
+  if (previous.state === 'CANCELLING') {
+    return next.fence === previous.fence && (next.state === 'CANCELLING' || next.state === 'CANCELLED');
+  }
+  if (['CANCELLED', 'DONE', 'DEAD', 'STALE'].includes(previous.state)) {
+    return next.state === previous.state && next.fence === previous.fence;
+  }
+  return true;
+}
+
 type Props = {
   binding:Binding;
   busy:boolean;
@@ -50,20 +65,21 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
             const proposal = readProposal(JSON.stringify(data), binding);
             return ()=>open(proposal);
           }
-          let expected: string | undefined;
+          let expected: Job | undefined;
           if (action === 'start' && canStart) {
             const request = ocrScheduleBody.parse({ sha256: binding.sha256, predecessor: job?.id ?? null });
             const receipt = readOcrReply(ocrJobResponse, await scheduleReceiptOcrV1(original, request, mutation));
             if (receipt.data.id === request.predecessor) throw new Error();
-            expected = receipt.data.id;
+            expected = receipt.data;
           }
           if (action === 'cancel' && job) {
             const receipt = readOcrReply(ocrCancelResponse, await cancelReceiptOcrV1({ ...original, jobId: job.id }, mutation));
-            if (receipt.data.id !== job.id) throw new Error();
-            expected = job.id;
+            if (!follows(job, receipt.data)) throw new Error();
+            expected = receipt.data;
           }
           const next = readOcrReply(ocrStatusResponse, await readReceiptOcrStatusV1(original, config)).data;
-          if (expected && next.job?.id !== expected) throw new Error();
+          if (expected && !follows(expected, next.job)) throw new Error();
+          if (!expected && job && job.id === next.job?.id && !follows(job, next.job)) throw new Error();
           return ()=>setCurrent(next);
         } catch {
           return ()=>{
