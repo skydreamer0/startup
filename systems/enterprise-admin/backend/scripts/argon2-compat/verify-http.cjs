@@ -85,6 +85,11 @@ async function main() {
       tenantId: tenant.id, productId: product.id, batchNumber: 'SYNTHETIC-ARGON2-LOT', quantity: 5, costPrice: 40,
       status: 'RELEASED', expiryDate: new Date('2099-01-01T00:00:00.000Z'),
     } });
+    // The opening migration runs before this isolated fixture creates its batch.
+    await tx.stockBalance.create({ data: {
+      tenantId: tenant.id, storeId: batch.storeId, productId: product.id, batchId: batch.id,
+      disposition: 'RELEASED', quantity: batch.quantity, reserved: 0,
+    } });
     const shift = await tx.shift.create({ data: { tenantId: tenant.id, staffId: users[0].id } });
     return { tenant, users, unprivileged, product, batch, shift };
   });
@@ -162,25 +167,29 @@ async function main() {
 
   async function stockSnapshot() {
     const tenantId = seed.tenant.id;
-    const [product, batch, orders, payments, movements, allocations, commands] = await db.$transaction([
+    const [product, batch, balances, orders, payments, movements, allocations, commands] = await db.$transaction([
       db.product.findUniqueOrThrow({ where: { id: seed.product.id }, select: { id: true, stockQuantity: true } }),
       db.productBatch.findUniqueOrThrow({ where: { id: seed.batch.id }, select: { id: true, quantity: true } }),
+      db.stockBalance.findMany({ where: { tenantId, storeId: seed.batch.storeId, productId: seed.product.id },
+        select: { batchId: true, disposition: true, quantity: true, reserved: true } }),
       db.order.findMany({ where: { tenantId }, orderBy: { id: 'asc' }, select: { id: true, status: true, discountNote: true, totalAmount: true } }),
       db.orderPayment.findMany({ where: { tenantId }, orderBy: { id: 'asc' } }),
       db.inventoryTransaction.findMany({ where: { tenantId }, orderBy: { id: 'asc' } }),
       db.saleBatchAllocation.findMany({ where: { tenantId }, orderBy: { id: 'asc' } }),
       db.checkoutCommand.findMany({ where: { tenantId }, orderBy: { id: 'asc' } }),
     ]);
-    return JSON.parse(JSON.stringify({ product, batch, orders, payments, movements, allocations, commands }));
+    return JSON.parse(JSON.stringify({ product, batch, balances, orders, payments, movements, allocations, commands }));
   }
   const initial = await stockSnapshot();
   assert.equal(initial.product.stockQuantity, 5); assert.equal(initial.batch.quantity, 5);
+  assert.deepEqual(initial.balances, [{ batchId: seed.batch.id, disposition: 'RELEASED', quantity: 5, reserved: 0 }]);
   assert.equal(initial.orders.length + initial.movements.length + initial.allocations.length + initial.commands.length, 0);
   const intent = { commandId: randomUUID(), cartItems: [{ productId: seed.product.id, quantity: 2 }], paymentMethod: 'CASH', shiftId: seed.shift.id, orderDiscountNote: 'Synthetic original note' };
   const sale = (await request('/pos/checkout', { token: cashierToken, body: intent, status: 201 })).data;
   assert.equal(sale.status, 'completed'); assert.equal(Number(sale.totalAmount), 200);
   const afterSale = await stockSnapshot();
   assert.equal(afterSale.product.stockQuantity, 3); assert.equal(afterSale.batch.quantity, 3);
+  assert.deepEqual(afterSale.balances, [{ ...initial.balances[0], quantity: 3 }]);
   assert.equal(afterSale.orders.length, 1); assert.equal(afterSale.orders[0].id, sale.id);
   assert.equal(afterSale.payments.length, 1); assert.equal(Number(afterSale.payments[0].amount), 200);
   assert.equal(afterSale.movements.length, 1); assert.equal(afterSale.movements[0].type, 'OUT'); assert.equal(afterSale.movements[0].quantity, 2);
@@ -207,7 +216,7 @@ async function main() {
   const afterRefund = await stockSnapshot();
   const expectedRefund = structuredClone(afterSale);
   expectedRefund.orders[0].status = 'refunded'; expectedRefund.orders[0].discountNote = refunded.discountNote;
-  assert.deepEqual(afterRefund, expectedRefund, 'Refund must preserve product/batch stock, OUT/allocation, payment and original command result');
+  assert.deepEqual(afterRefund, expectedRefund, 'Refund must preserve product/batch stock, location balance, OUT/allocation, payment and original command result');
   assert.equal((await request(`/pos/orders/${sale.id}`, { token: cashierToken })).data.status, 'refunded');
   checks.push('money-only-refund-preserves-stock-and-allocation');
   await request(`/pos/orders/${sale.id}/refund`, { token: cashierToken, body: { reason: 'Must not replace the first reason' }, status: 400 });
