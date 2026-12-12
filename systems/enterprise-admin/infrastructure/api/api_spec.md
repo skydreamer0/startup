@@ -283,6 +283,8 @@ All routes below use the existing `/api/v1/admin` mount, authenticated active ac
 
 After unknown PUT response, GET the same ID. Identical payload confirms saved content without another PUT. Otherwise explicitly compare before saving against a newer revision. Only an unsaved expected0 draft with GET404 may retry the same ID. This API never posts receipts, releases stock, converts units or writes accounting entries. The additive schema remains a candidate; production migration is not part of this change.
 
+候選的 [本機辨識工作](receipt-ocr-jobs.md)沿用原圖路徑。由本人查詢、送出或取消，完成後手動開啟建議，所有核准與過帳維持獨立。
+
 
 ### POS 商品實體量與合格批次量
 

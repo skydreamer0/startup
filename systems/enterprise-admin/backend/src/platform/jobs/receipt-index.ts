@@ -1,30 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { requireCapability } from '../access/capabilities';
+import { withWorkerScope } from './worker-scope';
 import type { RequestScope } from '../access/request-context';
-import { assertDatabaseWriteOpen } from '../recovery/runtime-hold';
-import { AppError } from '../../lib/errors';
-import { withScopedTransaction } from '../access/scoped-db';
 
 type Lease = Readonly<{eventId: string; owner: string; fence: number}>;
 type Claim = {status: 'IDLE' | 'DEAD'} | {status: 'CLAIMED'; lease: Lease};
-const scopedReport = <T>(scope: RequestScope, work: (tx: Prisma.TransactionClient) => Promise<T>) =>
-  withScopedTransaction(scope, async tx => {
-    // Cooperating owner: ACCESS EXCLUSIVE on the same relation BEFORE
-    // stamping the database marker in the same transaction. The worker must
-    // see a fresh snapshot AFTER acquiring its lock; fail closed otherwise.
-    await tx.$executeRaw`LOCK TABLE public.receipt_posted_events IN ACCESS SHARE MODE`;
-    const [row] = await tx.$queryRaw<{ freshSnapshot: boolean }[]>`
-      SELECT current_setting('transaction_isolation') = 'read committed' AS "freshSnapshot"`;
-    if (row?.freshSnapshot !== true) {
-      throw new AppError(503, '無法驗證收據背景作業的寫入狀態。', 'RECEIPT_WORKER_ISOLATION_UNSUPPORTED');
-    }
-    await assertDatabaseWriteOpen(tx);
-    // The lock may have blocked. Re-check membership and current grants before
-    // any mutation; a pre-lock grant can be revoked without removing membership.
-    await requireCapability(tx, scope, 'read:reports');
-    return work(tx);
-  });
+const scopedReport = <T>(scope: RequestScope, work: (tx: Prisma.TransactionClient, recheck:()=>Promise<void>) => Promise<T>) =>
+  withWorkerScope(scope, ['read:reports'], work);
 
 export function claimReceipt(scope: RequestScope, leaseMs = 30_000): Promise<Claim> {
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > 300_000) throw new RangeError('Invalid lease duration');
@@ -59,8 +41,9 @@ async function lockEvent(tx: Prisma.TransactionClient, scope: RequestScope, leas
 
 export function renewReceiptLease(scope: RequestScope, lease: Lease, leaseMs: number) {
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > 300_000) throw new RangeError('Invalid lease duration');
-  return scopedReport(scope, async tx => {
+  return scopedReport(scope, async (tx,recheck) => {
     await lockEvent(tx, scope, lease);
+    await recheck();
     return (await tx.$executeRaw`UPDATE receipt_posted_events
       SET lease_until=clock_timestamp() + ${leaseMs} * interval '1 millisecond'
       WHERE event_id=${lease.eventId} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId}
@@ -69,17 +52,28 @@ export function renewReceiptLease(scope: RequestScope, lease: Lease, leaseMs: nu
   });
 }
 
-export function indexReceipt(scope: RequestScope, lease: Lease) {
-  return scopedReport(scope, async tx => {
-    await lockEvent(tx, scope, lease);
-    const changed = await tx.$executeRaw`UPDATE receipt_posted_events SET state='DONE',lease_owner=NULL,lease_until=NULL
-      WHERE event_id=${lease.eventId} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId}
-        AND state='RUNNING' AND lease_owner=${lease.owner} AND fence=${lease.fence} AND lease_until>clock_timestamp()`;
-    if (changed !== 1) return false;
-    // The immutable report index row IS this one consumer's dedup receipt.
-    // No external IO inside this transaction; retries cannot repeat a remote side effect.
-    await tx.$executeRaw`INSERT INTO receipt_posted_index(event_id,tenant_id,store_id)
-      VALUES (${lease.eventId},${scope.tenantId},${scope.storeId})`;
-    return true;
-  });
+export async function indexReceipt(scope: RequestScope, lease: Lease) {
+  const lost = new Error('Projection lease expired');
+  try {
+    return await scopedReport(scope, async (tx,recheck) => {
+      await lockEvent(tx, scope, lease);
+      await recheck();
+      // The immutable report index row is this consumer's dedup receipt.
+      // A blocked projection must still hold the lease and grant afterwards.
+      const inserted = await tx.$executeRaw`INSERT INTO receipt_posted_index(event_id,tenant_id,store_id)
+        SELECT event_id,tenant_id,store_id FROM receipt_posted_events
+        WHERE event_id=${lease.eventId} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId}
+          AND state='RUNNING' AND lease_owner=${lease.owner} AND fence=${lease.fence} AND lease_until>clock_timestamp()`;
+      if (inserted !== 1) return false;
+      await recheck();
+      const changed = await tx.$executeRaw`UPDATE receipt_posted_events SET state='DONE',lease_owner=NULL,lease_until=NULL
+        WHERE event_id=${lease.eventId} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId}
+          AND state='RUNNING' AND lease_owner=${lease.owner} AND fence=${lease.fence} AND lease_until>clock_timestamp()`;
+      if (changed !== 1) throw lost;
+      return true;
+    });
+  } catch (error) {
+    if (error === lost) return false;
+    throw error;
+  }
 }

@@ -520,6 +520,14 @@ queues, external delivery, report UI, or hardware. External success followed by
 a lost acknowledgement must be held for reconciliation, never retried under this
 local-effect-only protocol.
 
+### Scoped local jobs candidate (#193, #194, #195, #198)
+
+[ADR-032](../infrastructure/adr/adr_032_scoped_receipt_jobs.md) covers the separate serial OCR process and the internal print handoff. The default queue remains `receipt-index`. Both workers recheck recovery state and live grants after waiting for locks. The print handoff is internal only. No HTTP endpoint, pairing or device driver exists.
+
+In an isolated macOS development environment, the API and the separate OCR worker both need `PHARMACY_RECEIPT_OCR=1` and the same private `PHARMACY_RECEIPT_ORIGINAL_ROOT`. The worker uses its explicit tenant, store and actor above with `read:products` and `read:receipt_originals`, a restricted runtime and `PHARMACY_WORKER_QUEUE=receipt-ocr`. Set `PHARMACY_OCR_ENGINE` to the canonical absolute path of a trusted, locally compiled [VisionOCR](../../../scripts/ocr-evaluation/vision/README.md) and `PHARMACY_OCR_ENGINE_SHA256` to its lowercase SHA-256. The pinned parser must be present at its repository location. The worker refuses missing or mismatched tools. Neither uploading nor opening the review queues work. The pilot is disabled by default.
+
+For isolated verification, use Node 22, `PG_BINDIR` as above and `node scripts/receipt-outbox-native.mjs --local-jobs`. This creates private synthetic originals, serves Express on loopback and uses a synthetic recognizer. For the optional Admin proof, first build this same revision of Admin. Set `AR13_CHROME` to a local Chrome binary and optionally `AR13_BROWSER_EVIDENCE` to a private screenshot directory. Keep the original Outbox suite as a separate run. No physical print or engine benchmark is part of either check.
+
 ## Single-store RC.1 operating policy
 
 The operator uses Admin **門市營運政策** (`/store-policy`) for versioned proposals.

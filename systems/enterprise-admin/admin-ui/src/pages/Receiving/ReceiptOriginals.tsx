@@ -101,7 +101,7 @@ function OriginalsPanel({handoff,tenant,owner,draft,revision,onDenied,readOnly,r
   return <section aria-label={readOnly?'歷史版本收貨原圖':'這個版本的收貨原圖'}>
     <h2>{readOnly?'歷史原圖':'收貨原圖'} · v{revision}</h2>
     {write&&<><p>支援標準 PNG，最多 8 MiB。不會自動辨識或過帳，也可以不附圖，繼續人工收貨。</p>
-      <label>選擇 PNG 原圖<input type="file" accept="image/png" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setNotice('');}} /></label>
+      <label className="receipt-original-file">選擇 PNG 原圖<input type="file" accept="image/png" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setNotice('');}} /></label>
       <button type="button" disabled={busy||!file} onClick={()=>void act(upload)}>保存原圖</button></>}
     {read&&<button type="button" disabled={busy} onClick={()=>void act(list)}>查詢已保存原圖</button>}
     {read&&rows!==null&&(rows.length===0?<p>此版本沒有已保存原圖。</p>:<ul>{rows.map(row=><li key={row.id}>

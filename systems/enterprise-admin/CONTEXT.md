@@ -65,6 +65,9 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
   conversion cannot add a package. Label printing has no inventory side effect.
   `P1:<SKU>` identifies a product, not a batch/bin; print-time location is not
   persisted stock location (ADR-022/023/024).
+- **Scoped workers.** Keep the original receipt index and opt-in local OCR processes separate.
+  Check the recovery hold and live grants again before publishing. A proposal needs human
+  review. A missing device acknowledgement stays UNKNOWN. See [ADR-032](infrastructure/adr/adr_032_scoped_receipt_jobs.md).
 - **Isolation is explicit where needed.** The Prisma extension scopes only
   registered models/operations. Raw SQL, child relations and transaction access
   still need tenant predicates and tests; do not assume every query is safe by construction.

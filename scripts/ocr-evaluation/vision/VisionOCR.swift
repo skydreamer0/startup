@@ -4,6 +4,7 @@ import CoreGraphics
 import CryptoKit
 import Vision
 import Darwin
+import CoreML
 
 struct Box: Encodable {
     let x: Double
@@ -20,6 +21,7 @@ struct Result: Encodable {
     let schema = 1
     let engine = "apple-vision"
     let engine_revision: Int
+    let cpu_only: Bool?
     let source_sha256: String
     let languages: [String]
     let observations: [Observation]
@@ -41,6 +43,19 @@ func fail(_ reason: String, code: Int32 = 2) -> Never {
     exit(code)
 }
 guard CommandLine.arguments.count == 1 else { fail("arguments_not_supported") }
+// The original manual CLI keeps its default device choice and output shape.
+// The worker invokes the binary directly and owns its lifetime. A killed
+// parent cannot leave Vision running after the next database lease starts.
+let parent = ProcessInfo.processInfo.environment["PHARMACY_OCR_WORKER_PID"]
+var parentExit: DispatchSourceProcess?
+if let parent {
+    guard let pid = pid_t(parent), pid > 1, getppid() == pid else { exit(4) }
+    let watch = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global())
+    watch.setEventHandler { exit(4) }
+    watch.resume()
+    parentExit = watch
+    guard getppid() == pid else { exit(4) }
+}
 let limit = 10 * 1_024 * 1_024
 var raw = Data()
 do {
@@ -85,6 +100,21 @@ do {
         fail("required_languages_unavailable", code: 3)
     }
     req.recognitionLanguages = languages
+    if parent != nil {
+        req.preferBackgroundProcessing = true
+        if #available(macOS 14.0, *) {
+            let stages = try req.supportedComputeStageDevices
+            guard !stages.isEmpty else { fail("no_cpu_stage") }
+            for (stage, devices) in stages {
+                guard let cpu = devices.first(where: { if case .cpu = $0 { return true }; return false })
+                else { fail("cpu_unavailable") }
+                req.setComputeDevice(cpu, for: stage)
+                guard case .cpu? = req.computeDevice(for: stage) else { fail("cpu_unavailable") }
+            }
+        } else {
+            req.usesCPUOnly = true
+        }
+    }
     try VNImageRequestHandler(cgImage: oriented, options: [:]).perform([req])
     let lines: [Observation] = (req.results ?? []).prefix(120).compactMap { record in
         guard let c = record.topCandidates(1).first, c.confidence.isFinite else { return nil }
@@ -99,5 +129,6 @@ do {
         return Observation(text: text, confidence: c.confidence, bbox: Box(x: Double(r.minX), y: y, width: Double(r.width), height: Double(r.height)))
     }
     let hash = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-    emit(Result(engine_revision: req.revision, source_sha256: hash, languages: languages, observations: lines))
+    emit(Result(engine_revision: req.revision, cpu_only: parent == nil ? nil : true,
+                source_sha256: hash, languages: languages, observations: lines))
 } catch { fail("vision_recognition_failed", code: 3) }
