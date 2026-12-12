@@ -57,6 +57,7 @@ export class CheckoutCommandService {
       await authorize();
       const version = dto.payloadVersion === 2 && scope ? {
         storeId: scope.storeId, actorId: scope.actorId, payloadVersion: 2, resultVersion: 1, expectedRevision: 0,
+        packageProofVersion: 1,
       } : {};
       // This closure belongs to one transaction attempt. An aborted attempt
       // cannot revalidate the day of a saved receipt on a later retry.

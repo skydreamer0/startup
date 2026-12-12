@@ -463,6 +463,7 @@ enum CheckoutCommandStatus {
 }
 
 model CheckoutCommand {
+  packageProofVersion Int? @db.SmallInt @map("package_proof_version")
   actorId String? @map("actor_id")
   payloadVersion Int? @map("payload_version")
   resultVersion Int? @map("result_version")
