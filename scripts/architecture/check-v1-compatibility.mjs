@@ -59,5 +59,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     compatible(previous.paths, current.paths, ['paths']);
     compatible(previous.components, current.components, ['components']);
   }
-  console.log('Published checkout and reconciliation contract compatibility passed.');
+  // Keep the #250 baseline immutable. This route has its own compatibility
+  // floor and the generator must never update it automatically.
+  const workspace = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/stock-workspace-compatibility-baseline.json', import.meta.url), 'utf8'));
+  const response = JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v2/stock-workspace.openapi.json', 'utf8'));
+  compatible(workspace.paths, response.paths, ['paths']);
+  compatible(workspace.components, response.components, ['components']);
+  console.log('Published checkout, reconciliation and stock workspace contract compatibility passed.');
 }

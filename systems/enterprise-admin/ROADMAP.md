@@ -58,6 +58,14 @@ PR readback before dispatch, rather than adding another completion checklist her
 This is planning/tooling, not completed architecture, new business acceptance or
 store activation. The older dated checkpoint below remains historical evidence.
 
+### Stock operations read contract candidate
+
+The [bounded workspace read](infrastructure/verification/stock-workspace/README.md)
+continues #182 under #37 for #183, #187, #189 and #191. The existing Admin entry
+and verified draft path share a scoped snapshot, explicit window limits and a
+legacy adapter. Posting, all-route migration, hardware and store acceptance
+remain separate. No activation or permission changes are included.
+
 ### Earlier readback
 
 **Readback: 2026-10-25 UTC, master

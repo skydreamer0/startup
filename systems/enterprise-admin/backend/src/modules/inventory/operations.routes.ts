@@ -17,7 +17,7 @@ router.get('/ledger-replay/:productId', requirePermission('read:products'), vali
 });
 router.get('/workspace', requirePermission('read:products'), validate({ query: schemas.workspaceFilter }), async (req, res) => {
   const data = await stockWorkspace(schemas.workspaceFilter.parse(req.query), req.user!.permissions);
-  res.json({ success: true, data });
+  res.set('Cache-Control', 'private, no-store').json({ success: true, data });
 });
 router.post('/purchase-lines', requirePermission('create:products'), validate({ body: schemas.purchaseLine }), async (req, res) => {
   res.json({ success: true, data: await createPurchaseLine(req.body) });
