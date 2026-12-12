@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { grantFixtureRole } from '../src/__tests__/helpers/live-role-fixture';
 import { tenantContext } from '../src/lib/tenant.context';
 import { approveReceipt, createPurchaseLine, postDelivery } from '../src/modules/inventory/operations.service';
+import { BatchAuditService } from '../src/modules/product-batches/batch-audit.service';
 import { markLedgerWriter } from '../src/platform/access/ledger-cutover';
 import { scopedCommandIdentity } from '../src/platform/commands/unit-of-work';
 import { appendReceiptPosted } from '../src/platform/events/receipt-posted';
@@ -110,9 +111,22 @@ export async function verifyReceiptPostings(db: PrismaClient,
   assert.equal(await db.inventoryTransaction.count({ where: { ...scope, sourceType: 'RECEIPT_DELIVERY', sourceId: duplicate.id } }), 2);
   console.log('PASS extra receipt on full rejection and second movement committed during command lock wait refused');
 
+  const corrected = await post(mixed);
+  await tenantContext.run({ ...writer, plan: 'pro' }, async () => {
+    const actor = { userId: writer.actorId, permissions: ['update:products'] };
+    const reason = 'Synthetic later lot correction';
+    const expiryDate = '2098-01-01T00:00:00.000Z';
+    await BatchAuditService.change(batchId, { operation: 'EXPIRY', expiryDate, reason }, actor);
+    const after = await BatchAuditService.change(batchId, { operation: 'COST', costPrice: 7.1234, reason }, actor);
+    assert.equal(after.batchNumber, source.batchNumber);
+    assert.equal(after.expiryDate.toISOString(), expiryDate);
+    assert.equal(after.costPrice.toFixed(4), '7.1234');
+  });
+  await check(corrected.id, true, 'historical approval after audited expiry and cost correction');
+
   // Reconstruct only the original, immutable delivery facts. Use a complete
   // control to ensure a refusal cannot be attributed to the reconstruction.
-  const variants = ['complete', 'no entry', 'wrong quantity split', 'split row', 'offset pair', 'entry without location',
+  const variants = ['complete', 'approval batch number', 'no entry', 'wrong quantity split', 'split row', 'offset pair', 'entry without location',
     'entry without lot', 'no layer', 'extra layer', 'layer without location', 'layer quantity', 'layer cost'] as const;
   for (const variant of variants) {
     const id = randomUUID(), commandId = randomUUID();
@@ -120,7 +134,8 @@ export async function verifyReceiptPostings(db: PrismaClient,
       const line = await tx.purchaseLine.create({ data: { ...key, actorId: writer.actorId,
         orderedQuantity: 6, deliveredQuantity: 6, revision: 2 } });
       const approval = await tx.receiptApproval.create({ data: { ...scope, stockLocationId, purchaseLineId: line.id,
-        lineRevision: 1, ...source, expiryDate: new Date(source.expiryDate), ...mixed, unitCost: cost, approvedBy: writer.actorId } });
+        lineRevision: 1, ...source, batchNumber: variant === 'approval batch number' ? 'OTHER' : source.batchNumber,
+        expiryDate: new Date(source.expiryDate), ...mixed, unitCost: cost, approvedBy: writer.actorId } });
       const approvalId = approval.id, purchaseLineId = line.id;
       const { id: movementId } = await movement(tx, { id, commandId, approvalId });
       const base = { ...key, batchId, movementId };
