@@ -1,0 +1,3 @@
+{
+  "GET /api/v1/admin/extensions/near-expiry-assistant": {"auth":true,"guards":["permission:read:products"],"validation":true}
+}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { expiryAssistantResponse } from '../platform/extensions/near-expiry-assistant.generated';
 import type { Manifest } from '../platform/extensions/manifest';
 import { inventoryReaderRoutes } from './inventory-readers';
 
@@ -9,7 +10,7 @@ const workbench = {
 } as const;
 const expiry = {
   ...workbench, id: 'near-expiry-assistant', route: '/near-expiry-assistant',
-  configSchema: z.strictObject({ previewLimit: z.number().int().min(1).max(25) }),
+  configSchema: expiryAssistantResponse.shape.data.shape.config.unwrap(),
 } as const satisfies Manifest;
 const replenishment = {
   ...workbench, id: 'replenishment-preview', route: '/replenishment-preview',
