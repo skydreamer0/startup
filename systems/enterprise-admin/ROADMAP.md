@@ -66,6 +66,11 @@ and verified draft path share a scoped snapshot, explicit window limits and a
 legacy adapter. Posting, all-route migration, hardware and store acceptance
 remain separate. No activation or permission changes are included.
 
+The [package checkout compatibility check](infrastructure/api/api_spec.md#指定包裝的-pos-結帳與查回)
+also covers the published v2 submit and recovery shapes, including mixed
+loose and packaged lines. This closes a document comparison gap in #182.
+Cross-version recovery and posting still need separate runtime evidence.
+
 ### Earlier readback
 
 **Readback: 2026-10-25 UTC, master
