@@ -7,6 +7,14 @@ read-only scheduling tool, not a second roadmap or operational activation.
 
 AR-00 software acceptance is recorded in the [reviewed evidence ledger](evidence.json) for the product changes through master `21be453`. The [source inventory](source-inventory.md) retains the historical route and write-site subject in `productSubject` and the integrated source inputs in `currentFilesSubject`. The [current delta](phase1-source-delta.json) describes every intervening product change and its tests. The original planning snapshot and dated receipts retain their own subjects.
 
+## Reading later development against this snapshot
+
+The [2026-12-12 reconciliation](reconciliation/README.md) maps the seven upstream
+reviews, merged changes, individual candidates and local synthetic trials to the
+[24 work packages and 106 checks](reconciliation/acceptance.md) at `535e64b`.
+It preserves the original plan and evidence files. Use the issue and PR links
+for current status. A candidate result alone cannot change the planner or approve activation.
+
 ## Reproducing the AR-00 and AR-01 source reviews
 
 Check out the AR-01 delivery containing the reviewed delta and use full master history, Node 22, and CPython 3.12.x. Supply the full commit SHA for its product and verification drivers. The product snapshot preceding publication of the final delta is `3aaaec779e21783230b1448d626298d718da49e3`.

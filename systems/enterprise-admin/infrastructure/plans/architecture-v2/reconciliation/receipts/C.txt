@@ -1,0 +1,48 @@
+PTR C · AR-13 · Draft #307 · 收貨報表、私人原圖辨識及列印交接
+Base   535e64b2703ff50d46bb77bc79241201bcb41ab6
+Head   c9dc1199052ae806d973b37b8c52f347389754db
+Tree   3ffd2bb769e548a1a0125fcaccd2f72f463f72a9
+執行　背景任務　　獨立代理　財務審查　　紀錄　2026-12-12T14:08:25Z
+
+範圍　原生 PG 中斷回復、延遲重試、去重、取消、逾時、鎖後重查、單一 OCR 租約和私人建議，列印只驗內部交接。
+結果　後端 48，Admin 37，Swift 型別，報表 10、原圖 5、工作 8 組，POS 原生控制 199、讀取及權限 269。
+限制　辨識程序為合成替身，解析器實際執行。需人工核對、另行保存和授權核准，禁止自動過帳。 不啟動裝置、不自動重送 UNKNOWN。尚無真離線證明、辨識率及同機資源評測。
+歷程　獨審發現 6 個不應進交接的案例已改為拒絕。5e58d84 遺漏 3 張 SQL 表，afc18a1 遺漏遷移審查。皆保留原檢查並修正。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+export PG_BINDIR="$PG_BIN" && node scripts/receipt-outbox-native.mjs && AR13_CHROME="$CHROME" AR13_BROWSER_EVIDENCE="$OUT" node scripts/receipt-outbox-native.mjs --local-jobs && node scripts/receipt-original-native.mjs "$PG_BIN" "$PG_BIN/psql" "$SHA"
+
+outbox.log  SHA-256 35db7a02ba86f5b9fd173a19388e895ad03b426c99c5f726c75c943dc85eed6c
+PASS restricted role, UoW fault rollback, original-command replay, and cross-tenant isolation
+PASS owner denied before claiming; active-only index eligible for restricted worker poll
+PASS report grant revoked during blocked projection rolls back index and acknowledgement
+PASS process death/reclaim, two worker race, stale fence, renewal, late revocation, atomic dedup projection
+PASS five-claim budget/dead letter, healthy sibling projected by worker entry point, graceful SIGTERM
+PASS active receipt renewal prevents NOWAIT operator cutover (55P03); no marker created
+PASS coordinated cutover: active claim/DEAD, renewal, index and live process reject; cold start refuses; no queue/projection/receipt change
+PASS active membership and open marker do not permit indexing after capability-only revocation while blocked
+PASS fresh client with repeatable-read default exits without mutating the queue
+PASS resume: exactly one index per healthy event; poisoned event DEAD at fence 5; original scoped receipt unchanged
+
+jobs-browser.log  SHA-256 604b5ba52adee60578f87d70d270881ab96fe7fb91851e2a858faf21315d230a
+PASS new job clock columns matched PostgreSQL catalog
+PASS scoped HTTP, no-store, token ceiling, owner, digest, strict payload, disabled, duplicate, cancel, manual redrive and delayed replay
+PASS worker SIGKILL/reclaim, database-wide OCR slot, stale lease, grant and hold, atomic publication rollback, one result, manual Save invalidates lookup
+PASS late proposal after manual correction, in-flight cancellation, timeout/backoff, bounded dead letter, sibling recovery, verified bytes
+PASS macOS worker entry point and existing offline parser, wrong binary pin and absent CPU assertion denied, synthetic recognizer only
+PASS Chrome 158.0.8127.109 synthetic touch and keyboard, lost POST, manual readback/cancel/retry, reload, no draft or stock mutation
+PASS exact split tender accepted, missing payment, 0.0001 drift and refund during lock wait block dispatch
+PASS one print handoff, same-key/hash safeguards, lost acknowledgment after process death, timeout and misbound ACK stay UNKNOWN, no approval/stock/payment writes
+Disposable cluster removed
+
+originals.log  SHA-256 0c1c03c8cad2fbf57374fd46b5191ae799b46adf969f8c36d94c50553f9a97fb
+PASS prior schema upgrade, distinct catalog capability, unchanged old role and exact 55 application table identities
+PASS runtime default REPEATABLE READ: witnessed final publication blocked behind backup SHARE, revoked grant then released lock; HTTP 403, same STAGED row, download 404, only explicit reauthorization can publish
+PASS upload via restricted PostgreSQL runtime+HTTP: read-only denied, scoped immutable version, READY bytes, same ID concurrent and changed-content conflict, guarded staging crash and revoked/reapproved retry, budget and abort release; no stock writer
+PASS real draft HTTP saves and original download with active membership/permission, exact draft revision, byte SHA and safe response
+PASS non-enumerating cross-tenant/owner/wrong revision/STAGED/unknown 404; store/auth revoke denied; missing file and marked DB 503, runtime DML denied
+
+私有檔案 SHA-256
+作者清單（直接比對 26 項）  af3e22a30d56f2e444fcca2f3163cc3b0dbe41695fedc62a909da7da334b7f62
+作者驗收  d7d199e5b9d8f9334f141744dbae25d28b707c32044999e32c2748f94de54781
+獨立複審  e996edd8230baa471559dec1c4d6bcaaf54317a4937ecc9b5d68ffc05f8a311c

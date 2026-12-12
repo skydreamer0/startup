@@ -1,0 +1,30 @@
+PTR I · AR-14 · Draft #312 · 隔離還原複本原圖唯讀稽核
+Base   535e64b2703ff50d46bb77bc79241201bcb41ab6
+Head   003eed1c90663d102673888925618a6fa2c78626
+Tree   69a4f907dd46493d5f4f8b18fa62adc8d1092827
+執行　原圖　　獨立代理　背景任務審查　　紀錄　2026-12-12T14:51:00Z
+
+範圍　只在經對版的靜止隔離還原複本核對全庫原圖。異常分列，代次、對應及內容不穩定時不給局部計數。
+結果　既有回復驗證 13、儲存上傳 8。作者與複審各移除 9 個臨時叢集。雙快照 8 種錯配均不回計數。另以 #307 的遷移驗對應。
+限制　不推論備份未收錄的來源檔案，不能憑結果清理、復業、核准或過帳。 正式備援、Windows、營運演練及保留政策未驗。
+歷程　沿用 #271 的預設還原，只在明確要求時出具綁定版本及代次的本地核對回條。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+node scripts/recovery/audit-originals-native.mjs "$PG_BIN" "$SHA"
+
+native-194.log  SHA-256 593b26582c23604e6edf179ca9bf8f32ab40ac2fe81bbc2aae08eb9cf173101e
+PASS same bytes across two tenants and two draft revisions, STAGED intentionally absent
+PASS old, missing and mismatched receipts, source DB, substituted root, linked ancestors and wrong hold generation blocked
+PASS another active session withholds all findings until the held copy is quiescent
+PASS a file changed between directory scan and open yields no partial classification
+PASS missing, oversized, equal-length change, orphan in copy, incomplete, staged, temp, link, directory and FIFO
+PASS redacted, repeatable output, no mutation to held tables, source or held evidence
+PASS state and record drift withheld, sample and byte budgets enforced before hashing
+
+native-307.log  SHA-256 d6d7141d9dbd5e0962784dd2ed459f916b290499f99a192e38313737a794b714
+PASS #307 real migration, completed OCR proposal unchanged, mismatched source withheld
+
+私有檔案 SHA-256
+作者清單（直接比對 14 項）  360fa64487e8b6be0a78ba0cc46f22e365094055665832608ac2065a89d0cc6c
+作者驗收  ab4b55b49eade8cc53d224f83cb70dd181de9e12b22eb1bdc4038a37824d1e0d
+獨立複審  b6b7f5eeca29532fbfc44d80293fe9c22a877555ca6a902b7938bde2eb7f4939

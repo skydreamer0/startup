@@ -1,0 +1,37 @@
+PTR F · AR-11 · Draft #310 · 原 POS 分次交付、收款與失聯查回
+Base   447e5f775fdccc7af1fd306e8bd0c1e44b151690
+Head   e045f2c7586a51e2699985c6896e19e971498192
+Tree   aace337dab7d435bc721adbcfe7fd8727383a5ea
+執行　收銀　　獨立代理　總控審查　　紀錄　2026-12-12T14:25:35Z
+
+範圍　同店本人開班、單一會員、單品基本單位及單一付款。四位小數、查價、最後確認、遺失 201 後按原鍵 GET、分交 4＋3、一般結帳回歸。
+結果　POS 294、原生員工與版面控制 199、11 張截圖。獨審同版 PG＋Chrome，另驗台北閏日、極值、第 26 筆及 5 種錯誤回執。
+限制　無 Web Locks 時跨分頁原子性未證。未查清的 v3 原單需人工核對。 實際支付、硬體、原生縮放、Safari、冷啟動及跨裝置未驗。
+歷程　665cf07 的 React act 警告 106 次。僅修測試等候，既有斷言及 18 份資產不變，重跑為 0。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+node scripts/reserved-pos-native.mjs "$PG_BIN" "$OUT"
+
+browser.log  SHA-256 2bef14ad008826826e6aee3b4f55c556993e9bae87265d6270bfea3ddc1e9669
+TILL_FACTS {"remaining":7,"reserved":7,"quantities":[],"ordinary":0,"payments":0,"automaticAcknowledgements":0}
+TILL_LOGIN 158.0.8127.109 employee code, own active shift, scoped runtime
+TILL_STALE updated revision cannot advance
+TILL_AUTH live revocation blocked before payment
+TILL_TABS busy checkout lock blocks submission without queuing
+TILL_FACTS {"remaining":7,"reserved":7,"quantities":[],"ordinary":0,"payments":0,"automaticAcknowledgements":0}
+TILL_SHIFT synthetic close after final read rejects at POST without charge
+TILL_FACTS {"remaining":7,"reserved":7,"quantities":[],"ordinary":0,"payments":0,"automaticAcknowledgements":0}
+TILL_PRICE HTTP 409 after confirmation rejects without sale or frozen replay
+TILL_FACTS {"remaining":3,"reserved":3,"quantities":[4],"ordinary":0,"payments":1,"automaticAcknowledgements":0}
+TILL_FACTS {"remaining":3,"reserved":3,"quantities":[4],"ordinary":0,"payments":1,"automaticAcknowledgements":0}
+TILL_RECOVER dropped 201, reload, revoked GET, re-login and original GET only, order/payment/OUT still one
+TILL_FACTS {"remaining":0,"reserved":0,"quantities":[4,3],"ordinary":0,"payments":2,"automaticAcknowledgements":0}
+TILL_FACTS {"remaining":0,"reserved":0,"quantities":[4,3],"ordinary":1,"payments":3,"automaticAcknowledgements":0}
+TILL_REGRESSION ordinary checkout, no receipt request or print target, no implicit ACK
+TILL_COMPLETED
+TILL_CLEANUP private PostgreSQL cluster stopped and removed
+
+私有檔案 SHA-256
+作者清單（直接比對 28 項）  f8ad05867ba42002d15a609293169a70605c661e31e6d3576b448291983d0590
+作者驗收  a064507b3d37972e897d2a0c314145d25135ea9b3f592fa4a48595290f5a9c6c
+獨立複審  799d882b91834926eb653ea1c3c7bfd4ac4da628c47dda2efa5d9d944083a9b9
