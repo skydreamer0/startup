@@ -5,6 +5,7 @@ import { storageKey, useCheckoutRecoveryStore, type PendingCheckout } from '../s
 import type { PosToastMessage } from '../components/PosToast';
 import type { PaymentEntry, PaymentMethod } from '@pharmasaas/types';
 import { buildCheckoutPayload, buildReservedIntent } from '../services/checkoutIntent';
+import { reservedCommand } from '../../../packages/contracts/src/v2/reserved-checkout';
 import { parseReservedReceipt, type PickupQuote, type PosReceipt } from '../services/reservedCheckout';
 import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
 import { checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
@@ -187,7 +188,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
         } else if (command.status === 'SUCCEEDED') {
           const hash = await checkoutPayloadHash(intent.payload);
           if (!ownsIntent() || useCheckoutRecoveryStore.getState().pending?.status === 'conflict') return;
-          if (command.payloadHash === hash) verifyReceipt(command.result);
+          if (command.payloadHash === hash && (!intent.reserved || reservedCommand.safeParse(command).success)) verifyReceipt(command.result);
           else {
             useCheckoutRecoveryStore.getState().mark('conflict');
             setRecoveryError('查回結果與保留意圖不同，請保留紀錄並聯絡管理員');

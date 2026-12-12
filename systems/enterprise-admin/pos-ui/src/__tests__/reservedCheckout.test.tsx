@@ -3,6 +3,7 @@ import { AxiosHeaders } from 'axios';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutPayload, PosCustomerLookup } from '@pharmasaas/types';
+import { checkoutResponseDataV1 } from '../../../packages/contracts/src/v1/checkout-result';
 import { posApi } from '../api/pos';
 import { useCheckout } from '../hooks/useCheckout';
 import { buildReservedIntent } from '../services/checkoutIntent';
@@ -23,13 +24,15 @@ const line: ReservationLine = {
   sku: 'SYNTHETIC', name: '合成', stockUnitLabel: '片', unitPrice: '25.0001',
   batchId: id(7), stockLocationId: id(8), batchNumber: 'B', locationCode: 'A',
   batchExpiryDate: '2099-10-01T00:00:00.000Z', expiresAt: '2099-04-01T00:00:00.000Z', due: false,
-  remaining: 7, delivered: 0, quantity: 7,
+  remaining: 7, delivered: 0, quantity: 7, stockEligible: true,
 };
 const quote = quotePickup(line, '4')!;
 const draft = () => buildReservedIntent(quote, scope, shiftId, 'CASH');
 const makeReceipt = (intent: ReservedIntent) => ({
   id: id(9), orderNumber: 'SYNTHETIC', status: 'completed', tenantId, salesStaffId: actorId, shiftId,
   customerId, paymentStatus: 'paid', paymentMethod: 'CASH', totalAmount: '100.0004', discountAmount: '0',
+  orderType: 'WALK_IN', businessDate: '2026-12-13T00:00:00.000Z', discountNote: null, shippingAddress: null,
+  createdAt: '2026-12-13T08:15:00.000Z', updatedAt: '2026-12-13T08:15:00.000Z',
   payments: [{ id: id(10), orderId: id(9), tenantId, method: 'CASH', amount: '100.0004' }],
   items: [{ id: id(11), productId: line.productId, orderId: id(9), quantity: 4, unitPrice: '25.0001',
     finalUnitPrice: '25.0001', discountRate: 0 }],
@@ -56,15 +59,20 @@ afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(
 
 describe('reservation selection and exact quote', () => {
   it('accepts only an open primary-store page with current rights and a linked last event', () => {
-    const page = { scope: { tenantId, storeId: tenantId, actorId }, policy: { canFulfill: true, canUpdate: true },
+    const page = { scope: { tenantId, storeId: tenantId, actorId }, policy: { canCreate: false, canFulfill: true, canUpdate: true },
+      availabilityVersion: 2, observedAt: '2026-12-13T08:00:00.000Z', filter: { state: 'open', productId: null, after: null },
       items: [line, { ...line, reservationId: id(23), customerId: id(24) }], after: null };
-    expect(parsePickupPage(page, scope, customerId).items).toEqual([line]);
+    // Old transport still accepts the additive availability fields.
+    const oldTransport = checkoutResponseDataV1({ success: true, data: page });
+    expect(parsePickupPage(oldTransport, scope, customerId).items).toEqual([line]);
     for (const patch of [{ storeId: id(21) }, { actorId: id(22) }, { tenantId: id(23) }]) {
       expect(() => parsePickupPage({ ...page, scope: { ...page.scope, ...patch } }, scope, customerId)).toThrow();
     }
-    expect(() => parsePickupPage({ ...page, policy: { canFulfill: false, canUpdate: true } }, scope, customerId)).toThrow();
+    expect(() => parsePickupPage({ ...page, policy: { ...page.policy, canFulfill: false } }, scope, customerId)).toThrow();
+    const event = { ...line, tenantId, storeId: tenantId, action: 'RENEW', orderId: null, occurredAt: page.observedAt, units: 0 };
     const detail = { line: { ...line, id: line.reservationId, tenantId, storeId: tenantId, disposition: 'RELEASED' },
-      history: [{ ...line, tenantId, storeId: tenantId }] };
+      history: [event, { ...event, revision: 1, action: 'RESERVE', units: 7, expiresAt: '2098-12-31T00:00:00.000Z' }],
+      hasEarlier: false, beforeRevision: null };
     expect(matchesPickupDetail(detail, scope, line)).toBe(true);
     for (const patch of [{ revision: 3 }, { batchId: id(10) }, { stockLocationId: id(11) }, { remaining: 1 }, { customerId: id(20) }]) {
       expect(matchesPickupDetail(detail, scope, { ...line, ...patch })).toBe(false);
@@ -73,6 +81,25 @@ describe('reservation selection and exact quote', () => {
     const empty = parsePickupPage({ ...page, items: rows, after: id(125) }, scope, customerId);
     expect(empty).toEqual({ items: [], after: id(125) });
     expect(() => parsePickupPage(page, scope, customerId, id(125))).toThrow();
+  });
+  it('keeps old and archived holds visible but never prices them for new pickup', () => {
+    const policy = { canCreate: false, canFulfill: true, canUpdate: true };
+    const { stockEligible, ...original } = line;
+    expect(stockEligible).toBe(true);
+    const legacy = { scope: { tenantId, storeId: tenantId, actorId }, policy, after: null, items: [original] };
+    const guard = { ...legacy, availabilityVersion: 2, observedAt: '2026-12-13T08:00:00.000Z',
+      filter: { state: 'open', productId: null, after: null }, items: [{ ...line, stockEligible: false }] };
+    for (const page of [legacy, guard]) {
+      const row = parsePickupPage(page, scope, customerId).items[0];
+      expect(row.reservationId).toBe(line.reservationId);
+      expect(pickupBlock(row)).toMatch(/暫停交付/);
+      expect(quotePickup(row, '1')).toBeNull();
+      expect(() => buildReservedIntent({ ...quote, line: row }, scope, shiftId, 'CASH')).toThrow();
+    }
+    for (const patch of [{ availabilityVersion: 3 }, { observedAt: undefined }, { schemaVersion: 2 },
+      { filter: { ...guard.filter, state: 'all' } }, { items: [{ ...line, due: true }] }]) {
+      expect(() => parsePickupPage({ ...guard, ...patch }, scope, customerId)).toThrow();
+    }
   });
   it('never accepts another employee, a different shift, a closed or a previous business day', () => {
     const shift = { id: shiftId, openedAt: new Date().toISOString(), status: 'OPEN', staff: { id: actorId, fullName: '合成' } };

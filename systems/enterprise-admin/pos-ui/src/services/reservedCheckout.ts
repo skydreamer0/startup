@@ -1,3 +1,5 @@
+import { readReservationPage, reservationDetail } from '../../../packages/contracts/src/v2/reservations';
+import { reservedCheckoutSchema, reservedReceipt } from '../../../packages/contracts/src/v2/reserved-checkout';
 import { parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
 import type { ActiveShift, CheckoutResult, PaymentMethod } from '@pharmasaas/types';
 import { PAYMENT_LABELS } from '../constants';
@@ -24,26 +26,7 @@ export interface ReservedIntent {
 }
 export type PosReceipt = CheckoutResult & { reservation?: { units: number; remaining: number; delivered: number } };
 
-export interface ReservationLine {
-  reservationId: string;
-  customerId: string;
-  productId: string;
-  sku: string;
-  name: string;
-  stockUnitLabel: string | null;
-  unitPrice: string;
-  batchId: string;
-  batchNumber: string;
-  batchExpiryDate: string;
-  stockLocationId: string;
-  locationCode: string;
-  expiresAt: string;
-  quantity: number;
-  remaining: number;
-  delivered: number;
-  revision: number;
-  due: boolean;
-}
+export type ReservationLine = ReturnType<typeof readReservationPage>['items'][number];
 export interface PickupQuote {
   line: ReservationLine;
   quantity: number;
@@ -72,9 +55,6 @@ function instant(value: unknown): value is string {
 function amount(value: unknown): value is string {
   return typeof value === 'string' && /^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?$/.test(value);
 }
-function label(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
-}
 const taipei = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
 });
@@ -90,40 +70,26 @@ export function ownsShift(shift: ActiveShift | null, scope: string, shiftId: str
     && taipeiDate(shift.openedAt) === taipeiDate(Date.now());
 }
 
-function parseLine(row: unknown): ReservationLine {
-  if (!record(row) || ![row.reservationId, row.customerId, row.productId, row.batchId, row.stockLocationId].every(uuid)
-      || ![row.sku, row.name, row.batchNumber, row.locationCode].every(label)
-      || (row.stockUnitLabel !== null && typeof row.stockUnitLabel !== 'string')
-      || !instant(row.expiresAt) || !instant(row.batchExpiryDate) || typeof row.due !== 'boolean'
-      || !amount(row.unitPrice) || !units(row.quantity) || !units(row.remaining) || !units(row.delivered, 0)
-      || row.remaining + row.delivered > row.quantity || !units(row.revision)) throw Error('Invalid reservation');
-  const { reservationId, customerId, productId, sku, name, stockUnitLabel, unitPrice, batchId, batchNumber,
-    batchExpiryDate, stockLocationId, locationCode, expiresAt, quantity, remaining, delivered, revision, due } = row;
-  return { reservationId, customerId, productId, sku, name, stockUnitLabel, unitPrice, batchId, batchNumber,
-    batchExpiryDate, stockLocationId, locationCode, expiresAt, quantity, remaining, delivered, revision, due } as ReservationLine;
-}
-
 export function parsePickupPage(data: unknown, scope: string, customerId: string, after?: string): PickupPage {
-  // Auth middleware v1 enables only the tenant's primary store.
-  if (!record(data) || !record(data.scope) || !uuid(data.scope.tenantId) || !uuid(data.scope.actorId)
-      || data.scope.tenantId !== data.scope.storeId || scope !== data.scope.tenantId + ':' + data.scope.actorId
-      || !uuid(customerId) || !record(data.policy) || !Array.isArray(data.items) || data.items.length > 25
-      || !(data.after === null || uuid(data.after))) throw Error('Invalid pickup scope');
-  if (data.policy.canFulfill !== true || data.policy.canUpdate !== true) throw Error('PICKUP_DENIED');
-  const rows = data.items.map(parseLine);
-  if (rows.some((row, i) => row.reservationId <= (i ? rows[i - 1].reservationId : after ?? ''))
-      || (data.after && (rows.length !== 25 || rows[24].reservationId !== data.after))) throw Error('Invalid pickup page');
-  return { items: rows.filter(line => line.customerId === customerId), after: data.after };
+  // Auth middleware v1 enables only the tenant's primary store. Validate the
+  // whole cursor window before filtering to this customer, including empty pages.
+  const page = readReservationPage(data, { state: 'open', after });
+  const { tenantId, storeId, actorId } = page.scope;
+  if (tenantId !== storeId || scope !== tenantId + ':' + actorId || !uuid(customerId)) {
+    throw Error('Invalid pickup scope');
+  }
+  if (!page.policy.canFulfill || !page.policy.canUpdate) throw Error('PICKUP_DENIED');
+  return { items: page.items.filter(line => line.customerId === customerId), after: page.after };
 }
 
 export function matchesPickupDetail(raw: unknown, scope: string, selected: ReservationLine) {
-  if (!record(raw) || !record(raw.line) || !Array.isArray(raw.history) || !record(raw.history[0])) return false;
+  const detail = reservationDetail.safeParse(raw);
+  if (!detail.success || selected.stockEligible !== true) return false;
   const [tenant] = scope.split(':');
-  const { line, history: [latest] } = raw;
-  return line.id === selected.reservationId && line.tenantId === tenant && line.storeId === tenant
+  const { line, history: [latest] } = detail.data;
+  return !!latest && line.id === selected.reservationId && line.tenantId === tenant && line.storeId === tenant
     && line.quantity === selected.quantity && line.productId === selected.productId && line.customerId === selected.customerId
-    && line.stockLocationId === selected.stockLocationId && line.batchId === selected.batchId && line.disposition === 'RELEASED'
-    && latest.tenantId === tenant && latest.storeId === tenant && latest.reservationId === selected.reservationId
+    && line.stockLocationId === selected.stockLocationId && line.batchId === selected.batchId
     && latest.revision === selected.revision && latest.remaining === selected.remaining
     && latest.delivered === selected.delivered && latest.expiresAt === selected.expiresAt;
 }
@@ -132,6 +98,8 @@ export function pickupBlock(line: ReservationLine) {
   if (line.due) return '已逾期，待釋放';
   if (!line.stockUnitLabel?.trim()) return '基本單位未確認';
   if (taipeiDate(line.batchExpiryDate) <= taipeiDate(Date.now())) return '批次已到期';
+  if (line.stockEligible === undefined) return '舊版清單未核對庫位，暫停交付';
+  if (!line.stockEligible) return '暫停交付，請核對批次、庫位與保留餘量';
   if (Date.parse(line.expiresAt) <= Date.now()) return '請重新核對保留期限';
   if (tenderUnits([line.unitPrice]) === null) return '請核對商品單價';
   return null;
@@ -151,7 +119,7 @@ export function readReservedIntent(value: unknown, scope: string): ReservedInten
       || !record(value.payload) || !record(value.reserved)
       || !['pending', 'unknown', 'conflict'].includes(String(value.status)) || typeof value.status !== 'string') throw invalid();
   const { payload: p, reserved: r } = value;
-  if (!exactKeys(p, ['payloadVersion', 'commandId', 'reservationId', 'expectedRevision', 'expectedAmount',
+  if (!reservedCheckoutSchema.body.safeParse(p).success || !exactKeys(p, ['payloadVersion', 'commandId', 'reservationId', 'expectedRevision', 'expectedAmount',
         'shiftId', 'customerId', 'paymentMethod', 'cartItems'])
       || !exactKeys(r, ['scope', 'remaining', 'delivered', 'expiresAt']) || r.scope !== scope
       || scope.split(':').length !== 2 || !scope.split(':').every(uuid) || p.payloadVersion !== 3
@@ -168,29 +136,22 @@ export function readReservedIntent(value: unknown, scope: string): ReservedInten
 }
 
 export function parseReservedReceipt(raw: unknown, intent: ReservedIntent): PosReceipt {
-  const receipt = parseCheckoutReceiptV1(raw);
+  const result = reservedReceipt.parse(raw);
+  const receipt = parseCheckoutReceiptV1(result);
   const { payload: p, reserved: snapshot } = intent;
   const [tenant, actor] = snapshot.scope.split(':');
   const [line] = p.cartItems;
-  const total = tenderUnits([p.expectedAmount]);
-  const invalid = () => Error('Invalid reserved receipt');
-  if (!record(raw) || !uuid(raw.id) || raw.tenantId !== tenant || raw.customerId !== p.customerId
-      || raw.status !== 'completed' || raw.paymentStatus !== 'paid' || raw.shiftId !== p.shiftId
-      || raw.salesStaffId !== actor || raw.paymentMethod !== p.paymentMethod
-      || !amount(raw.discountAmount) || tenderUnits([raw.discountAmount]) !== 0n
-      || !amount(raw.totalAmount) || tenderUnits([raw.totalAmount]) !== total
-      || !Array.isArray(raw.items) || raw.items.length !== 1 || !Array.isArray(raw.payments) || raw.payments.length !== 1) throw invalid();
-  const item = raw.items[0], payment = raw.payments[0], r = raw.reservation;
-  if (!record(item) || !uuid(item.id) || item.orderId !== raw.id || item.productId !== line.productId
-      || item.quantity !== line.quantity || !amount(item.unitPrice) || !amount(item.finalUnitPrice)
-      || tenderUnits([item.unitPrice])! * BigInt(line.quantity) !== total
-      || tenderUnits([item.finalUnitPrice]) !== tenderUnits([item.unitPrice])
-      || item.discountRate !== 0
-      || !record(payment) || !uuid(payment.id) || payment.orderId !== raw.id || payment.tenantId !== tenant
-      || payment.method !== p.paymentMethod || !amount(payment.amount) || tenderUnits([payment.amount]) !== total
-      || !record(r) || r.commandId !== p.commandId || r.reservationId !== p.reservationId || r.action !== 'FULFILL'
-      || r.orderId !== raw.id || r.revision !== p.expectedRevision + 1 || r.expiresAt !== snapshot.expiresAt
-      || r.units !== line.quantity || r.remaining !== snapshot.remaining - line.quantity
-      || r.delivered !== snapshot.delivered + line.quantity) throw invalid();
+  const { reservation: r, items: [item] } = result;
+  // The shared receipt checks the committed facts against one another.
+  // The register independently matches the frozen, pre-submit expectation.
+  if (result.tenantId !== tenant || result.customerId !== p.customerId || result.shiftId !== p.shiftId
+      || result.salesStaffId !== actor || result.paymentMethod !== p.paymentMethod
+      || tenderUnits([result.totalAmount]) !== tenderUnits([p.expectedAmount])
+      || item.productId !== line.productId || item.quantity !== line.quantity
+      || r.commandId !== p.commandId || r.reservationId !== p.reservationId
+      || r.revision !== p.expectedRevision + 1 || r.expiresAt !== snapshot.expiresAt
+      || r.remaining !== snapshot.remaining - line.quantity || r.delivered !== snapshot.delivered + line.quantity) {
+    throw Error('Invalid reserved receipt');
+  }
   return { ...receipt, reservation: { units: r.units, remaining: r.remaining, delivered: r.delivered } };
 }
