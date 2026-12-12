@@ -13,8 +13,18 @@ const parameter = (name: string, type: z.ZodType, required = false) =>
   ({ name, in: 'query', required, schema: schema(type) });
 const path = (name: string) => ({ name, in: 'path', required: true, schema: schema(z.uuid()) });
 
+const failure = { $ref: '#/components/schemas/Failure' };
+// Only these POS endpoints install checkoutErrorContract. Keep the legacy
+// envelope readable and describe command metadata when the server supplies it.
+const checkoutFailure = { allOf: [
+  failure,
+  { type: 'object', properties: { error: { type: 'object', properties: {
+    command: { $ref: './command.openapi.json#/components/schemas/CommandErrorV2' },
+  } } } },
+] };
+
 function operation(operationId: string, description: string, data: z.ZodType,
-  parameters: object[] = [], input?: z.ZodType, code = 200) {
+  parameters: object[] = [], input?: z.ZodType, code = 200, errorSchema: object = failure) {
   return {
     operationId, description, security: [{ bearerAuth: [] }],
     ...(parameters.length ? { parameters } : {}),
@@ -22,7 +32,7 @@ function operation(operationId: string, description: string, data: z.ZodType,
     responses: {
       [code]: { description: 'Validated response for this request.', content: body(schema(z.object({ success: z.literal(true), data }), 'output')) },
       default: { description: 'No successful receipt. On an uncertain outcome retain the same command and query before retry.',
-        content: body({ $ref: '#/components/schemas/Failure' }) },
+        content: body(errorSchema) },
     },
   };
 }
@@ -56,11 +66,11 @@ export const reservationDocument = {
     },
     [sales]: {
       post: operation('postReservedSaleV3', 'Mandatory version 3. One hold, line, payment and original shift, no discount. Returns the committed order and delivery.',
-        reservedReceipt, [], reservedCheckoutSchema.body, 201),
+        reservedReceipt, [], reservedCheckoutSchema.body, 201, checkoutFailure),
     },
     [sales + '/{commandId}']: {
       get: operation('recoverReservedSaleV3', 'Only the operator and store of the version 3 command. Match the payload hash and original reservation before accepting.',
-        reservedCommand, [path('commandId')]),
+        reservedCommand, [path('commandId')], undefined, 200, checkoutFailure),
     },
   },
   components: {
