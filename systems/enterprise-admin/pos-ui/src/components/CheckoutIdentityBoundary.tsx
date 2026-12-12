@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { checkoutAccessLost } from '../api/requestLifecycle';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 
@@ -37,6 +38,7 @@ export default function CheckoutIdentityBoundary({ children }: { children: React
       // A -> B -> A must not revive an old request, even if the current value matches.
       if (event.key === null || event.key === login) detach();
     };
+    window.addEventListener(checkoutAccessLost, detach);
     window.addEventListener('storage', changed);
     window.addEventListener('focus', check);
     window.addEventListener('pageshow', check);
@@ -44,6 +46,7 @@ export default function CheckoutIdentityBoundary({ children }: { children: React
     check();
     return () => {
       active = false;
+      window.removeEventListener(checkoutAccessLost, detach);
       window.removeEventListener('storage', changed);
       window.removeEventListener('focus', check);
       window.removeEventListener('pageshow', check);

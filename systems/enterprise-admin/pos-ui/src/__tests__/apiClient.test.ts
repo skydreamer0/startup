@@ -75,6 +75,30 @@ describe('api client', () => {
     expect(localStorage.getItem('pos_accessToken')).toBe('replacement');
   });
 
+  it.each([
+    ['get', '/pos/recommendations/customer-1', 'FORBIDDEN', false, 1],
+    ['get', '/pos/checkout-context', 'FORBIDDEN', false, 1],
+    ['get', '/pos/reorder-forecast?limit=8', 'PLAN_UPGRADE_REQUIRED', false, 0],
+    ['post', '/pos/orders/1/refund', 'FORBIDDEN', false, 0],
+    ['get', '/pos/checkout-context', 'FORBIDDEN', true, 0],
+  ] as const)('checks the current cashier on %s %s %s (changed: %s)', async (method, url, code, changed, count) => {
+    localStorage.setItem('pos_accessToken', 'initial');
+    await import('../api/client');
+    const { checkoutAccessLost } = await import('../api/requestLifecycle');
+    const config = requestUse.mock.calls[0][0]({ headers: {}, method, url });
+    const listener = vi.fn();
+    window.addEventListener(checkoutAccessLost, listener);
+    try {
+      if (changed) localStorage.setItem('pos_accessToken', 'other');
+      const failure = { config, response: { status: 403, data: { success: false, error: { code } } } };
+      await expect(responseUse.mock.calls[0][1](failure)).rejects.toBe(failure);
+      expect(listener).toHaveBeenCalledTimes(count);
+      expect(localStorage.getItem('pos_accessToken')).toBe(changed ? 'other' : 'initial');
+    } finally {
+      window.removeEventListener(checkoutAccessLost, listener);
+    }
+  });
+
   it('lets exempt 401 responses reach the caller without clearing POS auth', async () => {
     localStorage.setItem('pos_accessToken', 'token-1');
     const { createPosJsonApiClient } = await import('../api/requestLifecycle');

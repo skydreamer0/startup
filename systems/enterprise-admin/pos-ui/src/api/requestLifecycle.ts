@@ -1,5 +1,17 @@
 import axios, { type AxiosError, type AxiosInstance } from 'axios';
 
+export const checkoutAccessLost = 'pos:checkout-access-lost';
+
+// These reads are gated by manage:pos. A plan limitation has a different
+// machine code, as do denials for a specific refund, reservation or day.
+function lostCheckoutAccess(error: AxiosError) {
+  if (error.response?.status !== 403 || error.config?.method?.toLowerCase() !== 'get') return false;
+  const payload = error.response.data as { success?: unknown; error?: { code?: unknown } } | null;
+  if (payload?.success !== false || payload.error?.code !== 'FORBIDDEN') return false;
+  const path = error.config.url?.split('?')[0] ?? '';
+  return /^\/pos\/(?:checkout-context|categories|products|staff|shift\/active|orders\/today|customer-lookup|recommendations(?:\/[^/]+)?|reorder-forecast)$/.test(path);
+}
+
 export interface PosJsonClientOptions {
   baseURL: string;
   accessTokenKey: string;
@@ -29,11 +41,13 @@ export function createPosJsonApiClient(options: PosJsonClientOptions): AxiosInst
     async (error: AxiosError) => {
       const requestUrl = error.config?.url ?? '';
       const isAuthRedirectExempt = options.authRedirectExemptPaths?.some((path) => requestUrl === path);
-      if (error.response?.status === 401 && !isAuthRedirectExempt) {
+      const unauthorized = error.response?.status === 401 && !isAuthRedirectExempt;
+      if (unauthorized || lostCheckoutAccess(error)) {
         // A response from a previous checkout must not sign out the next cashier.
         const current = localStorage.getItem(options.accessTokenKey);
         if (!error.config || error.config.headers?.Authorization === (current ? `Bearer ${current}` : undefined)) {
-          clearPosAuthAndRedirect(options.accessTokenKey, options.loginPath);
+          window.dispatchEvent(new Event(checkoutAccessLost));
+          if (unauthorized) clearPosAuthAndRedirect(options.accessTokenKey, options.loginPath);
         }
       }
       return Promise.reject(error);
