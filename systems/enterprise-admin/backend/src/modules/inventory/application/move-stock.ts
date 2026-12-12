@@ -25,6 +25,15 @@ function unknown(): never {
   throw new AppError(503, '移位紀錄不完整，請用原命令查核', 'COMMAND_UNKNOWN');
 }
 
+function movementFor(tenantId: string, storeId: string, commandId: string) {
+  // Both identifiers belong to this command. A damaged row retaining only
+  // one of them is still evidence of a prior movement in this store.
+  return { tenantId, storeId, AND: [
+    { OR: [{ sourceType: version.kind }, { type: 'LOCATION_TRANSFER' }] },
+    { OR: [{ commandId }, { sourceId: commandId }] },
+  ] };
+}
+
 // Reconstruct the submitted intention from immutable records. Subsequent sales,
 // stock movements or reservations must never invalidate an earlier receipt.
 const verifyMove: CommandResultAssertion = async (tx, scope, result, orderId, origin) => {
@@ -35,11 +44,12 @@ const verifyMove: CommandResultAssertion = async (tx, scope, result, orderId, or
   const { productId, batchId, quantity, fromLocationId, toLocationId } = posted;
   const { commandId, payloadHash } = origin;
   const { tenantId, storeId, actorId } = scope;
-  const movements = await tx.inventoryTransaction.findMany({ where: {
-    tenantId, storeId, commandId, sourceType: version.kind,
-  }, take: 2 });
+  const movements = await tx.inventoryTransaction.findMany({
+    where: movementFor(tenantId, storeId, commandId), take: 2,
+  });
   const [m] = movements;
-  if (movements.length !== 1 || m.id !== movementId || m.sourceId !== commandId || m.actorId !== actorId ||
+  if (movements.length !== 1 || m.id !== movementId || m.sourceType !== version.kind ||
+      m.commandId !== commandId || m.sourceId !== commandId || m.actorId !== actorId ||
       m.sourceRevision !== payloadHash || m.stockLocationId !== fromLocationId || m.referenceId !== toLocationId ||
       m.type !== 'LOCATION_TRANSFER' || m.writerGeneration !== 2 || m.quantity !== quantity ||
       m.productId !== productId || m.batchId !== batchId || m.reversalOf !== null ||
@@ -76,7 +86,7 @@ export async function moveStock(input: unknown) {
     },
   }, async (tx, beforeCommit, hash) => {
     // An orphaned movement after restore is evidence of a prior posting.
-    if (await tx.inventoryTransaction.findFirst({ where: { tenantId, storeId, commandId, sourceType: version.kind } })) return unknown();
+    if (await tx.inventoryTransaction.findFirst({ where: movementFor(tenantId, storeId, commandId) })) return unknown();
     const movementId = await InventoryPostingService.moveReleasedStock(tx, scope, parsed.data, hash, beforeCommit);
     const { productId, batchId, fromLocationId, toLocationId, quantity } = payload;
     return { movementId, productId, batchId, fromLocationId, toLocationId, quantity };
