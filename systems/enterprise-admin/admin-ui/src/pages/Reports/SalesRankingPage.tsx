@@ -1,3 +1,5 @@
+import PostedMargin from './PostedMargin';
+import { usePostedMode } from './usePostedMode';
 import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
@@ -13,14 +15,21 @@ export default function SalesRankingPage() {
     const [period, setPeriod] = useState(currentTaipeiReportMonth);
     const [sortBy, setSortBy] = useState<'revenue' | 'quantity'>('revenue');
     const queryClient = useQueryClient();
+    const posted = usePostedMode();
 
     const { data, isLoading, isError, error, isFetching, refetch } = useGuardedRead({
+        enabled: !posted.active,
         queryKey: ['reports', 'sales-ranking', period, sortBy],
         queryFn: ({ signal }) => reportsApi.getSalesRanking(period, sortBy, 20, signal),
     });
 
     const products: SalesRankingProduct[] = data?.topProducts ?? [];
     const categories = data?.categories ?? [];
+
+    if (posted.active) return <div {...readerFocus} className="admin-page report-page admin-reader-page sales-ranking-page">
+        {posted.switcher}
+        <PostedMargin period={period} onPeriod={setPeriod} initialSort={sortBy} />
+    </div>;
 
     const estimateNotice = (
         <section role="note" aria-label="目前成本估算，非歷史實際毛利" className="card" style={{ padding: '16px', marginBottom: '24px' }}>
@@ -43,6 +52,7 @@ export default function SalesRankingPage() {
 
     if (reportHasError && (data == null || isReportAccessDenied(error))) {
         return <div {...readerFocus} className="admin-page report-page admin-reader-page sales-ranking-page">
+            {posted.switcher}
             {estimateNotice}
             {reportNotice}
         </div>;
@@ -50,6 +60,7 @@ export default function SalesRankingPage() {
 
     if (isLoading && products.length === 0) {
         return <div {...readerFocus} className="admin-page report-page admin-reader-page sales-ranking-page">
+            {posted.switcher}
             {estimateNotice}
             <div style={{ padding: '80px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading sales ranking...</div>
         </div>;
@@ -59,6 +70,7 @@ export default function SalesRankingPage() {
 
     return (
         <div {...readerFocus} className="admin-page report-page admin-reader-page sales-ranking-page">
+            {posted.switcher}
             <header className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
                 <div>
                     <h1 className="page-title">Product Sales Ranking</h1>

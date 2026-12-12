@@ -325,6 +325,18 @@ The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://git
 
 `POST /api/v1/admin/daily-settlements/v2/store-days/:day/close` 接受 `{fingerprint}`，需要 manage:shifts。只有明確啟用 TEST_ONLY_V1 的隔離測試環境可以過帳。資料已改變、先前確認的版本不同或待核對時回 409；相同指紋重送回原快照。庫存異動與日結為不同來源紀錄。
 
+### 已過帳毛利與庫存月報
+
+`GET /api/v1/admin/reports/posted-margin?period=2024-02&sort=margin&page=1&limit=25`
+
+沿用 starter 方案與伺服器已驗證的門市身分。需同時具備 `read:reports`、`read:products`、`read:shifts`。必填台北營業月 `period=YYYY-MM`，不得晚於當月。排序可用 `margin`、`revenue`、`quantity`、`capital` 或 `inactive`，預設毛利遞減，同值按 SKU 和商品 ID，缺值排最後。頁碼 1 至 1,000,000，每頁 1 至 100 項。重複參數、額外門市識別碼和不合法範圍回 400。缺授權回 401 或 403。回應標示 `private, no-store`。
+
+[回應契約](../../packages/contracts/src/v2/posted-margin.ts) 包含 `basis=POSTED_V1`、選取條件、`observedAt`、曆月是否已結束的 `complete`、商品總數、全選取範圍的 `summary` 及本頁 `items`。每次請求讀取一個交易快照。金額、數量、周轉及百分比使用十進位字串。金額精度至四位，毛利率至兩位，周轉至四位。缺證據、未結月指標或分母無效時相關欄位為 `null`。商品欄位只有合計，不回傳成本來源 ID 或外店資料。
+
+`reconciled` 表示收付、原單及既有日結快照核對相符。另看 `matchedDays`、`changedDays`、`unclosedDays`、`unresolvedOrders`、`missingProducts` 和 `stockMismatches` 以區分已關帳、差異與缺證。毛利和資金口徑見 [ADR-031](../adr/adr_031_posted_margin_evidence.md)。舊 `/reports/margin`、`/reports/sales-ranking` 仍為目前成本估算。
+
+`summary.pendingUnpaidOrders` 單獨計算所選台北營業月、同店已出庫但尚無收款紀錄的待處理訂單數。同一張單跨商品、批次及分頁只算一次。此數字與日結的 `unresolvedOrders` 分開，沒有訂單明細、客戶資料或新的讀單權限。即使日結相符，只要仍有這類原單，`reconciled` 就是 `false`，全店收入及毛利為 `null`。
+
 ### Version 2 POS partial refunds
 
 The three endpoints under `/api/v1/admin/pos` use the published

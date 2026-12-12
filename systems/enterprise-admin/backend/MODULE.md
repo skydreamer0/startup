@@ -88,6 +88,18 @@ estimates remain estimates; this does not approve refund or historical-cost poli
 The five-reader real-API/owned-PG fixture, all migration constraints and fail-closed
 cleanup are in `../infrastructure/verification/admin-readers-native/README.md`.
 
+### Reconcile posted margin and capital
+
+`reports/posted-margin.service.ts` reads the selected store with three live
+grants and the same `lib/store-day-query.ts` as daily settlement. SQL computes
+the whole selection and a stable page at one observation. `pendingUnpaidOrders`
+counts pending stock issues separately from unresolved tender records. The existing sale
+writer inserts the allocation after recording its entries. Migration
+`20261212020100_sale_cost_evidence` captures provable costs at that boundary.
+Keep the field SQL-only and leave old or mixed layers unavailable. See
+[ADR-031](../infrastructure/adr/adr_031_posted_margin_evidence.md) and the
+[owned PG and browser fixture](../infrastructure/verification/posted-margin/README.md).
+
 ### Read split-payment totals
 
 Daily settlement and shift report reconcile recorded tender rows against each

@@ -5,6 +5,10 @@
 
 ## Current Status
 
+### 2026-12-12 財務與經營分析開發線（隔離候選）
+
+[#185](https://github.com/skydreamer0/startup/issues/185)、[#188](https://github.com/skydreamer0/startup/issues/188)、[#192](https://github.com/skydreamer0/startup/issues/192) 沿用原交易、退款及日結。候選新增可追溯出庫成本與已過帳月報，從毛利或排行切換，商品可連回庫存工作台。請按[驗收矩陣](infrastructure/verification/posted-margin/README.md)核對候選提交。混價估值、舊資料缺口、跨模組整合、匯出、負載與裝置驗收仍開放。RC.2 交付另由 #303 追蹤。
+
 ### 2026-12-09 台灣時間｜版本與證據入口
 
 此為有時間的核對點；接件前仍查目前 master、PR、Issue 與候選 SHA。下方舊階段保留作歷史背景，不能用來覆蓋本節或目前原票。

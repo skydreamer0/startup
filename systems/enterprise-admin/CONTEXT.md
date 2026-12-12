@@ -54,6 +54,12 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
 - **Refund registration does not receive goods.** It changes monetary refund
   status, not stock or payment-provider balances. Physical return/inspection is
   separate (ADR-015).
+- **Posted margin follows original stock evidence.** See
+  [ADR-031](infrastructure/adr/adr_031_posted_margin_evidence.md) for immutable
+  allocation costs, separate physical returns and monetary refunds, and the
+  store-scoped monthly comparison with day closes. Unknown historical sources
+  remain unavailable. Current-price estimates retain their own disclosure.
+
 - **ReceivingDraft is private preparation.** `admin-ui/src/pages/Receiving/` and
   `backend/src/modules/receiving-drafts/` provide actor-private manual saves,
   revision CAS, readback recovery and read-only history. Line checks are not
