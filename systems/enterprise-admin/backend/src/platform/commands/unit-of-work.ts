@@ -33,6 +33,7 @@ interface CommandOptions {
   // caller data, part of identity, or an external side effect.
   assertReceiptAccess?: ReceiptAuthority;
   assertCommandResult?: CommandResultAssertion;
+  checkConflict?: (tx: CommandTransaction, scope: CommandScope, payloadHash: string) => Promise<void>;
   // Optional link for a newly created order. Existing generic commands keep
   // their original JSON shape and do not acquire an order relation.
   orderLink?: (result: unknown) => string;
@@ -72,7 +73,7 @@ export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
   options: CommandOptions,
   post: (tx: CommandTransaction, beforeCommit: (check: () => void) => void, payloadHash: string) => Promise<R>,
 ) {
-  const { scope, commandId, capability, expectedRevision, payloadVersion, resultVersion } = options;
+  const { scope, commandId, capability, expectedRevision, payloadVersion, resultVersion, checkConflict } = options;
   try {
     parseCommandId(commandId);
     parseRevision(expectedRevision);
@@ -97,7 +98,7 @@ export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
           throw new AppError(503, 'Query the original command', 'COMMAND_UNKNOWN');
         }
         orderId = id;
-      });
+      }, checkConflict && (() => checkConflict(tx, scope, identity.payloadHash)));
     await options.assertCommandResult?.(tx, scope, result, orderId, { commandId, payloadHash: identity.payloadHash, expectedRevision });
     // A duplicate key can wait behind the original commit. Never return the
     // receipt, or commit fresh effects, under a grant revoked during that wait.

@@ -34,6 +34,7 @@ export async function claimAndPost(
   post: () => Promise<{ result: Prisma.InputJsonObject; orderId?: string }>,
   assertReceiptAccess?: () => Promise<void>,
   checkResult?: (result: unknown, orderId: string | null) => void | Promise<void>,
+  checkConflict?: () => Promise<void>,
 ) {
   const { tenantId, kind, commandId, payloadHash } = identity;
   // v1 was keyed by tenant and never recorded an actor. Its store was
@@ -48,7 +49,12 @@ export async function claimAndPost(
   await assertReceiptAccess?.();
   if (!claim.count) {
     const row = await tx.checkoutCommand.findFirst({ where: key });
-    if (!row || row.payloadHash !== payloadHash) throw new AppError(409, 'Command ID belongs to another intent', 'COMMAND_PAYLOAD_CONFLICT');
+    if (!row || row.payloadHash !== payloadHash) {
+      // A domain can withhold a conflict verdict if its immutable facts
+      // prove that a partial restore damaged this exact original command.
+      await checkConflict?.();
+      throw new AppError(409, 'Command ID belongs to another intent', 'COMMAND_PAYLOAD_CONFLICT');
+    }
     if (row.status !== 'SUCCEEDED' || !row.result || row.resultVersion !== (identity.resultVersion ?? null)) {
       throw new AppError(503, 'Query the original command', 'COMMAND_UNKNOWN');
     }
