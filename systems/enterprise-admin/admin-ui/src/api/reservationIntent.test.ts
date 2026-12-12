@@ -1,0 +1,169 @@
+import { webcrypto } from 'node:crypto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { command, readIntent, recoverReservation, reservationHash, submitReservation, type Draft } from './reservationIntent';
+import { deadline, readCustomers, readHistory, readLots, readQueue, taipeiMinute, type Line } from './reservations';
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('./client', () => ({ default: { get, post } }));
+const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const scope = { tenantId: id(1), storeId: id(2), actorId: id(3) };
+const productId = id(7), customerId = id(6), reservationId = id(5);
+const expiresAt = '2098-06-25T08:25:00.000Z';
+const lot = { id: id(12), batchId: id(8), batchNumber: 'A-1', stockLocationId: id(9), locationCode: 'B', available: 7, expiry: '2099-01-01' };
+const create: Draft = { action: 'RESERVE', lot, productId, customerId, expiresAt, quantity: 7 };
+const line: Line = { ...lot, productId, customerId, reservationId, expiresAt, sku: 'SKU', name: 'Sample', unit: '顆',
+    batchExpiry: lot.expiry, quantity: 7, remaining: 3, delivered: 4, revision: 3, due: false };
+const ack: Draft = { action: 'ACK', line, orderId: id(10) };
+const signal = new AbortController().signal;
+const current = () => true;
+const ok = (data: unknown) => ({ data: { success: true, data } });
+const reject = (status: number, code: string) => ({ isAxiosError: true, response: { status, data: { success: false, error: { code } } } });
+const key = 'admin.reservation.v2:' + [scope.tenantId, scope.storeId, scope.actorId].join(':');
+
+beforeEach(() => {
+    vi.stubGlobal('crypto', webcrypto);
+    vi.resetAllMocks();
+    sessionStorage.clear();
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+
+it('matches independently sorted UTF-8 SHA-256 vectors for version 2 identity and payload', async () => {
+    expect(await reservationHash(scope, id(4), { ...command(create).body, reservationId }))
+        .toBe('6cf4c506ce7a449cf8382c8c90036db6d96a410e24e10cb3d1be68501e048047');
+    expect(await reservationHash(scope, id(4), command(ack).body))
+        .toBe('7b0142ff1e7339a08f078769f08b46b798c63a782d9015291c531180b59d0eb0');
+});
+it('represents Taipei wall time without relying on the browser timezone and rejects invalid or non-advancing deadlines', () => {
+    expect(deadline('2098-06-25T16:25')).toBe(expiresAt);
+    expect(taipeiMinute(Date.parse(expiresAt))).toBe('2098-06-25T16:25');
+    for (const bad of ['', '2098-02-30T12:30', '2098-01-01', '2098-06-25T16:25', '2020-01-01T16:25']) expect(deadline(bad, expiresAt)).toBeUndefined();
+});
+it('freezes the expected effects, allowing ACK for a delivered order after expiry or closure', () => {
+    expect(command({ action: 'RELEASE', line, quantity: 2 }).expected).toMatchObject({ units: 2, remaining: 1, delivered: 4 });
+    expect(command({ action: 'CANCEL', line }).expected).toMatchObject({ revision: 4, units: 3, remaining: 0 });
+    expect(command({ action: 'EXPIRE', line: { ...line, due: true } }).expected).toMatchObject({ units: 3, remaining: 0 });
+    expect(command({ ...ack, line: { ...line, remaining: 0 } }).expected).toMatchObject({ orderId: id(10), units: 0, delivered: 4 });
+    expect(() => command({ action: 'RENEW', line, expiresAt })).toThrow();
+    expect(() => command({ action: 'EXPIRE', line })).toThrow();
+    expect(() => command({ ...create, quantity: 8 })).toThrow();
+    for (const quantity of [-1, 0, 0.1, 4]) expect(() => command({ action: 'RELEASE', line, quantity })).toThrow();
+});
+async function lost() {
+    post.mockRejectedValueOnce(new Error('offline'));
+    expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
+    const saved = readIntent(scope);
+    if (!saved || saved === 'invalid') throw new Error('lost pending intent');
+    return saved;
+}
+it('persists before posting, skips auth POST replay and keeps a lost command bound to the original owner', async () => {
+    const saved = await lost();
+    expect(post.mock.calls[0][2]._retry).toBe(true);
+    expect(readIntent({ ...scope, actorId: id(40) })).toBeNull();
+    expect(readIntent({ ...scope, storeId: id(41) })).toBeNull();
+    expect(sessionStorage.getItem(key)).not.toContain(customerId);
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('storage');
+    for (const error of [reject(403, 'FORBIDDEN'), reject(401, 'UNAUTHORIZED'), new Error('offline')]) {
+        get.mockRejectedValueOnce(error);
+        await recoverReservation(scope, saved, signal, current);
+        expect(readIntent(scope)).toEqual(saved);
+    }
+    get.mockResolvedValueOnce(ok({ commandId: saved.body.commandId, status: 'UNKNOWN' }));
+    expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('unknown');
+    expect(readIntent(scope)).toEqual(saved);
+    get.mockResolvedValueOnce(ok({ commandId: saved.body.commandId, status: 'SUCCEEDED', resultVersion: 2,
+        payloadHash: saved.body.digest, result: saved.body.receipt }));
+    expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('done');
+    expect(readIntent(scope)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+});
+it.each(['digest', 'result', 'commandId', 'version'])('latches a mismatched %s and never clears it on a later lookup', async mismatch => {
+    const saved = await lost();
+    const good = { commandId: saved.body.commandId, status: 'SUCCEEDED', resultVersion: 2,
+        payloadHash: saved.body.digest, result: saved.body.receipt };
+    const changed = { digest: { payloadHash: 'a'.repeat(64) }, result: { result: { ...good.result, delivered: 3 } },
+        commandId: { commandId: id(42) }, version: { resultVersion: 1 } }[mismatch];
+    get.mockResolvedValueOnce(ok({ ...good, ...changed })).mockResolvedValueOnce(ok(good));
+    expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('conflict');
+    expect(readIntent(scope)).toEqual({ ...saved, conflict: true });
+    expect((await recoverReservation(scope, { ...saved, conflict: true }, signal, current)).kind).toBe('conflict');
+    expect(get).toHaveBeenCalledTimes(1);
+});
+it('only clears a definitive initial rejection and freezes malformed or ambiguous responses', async () => {
+    post.mockRejectedValueOnce(reject(409, 'RESERVATION_CONFLICT')).mockResolvedValueOnce(ok({}));
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('rejected');
+    expect(readIntent(scope)).toBeNull();
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('conflict');
+    expect(readIntent(scope)).toMatchObject({ conflict: true });
+});
+it('never posts on unavailable storage, invalid records, prior authentication or abort during digest', async () => {
+    expect((await submitReservation(scope, create, signal, () => false)).kind).toBe('denied');
+    const cancel = new AbortController();
+    const request = submitReservation(scope, create, cancel.signal, current);
+    cancel.abort();
+    expect((await request).kind).toBe('denied');
+    sessionStorage.setItem(key, '{}');
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('storage');
+    sessionStorage.clear();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('disabled'); });
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('storage');
+    expect(post).not.toHaveBeenCalled();
+});
+it('does not clear a later intent or publish a post after the original identity changed', async () => {
+    post.mockImplementationOnce(async () => { sessionStorage.setItem(key, 'unknown'); return ok(command(ack).expected); });
+    await submitReservation(scope, ack, signal, current);
+    expect(sessionStorage.getItem(key)).toBe('unknown');
+    sessionStorage.clear();
+    let active = true;
+    post.mockImplementationOnce(async (path, body) => { active = false; return ok({ ...command(ack).expected, commandId: body.commandId }); });
+    expect((await submitReservation(scope, ack, signal, () => active)).kind).toBe('denied');
+    expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
+});
+it('projects only masked customers, excludes WALK_IN and rejects tenant drift', async () => {
+    const person = { tenantId: scope.tenantId, id: customerId, name: '合成顧客', phone: '0000002387' };
+    const page = { page: 1, total: 2, limit: 20, data: [person, { ...person, id: id(51), phone: 'WALK_IN' }] };
+    get.mockResolvedValue(ok(page));
+    const data = await readCustomers(scope, 1, signal);
+    expect(data.items).toEqual([{ id: customerId, label: '合○ · 電話末四碼 2387 · 編號 …00000006' }]);
+    await expect(readCustomers({ ...scope, tenantId: id(33) }, 1, signal)).rejects.toThrow();
+});
+it('only exposes located, active, future, released balances with unreserved units', async () => {
+    const valid = { ...scope, productId, ...lot, expiryDate: '2099-01-01T00:00:00.000Z',
+        quantity: 10, reserved: 3, lotStatus: 'RELEASED', disposition: 'RELEASED' };
+    const data = { scope, locations: [{ id: lot.stockLocationId, code: 'B' }], balances: [valid,
+        { ...valid, stockLocationId: null }, { ...valid, stockLocationId: id(30) }, { ...valid, disposition: 'QUARANTINE' },
+        { ...valid, lotStatus: 'BLOCKED' }, { ...valid, batchId: id(31), expiryDate: '2020-01-01T00:00:00.000Z' },
+        { ...valid, batchId: id(32), reserved: 10 }] };
+    get.mockResolvedValue(ok(data));
+    expect((await readLots(scope, productId, signal)).items).toEqual([lot]);
+    await expect(readLots({ ...scope, actorId: id(54) }, productId, signal)).rejects.toThrow();
+    get.mockResolvedValue(ok({ ...data, balances: [valid, valid] }));
+    await expect(readLots(scope, productId, signal)).rejects.toThrow();
+});
+it('checks cursor progress and rejects stale details, mismatched scope and out-of-filter rows', async () => {
+    const item = { ...line, batchExpiryDate: '2099-01-01T00:00:00.000Z', stockUnitLabel: '顆' };
+    const items = Array.from({ length: 25 }, (_, index) => ({ ...item, reservationId: id(index + 1) }));
+    get.mockResolvedValue(ok({ scope, policy: { canCreate: false, canUpdate: true }, after: id(25), items }));
+    expect((await readQueue(scope.actorId, { state: 'open' }, signal)).items.length).toBe(25);
+    await expect(readQueue(scope.actorId, { state: 'due' }, signal)).rejects.toThrow();
+    await expect(readQueue(scope.actorId, { state: 'all', after: id(1) }, signal)).rejects.toThrow();
+    await expect(readQueue(id(56), { state: 'open' }, signal)).rejects.toThrow();
+    const event = { ...scope, ...line, revision: 1, occurredAt: expiresAt, action: 'RESERVE', units: 7, delivered: 0, remaining: 7, orderId: null };
+    get.mockResolvedValue(ok({ line: { ...scope, ...line, id: reservationId, disposition: 'RELEASED' },
+        history: [event], hasEarlier: false, beforeRevision: null }));
+    await expect(readHistory(scope, line, undefined, signal)).rejects.toThrow();
+    expect((await readHistory(scope, line, 2, signal)).events[0].action).toBe('RESERVE');
+});
+it.each([
+    ['2098-12-31T15:59:59.999Z', '2098-12-31', false],
+    ['2098-12-31T16:00:00.000Z', '2099-01-01', true],
+] as const)('uses the Taipei lot day in both candidate and queue at %s', async (expiryDate, day, eligible) => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2098-12-31T10:00:00.000Z'));
+    const balance = { ...scope, productId, ...lot, expiryDate, quantity: 10, reserved: 3,
+        lotStatus: 'RELEASED', disposition: 'RELEASED' };
+    get.mockResolvedValueOnce(ok({ scope, locations: [{ id: lot.stockLocationId, code: 'B' }], balances: [balance] }))
+        .mockResolvedValueOnce(ok({ scope, after: null, policy: { canCreate: true, canUpdate: true },
+            items: [{ ...line, due: true, batchExpiryDate: expiryDate, stockUnitLabel: '顆' }] }));
+    expect((await readLots(scope, productId, signal)).items).toEqual(eligible ? [{ ...lot, expiry: day }] : []);
+    const page = await readQueue(scope.actorId, { state: 'open' }, signal);
+    expect(page.items[0].batchExpiry).toBe(day);
+});

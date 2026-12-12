@@ -1,0 +1,182 @@
+import { isAxiosError } from 'axios';
+import { finishPost, readPendingPost, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
+import api from './client';
+import {
+    actions, amount, denied, ensure, instant, object, operations, payload, reservationsPath, scopeId, uuid,
+    type Action, type Line, type Lot, type Scope,
+} from './reservations';
+
+export type Draft =
+    | { action: 'RESERVE'; customerId: string; productId: string; lot: Lot; quantity: number; expiresAt: string }
+    | { action: 'RENEW'; line: Line; expiresAt: string }
+    | { action: 'RELEASE'; line: Line; quantity: number }
+    | { action: 'CANCEL' | 'EXPIRE'; line: Line }
+    | { action: 'ACK'; line: Line; orderId: string };
+const reason: Record<Action, string> = {
+    RESERVE: '顧客預訂取貨', RENEW: '顧客確認延後取貨', RELEASE: '顧客調整預訂數量',
+    CANCEL: '顧客取消未交部分', EXPIRE: '保留期限已過', ACK: '已人工確認當次交付收訖',
+};
+type Receipt = {
+    reservationId: string; action: Action; revision: number; remaining: number;
+    delivered: number; units: number; expiresAt: string; orderId: string | null;
+};
+type Saved = PendingPost & { body: { owner: string; digest: string; receipt: Receipt } };
+export type Result = { kind: 'done'; receipt: Receipt } | { kind: 'rejected'; message: string }
+    | { kind: 'denied' | 'unknown' | 'conflict' | 'storage' };
+const key = (scope: Scope) => 'admin.reservation.v2:' + scopeId(scope);
+
+function receipt(value: unknown): Receipt {
+    const row = object(value);
+    ensure(typeof row.action === 'string' && Object.keys(actions).includes(row.action));
+    const action = row.action as Action;
+    const result = { action, reservationId: uuid(row.reservationId), revision: amount(row.revision, 1),
+        remaining: amount(row.remaining), delivered: amount(row.delivered), units: amount(row.units),
+        expiresAt: instant(row.expiresAt), orderId: row.orderId === null ? null : uuid(row.orderId) };
+    ensure((action === 'ACK') === !!result.orderId && (action === 'ACK' || action === 'RENEW') === (result.units === 0));
+    ensure((action === 'RESERVE') === (result.revision === 1));
+    ensure(action !== 'RESERVE' || (!result.delivered && result.remaining === result.units));
+    ensure((action !== 'CANCEL' && action !== 'EXPIRE') || !result.remaining);
+    return result;
+}
+
+// The server hashes sorted identity + schema-normalized JSON. This flat payload
+// only contains integer quantities, lowercase UUIDs, instants and fixed reasons.
+function canonical(value: unknown): string {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    const row = object(value);
+    return '{' + Object.keys(row).sort().map(k => JSON.stringify(k) + ':' + canonical(row[k])).join(',') + '}';
+}
+export async function reservationHash(scope: Scope, commandId: string, body: Record<string, unknown>) {
+    const { tenantId, storeId, actorId } = scope;
+    const identity = { tenantId, storeId, actorId, kind: 'STOCK_RESERVATION', commandId,
+        expectedRevision: body.expectedRevision ?? 0, payloadVersion: 2, resultVersion: 2, payload: body };
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(identity)));
+    return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+}
+
+export function command(draft: Draft) {
+    const action = draft.action, base = { action, reason: reason[action] };
+    if (draft.action === 'RESERVE') {
+        const reservationId = crypto.randomUUID(), quantity = amount(draft.quantity, 1), expiresAt = instant(draft.expiresAt);
+        ensure(quantity <= draft.lot.available);
+        return {
+            body: { ...base, reservationId, quantity, expiresAt, customerId: uuid(draft.customerId),
+                productId: uuid(draft.productId), batchId: uuid(draft.lot.batchId), stockLocationId: uuid(draft.lot.stockLocationId) },
+            expected: receipt({ action, reservationId, revision: 1, units: quantity, remaining: quantity, delivered: 0, expiresAt, orderId: null }),
+        };
+    }
+    const { reservationId, remaining, delivered, revision, due } = draft.line;
+    ensure(action === 'ACK' || (remaining > 0 && due === (action === 'EXPIRE')));
+    const units = draft.action === 'RELEASE' ? amount(draft.quantity, 1) : action === 'CANCEL' || action === 'EXPIRE' ? remaining : 0;
+    const orderId = draft.action === 'ACK' ? uuid(draft.orderId) : null;
+    const expiresAt = draft.action === 'RENEW' ? instant(draft.expiresAt) : draft.line.expiresAt;
+    ensure(units <= remaining && (action !== 'RENEW' || expiresAt > draft.line.expiresAt));
+    return {
+        body: { ...base, reservationId, expectedRevision: revision,
+            ...(orderId && { orderId }), ...(action === 'RELEASE' && { quantity: units }), ...(action === 'RENEW' && { expiresAt }) },
+        expected: receipt({ action, reservationId, revision: revision + 1, remaining: remaining - units, delivered, units, orderId, expiresAt }),
+    };
+}
+
+// One pending command per actor/store/tab. Keep only the receipt expectations
+// and hash. No customer, reason or complete POST is persisted or replayed.
+export function readIntent(scope: Scope) {
+    try {
+        const saved = readPendingPost(key(scope), [reservationsPath]);
+        if (!saved) return null;
+        const { body } = saved;
+        ensure(body.owner === scopeId(scope) && typeof body.digest === 'string' && /^[0-9a-f]{64}$/.test(body.digest));
+        uuid(body.commandId);
+        receipt(body.receipt);
+        ensure(Object.keys(body).length === 4 && Object.keys(object(body.receipt)).length === 8);
+        return saved as Saved;
+    } catch {
+        return 'invalid' as const;
+    }
+}
+function freeze(scope: Scope, saved: Saved) {
+    ensure(readIntent(scope) === null);
+    sessionStorage.setItem(key(scope), JSON.stringify(saved));
+    ensure(canonical(readIntent(scope)) === canonical(saved));
+}
+function conflict(scope: Scope, saved: Saved): Result {
+    if (canonical(readIntent(scope)) === canonical(saved))
+        sessionStorage.setItem(key(scope), JSON.stringify({ ...saved, conflict: true }));
+    return { kind: 'conflict' };
+}
+function settle(scope: Scope, saved: Saved, value: unknown): Result {
+    const result = receipt(value);
+    if (canonical(result) !== canonical(saved.body.receipt)) return conflict(scope, saved);
+    finishPost(key(scope), saved);
+    return { kind: 'done', receipt: result };
+}
+const rollbacks: Record<string, string> = {
+    RESERVATION_CONFLICT: '版本、期限或數量已變更。請重新整理，再核對明細。',
+    RESERVATION_INELIGIBLE: '批次或庫位已失效，請重查庫存。',
+    RESERVATION_BALANCE_MISSING: '指定庫位沒有已放行的批次餘額。',
+    RESERVATION_WRITER_NOT_ACTIVE: '本店尚未啟用保留過帳。',
+    STOCK_PROJECTION_MISMATCH: '批次與庫位實物量不符，請先核對庫存。',
+    RESERVATION_BALANCE_CHANGED: '庫位餘額已改變，請重查庫存。',
+    INSUFFICIENT_UNRESERVED_STOCK: '可保留數量不足，請重查庫存。',
+};
+
+export async function submitReservation(scope: Scope, draft: Draft, signal: AbortSignal, active: () => boolean): Promise<Result> {
+    let saved: Saved, request;
+    try {
+        const commandId = crypto.randomUUID(), { body, expected } = command(draft);
+        const digest = await reservationHash(scope, commandId, body);
+        if (signal.aborted || !active()) return { kind: 'denied' };
+        saved = { path: reservationsPath, body: { commandId, owner: scopeId(scope), digest, receipt: expected } };
+        freeze(scope, saved);
+        request = { commandId, ...body };
+    } catch {
+        return { kind: 'storage' };
+    }
+    try {
+        // Never let the shared 401 refresh interceptor issue another POST.
+        const config = { signal, timeout: 15000, _retry: true };
+        const response = await api.post<unknown>(reservationsPath, request, config);
+        if (signal.aborted || !active()) return { kind: 'denied' };
+        const data = payload(response.data);
+        if (data.commandId !== saved.body.commandId) return conflict(scope, saved);
+        return settle(scope, saved, data);
+    } catch (error) {
+        if (signal.aborted || !active()) return { kind: 'denied' };
+        try {
+            const response = isAxiosError(error) ? error.response : undefined;
+            const code = response?.data?.success === false ? response.data.error?.code : undefined;
+            if (response?.status === 409 && code === 'COMMAND_PAYLOAD_CONFLICT') return conflict(scope, saved);
+            if (typeof code === 'string') {
+                const message = response?.status === 409 && Object.keys(rollbacks).includes(code) ? rollbacks[code]
+                    : response?.status === 404 && code === 'RESERVATION_NOT_FOUND' ? '此保留或顧客已無法使用。'
+                    : response?.status === 400 && ['VALIDATION_FAILED', 'BAD_REQUEST'].includes(code) ? '送出欄位不符，請重新核對。' : null;
+                if (message) {
+                    finishPost(key(scope), saved);
+                    return { kind: 'rejected', message };
+                }
+                // Only an explicit initial denial can settle this send. A denied
+                // GET below must never remove an earlier ambiguous command.
+                if (response?.status === 403 && code === 'FORBIDDEN') finishPost(key(scope), saved);
+            }
+        } catch { return { kind: 'storage' }; }
+        return { kind: denied(error) ? 'denied' : 'unknown' };
+    }
+}
+
+export async function recoverReservation(scope: Scope, saved: Saved, signal: AbortSignal, active: () => boolean): Promise<Result> {
+    if (saved.conflict) return { kind: 'conflict' };
+    if (signal.aborted || !active()) return { kind: 'denied' };
+    try {
+        ensure(canonical(readIntent(scope)) === canonical(saved));
+        const { commandId, receipt, digest } = saved.body;
+        const response = await api.get<unknown>(operations + 'reservation-commands/' + commandId,
+            { params: { action: receipt.action }, signal, timeout: 15000 });
+        if (signal.aborted || !active()) return { kind: 'denied' };
+        const data = payload(response.data);
+        if (data.status !== 'SUCCEEDED') return { kind: 'unknown' };
+        if (data.commandId !== commandId || data.resultVersion !== 2 || data.payloadHash !== digest) return conflict(scope, saved);
+        return settle(scope, saved, data.result);
+    } catch (error) {
+        return { kind: denied(error) ? 'denied' : 'unknown' };
+    }
+}

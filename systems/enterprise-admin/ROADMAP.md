@@ -235,6 +235,8 @@ The engineering entry point is [#37](https://github.com/skydreamer0/startup/issu
 
 The broader [#48 exact lookup](https://github.com/skydreamer0/startup/issues/48), [#49 POS freshness](https://github.com/skydreamer0/startup/issues/49), #31 and #37 requirements remain open. Only record passed/failed/not-run evidence for the implemented slice. A passing CI or partial fix does not complete G0–G7 or close its parent issue.
 
+**2026-12-12 · #191 Admin 預訂保留候選**　接續 #308，從訂單頁依指定批次與庫位保留一項商品，可續期、部分釋放、取消、逾期釋放、按交付訂單人工收訖及[查回原命令](infrastructure/verification/reservation-admin/README.md)。合成驗收的交付使用受控 POS API。POS 畫面、跨裝置、正式門市與完整 #191 仍待各自驗收。
+
 ### Verification And Environment Parity
 
 - [x] **VERIFY-01**: Re-run backend Prisma generation, backend build, and DB-backed tests in an environment that can fetch or provide Prisma engines.
