@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextType } from '../../hooks/authContext';
+import { currentTaipeiReportMonth } from '../Reports/report-month';
 import Page from './InventoryAnalyticsPage';
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock('../../api/client', () => ({ default: api }));
@@ -33,6 +34,18 @@ const suppliers = [{ id: 's', name: 'SYNTHETIC_RANKING', totalRevenue: 9, revenu
 function envelope(data: unknown) { return { status: 200, data: { success: true, data } }; }
 function success(url: string) { return Promise.resolve(envelope(url.includes('product-abc') ? products : suppliers)); }
 describe('inventory analytics read state with real QueryClient', () => {
+    it('keeps the estimate basis visible before data arrives and on both rankings', async () => {
+        api.get.mockImplementation(success);
+        mount();
+        const note = () => host.querySelector('[role="note"][aria-label="目前成本估算，非歷史實際毛利"]');
+        expect(note()?.textContent).toContain('調整進價會改變過往月份');
+        expect(host.querySelector<HTMLInputElement>('[aria-label="台北營業月"]')?.value).toBe(currentTaipeiReportMonth());
+        await until(() => expect(host.textContent).toContain('Margin %（估算）'));
+        await click('🏢 Supplier Ranking');
+        await until(() => expect(host.textContent).toContain('Avg Margin（估算）'));
+        expect(note()?.textContent).toContain('未核對原付款、折扣分攤、退款或出庫成本');
+    });
+
     it('rejects a future version and a missing supplier field without treating either as empty', async () => {
         api.get.mockImplementation(async (url: string) => url.includes('product-abc')
             ? envelope({ ...products, schemaVersion: 9 }) : envelope([{ ...suppliers[0], defectRate: undefined }]));
@@ -82,7 +95,7 @@ describe('inventory analytics read state with real QueryClient', () => {
         api.get.mockImplementation((_url: string, options: {signal: AbortSignal}) => { signals.push(options.signal); return new Promise(() => {}); });
         mount(); await until(() => expect(signals).toHaveLength(2)); act(() => root.render(null));
         expect(signals.every(signal => signal.aborted)).toBe(true);
-        expect(client.getQueryData(['analytics','product-abc',new Date().toISOString().substring(0,7),{readerId:'reader-a'}])).toBeUndefined();
+        expect(client.getQueryData(['analytics','product-abc',currentTaipeiReportMonth(),{readerId:'reader-a'}])).toBeUndefined();
     });
 });
 
@@ -93,7 +106,7 @@ async function month(value: string) {
 describe('analytics denial persists across owners', () => {
     it.each([401,403])('hides both tabs after denial then 500, remount and another month/reader success (%s)', async status => {
         client.setDefaultOptions({queries:{retry:false,gcTime:Infinity}});
-        const originalMonth = new Date().toISOString().substring(0,7);
+        const originalMonth = currentTaipeiReportMonth();
         api.get.mockImplementation(success); mount(); await until(()=>expect(host.textContent).toContain('SYNTHETIC_PRODUCT'));
         api.get.mockRejectedValue(failure(status)); await refresh(['analytics']); await until(()=>expect(host.textContent).toContain('存取被拒絕'));
         api.get.mockRejectedValue(failure(500)); await refresh(['analytics']);

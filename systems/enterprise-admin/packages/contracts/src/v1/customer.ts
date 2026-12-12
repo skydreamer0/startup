@@ -114,10 +114,19 @@ const kpi = {
   gross_margin_pct: number, cac_twd: number, aov_twd: number, ccc_days: number,
   ltv_twd: number, bonus_gate_pass: z.boolean(),
 };
+// The v1 estimate uses fixed demo thresholds. This validates the published
+// flag against its inputs, never authorizes or posts a bonus.
+export function v1BonusEstimate(grossMarginPct: number, cccDays: number) {
+  const grossMarginPass = grossMarginPct >= 30;
+  const cccPass = cccDays <= 30;
+  return { grossMarginPass, cccPass, gatePass: grossMarginPass && cccPass };
+}
+const validKpi = (row: { gross_margin_pct: number; ccc_days: number; bonus_gate_pass: boolean }) =>
+  row.bonus_gate_pass === v1BonusEstimate(row.gross_margin_pct, row.ccc_days).gatePass;
 export const analyticsKpiResult = success(z.object({ ...v1, ...kpi, periodStart: time, periodEnd: time })
-  .refine(row => Date.parse(row.periodStart) < Date.parse(row.periodEnd)));
+  .refine(validKpi).refine(row => Date.parse(row.periodStart) < Date.parse(row.periodEnd)));
 const monthNumber = (value: string) => Number(value.slice(0, 4)) * 12 + Number(value.slice(5));
-export const analyticsTrendResult = success(z.array(z.object({ ...v1, ...kpi, period })).length(6)
+export const analyticsTrendResult = success(z.array(z.object({ ...v1, ...kpi, period }).refine(validKpi)).length(6)
   .refine(rows => rows.every((row, i) => !i || monthNumber(row.period) === monthNumber(rows[i - 1].period) + 1)));
 const contact = { ...v1, id, name: nullable, phone: nullable };
 export const rfmResult = success(z.object({
@@ -158,7 +167,11 @@ export const heatmapResult = success(z.array(z.object({
 export const bonusGateResult = success(z.object({
   ...v1, period, grossMarginPct: number, grossMarginPass: z.boolean(), cccDays: number, cccPass: z.boolean(),
   gatePass: z.boolean(), estimatedBonusPool: number, totalRevenue: number,
-}).refine(row => row.gatePass === (row.grossMarginPass && row.cccPass)));
+}).refine(row => {
+  const estimate = v1BonusEstimate(row.grossMarginPct, row.cccDays);
+  return row.grossMarginPass === estimate.grossMarginPass && row.cccPass === estimate.cccPass
+    && row.gatePass === estimate.gatePass && (row.gatePass || row.estimatedBonusPool === 0);
+}));
 
 const broadcast = z.object({
   ...v1, id, tenantId: id, title: z.string(), content: z.string(), targetSegment: segment,

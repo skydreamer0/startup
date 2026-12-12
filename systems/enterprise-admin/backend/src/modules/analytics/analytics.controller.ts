@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { startOfMonth, endOfMonth, parseISO, isValid } from 'date-fns';
+import { taipeiBusinessDay } from '../../lib/business-day';
 import {
     analyticsContact, analyticsKpiResult, analyticsTrendResult, bonusGateResult, churnRiskResult, heatmapResult,
     productAbcResult, projectCustomerWire, reorderForecastResult, rfmResult, supplierRankingResult,
@@ -22,22 +22,7 @@ export class AnalyticsController {
 
     static async getKpis(req: Request, res: Response, next: NextFunction) {
         try {
-            const period = req.query.period as string;
-
-            let startDate: Date;
-            let endDate: Date;
-
-            if (period && isValid(parseISO(period))) {
-                const date = parseISO(period);
-                startDate = startOfMonth(date);
-                endDate = endOfMonth(date);
-            } else {
-                // Default to current month
-                const now = new Date();
-                startDate = startOfMonth(now);
-                endDate = endOfMonth(now);
-            }
-
+            const { startDate, endDate } = parsePeriodFromRequest(req);
             const kpis = await OperationsAnalyticsService.getKpiSnapshot(startDate, endDate);
 
             res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(analyticsKpiResult, kpis));
@@ -47,7 +32,7 @@ export class AnalyticsController {
     static async getTrends(req: Request, res: Response, next: NextFunction) {
         try {
             const to = req.query.to as string;
-            const period = to || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+            const period = to || taipeiBusinessDay().date.slice(0, 7);
 
             const trends = await OperationsAnalyticsService.getKpiTrend(period);
 
@@ -84,7 +69,10 @@ export class AnalyticsController {
             const { startDate, endDate } = parsePeriodFromRequest(req);
             const result = await ProductAnalyticsService.getProductAbcAnalysis(startDate, endDate);
 
-            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(productAbcResult, result));
+            const visible = req.user?.permissions.includes('read:suppliers')
+                ? result
+                : { ...result, products: result.products.map(row => ({ ...row, supplierName: null })) };
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(productAbcResult, visible));
         } catch (err) { next(err); }
     }
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthContext, type AuthContextType } from '../../hooks/authContext';
+import { advanceAuthGeneration } from '../../api/authSession';
 import CrmAnalyticsPage from './CrmAnalyticsPage';
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
@@ -90,4 +91,68 @@ it('hides the old reader immediately on loss of CRM or analytics and ignores a l
     expect(screen.queryByText('$123')).not.toBeInTheDocument();
     expectMasked();
     expect(get).toHaveBeenCalledTimes(calls);
+});
+
+it.each(['rfm', 'churn-risk'])('retains a %s denial across both tabs, failed retry and cache replacement', async endpoint => {
+    const auth = ['read:analytics', 'read:crm'];
+    const owner = render(renderAs(auth));
+    expect(await screen.findByText(contact.name)).toBeVisible();
+    if (endpoint === 'rfm') {
+        fireEvent.click(screen.getByRole('button', { name: /Churn Risk/ }));
+        expect(await screen.findByText('HIGH')).toBeVisible();
+    }
+    const key = ['analytics', endpoint];
+    const cached = client.getQueryCache().find({ queryKey: key });
+    expect(cached?.state.data).toBeDefined();
+    get.mockRejectedValueOnce({ response: { status: 403 } });
+    await act(async () => { await client.refetchQueries({ queryKey: key }); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('顧客分析存取被拒絕');
+    expectMasked();
+    expect(screen.queryByText(/No Customers|No customers with/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Churn Risk/ })).not.toBeInTheDocument();
+    const retry = () => screen.getByRole('button', { name: '重試顧客分析' });
+    get.mockImplementation(async (url: string) => {
+        if (url === '/analytics/' + endpoint) throw { response: { status: 503 } };
+        return legacy(url);
+    });
+    fireEvent.click(retry());
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(5));
+    await waitFor(() => expect(retry()).toHaveAttribute('aria-busy', 'false'));
+    expect(screen.getByRole('alert')).toHaveTextContent('存取被拒絕');
+    expectMasked();
+    act(() => { client.setQueryData(cached!.queryKey, cached!.state.data); });
+    owner.rerender(renderAs(auth));
+    expect(screen.getByRole('alert')).toHaveTextContent('存取被拒絕');
+    expectMasked();
+    get.mockImplementation(async (url: string) => legacy(url));
+    fireEvent.click(retry());
+    expect(await screen.findByText(contact.name)).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(7);
+});
+
+it('requires a new successful read after login renewal and remount, even with an unchanged user ID', async () => {
+    const auth = ['read:analytics', 'read:crm'];
+    const owner = render(renderAs(auth));
+    await screen.findByText(contact.name);
+    get.mockRejectedValue({ response: { status: 403 } });
+    await act(async () => { await client.refetchQueries({ queryKey: ['analytics'] }); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('存取被拒絕');
+    owner.unmount();
+    get.mockRejectedValue({ response: { status: 503 } });
+    render(renderAs(auth));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(6));
+    expectMasked();
+    get.mockImplementation(async (url: string) => {
+        const newContact = { name: 'Current visitor', phone: 'New contact' };
+        const data = url === '/analytics/rfm'
+            ? { ...rfm, customers: rfm.customers.map(row => ({ ...row, ...newContact })) }
+            : churn.map(row => ({ ...row, ...newContact }));
+        return { status: 200, data: { success: true, data } };
+    });
+    act(() => { advanceAuthGeneration(); });
+    expect(await screen.findByText('Current visitor')).toBeVisible();
+    expect(screen.getByText('New contact')).toBeVisible();
+    expectMasked();
+    expect(get).toHaveBeenCalledTimes(8);
 });

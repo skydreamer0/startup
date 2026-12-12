@@ -3,6 +3,7 @@ import {
     interactionResult, readCustomers, readCustomerWire,
 } from '../../../packages/contracts/src/v1/customer';
 import { addCustomerInteractionV1, listCustomersV1, readCustomerV1 } from './contract-client.generated';
+import { once } from './confirmed';
 
 export type { Customer, Interaction, CustomerListResponse } from '../../../packages/contracts/src/v1/customer';
 
@@ -24,7 +25,7 @@ export const crmApi = {
         customerParams.parse({ id: customerId });
         const body = addInteractionBody.parse(payload);
         // A v1 interaction has no idempotency key. Do not replay it on token refresh.
-        const response = await addCustomerInteractionV1({ id: customerId }, body, { _retry: true });
+        const response = await addCustomerInteractionV1({ id: customerId }, body, once);
         const row = readCustomerWire(interactionResult, response, 201).data;
         expectCustomer(row.customerId === customerId && row.type === body.type && row.content === (body.content ?? null));
         return row;

@@ -134,6 +134,14 @@ describe('preserved request and response boundaries', () => {
         expect(() => readCustomerWire(rfmResult, ok({ ...crm, summary: { ...crm.summary, version: 3 } }))).toThrow();
         expect(() => readCustomerWire(productAbcResult, ok({ ...abc, summary: { ...abc.summary, star: 1 } }))).toThrow();
         expect(() => readCustomerWire(bonusGateResult, ok({ ...bonus, gatePass: true }))).toThrow();
+        expect(() => readCustomerWire(bonusGateResult, ok({
+            ...bonus, grossMarginPct: 20, cccDays: 90, grossMarginPass: true, cccPass: true, gatePass: true,
+        }))).toThrow();
+        expect(() => readCustomerWire(bonusGateResult, ok({ ...bonus, estimatedBonusPool: 100 }))).toThrow();
+        const edge = { ...bonus, grossMarginPct: 30, cccDays: 30, grossMarginPass: true, gatePass: true };
+        expect(readCustomerWire(bonusGateResult, ok(edge)).data).toEqual(edge);
+        expect(() => readCustomerWire(analyticsTrendResult, ok(periods.map((row, i) =>
+            i ? row : { ...row, bonus_gate_pass: true })))).toThrow();
         const supplier = { id: 's', name: 's', totalRevenue: 11, avgMarginPct: -1, deliveryReliability: null,
             defectRate: null, compositeScore: 1, productCount: 1, revenueShare: 100 };
         expect(() => readCustomerWire(supplierRankingResult, ok([supplier, { ...supplier, id: 's2', compositeScore: 3 }]))).toThrow();

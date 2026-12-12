@@ -1,3 +1,4 @@
+import { once } from './confirmed';
 import {
     changeOperatingPolicyV1, createRoleV1, createUserV1, deactivateUserV1, listAuditLogsV1,
     listRolePermissionsV1, listRolesV1, listStockLocationsV1, listUsersV1, loginAdminV1, logoutAdminV1,
@@ -103,7 +104,7 @@ export const identityApi = {
     async replacePermissions(id: string, permissionIds: string[]) {
         const params = decodeIdentity(roleIdParamSchema, { id });
         const body = decodeIdentity(updateRolePermissionsSchema, { permissionIds });
-        const response = await replaceRolePermissionsV1(params, body);
+        const response = await replaceRolePermissionsV1(params, body, once);
         const { data } = decodeIdentity(roleUpdatedResponse, identityPayloadV1(response));
         const actual = data.permissions.map(row => row.id).sort();
         if (data.id !== id || actual.length !== body.permissionIds.length

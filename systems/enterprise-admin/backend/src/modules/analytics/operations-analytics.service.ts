@@ -1,6 +1,8 @@
+import { v1BonusEstimate } from '../../kernel/v1/customer.generated';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
-import { startOfMonth, endOfMonth, format, parseISO, isValid } from 'date-fns';
+import { taipeiReportPeriod } from '../../lib/taipei-period';
+import { taipeiBusinessDay } from '../../lib/business-day';
 import type {
     KpiSnapshot,
     KpiTrendPoint,
@@ -31,7 +33,7 @@ export class OperationsAnalyticsService {
                 order: {
                     tenantId,
                     status: 'completed',
-                    createdAt: { gte: startDate, lte: endDate }
+                    createdAt: { gte: startDate, lt: endDate }
                 }
             },
             select: { quantity: true, unitPrice: true, product: { select: { costPrice: true } } }
@@ -56,7 +58,7 @@ export class OperationsAnalyticsService {
      */
     static async getNewCustomersCount(startDate: Date, endDate: Date): Promise<number> {
         return prisma.customer.count({
-            where: { createdAt: { gte: startDate, lte: endDate } }
+            where: { tenantId: requireTenantId(), createdAt: { gte: startDate, lt: endDate } }
         });
     }
 
@@ -65,11 +67,12 @@ export class OperationsAnalyticsService {
      * Formula: Total Marketing Expenses / New Customers Acquired
      */
     static async getCacTwd(startDate: Date, endDate: Date): Promise<number> {
-        const periodStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}`;
+        const periodStr = taipeiBusinessDay(startDate).date.slice(0, 7);
 
         const marketingExpense = await prisma.expense.aggregate({
             _sum: { amount: true },
             where: {
+                tenantId: requireTenantId(),
                 type: 'MARKETING',
                 period: periodStr
             }
@@ -93,8 +96,9 @@ export class OperationsAnalyticsService {
             _sum: { totalAmount: true },
             _count: { id: true },
             where: {
+                tenantId: requireTenantId(),
                 status: 'completed',
-                createdAt: { gte: startDate, lte: endDate }
+                createdAt: { gte: startDate, lt: endDate }
             }
         });
 
@@ -133,7 +137,7 @@ export class OperationsAnalyticsService {
         const ltv_twd = aov_twd * 3.5 * (gross_margin_pct / 100);
 
         // Bonus logic from doc #11
-        const bonus_gate_pass = (gross_margin_pct >= 30 && ccc_days <= 30);
+        const bonus_gate_pass = v1BonusEstimate(gross_margin_pct, ccc_days).gatePass;
 
         return {
             gross_margin_pct,
@@ -143,7 +147,8 @@ export class OperationsAnalyticsService {
             ltv_twd: Number(ltv_twd.toFixed(2)),
             bonus_gate_pass,
             periodStart: periodStart.toISOString(),
-            periodEnd: periodEnd.toISOString()
+            // Keep the inclusive v1 timestamp on the wire. Database predicates are half-open.
+            periodEnd: new Date(periodEnd.getTime() - 1).toISOString()
         };
     }
 
@@ -152,17 +157,15 @@ export class OperationsAnalyticsService {
      * Returns an array of monthly snapshots suitable for trend charting.
      */
     static async getKpiTrend(endPeriodStr: string): Promise<KpiTrendPoint[]> {
-        const endDateObj = parseISO(`${endPeriodStr}-01`);
-        if (!isValid(endDateObj)) throw new Error('Invalid end period');
-
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(endPeriodStr)) throw new Error('Invalid end period');
+        const { calendar } = taipeiReportPeriod(endPeriodStr);
         const periods: { label: string; start: Date; end: Date }[] = [];
         for (let i = 5; i >= 0; i--) {
-            const d = new Date(endDateObj.getFullYear(), endDateObj.getMonth() - i, 1);
-            periods.push({
-                label: format(d, 'yyyy-MM'),
-                start: startOfMonth(d),
-                end: endOfMonth(d)
-            });
+            const d = new Date(calendar.gte);
+            d.setUTCMonth(d.getUTCMonth() - i);
+            const label = d.toISOString().slice(0, 7);
+            const { instants } = taipeiReportPeriod(label);
+            periods.push({ label, start: instants.gte, end: instants.lt });
         }
 
         const results = await Promise.all(
@@ -195,8 +198,9 @@ export class OperationsAnalyticsService {
         requireTenantId();
         const orders = await prisma.order.findMany({
             where: {
+                tenantId: requireTenantId(),
                 status: 'completed',
-                createdAt: { gte: startDate, lte: endDate },
+                createdAt: { gte: startDate, lt: endDate },
             },
             select: {
                 createdAt: true,
@@ -239,28 +243,22 @@ export class OperationsAnalyticsService {
      */
     static async getBonusGateStatus(periodStr?: string): Promise<BonusGateResult> {
         requireTenantId();
-        const now = new Date();
-        const period = periodStr || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        const periodDate = parseISO(`${period}-01`);
-
-        const periodStart = startOfMonth(periodDate);
-        const periodEnd = endOfMonth(periodDate);
-
+        const period = periodStr || taipeiBusinessDay().date.slice(0, 7);
+        const { instants: { gte: periodStart, lt: periodEnd } } = taipeiReportPeriod(period);
         const kpis = await this.getKpiSnapshot(periodStart, periodEnd);
 
         // Compute total revenue for bonus pool estimation
         const revenueAgg = await prisma.order.aggregate({
             _sum: { totalAmount: true },
             where: {
+                tenantId: requireTenantId(),
                 status: 'completed',
-                createdAt: { gte: periodStart, lte: periodEnd },
+                createdAt: { gte: periodStart, lt: periodEnd },
             },
         });
         const totalRevenue = Number(revenueAgg._sum.totalAmount ?? 0);
 
-        const grossMarginPass = kpis.gross_margin_pct >= 30;
-        const cccPass = kpis.ccc_days <= 30;
-        const gatePass = grossMarginPass && cccPass;
+        const { grossMarginPass, cccPass, gatePass } = v1BonusEstimate(kpis.gross_margin_pct, kpis.ccc_days);
 
         // Estimated bonus pool: 5% of gross profit (if gate passes)
         const grossProfit = totalRevenue * (kpis.gross_margin_pct / 100);

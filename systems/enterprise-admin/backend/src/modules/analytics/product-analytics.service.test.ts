@@ -254,6 +254,7 @@ describe('ProductAnalyticsService.getReorderForecast', () => {
         });
         expect(mockOrderItemFindMany).toHaveBeenCalledWith({
             where: {
+                tenantId: 'test-tenant-id',
                 order: {
                     tenantId: 'test-tenant-id',
                     status: 'completed',
@@ -319,4 +320,24 @@ describe('ProductAnalyticsService.getReorderForecast', () => {
 
         expect(result).toHaveLength(2);
     });
+});
+
+it('scopes ABC lines and supplier rollups to the tenant and excludes next-month midnight', async () => {
+    const first = new Date('2026-01-31T16:00:00Z');
+    const next = new Date('2026-02-28T16:00:00Z');
+    mockOrderItemFindMany.mockResolvedValue([]);
+    mockSupplierFindMany.mockResolvedValue([]);
+    mockProductGroupBy.mockResolvedValue([]);
+    mockQueryRaw.mockResolvedValue([]);
+    await ProductAnalyticsService.getProductAbcAnalysis(first, next);
+    expect(mockOrderItemFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: {
+        tenantId: 'test-tenant-id',
+        order: { tenantId: 'test-tenant-id', status: 'completed', createdAt: { gte: first, lt: next } },
+        product: { tenantId: 'test-tenant-id' },
+    } }));
+    await ProductAnalyticsService.getSupplierRanking(first, next);
+    const [sql, ...args] = mockQueryRaw.mock.calls.at(-1)!;
+    expect(Array.from(sql as TemplateStringsArray).join('?')).toContain('o.created_at < ?');
+    expect(Array.from(sql as TemplateStringsArray).join('?')).toContain('oi.tenant_id = o.tenant_id AND oi.store_id = o.store_id');
+    expect(args.slice(-2)).toEqual([first, next]);
 });

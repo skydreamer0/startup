@@ -85,6 +85,9 @@ export class RolesService {
             const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM roles
                 WHERE id=${roleId} AND tenant_id=${scope.tenantId} AND deleted_at IS NULL FOR UPDATE`;
             if (!rows.length) throw new ServiceError('Role not found', 404);
+            // The role lock may have waited for another editor. Re-read the
+            // current grant before replacing the set or recording a success.
+            await requireCapability(tx, scope, 'update:roles');
             const old = await tx.rolePermission.findMany({ where: { roleId }, select: { permissionId: true } });
             await tx.rolePermission.deleteMany({ where: { roleId } });
             await tx.rolePermission.createMany({ data: data.permissionIds.map(permissionId => ({ roleId, permissionId })) });

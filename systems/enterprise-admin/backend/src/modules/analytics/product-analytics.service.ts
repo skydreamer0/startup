@@ -26,7 +26,7 @@ export class ProductAnalyticsService {
         const boundedLimit = Math.max(1, Math.min(Math.floor(limit), 100));
         const endDate = new Date();
         const startDate = new Date(endDate);
-        startDate.setDate(startDate.getDate() - 30);
+        startDate.setUTCDate(startDate.getUTCDate() - 30);
 
         const [products, orderItems] = await Promise.all([
             prisma.product.findMany({
@@ -41,6 +41,7 @@ export class ProductAnalyticsService {
             }),
             prisma.orderItem.findMany({
                 where: {
+                    tenantId,
                     order: {
                         tenantId,
                         status: 'completed',
@@ -137,10 +138,11 @@ export class ProductAnalyticsService {
         const tenantId = requireTenantId();
         const orderItems = await prisma.orderItem.findMany({
             where: {
+                tenantId,
                 order: {
                     tenantId,
                     status: 'completed',
-                    createdAt: { gte: startDate, lte: endDate },
+                    createdAt: { gte: startDate, lt: endDate },
                 },
                 product: { tenantId },
             },
@@ -276,11 +278,12 @@ export class ProductAnalyticsService {
                 INNER JOIN orders o ON o.id = oi.order_id
                 INNER JOIN suppliers s ON s.id = p.supplier_id
                 WHERE o.tenant_id = ${tenantId}
+                    AND oi.tenant_id = o.tenant_id AND oi.store_id = o.store_id
                     AND p.tenant_id = ${tenantId}
                     AND s.tenant_id = ${tenantId}
                     AND o.status = 'completed'
                     AND o.created_at >= ${startDate}
-                    AND o.created_at <= ${endDate}
+                    AND o.created_at < ${endDate}
                 GROUP BY p.supplier_id
             `,
         ]);

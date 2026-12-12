@@ -1,5 +1,6 @@
 import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
+import { currentTaipeiReportMonth } from '../Reports/report-month';
 import { useState } from 'react';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { readProductAbcV1, readSupplierRankingV1 } from '../../api/contract-client.generated';
@@ -58,7 +59,7 @@ const QUADRANT_DESCRIPTIONS: Record<AbcQuadrant, string> = {
 export default function InventoryAnalyticsPage() {
     const readerFocus = useReaderFocusReveal();
     const [activeTab, setActiveTab] = useState<'products' | 'suppliers'>('products');
-    const [period, setPeriod] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
+    const [period, setPeriod] = useState(currentTaipeiReportMonth);
 
     const abcQuery = useGuardedRead({
         queryKey: ['analytics', 'product-abc', period],
@@ -97,6 +98,7 @@ export default function InventoryAnalyticsPage() {
                 <div className="reader-toolbar">
                     <input
                         type="month"
+                        aria-label="台北營業月"
                         className="input-field"
                         value={period}
                         onChange={(e) => setPeriod(e.target.value)}
@@ -104,6 +106,15 @@ export default function InventoryAnalyticsPage() {
                     />
                 </div>
             </header>
+
+            <section role="note" aria-label="目前成本估算，非歷史實際毛利" className="card" style={{ padding: 16, marginBottom: 20 }}>
+                <strong>商品分群與供應商排行使用目前成本估算</strong>
+                <p style={{ marginTop: 8, lineHeight: 1.6 }}>
+                    依台北時間的建單月份篩選已完成訂單。收入取明細數量與單價，成本取商品目前進價。
+                    調整進價會改變過往月份的毛利率、分群與排行。
+                    這裡未核對原付款、折扣分攤、退款或出庫成本，請勿用於日結或核發獎金。
+                </p>
+            </section>
 
             {/* ── Tab Switcher ── */}
             <div className="flex gap-8" style={{ marginBottom: 28, flexWrap: 'wrap' }}>
@@ -161,7 +172,7 @@ export default function InventoryAnalyticsPage() {
                                     <span className="section-icon">📊</span> Product Performance Matrix
                                 </h3>
                                 <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 20 }}>
-                                    Median Revenue: ${abcData?.medianRevenue?.toLocaleString() ?? 0} | Median Margin: {abcData?.medianMargin ?? 0}%
+                                    Median Revenue: ${abcData?.medianRevenue?.toLocaleString() ?? 0} | Median Margin（估算）: {abcData?.medianMargin ?? 0}%
                                 </p>
 
                                 <div className="table-container reader-table-scroll" role="region" aria-label="商品分析表" tabIndex={0}>
@@ -173,7 +184,7 @@ export default function InventoryAnalyticsPage() {
                                                 <th>Quadrant</th>
                                                 <th style={{ textAlign: 'right' }}>Units Sold</th>
                                                 <th style={{ textAlign: 'right' }}>Revenue</th>
-                                                <th style={{ textAlign: 'right' }}>Margin %</th>
+                                                <th style={{ textAlign: 'right' }}>Margin %（估算）</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -249,7 +260,7 @@ export default function InventoryAnalyticsPage() {
                                             <th style={{ textAlign: 'right' }}>Products</th>
                                             <th style={{ textAlign: 'right' }}>Revenue</th>
                                             <th style={{ textAlign: 'right' }}>Share</th>
-                                            <th style={{ textAlign: 'right' }}>Avg Margin</th>
+                                            <th style={{ textAlign: 'right' }}>Avg Margin（估算）</th>
                                             <th style={{ textAlign: 'right' }}>Reliability</th>
                                             <th style={{ textAlign: 'right' }}>Score</th>
                                         </tr>
