@@ -91,11 +91,35 @@ async function prepare(db, server) {
     }
     return events;
   };
-  const changeRead = async enabled => {
-    const roleId = 'qa-live-role-' + operator.id;
-    const { id: permissionId } = await db.permission.findFirstOrThrow({ where: { action: 'read', resource: 'orders' } });
-    if (enabled) await db.rolePermission.create({ data: { roleId, permissionId } });
-    else assert.equal((await db.rolePermission.deleteMany({ where: { roleId, permissionId } })).count, 1);
+  // Restrict the temporary revoke to this fixture's one operator. The second
+  // account must keep its read-only set throughout both browser checks.
+  const roleId = 'qa-live-role-' + operator.id, viewerRole = 'qa-live-role-' + viewer.id;
+  const roleImage = tx => tx.rolePermission.findMany({
+    where: { roleId: { in: [roleId, viewerRole] } }, select: { roleId: true, permissionId: true },
+    orderBy: [{ roleId: 'asc' }, { permissionId: 'asc' }],
+  });
+  const original = await roleImage(db);
+  assert.equal(original.filter(r => r.roleId === roleId).length, grants.length);
+  assert.equal(original.filter(r => r.roleId === viewerRole).length, access.length);
+  const changeRead = async (enabled, resource = 'orders') => {
+    assert.equal(typeof enabled, 'boolean');
+    assert.ok(resource === 'orders' || resource === 'products');
+    return db.$transaction(async tx => {
+      assert.equal(await tx.role.count({ where: { id: roleId, tenantId, isSystem: false, deletedAt: null } }), 1);
+      assert.deepEqual(await tx.userRole.findMany({ where: { roleId }, select: { tenantId: true, userId: true } }),
+        [{ tenantId, userId: operator.id }]);
+      const { id: permissionId } = await tx.permission.findFirstOrThrow({ where: { action: 'read', resource } });
+      const removed = original.filter(row => row.roleId !== roleId || row.permissionId !== permissionId);
+      assert.equal(removed.length, original.length - 1);
+      assert.deepEqual(await roleImage(tx), enabled ? removed : original);
+      if (enabled) await tx.rolePermission.create({ data: { roleId, permissionId } });
+      else assert.equal((await tx.rolePermission.deleteMany({ where: { roleId, permissionId } })).count, 1);
+      const current = await roleImage(tx);
+      assert.deepEqual(current, enabled ? original : removed);
+      return { permission: 'read:' + resource, enabled,
+        operatorGrants: current.filter(row => row.roleId === roleId).length,
+        viewerGrants: current.filter(row => row.roleId === viewerRole).length, restored: enabled };
+    });
   };
   return { operator, viewer, product, customer, lot, reserve, deliver, check, changeRead,
     post: data => operate('reservations', data) };

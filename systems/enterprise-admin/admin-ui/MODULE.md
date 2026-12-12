@@ -69,6 +69,10 @@ separate `pages/Orders/ReservationPage.tsx` and the existing #308 inventory
 commands. It never collects payment. See [Admin acceptance](../infrastructure/verification/reservation-admin/README.md)
 and [ADR-030](../infrastructure/adr/adr_030_located_reservations.md).
 
+- **核對保留量** reads the existing product replay only on request from the details dialog.
+  Totals cover the entire store for that product. A missing selected batch or location,
+  an empty result, a negative quantity, a stale read or a mismatched trail requires review.
+  This action never changes inventory or resolves a pending command.
 - `api/reservations.ts` projects authorized lists, live scopes, narrow CRM
   choices, product and lot candidates, and immutable history. The queue includes
   overdue holds until explicitly released. Use the shared reservation page
