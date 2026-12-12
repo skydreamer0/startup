@@ -95,6 +95,14 @@ describe('reservation selection and exact quote', () => {
       history: [event, { ...event, revision: 1, action: 'RESERVE', units: 7, expiresAt: '2098-12-31T00:00:00.000Z' }],
       hasEarlier: false, beforeRevision: null };
     expect(matchesPickupDetail(detail, scope, line)).toBe(true);
+    expect(() => pickupReplies.page(reply(page))).not.toThrow();
+    expect(() => pickupReplies.detail(reply(detail))).not.toThrow();
+    for (const extra of [{ success: false }, { result: {} }, { error: { code: 'REJECTED' } }, { schemaVersion: 9 }]) {
+      expect(() => pickupReplies.page(reply({ ...page, ...extra }))).toThrow();
+      expect(() => pickupReplies.page(reply({ ...page, items: [{ ...line, ...extra }] }))).toThrow();
+      expect(() => pickupReplies.detail(reply({ ...detail, line: { ...detail.line, ...extra } }))).toThrow();
+      expect(() => pickupReplies.detail(reply({ ...detail, history: [{ ...event, ...extra }, detail.history[1]] }))).toThrow();
+    }
     for (const patch of [{ revision: 3 }, { batchId: id(10) }, { stockLocationId: id(11) }, { remaining: 1 }, { customerId: id(20) }]) {
       expect(matchesPickupDetail(detail, scope, { ...line, ...patch })).toBe(false);
     }
@@ -196,8 +204,8 @@ describe('v3 frozen record and original monetary receipt', () => {
   });
 });
 
-async function start() {
-  const h = renderHook(() => useCheckout({ shiftId, onSuccess: success, showToast: vi.fn() }));
+async function start(showToast = vi.fn()) {
+  const h = renderHook(() => useCheckout({ shiftId, onSuccess: success, showToast }));
   await waitFor(() => expect(h.result.current.contextReady).toBe(true));
   return h;
 }
@@ -236,6 +244,60 @@ describe('delivery through the real HTTP adapter', () => {
       expect(JSON.parse(localStorage.getItem(key)!).payload).toEqual(frozen.payload);
       expect(success).not.toHaveBeenCalled();
       expect(post).not.toHaveBeenCalled();
+    });
+
+  it.each([{ status: 'UNKNOWN' }, { result: {} }, { commandId: id(16) }, { dataVersion: 2 }])(
+    'cannot settle a lookup with a contradictory outer reply %j', async extra => {
+      const frozen = draft();
+      localStorage.setItem(key, JSON.stringify(frozen));
+      const h = await start();
+      const received = reply({ commandId: frozen.payload.commandId, status: 'SUCCEEDED',
+        payloadHash: await checkoutPayloadHash(frozen.payload), result: makeReceipt(frozen) });
+      Object.assign(received.data, extra);
+      const get = vi.spyOn(api, 'get').mockResolvedValueOnce(received);
+      await act(() => h.result.current.queryCheckout());
+      expect(get).toHaveBeenCalledOnce();
+      expect(h.result.current.pending?.status).toBe('conflict');
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...frozen, status: 'conflict' });
+      expect(success).not.toHaveBeenCalled();
+    });
+
+  it.each(['outer data', 'outer result', 'outer version', 'nested success', 'nested result', 'nested data',
+    'invalid message', 'nested version', 'mismatched config', 'malformed command', 'valid'])(
+    'retains the exact initial POST unless a business rejection is coherent (%s)', async kind => {
+      const toast = vi.fn();
+      const h = await start(toast);
+      const post = vi.spyOn(api, 'post').mockImplementationOnce(async (_url, data) => {
+        const payload = data as ReservedIntent['payload'];
+        const intent = JSON.parse(localStorage.getItem(key)!);
+        expect(intent.payload).toEqual(payload);
+        const error = rejected('RESERVATION_CONFLICT', { ...intent, payload });
+        const { data: wire, config } = error.response;
+        if (kind === 'outer data') Object.assign(wire, { data: { status: 'SUCCEEDED', result: {} } });
+        if (kind === 'outer result') Object.assign(wire, { result: {} });
+        if (kind === 'outer version') Object.assign(wire, { schemaVersion: 9 });
+        if (kind === 'nested success') Object.assign(wire.error, { success: true });
+        if (kind === 'nested result') Object.assign(wire.error, { result: {} });
+        if (kind === 'nested data') Object.assign(wire.error, { data: { status: 'SUCCEEDED' } });
+        if (kind === 'invalid message') Object.assign(wire.error, { message: { status: 'SUCCEEDED' } });
+        if (kind === 'nested version') Object.assign(wire.error, { resultVersion: 9 });
+        if (kind === 'mismatched config') config.data = JSON.stringify({ ...payload, commandId: id(19) });
+        if (kind === 'malformed command') Object.assign(wire.error.command, { extra: 'unexpected' });
+        throw error;
+      });
+      await act(async () => { await h.result.current.handleReservedCheckout(quote, 'CASH'); });
+      expect(post).toHaveBeenCalledOnce();
+      expect(post.mock.calls[0][0]).toBe('/pos/reserved-checkouts');
+      expect(success).not.toHaveBeenCalled();
+      if (kind === 'valid') {
+        expect(localStorage.getItem(key)).toBeNull();
+        expect(h.result.current.pending).toBeFalsy();
+        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('未收款') }));
+      } else {
+        expect(h.result.current.pending?.status).toBe('conflict');
+        expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ payload: post.mock.calls[0][1], status: 'conflict' });
+        expect(JSON.stringify(toast.mock.calls)).not.toContain('未收款');
+      }
     });
 
   it('retains a contradiction when HTTP 201 advertises an inconsistent receipt', async () => {
