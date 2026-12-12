@@ -5,6 +5,10 @@
 
 ## Current Status
 
+### 2026-12-12 財務與經營分析開發線（隔離候選）
+
+[#185](https://github.com/skydreamer0/startup/issues/185)、[#188](https://github.com/skydreamer0/startup/issues/188)、[#192](https://github.com/skydreamer0/startup/issues/192) 沿用原交易、退款及日結。候選新增可追溯出庫成本與已過帳月報，從毛利或排行切換，商品可連回庫存工作台。請按[驗收矩陣](infrastructure/verification/posted-margin/README.md)核對候選提交。混價估值、舊資料缺口、跨模組整合、匯出、負載與裝置驗收仍開放。RC.2 交付另由 #303 追蹤。
+
 ### 2026-12-09 台灣時間｜版本與證據入口
 
 此為有時間的核對點；接件前仍查目前 master、PR、Issue 與候選 SHA。下方舊階段保留作歷史背景，不能用來覆蓋本節或目前原票。
@@ -18,10 +22,6 @@
 | 安裝與恢復 | 原有來源套件與合成資料冷安裝／備份還原有固定版本證據；實際啟動入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | 未部署真實門市；Mac 原生合成 source-kit 有限定冷安裝驗收。Windows WSL2 source＋launcher 候選的乾淨 Windows／WSL2／Docker 安裝、外設、正式資料遷移及營運恢復仍依 #200/#201/#203，不宣稱已通過。 |
 
 以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。[#287](https://github.com/skydreamer0/startup/issues/287) 的報表鍵盤焦點已依 #283 同版 macOS／Linux 證據結案；[#289](https://github.com/skydreamer0/startup/issues/289) 冷快取可靠性仍開放。
-
-### 2026-12-12 財務與經營分析開發線
-
-[#185](https://github.com/skydreamer0/startup/issues/185)、[#188](https://github.com/skydreamer0/startup/issues/188)、[#192](https://github.com/skydreamer0/startup/issues/192) 沿用原交易、退款及日結。候選新增可追溯出庫成本與已過帳月報，從毛利或排行切換，商品可連回庫存工作台。請按[驗收矩陣](infrastructure/verification/posted-margin/README.md)核對候選提交。混價估值、舊資料缺口、跨模組整合、匯出、負載與裝置驗收仍開放。RC.2 交付另由 #303 追蹤。
 
 ### Store-scoped integration（歷史背景）
 
