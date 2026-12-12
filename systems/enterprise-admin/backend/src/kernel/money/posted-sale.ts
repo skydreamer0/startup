@@ -42,7 +42,11 @@ export function matchesPostedAmounts(order: PostedSale) {
           || minor(line.unitPrice) * (100000000n - rate) !== final * 100000000n) {
         throw new Error('Inconsistent posted discount');
       }
-      return { weight: final * BigInt(line.quantity), net: minor(line.netAmount) };
+      const weight = final * BigInt(line.quantity);
+      // priceExactSale bounds each extended line before allocating the
+      // order discount. The sum across several valid lines may be larger.
+      if (weight > 999999999999n) throw new Error('Line exceeds posting precision');
+      return { weight, net: minor(line.netAmount) };
     });
     const subtotal = lines.reduce((sum, line) => sum + line.weight, 0n);
     if (subtotal - minor(order.discountAmount) !== total

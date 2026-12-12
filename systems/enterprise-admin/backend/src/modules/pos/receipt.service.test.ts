@@ -103,6 +103,7 @@ describe('scoped original tender details', () => {
     const row = sale();
     row.totalAmount = new D('99999999.9999');
     row.items[0].unitPrice = row.totalAmount;
+    row.items[0].finalUnitPrice = row.totalAmount;
     row.payments.forEach(payment => { payment.amount = new D('50000000'); });
     findOrder.mockResolvedValue(row);
     const text = await print();

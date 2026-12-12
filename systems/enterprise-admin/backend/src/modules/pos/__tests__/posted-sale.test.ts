@@ -40,6 +40,9 @@ describe('stored exact POS allocations, no catalog or ordering dependency', () =
     expect(matchesPostedAmounts(sale([line('1', '0', 100, '0')], '0'))).toBe(true);
     expect(matchesPostedAmounts(sale([line('99999999.9999')], '99999999.9999'))).toBe(true);
     expect(matchesPostedAmounts(sale([line('100000000')], '100000000'))).toBe(false);
+    const large = line('50000000', '49999999.5');
+    expect(matchesPostedAmounts(sale([large, { ...large }], '99999999', '1'))).toBe(true);
+    expect(matchesPostedAmounts(sale([{ ...line('50000000', '99999999'), quantity: 2 }], '99999999', '1'))).toBe(false);
     expect(matchesPostedAmounts(sale([line('0.00001')], '0.00001'))).toBe(false);
     expect(matchesPostedAmounts(sale([], '0'))).toBe(false);
     expect(matchesPostedAmounts(sale([line('0')], '0', '0', []))).toBe(false);
