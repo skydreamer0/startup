@@ -11,6 +11,8 @@ interface Identity {
   payloadVersion?: number;
   resultVersion?: number;
   expectedRevision?: number;
+  // Insert metadata only. Never require it on a historical command lookup.
+  packageProofVersion?: number;
 }
 
 // Both the legacy tenant-extended client and the scoped base transaction

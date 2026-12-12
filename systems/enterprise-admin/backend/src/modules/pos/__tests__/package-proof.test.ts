@@ -43,7 +43,8 @@ describe('original package facts', () => {
 
   it('binds the selected revision, converted quantities and exact net by line, including an equal-quantity replacement', async () => {
     const log = { findMany: vi.fn(), create: vi.fn() };
-    const tx = { auditLog: log } as unknown as Parameters<typeof recordPackageProof>[0];
+    const legacy = vi.fn().mockResolvedValue(null);
+    const tx = { auditLog: log, checkoutCommand: { findFirst: legacy } } as unknown as Parameters<typeof matchesPackageProof>[0];
     const lines = [loose, pack];
     await recordPackageProof(tx, scope, 'cmd', 'order', lines);
     const audit = log.create.mock.calls[0][0].data;
@@ -61,7 +62,16 @@ describe('original package facts', () => {
       log.findMany.mockResolvedValueOnce(rows);
       expect(await check(lines)).toBe(false);
     }
+    expect(legacy).not.toHaveBeenCalled();
     log.findMany.mockResolvedValue([]);
+    expect(await check(lines)).toBe(false);
+    expect(await check(lines, intent)).toBe(false);
+    expect(legacy).toHaveBeenCalledWith({
+      where: { ...scope, commandId: 'cmd', kind: 'POS_CHECKOUT', orderId: 'order', status: 'SUCCEEDED',
+        payloadVersion: 2, resultVersion: 1, expectedRevision: 0, packageProofVersion: null },
+      select: { id: true },
+    });
+    legacy.mockResolvedValue({ id: 'older' });
     // Pre-existing v2 may have no supplemental digest. A replay still has
     // the original request, while a new post must create its proof.
     expect(await check(lines, intent)).toBe(true);

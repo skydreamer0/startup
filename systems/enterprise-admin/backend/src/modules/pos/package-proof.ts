@@ -35,7 +35,8 @@ export async function recordPackageProof(tx: Audit, scope: RequestScope, command
     newValue: packageProof(lines, scope, commandId, orderId) } });
 }
 
-export async function matchesPackageProof(tx: Audit, scope: RequestScope, commandId: string,
+export async function matchesPackageProof(tx: Audit & Pick<typeof prisma, 'checkoutCommand'>,
+  scope: RequestScope, commandId: string,
   orderId: string, lines: readonly Line[], command?: CheckoutDto, fresh = false) {
   if (command) {
     // SQL row order may differ. Compare a multiset, including loose units
@@ -52,10 +53,18 @@ export async function matchesPackageProof(tx: Audit, scope: RequestScope, comman
     where: { tenantId, storeId, action, resourceType, OR: [{ commandId }, { resourceId: orderId }] },
     select: { resourceId: true, userId: true, commandId: true, newValue: true }, take: 2,
   });
-  // Existing v2 orders predate the extra digest. Their frozen per-line
-  // conversions and referenced revisions are still checked by the caller.
-  // Never manufacture an audit entry during recovery.
-  if (!records.length) return !fresh;
+  // Absence alone cannot distinguish old evidence from a partial restore.
+  // Only a committed pre-migration row may lack the supplemental digest.
+  // Neither path manufactures a missing audit record or a new command.
+  if (!records.length) {
+    if (fresh) return false;
+    const legacy = await tx.checkoutCommand.findFirst({
+      where: { ...scope, kind: 'POS_CHECKOUT', commandId, orderId, status: 'SUCCEEDED',
+        payloadVersion: 2, resultVersion: 1, expectedRevision: 0, packageProofVersion: null },
+      select: { id: true },
+    });
+    return !!legacy;
+  }
   const [record] = records;
   return records.length === 1 && record.userId === scope.actorId && record.commandId === commandId
     && record.resourceId === orderId && record.newValue === packageProof(lines, scope, commandId, orderId);

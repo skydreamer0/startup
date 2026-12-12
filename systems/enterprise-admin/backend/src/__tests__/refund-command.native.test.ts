@@ -249,7 +249,18 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(rows).toMatchObject([{packageRevisionId:revision.id,packageCount:1,unitsPerPackage:2,stockUnitAtSale:'片',quantity:2},
       {packageRevisionId:null,packageCount:null,unitsPerPackage:null,quantity:1}]);
     const record = await db.checkoutCommand.findFirstOrThrow({where:{commandId:command.commandId}});
-    expect(record).toMatchObject({tenantId,storeId:tenantId,actorId:staffId,payloadVersion:2,resultVersion:1,orderId:sale.id});
+    expect(record).toMatchObject({tenantId,storeId:tenantId,actorId:staffId,payloadVersion:2,resultVersion:1,
+      packageProofVersion:1,orderId:sale.id});
+    expect(sale).not.toHaveProperty('packageProofVersion');
+    // No new unmarked package claim, and no downgrade after a restore.
+    await expect(db.checkoutCommand.update({ where: { id: record.id }, data: { packageProofVersion: null } }))
+      .rejects.toThrow(/package command proof generation/);
+    const unmarked = randomUUID();
+    await expect(db.checkoutCommand.create({ data: {
+      tenantId, storeId: tenantId, actorId: staffId, commandId: unmarked, kind: 'POS_CHECKOUT',
+      payloadVersion: 2, resultVersion: 1, expectedRevision: 0, payloadHash: record.payloadHash,
+    } })).rejects.toThrow(/requires a versioned line proof/);
+    expect(await db.checkoutCommand.count({ where: { commandId: unmarked } })).toBe(0);
     // A restore that swaps line net amounts still balances the entire order.
     // The fixture owner may perturb only this disposable database. The HTTP
     // application keeps its usual runtime role and must not repair any row.

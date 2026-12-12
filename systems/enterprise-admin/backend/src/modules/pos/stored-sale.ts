@@ -77,7 +77,7 @@ function posted(value: string | number) {
 // payment status, notes and update time. Current products, package rules,
 // price lists and mutable balances are not receipt evidence.
 type PackageCommand = { scope: RequestScope; commandId: string; fresh: boolean };
-export async function confirmPostedSale(tx: Pick<typeof prisma, 'order' | 'productPackageRevision' | 'auditLog'>,
+export async function confirmPostedSale(tx: Pick<typeof prisma, 'order' | 'productPackageRevision' | 'auditLog' | 'checkoutCommand'>,
   raw: unknown, link: Link & { storeId: string; packageCommand?: PackageCommand }, input?: CheckoutDto) {
   verifyStoredSale(raw, link, input);
   const { tenantId, storeId } = link;
