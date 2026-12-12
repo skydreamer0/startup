@@ -585,6 +585,11 @@ export function setOrderStatusV1(params: { id: string }, body: unknown, options?
     return options ? api.patch<unknown>(url, body, options) : api.patch<unknown>(url, body);
 }
 
+export function simulateAccountingV1(body: unknown, options?: Options) {
+    const url = '/accounting/simulations';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
 export function syncAccountingExpenseV1(params: { expenseId: string }, body: unknown, options?: Options) {
     const url = '/accounting/sync/expenses/' + segment(params.expenseId);
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);

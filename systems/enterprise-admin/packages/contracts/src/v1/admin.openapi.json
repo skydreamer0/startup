@@ -13701,6 +13701,27 @@
           "success",
           "data"
         ]
+      },
+      "simulateAccountingV1Body": {
+        "type": "object",
+        "properties": {
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "order",
+              "expense"
+            ]
+          },
+          "entityId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "entityType",
+          "entityId"
+        ],
+        "additionalProperties": false
       }
     }
   },
@@ -13724,6 +13745,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/readAccountingProviderV1Reply"
+                }
+              }
+            },
+            "headers": {
+              "x-pharmacy-simulation": {
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "const": "1"
                 }
               }
             }
@@ -20151,6 +20181,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/updateUserV1Reply"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or outcome unconfirmed. Do not infer an empty result, zero cost or permission to send another write.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/accounting/simulations": {
+      "post": {
+        "operationId": "simulateAccountingV1",
+        "description": "Simulate a local accounting operation only after provider negotiation. Never fall back to a legacy sync URL. No external posting.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "customer"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/simulateAccountingV1Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing wire representation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/syncAccountingExpenseV1Reply"
                 }
               }
             }

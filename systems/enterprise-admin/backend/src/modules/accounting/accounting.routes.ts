@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { AccountingController } from './accounting.controller';
-import { noCustomerQuery, noSyncPayload, syncExpenseParams, syncOrderParams, syncQuery } from '../../kernel/v1/customer.generated';
+import { noCustomerQuery, noSyncPayload, simulationRequest, syncExpenseParams, syncOrderParams, syncQuery } from '../../kernel/v1/customer.generated';
 import { routePolicy } from '../../lib/admin-route-policy';
 
 const router = Router();
@@ -18,7 +18,18 @@ router.get('/sync/status', ...routePolicy({
     auth: false, permission: 'read:accounting', validation: { query: syncQuery },
 }), AccountingController.getSyncStatus);
 
-// Trigger a sync for a specific order or expense.
+// Old servers accepted extra headers, query and body on /sync. A distinct
+// path prevents an older writer from executing a local-only UI request.
+router.post(
+    '/simulations',
+    ...routePolicy({
+        auth: false, permission: 'manage:accounting',
+        validation: { query: noCustomerQuery, body: simulationRequest },
+    }),
+    AccountingController.simulate,
+);
+
+// Existing consumers retain the same URL and response projection.
 router.post(
     '/sync/orders/:orderId',
     ...routePolicy({

@@ -51,6 +51,8 @@ export const syncQuery = z.strictObject({ ...paging, entityType: entity.optional
 export const syncOrderParams = z.strictObject({ orderId: pathId });
 export const syncExpenseParams = z.strictObject({ expenseId: pathId });
 export const noSyncPayload = z.strictObject({}).optional();
+export const simulationHandshake = { header: 'x-pharmacy-simulation', version: '1' } as const;
+export const simulationRequest = z.strictObject({ entityType: entity, entityId: pathId });
 
 function success<T extends z.ZodType>(data: T) {
   return z.object({ ...v1, success: z.literal(true), data });
@@ -308,7 +310,11 @@ export const customerOperations = [
   { method: 'get', path: '/line/broadcasts', operationId: 'listLineBroadcastsV1', query: broadcastsQuery,
     result: broadcastsResult, description: 'Read broadcasts in reverse creation order.' },
   { method: 'get', path: '/accounting/provider', operationId: 'readAccountingProviderV1', ...noQuery, result: providerResult,
+    responseHeaders: z.object({ [simulationHandshake.header]: z.literal(simulationHandshake.version).optional() }),
     description: 'Read the provider and availability. Only an explicitly configured local mock may simulate a sync in this release.' },
+  { method: 'post', path: '/accounting/simulations', operationId: 'simulateAccountingV1', ...noQuery,
+    body: simulationRequest, result: syncResult,
+    description: 'Simulate a local accounting operation only after provider negotiation. Never fall back to a legacy sync URL. No external posting.' },
   { method: 'get', path: '/accounting/sync/status', operationId: 'readAccountingSyncStatusV1', query: syncQuery,
     result: syncStatusResult, description: 'Read scoped history without provider diagnostics. Historical rows are distinct from fresh mock acknowledgements.' },
   { method: 'post', path: '/accounting/sync/orders/{orderId}', operationId: 'syncAccountingOrderV1',

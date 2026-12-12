@@ -140,11 +140,11 @@ test('protects the two general order operations without resetting the earlier 20
 const adminPin = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/admin-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const adminSurface = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', import.meta.url), 'utf8'));
 
-test('freezes the 121 additional contracts independently of the generator outputs', () => {
-  assert.equal(createHash('sha256').update(adminPin).digest('hex'), '4c942d4625c6f45bf10123c29ce995a1f7d6ce5a5c06c69359acc1714faf464a');
+test('freezes the 122 additional contracts independently of the generator outputs', () => {
+  assert.equal(createHash('sha256').update(adminPin).digest('hex'), 'd9301aa573b1af9755adf5f8655b90a472d2830d019c4984737a1c461ee086e7');
   const policy = JSON.parse(adminPin);
-  compareOperations(policy, adminSurface, 121);
-  // Change a single registration at a time without copying the whole document 121 times.
+  compareOperations(policy, adminSurface, 122);
+  // Change a single registration at a time without copying the whole document 122 times.
   for (const entry of Object.keys(policy.operations)) {
     const [method, path] = entry.split(' ');
     const name = method.toLowerCase();
@@ -152,19 +152,19 @@ test('freezes the 121 additional contracts independently of the generator output
     const changed = { ...adminSurface, paths: { ...adminSurface.paths, [path]: {
       ...target, [name]: { ...target[name], operationId: 'incompatibleReplacement' },
     } } };
-    assert.throws(() => compareOperations(policy, changed, 121), /Changed/);
+    assert.throws(() => compareOperations(policy, changed, 122), /Changed/);
     delete changed.paths[path][name];
-    assert.throws(() => compareOperations(policy, changed, 121), /Missing/);
+    assert.throws(() => compareOperations(policy, changed, 122), /Missing/);
   }
   const changed = structuredClone(adminSurface);
   delete changed.components.securitySchemes.lineSignature;
-  assert.throws(() => compareOperations(policy, changed, 121), /components/);
+  assert.throws(() => compareOperations(policy, changed, 122), /components/);
 });
 
 // Review the exact transition from c9a48ebc30da1aabaa75e8f7a8ae9c4b1f171bbd.
 // Restoring only these descriptions and removing only the negotiated headers
 // and named error statuses must reproduce the entire previous pin file.
-test('limits the draft amendments to twelve descriptions and three negotiated operations', () => {
+test('bounds the draft amendments and proves the previous 121-operation fingerprints', () => {
   const previous = {
     readAccountingProviderV1: "Read the configured provider name and availability.",
     syncAccountingExpenseV1: "Submit an expense or return its previous successful sync.",
@@ -186,6 +186,27 @@ test('limits the draft amendments to twelve descriptions and three negotiated op
   // Reconstruct 187708b8 before reversing its header-only amendment.
   const surface = structuredClone(adminSurface);
   const schemas = surface.components.schemas;
+  // The new URL cannot match a legacy provider write. It reuses the
+  // original service's reply. Missing negotiation must leave new pages read-only.
+  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const base = '/api/v1/admin/accounting/';
+  const provider = surface.paths[base + 'provider'].get;
+  const simulation = surface.paths[base + 'simulations'].post;
+  assert.deepEqual(simulation.responses, surface.paths[base + 'sync/orders/{orderId}'].post.responses);
+  assert.deepEqual(simulation.security, [{ bearerAuth: [] }]);
+  assert.deepEqual(schemas.simulateAccountingV1Body.required, ['entityType', 'entityId']);
+  assert.equal(schemas.simulateAccountingV1Body.additionalProperties, false);
+  assert.deepEqual(provider.responses[200].headers, {
+    'x-pharmacy-simulation': { required: false, schema: { type: 'string', const: '1' } },
+  });
+  delete schemas.simulateAccountingV1Body;
+  delete surface.paths[base + 'simulations'];
+  delete policy.operations['POST ' + base + 'simulations'];
+  delete provider.responses[200].headers;
+  policy.components = digest(surface.components);
+  policy.operations['GET ' + base + 'provider'] = digest(provider);
+  assert.equal(createHash('sha256').update(JSON.stringify(policy, null, 2) + '\n').digest('hex'),
+    '4c942d4625c6f45bf10123c29ce995a1f7d6ce5a5c06c69359acc1714faf464a');
   const [legacy, conditional] = schemas.replaceRolePermissionsV1Body.anyOf;
   const put = surface.paths['/api/v1/admin/roles/{id}/permissions'].put;
   assert.deepEqual(legacy.properties.roleSet, { not: {} });
@@ -201,7 +222,6 @@ test('limits the draft amendments to twelve descriptions and three negotiated op
   delete legacy.properties.roleSet;
   schemas.replaceRolePermissionsV1Body = legacy;
   put.description = '替換角色權限。新版依讀取時的角色與權限集合送出強 If-Match，成功時回傳原標記。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。';
-  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   policy.components = digest(surface.components);
   policy.operations['PUT /api/v1/admin/roles/{id}/permissions'] = digest(put);
   assert.equal(createHash('sha256').update(JSON.stringify(policy, null, 2) + '\n').digest('hex'),

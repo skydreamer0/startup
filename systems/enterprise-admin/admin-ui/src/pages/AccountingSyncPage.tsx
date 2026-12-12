@@ -11,6 +11,7 @@ function AccountingSyncPageInner({ scope, canManage }: { scope: string; canManag
     const [orderId, setOrderId] = useState('');
     const [feedback, setFeedback] = useState('');
     const [writeDenied, setWriteDenied] = useState(false);
+    const [simulationUnavailable, setSimulationUnavailable] = useState(false);
     const providerRead = useGuardedRead({
         queryKey: ['accounting', 'provider', scope],
         queryFn: accountingApi.getProviderInfo, retry: false, gcTime: 0,
@@ -27,7 +28,8 @@ function AccountingSyncPageInner({ scope, canManage }: { scope: string; canManag
     const provider = visible && providerRead.isSuccess && !providerRead.isError ? providerRead.data : undefined;
     const logs = visible ? statusRead.data?.data : undefined;
     const review = useUnkeyedReview('拋轉紀錄', scope, denied);
-    const canSimulate = canManage && provider?.name === 'mock' && provider.configured === true && !!logs;
+    const verified = provider?.name === 'mock' && provider.configured && provider.simulationVerified === true && !simulationUnavailable;
+    const canSimulate = canManage && verified && !!logs;
     const blocked = !canSimulate || review.blocked;
 
     function clearDraft() {
@@ -48,7 +50,11 @@ function AccountingSyncPageInner({ scope, canManage }: { scope: string; canManag
     async function retryRead() {
         try {
             const result = await reload();
-            if (result.isSuccess && review.active.current) setWriteDenied(false);
+            if (result.isSuccess && review.active.current) {
+                setWriteDenied(false);
+                if (simulationUnavailable) setFeedback('');
+                setSimulationUnavailable(false);
+            }
         } catch {
             // Query errors are displayed below. Never retry the original POST.
         }
@@ -80,8 +86,14 @@ function AccountingSyncPageInner({ scope, canManage }: { scope: string; canManag
         } catch (err) {
             const unknown = unkeyedResultUnknown(err);
             if (!review.settle(unknown)) return;
+            const status = (err as { response?: { status?: number } } | null)?.response?.status;
             if (isReportAccessDenied(err)) setWriteDenied(true);
-            else setFeedback(unknown ? '未取得可確認的本機模擬回條。' : '模擬要求遭拒，請確認訂單與權限。');
+            else if (status === 404 || status === 405) {
+                // The source may be absent or an older server may have taken
+                // the POST. Do not change paths, retry, or drop the order ID.
+                setSimulationUnavailable(true);
+                setFeedback('找不到本機模擬服務或原訂單。請先核對版本與訂單，再重新查詢。');
+            } else setFeedback(unknown ? '未取得可確認的本機模擬回條。' : '模擬要求遭拒，請確認訂單與權限。');
         }
     }
 
@@ -110,9 +122,14 @@ function AccountingSyncPageInner({ scope, canManage }: { scope: string; canManag
                         <div style={{ fontSize: '18px', fontWeight: 600, textTransform: 'capitalize' }}>
                             {provider.name}
                         </div>
-                        <span className={`badge ${provider.name === 'mock' && provider.configured ? 'badge-info' : 'badge-warning'}`}>
-                            {provider.name === 'mock' && provider.configured ? '僅限本機模擬' : '僅供查閱'}
+                        <span className={`badge ${verified ? 'badge-info' : 'badge-warning'}`}>
+                            {verified ? '僅限本機模擬' : '僅供查閱'}
                         </span>
+                        {!verified && provider.name === 'mock' && provider.configured && <>
+                            <p role="status">尚未確認服務支援本機模擬，目前只可查閱歷史紀錄。</p>
+                            <button className="btn btn-ghost" type="button" disabled={fetching || review.notice.phase === 'sending'}
+                                onClick={retryRead}>重新查詢提供者與紀錄</button>
+                        </>}
                     </div>
                 ) : (
                     <p style={{ color: 'var(--text-muted)' }}>無法取得提供者資訊</p>
@@ -146,11 +163,12 @@ function AccountingSyncPageInner({ scope, canManage }: { scope: string; canManag
                 </form>}
                 {visible && feedback && <p role={review.uncertain ? 'alert' : 'status'}>{feedback}</p>}
                 <UnkeyedReviewNotice {...review.notice} action="本機模擬" pendingLabel="正在建立本機模擬紀錄，請勿重複操作。"
-                    key={JSON.stringify([denied, providerRead.data?.name, providerRead.data?.configured])}
+                    key={JSON.stringify([denied, providerRead.data?.name, providerRead.data?.simulationVerified])}
                     hint="請核對原訂單與模擬紀錄，最近 50 筆可能不含原單。清單沒有紀錄不代表操作未執行。"
                     acknowledgement="已核對帳務，清除原單另選訂單" onAcknowledged={clearDraft}
                     canReview={canManage && !denied && !providerRead.isError
-                        && providerRead.data?.name === 'mock' && providerRead.data.configured}
+                        && providerRead.data?.name === 'mock' && providerRead.data.configured
+                        && providerRead.data.simulationVerified === true && !simulationUnavailable}
                     fetching={fetching} reload={reload}
                     visibleAt={logs ? statusRead.dataUpdatedAt : undefined} />
             </div>

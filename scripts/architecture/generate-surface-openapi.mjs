@@ -12,12 +12,16 @@ const { z } = require('zod');
 const groups = ["catalog","customer","identity","register","till","receiving","probes"];
 const mode = process.argv[2];
 assert.ok(['--check', '--write'].includes(mode) && process.argv.length === 3);
+// Append adapters after the reviewed v1 declarations. The first operation
+// using a wire schema owns its component name, including existing sync replies.
+const additions = new Set(['simulateAccountingV1']);
 const operations = groups.flatMap(group => {
   const file = new URL('backend/src/kernel/v1/' + group + '.generated.ts', root);
   const rows = require(fileURLToPath(file))[group + 'Operations'];
   assert.ok(Array.isArray(rows) && rows.length, 'Missing contract for ' + group);
   return rows.map(row => ({ ...row, group }));
-}).sort((a, b) => a.path === b.path ? a.method.localeCompare(b.method, 'en') : (a.path < b.path ? -1 : 1));
+}).sort((a, b) => Number(additions.has(a.operationId)) - Number(additions.has(b.operationId))
+  || (a.path === b.path ? a.method.localeCompare(b.method, 'en') : (a.path < b.path ? -1 : 1)));
 
 const paths = {};
 const ids = new Set();

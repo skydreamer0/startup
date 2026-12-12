@@ -330,12 +330,11 @@
     "setOrderStatusV1": [
       "call:api/orders.ts"
     ],
-    "syncAccountingExpenseV1": [
+    "simulateAccountingV1": [
       "call:api/accounting.ts"
     ],
-    "syncAccountingOrderV1": [
-      "call:api/accounting.ts"
-    ],
+    "syncAccountingExpenseV1": [],
+    "syncAccountingOrderV1": [],
     "updateCustomerV1": [],
     "updateExpenseV1": [
       "call:api/expenses.ts"

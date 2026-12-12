@@ -153,7 +153,11 @@ describe('CRM, analytics and integration v1 HTTP projection', () => {
             id: 'log', provider: 'mock', entityType: 'expense', entityId: 'e1', status: 'failed',
             createdAt: now, externalId: null, syncedAt: null, errorMessage: 'PRIVATE_FIELD',
         }] });
-        expect((await request(server).get('/accounting/provider').expect(200)).text).not.toContain('PRIVATE_FIELD');
+        const provider = await request(server).get('/accounting/provider').expect(200);
+        expect(provider.text).not.toContain('PRIVATE_FIELD');
+        expect(provider.headers['x-pharmacy-simulation']).toBe('1');
+        expect(provider.headers['access-control-expose-headers']).toBe('x-pharmacy-simulation');
+        expect(provider.headers['cache-control']).toBe('private, no-store');
         await request(server).get('/accounting/sync/status?status=synced&status=failed').expect(400);
         expect((await request(server).get('/accounting/sync/status?status=failed').expect(200)).text).not.toContain('PRIVATE_FIELD');
         await request(server).post('/accounting/sync/orders/o1').expect(403);
@@ -167,6 +171,55 @@ describe('CRM, analytics and integration v1 HTTP projection', () => {
         fixture.syncOrder.mockResolvedValue({ log: { ...log, externalId: 'MOCK-12345678-1234-4123-8123-123456789abc' }, alreadySynced: true });
         await request(server).post('/accounting/sync/orders/o1').expect(200);
         await request(server).post('/accounting/sync/orders/o2').expect(500);
+    });
+
+    it.each(['mock', 'xero', 'quickbooks'])('does not advertise an inactive %s as a local simulator', async name => {
+        fixture.grants = ['read:accounting'];
+        fixture.provider.mockResolvedValue({ name, configured: false });
+        const result = await request(server).get('/accounting/provider').expect(200);
+        expect(result.body.data).toEqual({ name, configured: false });
+        expect(result.headers['x-pharmacy-simulation']).toBeUndefined();
+        expect(result.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('requires pro, accounting management and exactly one supported simulation subject', async () => {
+        const path = '/accounting/simulations';
+        const target = { entityType: 'order', entityId: 'o1' };
+        fixture.grants = ['read:accounting'];
+        await request(server).post(path).send(target).expect(403);
+        fixture.grants = ['manage:accounting'];
+        fixture.plan = 'starter';
+        await request(server).post(path).send(target).expect(403);
+        fixture.plan = 'pro';
+        await request(server).post(path).expect(400);
+        await request(server).post(path + '?provider=mock').send(target).expect(400);
+        for (const body of [
+            {}, { entityType: 'order' }, { ...target, entityId: ' ' }, { ...target, entityId: '../invalid' },
+            { ...target, entityType: 'future' }, { ...target, provider: 'mock' }, { ...target, tenantId: 'other' },
+            { ...target, orderId: 'another' }, { ...target, version: 2 },
+        ]) await request(server).post(path).send(body).expect(400);
+        expect(fixture.syncOrder).not.toHaveBeenCalled();
+        expect(fixture.syncExpense).not.toHaveBeenCalled();
+    });
+
+    it.each(['order', 'expense'])('projects the same scoped %s receipt on the simulation and retained routes', async entityType => {
+        fixture.grants = ['manage:accounting'];
+        const target = { entityType, entityId: 'origin' };
+        const log = { ...target, id: 'log', provider: 'mock', status: 'synced', createdAt: now, syncedAt: now,
+            externalId: 'MOCK-12345678-1234-4123-8123-123456789abc', errorMessage: null };
+        const [service, other] = entityType === 'order'
+            ? [fixture.syncOrder, fixture.syncExpense] : [fixture.syncExpense, fixture.syncOrder];
+        service.mockResolvedValue({ log: { ...log, detail: 'PRIVATE_FIELD' }, alreadySynced: true });
+        const simulated = await request(server).post('/accounting/simulations').send(target).expect(200);
+        const retained = await request(server).post('/accounting/sync/' + entityType + 's/origin').expect(200);
+        expect(simulated.headers['cache-control']).toBe('private, no-store');
+        expect(simulated.body).toEqual({ success: true, data: { log, alreadySynced: true } });
+        expect(retained.body).toEqual(simulated.body);
+        expect(service.mock.calls).toEqual([['origin'], ['origin']]);
+        await request(server).post('/accounting/simulations').send({ ...target, entityId: 'different' }).expect(500);
+        service.mockResolvedValue({ log: { ...log, provider: 'xero' }, alreadySynced: true });
+        await request(server).post('/accounting/simulations').send(target).expect(500);
+        expect(other).not.toHaveBeenCalled();
     });
 
     it('binds synthetic marketing confirmations to the current tenant, operator and recipient', async () => {

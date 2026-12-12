@@ -94,7 +94,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v2/operations.openapi.json', 'utf8')), 2);
   const routes = new URL('../../systems/enterprise-admin/infrastructure/api/admin-compatibility.json', import.meta.url);
   compareOperations(JSON.parse(readFileSync(routes, 'utf8')),
-    JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', 'utf8')), 121);
+    JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', 'utf8')), 122);
   console.log('Administrative, checkout support, receiving and probe fingerprints passed.');
   console.log('Published checkout, reconciliation, stock workspace and package checkout contract compatibility passed.');
   console.log('Inventory, order and refund operation fingerprints passed.');

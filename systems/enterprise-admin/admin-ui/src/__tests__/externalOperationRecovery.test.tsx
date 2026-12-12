@@ -22,6 +22,7 @@ const list = (data: unknown[], limit: number) => ({ page: 1, limit, total: data.
 let client: QueryClient;
 let deniedPath: string;
 let provider: { name: string; configured: boolean } | null;
+let simulationHeaders: Record<string, string>;
 let ledger: ReturnType<typeof reply>;
 let history: ReturnType<typeof reply>;
 
@@ -38,6 +39,7 @@ beforeEach(() => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     deniedPath = '';
     provider = { name: 'mock', configured: true };
+    simulationHeaders = { 'x-pharmacy-simulation': '1' };
     ledger = reply(list([synced], 50));
     history = reply(list([], 20));
     http.get.mockImplementation(async (path: string) => {
@@ -45,7 +47,7 @@ beforeEach(() => {
         if (path === '/tenants/me/plan') return reply({ plan: 'pro', features: [] });
         if (path === '/accounting/provider') {
             if (!provider) throw { response: { status: 503, data: { error: { code: 'INTEGRATION_NOT_CONFIGURED' } } } };
-            return reply(provider);
+            return { ...reply(provider), headers: simulationHeaders };
         }
         if (path === '/accounting/sync/status') return ledger;
         if (path === '/line/broadcasts') return history;
@@ -111,6 +113,61 @@ describe('accounting sync permissions and reconciliation', () => {
         expect(http.post).not.toHaveBeenCalled();
     });
 
+    it.each(['absent', '2', '1, 1', '1 '])('keeps a legacy mock response read-only when negotiation is %s', async version => {
+        simulationHeaders = version === 'absent' ? {} : { 'x-pharmacy-simulation': version };
+        render(view(<AccountingSyncPage />));
+        await screen.findByText(synced.externalId);
+        expect(screen.getByText(/尚未確認服務支援本機模擬/)).toBeVisible();
+        expect(screen.getByText('僅供查閱')).toBeVisible();
+        expect(screen.getByLabelText('訂單 ID')).toBeDisabled();
+        const submit = button('執行本機模擬');
+        expect(submit).toBeDisabled();
+        fireEvent.submit(submit.closest('form')!);
+        expect(http.post).not.toHaveBeenCalled();
+    });
+
+    it.each([404, 405])('preserves the source after a new read but old writer (%i), with no downgrade', async status => {
+        http.post.mockRejectedValueOnce({ response: { status, data: { error: { code: 'NOT_FOUND' } } } });
+        render(view(<AccountingSyncPage />));
+        await screen.findByText(synced.externalId);
+        input('訂單 ID', 'original');
+        const form = button('執行本機模擬').closest('form')!;
+        fireEvent.submit(form);
+        await screen.findByText(/找不到本機模擬服務或原訂單/);
+        expect(screen.getByLabelText('訂單 ID')).toHaveValue('original');
+        expect(button('執行本機模擬')).toBeDisabled();
+        fireEvent.submit(form);
+        simulationHeaders = {};
+        fireEvent.click(button('重新查詢提供者與紀錄'));
+        await waitFor(() => expect(http.get.mock.calls.filter(([path]) => path === '/accounting/provider')).toHaveLength(2));
+        await waitFor(() => expect(screen.queryByText(/找不到本機模擬服務或原訂單/)).not.toBeInTheDocument());
+        await screen.findByText(synced.externalId);
+        expect(button('執行本機模擬')).toBeDisabled();
+        expect(screen.getByLabelText('訂單 ID')).toHaveValue('original');
+        simulationHeaders = { 'x-pharmacy-simulation': '1' };
+        fireEvent.click(button('重新查詢提供者與紀錄'));
+        await waitFor(() => expect(button('執行本機模擬')).toBeEnabled());
+        expect(screen.getByLabelText('訂單 ID')).toHaveValue('original');
+        expect(http.post.mock.calls).toEqual([['/accounting/simulations',
+            { entityType: 'order', entityId: 'original' }, { _retry: true, timeout: 15000 }]]);
+    });
+
+    it('never acknowledges an unknown operation through a stale simulation capability', async () => {
+        http.post.mockRejectedValueOnce(new Error('unconfirmed'));
+        render(view(<AccountingSyncPage />));
+        await screen.findByText(synced.externalId);
+        input('訂單 ID', 'original');
+        fireEvent.click(button('執行本機模擬'));
+        await screen.findByText(/本機模擬結果未確認/);
+        simulationHeaders = {};
+        fireEvent.click(button('重新讀取拋轉紀錄清單'));
+        await screen.findByText(/尚未確認服務支援本機模擬/);
+        expect(button('已核對帳務，清除原單另選訂單')).toBeDisabled();
+        expect(screen.getByLabelText('訂單 ID')).toHaveValue('original');
+        expect(button('執行本機模擬')).toBeDisabled();
+        expect(http.post).toHaveBeenCalledTimes(1);
+    });
+
     it('retains a historical mock identifier as unverified, without claiming a real export', async () => {
         ledger = reply(list([{ ...synced, externalId: 'legacy-mock-id' }], 50));
         render(view(<AccountingSyncPage />));
@@ -165,7 +222,8 @@ describe('accounting sync permissions and reconciliation', () => {
         await screen.findByText(/未取得可確認的本機模擬回條/);
         fireEvent.submit(form);
         expect(button('執行本機模擬')).toBeDisabled();
-        expect(http.post).toHaveBeenCalledWith('/accounting/sync/orders/other', undefined, { _retry: true, timeout: 15000 });
+        expect(http.post).toHaveBeenCalledWith('/accounting/simulations',
+            { entityType: 'order', entityId: 'other' }, { _retry: true, timeout: 15000 });
         const acknowledge = () => button('已核對帳務，清除原單另選訂單');
         ledger = reply(list([], 50), 202);
         fireEvent.click(button('重新讀取拋轉紀錄清單'));

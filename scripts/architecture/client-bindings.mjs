@@ -127,6 +127,8 @@ export const adapterOnly = {
     pushLineMessageV1: 'external delivery not enabled by contract migration',
     readShiftReportV1: 'shift report displayed by POS',
     refuseDirectBatchChangesV1: 'retired writer must stay unavailable',
+    syncAccountingOrderV1: 'legacy provider path cannot guarantee a simulation across versions',
+    syncAccountingExpenseV1: 'legacy provider path cannot guarantee a simulation across versions',
   },
   'pos-ui': {
     deleteShiftV1: 'back-office operation',

@@ -93,6 +93,7 @@
   "PATCH /api/v1/admin/orders/:id/status": {"auth":true,"guards":["permission:update:orders"],"validation":true},
   "PATCH /api/v1/admin/product-batches/:id": {"auth":true,"guards":["permission:update:products"],"validation":true},
   "PATCH /api/v1/admin/shifts/:id/close": {"auth":true,"guards":["permission:manage:shifts"],"validation":true},
+  "POST /api/v1/admin/accounting/simulations": {"auth":true,"guards":["plan:pro","permission:manage:accounting"],"validation":true},
   "POST /api/v1/admin/accounting/sync/expenses/:expenseId": {"auth":true,"guards":["plan:pro","permission:manage:accounting"],"validation":true},
   "POST /api/v1/admin/accounting/sync/orders/:orderId": {"auth":true,"guards":["plan:pro","permission:manage:accounting"],"validation":true},
   "POST /api/v1/admin/auth/login": {"auth":false,"guards":[],"validation":true},

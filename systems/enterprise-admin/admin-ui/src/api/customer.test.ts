@@ -63,17 +63,48 @@ it('binds accounting results to the correct object and masks historical errors',
     const failed = { ...sync, externalId: null, syncedAt: null, status: 'failed', errorMessage: 'provider-specific-raw' };
     api.get.mockResolvedValueOnce(ok({ name: 'mock', configured: true, settings: 'private' }))
         .mockResolvedValueOnce(ok({ page: 1, limit: 50, total: 1, data: [failed] }));
-    expect(await accountingApi.getProviderInfo()).toEqual({ name: 'mock', configured: true });
+    expect(await accountingApi.getProviderInfo()).toEqual({ name: 'mock', configured: true, simulationVerified: false });
     const logs = await accountingApi.getSyncStatus({ status: 'failed' });
     expect(logs.data[0].status).toBe('failed');
     expect(JSON.stringify(logs)).not.toContain('provider-specific-raw');
     api.post.mockResolvedValue(ok({ log: sync, alreadySynced: true }));
     expect((await accountingApi.syncOrder('order')).alreadySynced).toBe(true);
-    expect(api.post).toHaveBeenCalledWith('/accounting/sync/orders/order', undefined, { _retry: true, timeout: 15000 });
+    expect(api.post).toHaveBeenCalledWith('/accounting/simulations',
+        { entityType: 'order', entityId: 'order' }, { _retry: true, timeout: 15000 });
     await expect(accountingApi.syncOrder('other')).rejects.toThrow();
     await expect(accountingApi.syncExpense('order')).rejects.toThrow();
     await expect(accountingApi.syncExpense('../invalid')).rejects.toThrow();
     expect(api.post).toHaveBeenCalledTimes(3);
+});
+
+it('requires one matching provider response header and an explicitly configured mock', async () => {
+    const old = ok({ name: 'mock', configured: true, simulationVerified: true });
+    for (const headers of [
+        undefined, {}, { 'x-pharmacy-simulation': 1 }, { 'x-pharmacy-simulation': '2' },
+        { 'x-pharmacy-simulation': '1, 1' }, { 'X-Pharmacy-Simulation': '1', 'x-pharmacy-simulation': '1' },
+    ]) {
+        api.get.mockResolvedValueOnce({ ...old, headers });
+        expect((await accountingApi.getProviderInfo()).simulationVerified).toBe(false);
+    }
+    const headers = { 'X-Pharmacy-Simulation': '1' };
+    for (const name of ['mock', 'quickbooks', 'xero']) {
+        api.get.mockResolvedValueOnce({ ...ok({ name, configured: false }), headers });
+        expect((await accountingApi.getProviderInfo()).simulationVerified).toBe(false);
+    }
+    api.get.mockResolvedValueOnce({ ...old, headers });
+    expect((await accountingApi.getProviderInfo()).simulationVerified).toBe(true);
+    expect(api.get).toHaveBeenLastCalledWith('/accounting/provider', { headers: { 'Cache-Control': 'no-store' } });
+    expect(api.post).not.toHaveBeenCalled();
+});
+
+it('sends an expense only to the simulation endpoint, never a fallback writer', async () => {
+    const log = { ...sync, entityType: 'expense', entityId: 'expense' };
+    api.post.mockResolvedValueOnce(ok({ log, alreadySynced: false })).mockRejectedValueOnce({ response: { status: 404 } });
+    expect(await accountingApi.syncExpense('expense')).toEqual({ log, alreadySynced: false });
+    await expect(accountingApi.syncExpense('old')).rejects.toMatchObject({ response: { status: 404 } });
+    expect(api.post.mock.calls).toEqual(['expense', 'old'].map(entityId => [
+        '/accounting/simulations', { entityType: 'expense', entityId }, { _retry: true, timeout: 15000 },
+    ]));
 });
 
 it('checks KPI periods, six-month ordering, the full heatmap and forecast bounds with original numeric types', async () => {
