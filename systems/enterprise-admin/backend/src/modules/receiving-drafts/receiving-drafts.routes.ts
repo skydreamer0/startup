@@ -1,3 +1,4 @@
+import { fileDenied, releaseFile, type FileRule } from '../../platform/access/file-release';
 import { Router, type Request, type Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
@@ -15,8 +16,24 @@ import {
 
 const router = Router();
 router.use(authMiddleware);
-router.use(requirePermission('read:products'));
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+
+const originalFile: FileRule = {
+  target: 'receipt-original.bin', required: ['read:products', 'read:receipt_originals'], fields: () => ['original'],
+};
+router.get('/:id/history/:revision/originals/:assetId',
+  requirePermission('read:products', fileDenied(originalFile.target)),
+  requirePermission('read:receipt_originals', fileDenied(originalFile.target)),
+  validate({ params: assetParams, query: emptyQuery }), async (req, res, next) => {
+    try {
+      const { id, revision, assetId } = assetParams.parse(req.params);
+      const bytes = await releaseFile(originalFile, () => readReceivingOriginal(id, Number(revision), assetId));
+      res.set('Content-Disposition', 'attachment; filename="receipt-original.bin"')
+        .set('X-Content-Type-Options', 'nosniff').type('application/octet-stream').send(bytes);
+    } catch (error) { next(error); }
+  });
+
+router.use(requirePermission('read:products'));
 
 function wire(data: unknown) {
   return { success: true, data: JSON.parse(JSON.stringify(data)) };
@@ -77,15 +94,6 @@ router.put('/:id/history/:revision/originals/:assetId', requirePermission('uploa
       const { id, revision, assetId } = uploadParams.parse(req.params);
       const data = await uploadReceivingOriginal(req, { draftId: id, revision: Number(revision), assetId });
       res.json(receivingReplies.uploaded.parse(wire(data)));
-    } catch (error) { next(error); }
-  });
-router.get('/:id/history/:revision/originals/:assetId', requirePermission('read:receipt_originals'),
-  validate({ params: assetParams, query: emptyQuery }), async (req, res, next) => {
-    try {
-      const { id, revision, assetId } = assetParams.parse(req.params);
-      const bytes = await readReceivingOriginal(id, Number(revision), assetId);
-      res.set('Content-Disposition', 'attachment; filename="receipt-original.bin"')
-        .set('X-Content-Type-Options', 'nosniff').type('application/octet-stream').send(bytes);
     } catch (error) { next(error); }
   });
 router.put('/:id', requirePermission('create:products'),

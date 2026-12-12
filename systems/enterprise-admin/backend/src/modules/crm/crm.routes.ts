@@ -1,3 +1,5 @@
+import { catalogFiles } from '../../platform/access/catalog-files';
+import { fileDenied } from '../../platform/access/file-release';
 import { Router } from 'express';
 import { CrmController } from './crm.controller';
 import { CsvController } from '../inventory/csv.controller';
@@ -31,6 +33,6 @@ router.post(
 );
 
 // CSV Export
-router.get('/customers/export/csv', requirePermission('read:crm'), validate({ query: noCustomerQuery }), CsvController.exportCustomers);
+router.get('/customers/export/csv', requirePermission('read:crm', fileDenied(catalogFiles.customersCsv.target)), validate({ query: noCustomerQuery }), CsvController.exportCustomers);
 
 export default router;

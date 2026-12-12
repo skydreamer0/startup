@@ -1,3 +1,5 @@
+import { catalogFiles } from '../../platform/access/catalog-files';
+import { fileDenied } from '../../platform/access/file-release';
 import { emptyQuery, xlsxDateRange } from '../../kernel/v1/catalog.generated';
 import { Router } from 'express';
 import multer from 'multer';
@@ -16,22 +18,26 @@ const upload = multer({
 // ─── Exports ─────────────────────────────────────────────
 router.get(
     '/export/products',
-    ...routePolicy({ plan: 'starter', permission: 'read:products', validation: { query: emptyQuery } }),
+    ...routePolicy({ plan: 'starter', permission: 'read:products', onDenied: fileDenied(catalogFiles.productsXlsx.target),
+        validation: { query: emptyQuery } }),
     ExcelController.exportProducts,
 );
 router.get(
     '/export/customers',
-    ...routePolicy({ plan: 'starter', permission: 'read:crm', validation: { query: emptyQuery } }),
+    ...routePolicy({ plan: 'starter', permission: 'read:crm', onDenied: fileDenied(catalogFiles.customersXlsx.target),
+        validation: { query: emptyQuery } }),
     ExcelController.exportCustomers,
 );
 router.get(
     '/export/orders',
-    ...routePolicy({ plan: 'starter', permission: 'read:orders', validation: { query: xlsxDateRange } }),
+    ...routePolicy({ plan: 'starter', permission: 'read:orders', onDenied: fileDenied(catalogFiles.ordersXlsx.target),
+        validation: { query: xlsxDateRange } }),
     ExcelController.exportOrders,
 );
 router.get(
     '/export/inventory',
-    ...routePolicy({ plan: 'starter', permission: 'read:products', validation: { query: emptyQuery } }),
+    ...routePolicy({ plan: 'starter', permission: 'read:products', onDenied: fileDenied(catalogFiles.inventoryXlsx.target),
+        validation: { query: emptyQuery } }),
     ExcelController.exportInventory,
 );
 

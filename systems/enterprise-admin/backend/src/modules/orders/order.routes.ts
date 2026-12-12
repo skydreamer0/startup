@@ -1,3 +1,5 @@
+import { catalogFiles } from '../../platform/access/catalog-files';
+import { fileDenied } from '../../platform/access/file-release';
 import { csvDateRange } from '../../kernel/v1/catalog.generated';
 import { Router } from 'express';
 import { generalOrderCommand, generalOrderParams } from './general-order.generated';
@@ -24,6 +26,6 @@ router.get('/:id', requirePermission('read:orders'), validate({ params: orderPar
 router.patch('/:id/status', requirePermission('update:orders'), validate({ params: orderParams, body: updateOrderBody }), OrderController.updateStatus);
 
 // CSV Export
-router.get('/export/csv', requirePermission('read:orders'), validate({ query: csvDateRange }), CsvController.exportOrders);
+router.get('/export/csv', requirePermission('read:orders', fileDenied(catalogFiles.ordersCsv.target)), validate({ query: csvDateRange }), CsvController.exportOrders);
 
 export default router;

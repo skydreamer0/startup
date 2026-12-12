@@ -1,3 +1,5 @@
+import { catalogFiles } from '../../platform/access/catalog-files';
+import { releaseFile } from '../../platform/access/file-release';
 import { exportProjection, exportProjectionHeader } from '../../kernel/v1/catalog.generated';
 import { csvDateRange, csvImportResponse, emptyQuery } from '../../kernel/v1/catalog.generated';
 import { AppError } from '../../lib/errors';
@@ -10,7 +12,7 @@ export class CsvController {
   static async exportProducts(req: Request, res: Response, next: NextFunction) {
     try {
       if (!emptyQuery.safeParse(req.query).success) throw new AppError(400, 'Invalid export request');
-      const csv = await CsvService.exportProducts(req.user?.permissions);
+      const csv = await releaseFile(catalogFiles.productsCsv, grants => CsvService.exportProducts(grants));
       const filename = `products-${new Date().toISOString().slice(0, 10)}.csv`;
       res.setHeader(exportProjectionHeader, exportProjection('products', 'csv'));
       res.setHeader('Access-Control-Expose-Headers', exportProjectionHeader);
@@ -64,7 +66,7 @@ export class CsvController {
       const { start, end } = range.data;
       const startDate = start ? new Date(start) : undefined;
       const endDate = end ? new Date(end) : undefined;
-      const csv = await CsvService.exportOrders(startDate, endDate, req.user?.permissions);
+      const csv = await releaseFile(catalogFiles.ordersCsv, grants => CsvService.exportOrders(startDate, endDate, grants));
       const filename = `orders-${new Date().toISOString().slice(0, 10)}.csv`;
       res.setHeader(exportProjectionHeader, exportProjection('orders', 'csv'));
       res.setHeader('Access-Control-Expose-Headers', exportProjectionHeader);
@@ -80,7 +82,7 @@ export class CsvController {
   static async exportCustomers(req: Request, res: Response, next: NextFunction) {
     try {
       if (!emptyQuery.safeParse(req.query).success) throw new AppError(400, 'Invalid export request');
-      const csv = await CsvService.exportCustomers();
+      const csv = await releaseFile(catalogFiles.customersCsv, () => CsvService.exportCustomers());
       const filename = `customers-${new Date().toISOString().slice(0, 10)}.csv`;
       res.setHeader(exportProjectionHeader, exportProjection('customers', 'csv'));
       res.setHeader('Access-Control-Expose-Headers', exportProjectionHeader);
