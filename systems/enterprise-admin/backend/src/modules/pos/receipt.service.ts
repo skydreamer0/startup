@@ -128,6 +128,9 @@ export class ReceiptService {
     // Older sales rounded stored units separately from their posted total.
     // Reconcile the printed parts to that total without repricing a past sale.
     const difference = order.totalAmount.minus(subtotal.minus(discountAmount));
+    if (order.financePolicyVersion && !difference.isZero()) {
+      throw new AppError(409, '原單品項、折讓或合計不符，請先核對');
+    }
     if (!difference.isZero()) {
       lines.push(leftRight('原單金額差額', difference.gt(0) ? '+' + difference.toFixed() : difference.toFixed()));
     }
@@ -158,6 +161,7 @@ export class ReceiptService {
     try {
       receiptPreviewV1(raw, {
         orderNumber: label(order.orderNumber ?? order.id.slice(0, 8)), totalAmount: order.totalAmount.toFixed(),
+        paymentMethod: order.paymentMethod,
         payments: order.payments.map(p => ({ method: p.method, amount: p.amount.toFixed() })),
       });
     } catch { throw new AppError(409, '請先核對收據與原單'); }

@@ -53,7 +53,7 @@ const prepared = new WeakMap<ReceiptPreview, Uint8Array>();
 const attempted = new WeakSet<ReceiptPreview>();
 
 export async function prepareReceipt(base64: string,
-  order: Pick<CheckoutResult, 'id' | 'orderNumber' | 'totalAmount' | 'payments'>): Promise<ReceiptPreview> {
+  order: Pick<CheckoutResult, 'id' | 'orderNumber' | 'totalAmount' | 'payments'> & { paymentMethod?: string }): Promise<ReceiptPreview> {
   if (!order.id || !order.orderNumber || base64.length > 4 * Math.ceil(receiptByteLimit / 3)) {
     throw new Error('無法確認收據版本與原單');
   }

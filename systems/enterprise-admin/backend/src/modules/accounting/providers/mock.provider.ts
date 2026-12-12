@@ -6,10 +6,8 @@ import type {
 } from './types';
 
 /**
- * In-memory accounting provider used by default for every tenant and for tests.
- * Generates fake external IDs without any network calls.
- *
- * See ADR-009 — mock provider is the safe default while real SDKs are deferred.
+ * Explicit local simulation only. It requires no contact, line price, payment
+ * or expense details and cannot produce a provider confirmation.
  */
 export class MockProvider implements AccountingProvider {
     readonly name = 'mock' as const;
@@ -18,11 +16,11 @@ export class MockProvider implements AccountingProvider {
         return true;
     }
 
-    async syncOrder(_payload: OrderSyncPayload): Promise<{ externalId: string }> {
+    async syncOrder(_payload: Pick<OrderSyncPayload, 'orderId'> | OrderSyncPayload): Promise<{ externalId: string }> {
         return { externalId: `MOCK-${randomUUID()}` };
     }
 
-    async syncExpense(_payload: ExpenseSyncPayload): Promise<{ externalId: string }> {
+    async syncExpense(_payload: Pick<ExpenseSyncPayload, 'expenseId'> | ExpenseSyncPayload): Promise<{ externalId: string }> {
         return { externalId: `MOCK-${randomUUID()}` };
     }
 }

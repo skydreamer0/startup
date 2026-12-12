@@ -17,7 +17,7 @@ const customer = {
 const interaction = {
     id: 'i1', tenantId: 'store', customerId: customer.id, type: 'STORE_VISIT', content: null, interactedAt: time, createdAt: time,
 };
-const log = { id: 'l1', provider: 'mock', entityType: 'order', entityId: 'o1', externalId: 'result',
+const log = { id: 'l1', provider: 'mock', entityType: 'order', entityId: 'o1', externalId: 'MOCK-8ad37dba-1a5f-429e-bd2d-860fed97358d',
     errorMessage: null, status: 'synced', syncedAt: time, createdAt: time };
 const broadcast = { id: 'b1', tenantId: 'store', createdBy: 'member', title: 'fixture', content: 'QA',
     targetSegment: 'all', sentCount: 1, status: 'sent', createdAt: time, sentAt: time };
@@ -159,6 +159,12 @@ describe('preserved request and response boundaries', () => {
         expect(() => readSynced(success, 'order', 'o2')).toThrow();
         expect(() => readSynced(success, 'expense', 'o1')).toThrow();
         expect(() => readSynced({ ...success, status: 202 }, 'order', 'o1')).toThrow();
+        for (const prior of [{ ...log, provider: 'xero' }, { ...log, externalId: 'older' }, { ...log, externalId: 'MOCK-unknown' }]) {
+            expect(() => readSynced(ok({ log: prior, alreadySynced: true }), 'order', 'o1')).toThrow();
+            expect(readSyncStatus(ok(page(prior, 50)), {}).data[0].externalId).toBe(prior.externalId);
+        }
+        expect(() => readCustomerWire(providerResult, ok({ name: 'xero', configured: true }))).toThrow();
+        expect(readCustomerWire(providerResult, ok({ name: 'xero', configured: false })).data.configured).toBe(false);
         const failure = { ...log, status: 'failed', externalId: null, syncedAt: null, errorMessage: 'hidden', token: 'hidden' };
         expect(() => readSynced(ok({ log: failure, alreadySynced: false }), 'order', 'o1')).toThrow();
         const history = readSyncStatus(ok(page(failure, 50)), { status: 'failed' });

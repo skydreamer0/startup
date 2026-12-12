@@ -31,7 +31,7 @@ const meta = { page: 1, limit: 20, total: 1 };
 async function call(handler: (req: Request, res: Response, next: NextFunction) => Promise<unknown>, extras: object = {}) {
     const json = vi.fn(), next = vi.fn();
     const request = { params: { id }, validatedQuery: { page: 1, limit: 20 }, user: { userId: id }, ...extras };
-    await handler(request as unknown as Request, { json } as unknown as Response, next);
+    await handler(request as unknown as Request, { json, setHeader: vi.fn() } as unknown as Response, next);
     expect(next).not.toHaveBeenCalled();
     expect(json).toHaveBeenCalledTimes(1);
     const result: unknown = json.mock.calls[0][0];

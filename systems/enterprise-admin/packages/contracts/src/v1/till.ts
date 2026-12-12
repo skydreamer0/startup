@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { receiptPreviewHandshake as preview } from './receipt-print';
 import { productIdentifierSchema } from './identifier';
 import { forecastQuery, reorderForecastResult } from './customer';
 import { emptyQuery, readCatalog } from './catalog';
@@ -229,7 +230,10 @@ export const tillOperations = [
   { method: 'get', path: '/pos/shift/active', operationId: 'readActivePosShiftV1', ...noQuery, result: tillResponses.active,
     description: 'Read an active shift, or null if none.' },
   { method: 'get', path: '/pos/receipt/{orderId}', operationId: 'readPosReceiptV1', ...noQuery,
-    params: receiptParams, result: tillResponses.receipt, description: 'Read existing receipt bytes in Base64.' },
+    params: receiptParams, result: tillResponses.receipt,
+    headers: z.object({ [preview.header]: z.literal(preview.version) }),
+    responseHeaders: z.object({ [preview.header]: z.literal(preview.version) }), errorStatuses: [409],
+    description: 'Read a Base64 UTF-8 preview of the original sale and tenders. Both peers must confirm preview version 1. No automatic print, retry or drawer action. Legacy callers lacking the preview header receive 409.' },
   { method: 'get', path: '/pos/customer-lookup', operationId: 'lookupPosCustomerV1', ...customerLookupSchema,
     result: tillResponses.customer, description: 'Read a bounded customer summary or null for no match.' },
   { method: 'post', path: '/pos/customers', operationId: 'createPosCustomerV1', ...noQuery, ...createPosCustomerSchema,

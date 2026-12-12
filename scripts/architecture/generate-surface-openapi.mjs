@@ -102,6 +102,16 @@ for (const row of operations) {
       schema: { type: 'string', const: row.projection },
     } };
   }
+  if (row.responseHeaders) {
+    assert(!rejection && !row.projection, 'Conflicting response headers');
+    responses[code].headers = Object.fromEntries(
+      params('header', row.responseHeaders, []).map(({ name, required, schema }) => [name, { required, schema }])
+    );
+  }
+  for (const status of row.errorStatuses ?? []) {
+    assert(Number.isInteger(status) && status >= 400 && status < 600 && !responses[status], 'Invalid failure status');
+    responses[status] = fail;
+  }
   if (row.notReady) responses[503] = { description: 'Service unavailable.', content: content(component('NotReady', row.notReady)) };
   (paths[path] ??= {})[method] = { operationId, description, security, tags: [group],
     ...(parameters.length ? { parameters } : {}), ...(requestBody ? { requestBody } : {}), responses };

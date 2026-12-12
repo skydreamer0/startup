@@ -108,6 +108,8 @@ describe('scoped original tender details', () => {
       { payments: [{ ...row.payments[0], method: 'future' }] },
       { financePolicyVersion: 'TEST', payments: row.payments.slice(1) },
       { financePolicyVersion: 'TEST', items: [{ ...row.items[0], netAmount: null }] },
+      { financePolicyVersion: 'TEST', items: [{ ...row.items[0], finalUnitPrice: new D('99') }] },
+      { financePolicyVersion: 'TEST', discountAmount: new D('0.0001') },
     ]) {
       findOrder.mockResolvedValue({ ...row, ...patch });
       await expect(print()).rejects.toThrow();

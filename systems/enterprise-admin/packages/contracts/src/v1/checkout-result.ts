@@ -1,3 +1,4 @@
+import { receiptMoneyUnits } from './receipt-print';
 import type { CheckoutCommandResult, CheckoutPayload, CheckoutResult, PaymentMethod } from '../../../types/src';
 
 function record(raw: unknown): raw is Record<string, unknown> {
@@ -29,8 +30,8 @@ const tender = (value: unknown): value is PaymentMethod =>
   value === 'CASH' || value === 'CARD' || value === 'LINE_PAY' || value === 'TRANSFER' || value === 'OTHER';
 
 function amount(value: unknown): value is string | number {
-  return typeof value === 'number' ? Number.isFinite(value) && value >= 0
-    : typeof value === 'string' && /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?![\s\S])/.test(value);
+  if (typeof value !== 'string' && typeof value !== 'number') return false;
+  try { receiptMoneyUnits(value); return true; } catch { return false; }
 }
 
 export function parseCheckoutReceiptV1(raw: unknown, requestVersion?: number): CheckoutResult {
@@ -66,7 +67,7 @@ export function parseCheckoutReceiptV1(raw: unknown, requestVersion?: number): C
     if (!record(item) || !supported(item, requestVersion) || !nonempty(item.productId) || (item.orderId !== undefined && item.orderId !== raw.id)
         || (raw.tenantId !== undefined && item.tenantId !== undefined && item.tenantId !== raw.tenantId)
         || typeof item.quantity !== 'number'
-        || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || !amount(item.unitPrice) || !amount(item.finalUnitPrice)) {
+        || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 2_147_483_647 || !amount(item.unitPrice) || !amount(item.finalUnitPrice)) {
       throw new Error('Invalid checkout receipt line');
     }
     return { productId: item.productId, quantity: item.quantity, unitPrice: item.unitPrice, finalUnitPrice: item.finalUnitPrice };
@@ -114,6 +115,9 @@ export function readCheckoutCommandV1(raw: unknown, expectedId: string, requestV
 // with multiplicity, keeping distinct loose and reviewed-package quantities.
 // Prices are assigned at posting. Never reconstruct them from the current cart.
 export function verifyCheckoutLines(result: CheckoutResult, payload: Pick<CheckoutPayload, 'paymentMethod' | 'cartItems' | 'payments'>) {
+  if (!amount(result.totalAmount) || result.payments?.some(p => !amount(p.amount))) {
+    throw new CheckoutResultConflict('Invalid checkout tender values');
+  }
   if (payload.payments?.length) {
     // Numeric 4 and persisted decimal "4.0000" describe the same amount.
     const key = (p: { method: string; amount: number | string }) => {
@@ -125,7 +129,13 @@ export function verifyCheckoutLines(result: CheckoutResult, payload: Pick<Checko
     if (asked.length !== paid.length || asked.some((entry, i) => entry !== paid[i])) {
       throw new CheckoutResultConflict('Checkout payment mismatch');
     }
-  } else if (result.payments && (result.payments.length !== 1 || result.payments[0].method !== payload.paymentMethod)) {
+    // Legacy explicit tenders accepted a difference of at most 0.01.
+    // Compare in the original 4-place units, with no floating point tolerance.
+    const delta = (result.payments ?? []).reduce((sum, p) => sum + receiptMoneyUnits(p.amount), 0n)
+      - receiptMoneyUnits(result.totalAmount);
+    if (delta < -100n || delta > 100n) throw new CheckoutResultConflict('Unverified tender total');
+  } else if (result.payments && (result.payments.length !== 1 || result.payments[0].method !== payload.paymentMethod
+      || receiptMoneyUnits(result.payments[0].amount) !== receiptMoneyUnits(result.totalAmount))) {
     throw new CheckoutResultConflict('Unexpected checkout tender');
   }
   const lineKey = (line: { productId: string; quantity: number }) => JSON.stringify([line.productId.toLowerCase(), line.quantity]);

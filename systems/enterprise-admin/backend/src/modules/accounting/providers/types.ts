@@ -3,9 +3,9 @@
  * See ADR-009 (External Accounting System Adapter Pattern).
  *
  * Concrete implementations live in this folder:
- *   - mock.provider.ts        (default — always configured)
- *   - quickbooks.provider.ts  (stub — env-gated)
- *   - xero.provider.ts        (stub — env-gated)
+ *   - mock.provider.ts        (explicit, local simulation only)
+ *   - quickbooks.provider.ts  (stub, no dispatch)
+ *   - xero.provider.ts        (stub, no dispatch)
  */
 
 export type AccountingProviderName = 'mock' | 'quickbooks' | 'xero';

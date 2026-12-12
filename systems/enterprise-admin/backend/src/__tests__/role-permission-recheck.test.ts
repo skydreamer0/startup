@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto';
+import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tenantContext } from '../lib/tenant.context';
+import { RolesController } from '../modules/roles/roles.controller';
 import { RolesService } from '../modules/roles/roles.service';
 
 const db = vi.hoisted(() => ({
@@ -20,9 +23,23 @@ const scope = { tenantId: 'store', storeId: 'store', actorId: 'editor' };
 const tx = db.tx;
 const roleId = 'target';
 const permission = { id: 'read', action: 'read', resource: 'products' };
-function replace() {
-    return tenantContext.run({ ...scope, plan: 'pro' },
-        () => new RolesService().updatePermissions(roleId, { permissionIds: [permission.id] }));
+function replace(ifMatch?: string, actorId = scope.actorId, permissionIds = [permission.id]) {
+    return tenantContext.run({ ...scope, actorId, plan: 'pro' },
+        () => new RolesService().updatePermissions(roleId, { permissionIds }, ifMatch));
+}
+function version(sorted: string[], id = roleId) {
+    const hex = createHash('sha256').update(JSON.stringify([id, sorted]), 'utf8').digest('hex');
+    return '"sha256-' + hex + '"';
+}
+async function controllerPut(ifMatch?: string) {
+    const req = { get: vi.fn((name: string) => name === 'If-Match' ? ifMatch : undefined),
+        params: { id: roleId }, body: { permissionIds: [permission.id] } };
+    const res = { json: vi.fn(), setHeader: vi.fn() };
+    const next = vi.fn();
+    await tenantContext.run({ ...scope, plan: 'pro' }, () => new RolesController()
+        .updatePermissions(req as unknown as Request, res as unknown as Response, next));
+    expect(req.get).toHaveBeenCalledWith('If-Match');
+    return { ...res, next };
 }
 function expectUnchanged() {
     expect(tx.rolePermission.findMany).not.toHaveBeenCalled();
@@ -64,7 +81,7 @@ describe('role permission replacement at the target lock', () => {
         expect(result.permissions).toEqual([permission]);
     });
 
-    it('does not replace or record a success if the editor loses access during a wait', async () => {
+    it.each([undefined, version(['update'])])('does not replace if access changes while waiting (If-Match %s)', async ifMatch => {
         let entered!: () => void;
         let unlock!: () => void;
         const waiting = new Promise<void>(resolve => { entered = resolve; });
@@ -74,7 +91,7 @@ describe('role permission replacement at the target lock', () => {
             await released;
             return [{ id: roleId }];
         });
-        const result = replace();
+        const result = replace(ifMatch);
         await waiting;
         expect(db.access).toHaveBeenCalledTimes(1);
         expectUnchanged();
@@ -93,6 +110,89 @@ describe('role permission replacement at the target lock', () => {
         tx.$queryRaw.mockResolvedValueOnce([]);
         await expect(replace()).rejects.toMatchObject({ statusCode: 404 });
         expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+        expectUnchanged();
+    });
+
+    it('announces support on the list and exposes the capability without changing the v1 body', async () => {
+        const list = vi.spyOn(RolesService.prototype, 'list').mockResolvedValue([]);
+        try {
+            const res = { json: vi.fn(), setHeader: vi.fn() };
+            const next = vi.fn();
+            await new RolesController().list({} as Request, res as unknown as Response, next);
+            expect(next).not.toHaveBeenCalled();
+            expect(res.setHeader).toHaveBeenCalledWith('Role-Set-Versioning', 'sha256-v1');
+            expect(res.setHeader).toHaveBeenCalledWith('Access-Control-Expose-Headers', 'Role-Set-Versioning');
+            expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+            expect(res.json).toHaveBeenCalledWith({ success: true, data: [] });
+        } finally {
+            list.mockRestore();
+        }
+    });
+
+    it('compares the original set after the lock when two editors start from the same version', async () => {
+        const initial = version(['update']);
+        let entered!: () => void, unlock!: () => void;
+        const pending = new Promise<void>(resolve => { entered = resolve; });
+        const released = new Promise<void>(resolve => { unlock = resolve; });
+        tx.$queryRaw.mockImplementationOnce(async () => {
+            entered();
+            await released;
+            return [{ id: roleId }];
+        });
+        const second = replace(initial, 'second', ['update', 'create']);
+        await pending;
+        expectUnchanged();
+        await replace(initial, 'first');
+        tx.rolePermission.findMany.mockResolvedValue([{ permissionId: permission.id }]);
+        unlock();
+        await expect(second).rejects.toMatchObject({ statusCode: 412, errorCode: 'ROLE_SET_CHANGED' });
+        expect(tx.rolePermission.findMany).toHaveBeenCalledTimes(2);
+        expect(tx.rolePermission.deleteMany).toHaveBeenCalledTimes(1);
+        expect(tx.rolePermission.createMany).toHaveBeenCalledTimes(1);
+        expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+        expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+            userId: 'first', oldValue: '["update"]', newValue: '["read"]',
+        }) });
+        expect(tx.role.findUniqueOrThrow).toHaveBeenCalledTimes(1);
+    });
+
+    it('binds a single version to its role and compares the set independently of repository order', async () => {
+        tx.rolePermission.findMany.mockResolvedValue([{ permissionId: 'update' }, { permissionId: 'create' }]);
+        const otherRole = await controllerPut(version(['create', 'update'], 'another-role'));
+        expect(otherRole.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 412, errorCode: 'ROLE_SET_CHANGED' }));
+        expect(otherRole.setHeader).not.toHaveBeenCalled();
+        expect(otherRole.json).not.toHaveBeenCalled();
+        expect(tx.rolePermission.deleteMany).not.toHaveBeenCalled();
+        expect(tx.auditLog.create).not.toHaveBeenCalled();
+        const original = version(['create', 'update']);
+        const response = await controllerPut(original);
+        expect(response.next).not.toHaveBeenCalled();
+        expect(response.setHeader).toHaveBeenCalledWith('Role-Set-Matched', original);
+        expect(response.setHeader).toHaveBeenCalledWith('Access-Control-Expose-Headers', 'Role-Set-Matched');
+        expect(response.json).toHaveBeenCalledWith({ success: true, data: {
+            id: roleId, name: 'Fixture', description: null, permissions: [permission],
+        } });
+    });
+
+    it('keeps legacy requests headerless, and accepts the exact empty original set', async () => {
+        const legacy = await controllerPut();
+        expect(legacy.next).not.toHaveBeenCalled();
+        expect(legacy.json).toHaveBeenCalledTimes(1);
+        expect(legacy.setHeader).not.toHaveBeenCalled();
+        tx.rolePermission.findMany.mockResolvedValue([]);
+        const empty = await controllerPut(version([]));
+        expect(empty.setHeader).toHaveBeenCalledWith('Role-Set-Matched', version([]));
+        expect(tx.auditLog.create).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['', '*', 'W/' + version([]), version([]).slice(1, -1), version([]) + ', ' + version([]),
+        version([]).toUpperCase(), '"sha256-ab"'])('never downgrades a malformed conditional PUT (%s)', async value => {
+        const response = await controllerPut(value);
+        expect(response.next).toHaveBeenCalledWith(expect.objectContaining({
+            statusCode: 400, errorCode: 'INVALID_ROLE_SET_VERSION',
+        }));
+        expect(response.setHeader).not.toHaveBeenCalled();
+        expect(response.json).not.toHaveBeenCalled();
         expectUnchanged();
     });
 });

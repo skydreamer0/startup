@@ -162,7 +162,9 @@ describe('CRM, analytics and integration v1 HTTP projection', () => {
         expect(fixture.syncOrder).not.toHaveBeenCalled();
         const log = { id: 'log', provider: 'mock', entityType: 'order', entityId: 'o1', status: 'synced',
             createdAt: now, syncedAt: now, externalId: 'external', errorMessage: null };
-        fixture.syncOrder.mockResolvedValue({ log, alreadySynced: true });
+        fixture.syncOrder.mockResolvedValueOnce({ log, alreadySynced: true });
+        await request(server).post('/accounting/sync/orders/o1').expect(500);
+        fixture.syncOrder.mockResolvedValue({ log: { ...log, externalId: 'MOCK-12345678-1234-4123-8123-123456789abc' }, alreadySynced: true });
         await request(server).post('/accounting/sync/orders/o1').expect(200);
         await request(server).post('/accounting/sync/orders/o2').expect(500);
     });

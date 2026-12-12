@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { isRoleSetTag, roleSetInput, roleSetTag } from '../../kernel/v1/role-set.generated';
+import { AppError } from '../../lib/errors';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { requireCapability } from '../../platform/access/capabilities';
@@ -78,7 +81,7 @@ export class RolesService {
     /**
      * Update (replace) permissions for a role.
      */
-    async updatePermissions(roleId: string, data: UpdateRolePermissionsInput) {
+    async updatePermissions(roleId: string, data: UpdateRolePermissionsInput, ifMatch?: string) {
         const scope = requireRequestScope();
         return withScopedTransaction(scope, async tx => {
             await requireCapability(tx, scope, 'update:roles');
@@ -88,7 +91,19 @@ export class RolesService {
             // The role lock may have waited for another editor. Re-read the
             // current grant before replacing the set or recording a success.
             await requireCapability(tx, scope, 'update:roles');
+            if (ifMatch !== undefined && !isRoleSetTag(ifMatch)) {
+                throw new AppError(400, 'Invalid role permission version', 'INVALID_ROLE_SET_VERSION');
+            }
             const old = await tx.rolePermission.findMany({ where: { roleId }, select: { permissionId: true } });
+            if (ifMatch !== undefined) {
+                // A waiting writer must compare against the set after the lock.
+                // The legacy headerless PUT retains its original semantics.
+                const original = roleSetInput(roleId, old.map(row => row.permissionId));
+                const current = roleSetTag(createHash('sha256').update(original, 'utf8').digest('hex'));
+                if (ifMatch !== current) {
+                    throw new AppError(412, 'Read the current role permissions before editing', 'ROLE_SET_CHANGED');
+                }
+            }
             await tx.rolePermission.deleteMany({ where: { roleId } });
             await tx.rolePermission.createMany({ data: data.permissionIds.map(permissionId => ({ roleId, permissionId })) });
             await tx.auditLog.create({ data: {

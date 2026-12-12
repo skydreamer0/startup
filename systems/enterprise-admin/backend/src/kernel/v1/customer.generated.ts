@@ -186,7 +186,10 @@ export const broadcastsResult = success(page(broadcast).refine(row => row.limit 
   && distinct(row.data) && oneTenant(row.data) && ordered(row.data, b => Date.parse(b.createdAt))));
 export const pushResult = success(z.object({ ...v1, customerId: id, sent: z.literal(true) }));
 export const webhookResult = success(z.object({ ...v1, processed: count }));
-export const providerResult = success(z.object({ ...v1, name: accountingProvider, configured: z.boolean() }));
+// The existing external adapters have no active installation in this
+// candidate. Never show a connected provider based on a configuration flag.
+export const providerResult = success(z.object({ ...v1, name: accountingProvider, configured: z.boolean() })
+  .refine(value => value.name === 'mock' || !value.configured));
 const log = z.object({
   ...v1, id, provider: accountingProvider, entityType: entity, entityId: id, externalId: id.nullable(),
   status: syncStatus, errorMessage: nullable, syncedAt: time.nullable(), createdAt: time,
@@ -195,8 +198,12 @@ const log = z.object({
   : row.syncedAt === null && row.externalId === null);
 export const syncStatusResult = success(page(log).refine(row => row.limit <= 200
   && distinct(row.data) && ordered(row.data, entry => Date.parse(entry.createdAt))));
+// Permit genuine legacy records in the history reader above. This candidate
+// may acknowledge only a local simulation from the explicit mock adapter.
+export const simulationId = /^MOCK-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 export const syncResult = success(z.object({ ...v1, log, alreadySynced: z.boolean() })
-  .refine(value => value.log.status === 'synced'));
+  .refine(({ log: entry }) => entry.status === 'synced' && entry.provider === 'mock'
+    && entry.externalId !== null && simulationId.test(entry.externalId)));
 
 export type Customer = z.infer<typeof customer> & { interactions?: z.infer<typeof interaction>[] };
 export type Interaction = z.infer<typeof interaction>;
@@ -276,37 +283,37 @@ export const customerOperations = [
   { method: 'post', path: '/crm/customers/{id}/interactions', operationId: 'addCustomerInteractionV1', params: customerParams,
     ...noQuery, body: addInteractionBody, result: interactionResult, code: 201, description: 'Record one interaction on the selected customer.' },
   { method: 'get', path: '/analytics/kpis', operationId: 'readAnalyticsKpisV1', query: analyticsPeriod,
-    result: analyticsKpiResult, description: 'Read existing monthly KPI estimates.' },
+    result: analyticsKpiResult, description: 'Read monthly estimates in Asia/Taipei. Estimates may use current product cost and are not the posted margin or a payroll approval.' },
   { method: 'get', path: '/analytics/trends', operationId: 'readAnalyticsTrendsV1', query: trendQuery,
-    result: analyticsTrendResult, description: 'Read the six consecutive months ending at to.' },
+    result: analyticsTrendResult, description: 'Read six consecutive estimate months ending at to, using the same Asia/Taipei calendar as the KPI estimate.' },
   { method: 'get', path: '/analytics/rfm', operationId: 'readAnalyticsRfmV1', ...noQuery, result: rfmResult,
     description: 'Read RFM segments. Customer name and phone are null without read:crm.' },
   { method: 'get', path: '/analytics/churn-risk', operationId: 'readChurnRiskV1', ...noQuery, result: churnRiskResult,
     description: 'Read repeat customer risk by risk tier and ID. Customer name and phone are null without read:crm.' },
   { method: 'get', path: '/analytics/product-abc', operationId: 'readProductAbcV1', query: analyticsPeriod, result: productAbcResult,
-    description: 'Read ABC estimates by revenue with scoped product labels.' },
+    description: 'Read estimated ABC rows with read:analytics, read:reports and read:products. Cost is an estimate, not the historical posting.' },
   { method: 'get', path: '/analytics/supplier-ranking', operationId: 'readSupplierRankingV1', query: analyticsPeriod,
-    result: supplierRankingResult, description: 'Read suppliers by composite score for this cohort.' },
+    result: supplierRankingResult, description: 'Read suppliers by composite score for this cohort with read:analytics, read:reports and read:suppliers.' },
   { method: 'get', path: '/analytics/reorder-forecast', operationId: 'readReorderForecastV1', query: forecastQuery,
-    result: reorderForecastResult, description: 'Read existing reorder estimates, with the original limit of 100.' },
+    result: reorderForecastResult, description: 'Read up to 100 proposed reorder rows with read:analytics and read:products. This read never orders stock.' },
   { method: 'get', path: '/analytics/heatmap', operationId: 'readSalesHeatmapV1', query: analyticsPeriod,
     result: heatmapResult, description: 'Read all 168 weekday and hour cells in order.' },
   { method: 'get', path: '/analytics/bonus-gate', operationId: 'readBonusGateV1', query: bonusQuery,
-    result: bonusGateResult, description: 'Read the monthly bonus estimate and gate conditions.' },
+    result: bonusGateResult, description: 'Read a monthly bonus estimate. The legacy thresholds are for display only and cannot approve payment.' },
   { method: 'post', path: '/line/webhook', operationId: 'receiveLineWebhookV1', public: true, ...noQuery, body: lineWebhookBody,
     result: webhookResult, description: 'Default workspace only. Requires the existing X-Line-Signature before processing events.' },
   { method: 'post', path: '/line/broadcast', operationId: 'createLineBroadcastV1', ...noQuery, body: broadcastBody,
-    result: broadcastResult, code: 201, description: 'Record a segment broadcast. Check the recorded status before any repeat.' },
+    result: broadcastResult, code: 201, description: 'Record a segment broadcast. A partial or unknown outcome can include delivered messages. Review the original before any further action.' },
   { method: 'post', path: '/line/push/{customerId}', operationId: 'pushLineMessageV1', params: pushParams, ...noQuery,
-    body: pushBody, result: pushResult, description: 'Request one message for the selected linked customer.' },
+    body: pushBody, result: pushResult, description: 'Request one message for a linked customer. An interrupted request has an unknown outcome. Never replay automatically.' },
   { method: 'get', path: '/line/broadcasts', operationId: 'listLineBroadcastsV1', query: broadcastsQuery,
     result: broadcastsResult, description: 'Read broadcasts in reverse creation order.' },
   { method: 'get', path: '/accounting/provider', operationId: 'readAccountingProviderV1', ...noQuery, result: providerResult,
-    description: 'Read the configured provider name and availability.' },
+    description: 'Read the provider and availability. Only an explicitly configured local mock may simulate a sync in this release.' },
   { method: 'get', path: '/accounting/sync/status', operationId: 'readAccountingSyncStatusV1', query: syncQuery,
-    result: syncStatusResult, description: 'Read scoped sync history without provider diagnostics.' },
+    result: syncStatusResult, description: 'Read scoped history without provider diagnostics. Historical rows are distinct from fresh mock acknowledgements.' },
   { method: 'post', path: '/accounting/sync/orders/{orderId}', operationId: 'syncAccountingOrderV1',
-    params: syncOrderParams, ...noQuery, body: noSyncPayload, result: syncResult, description: 'Submit an order or return its previous successful sync.' },
+    params: syncOrderParams, ...noQuery, body: noSyncPayload, result: syncResult, description: 'Simulate a local order sync or return its previous verified mock receipt. A mock ID does not prove an external posting.' },
   { method: 'post', path: '/accounting/sync/expenses/{expenseId}', operationId: 'syncAccountingExpenseV1',
-    params: syncExpenseParams, ...noQuery, body: noSyncPayload, result: syncResult, description: 'Submit an expense or return its previous successful sync.' },
+    params: syncExpenseParams, ...noQuery, body: noSyncPayload, result: syncResult, description: 'Simulate a local expense sync or return its previous verified mock receipt. A mock ID does not prove an external posting.' },
 ] as const;

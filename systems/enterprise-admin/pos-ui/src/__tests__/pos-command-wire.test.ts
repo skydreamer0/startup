@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import client from '../api/client';
 import { posApi } from '../api/pos';
-import { CheckoutResultConflict, verifyCheckoutLines } from '../../../packages/contracts/src/v1/checkout-result';
+import { CheckoutResultConflict, parseCheckoutReceiptV1, verifyCheckoutLines } from '../../../packages/contracts/src/v1/checkout-result';
 import { readMatchingRefund, readRefundOptions } from '../../../packages/contracts/src/v2/refund';
 
 const orderId = '11111111-1111-4111-8111-111111111111';
@@ -193,11 +193,56 @@ describe.each([1, 2] as const)('preserved tender details on v%i recovery', versi
     expect(() => verifyCheckoutLines({ ...sale, payments: undefined }, intent)).toThrow(CheckoutResultConflict);
     expect(() => verifyCheckoutLines(sale, { ...intent, payments: undefined })).toThrow(CheckoutResultConflict);
   });
+  it('requires a single implicit payment to equal the posted amount before clearing the intent', () => {
+    const implicit = { ...intent, payments: undefined };
+    const sale = parseCheckoutReceiptV1(receipt, version);
+    expect(() => verifyCheckoutLines({ ...sale, payments: [{ method: 'CASH', amount: '20.0002' }] }, implicit)).not.toThrow();
+    for (const amount of ['1', '20.0001', '20.00020', '100000000']) {
+      expect(() => verifyCheckoutLines({ ...sale, payments: [{ method: 'CASH', amount }] }, implicit))
+        .toThrow(CheckoutResultConflict);
+    }
+  });
+  it('retains only the original explicit split tolerance, in both directions', () => {
+    const sale = parseCheckoutReceiptV1({ ...receipt, payments: [cash, card] }, version);
+    for (const totalAmount of ['19.9902', '20.0102']) {
+      expect(() => verifyCheckoutLines({ ...sale, totalAmount }, intent)).not.toThrow();
+    }
+    for (const totalAmount of ['19.9901', '20.0103']) {
+      expect(() => verifyCheckoutLines({ ...sale, totalAmount }, intent)).toThrow(CheckoutResultConflict);
+    }
+  });
+  it('checks the stored quantity and decimal ranges before accepting a sale', () => {
+    for (const amount of ['1.00001', '100000000', -1, '00012', '1\n', '1e2', [1]]) {
+      expect(() => parseCheckoutReceiptV1({ ...receipt, totalAmount: amount }, version)).toThrow();
+      expect(() => parseCheckoutReceiptV1({ ...receipt, items: [{ ...item, finalUnitPrice: amount }] }, version)).toThrow();
+    }
+    for (const quantity of [0, -1, 1.1, 2_147_483_648]) {
+      expect(() => parseCheckoutReceiptV1({ ...receipt, items: [{ ...item, quantity }] }, version)).toThrow();
+    }
+    expect(() => parseCheckoutReceiptV1({ ...receipt, totalAmount: '99999999.9999' }, version)).not.toThrow();
+  });
   it('refuses duplicate IDs, unknown methods and partly missing tender amounts', async () => {
     const get = vi.spyOn(client, 'get');
     for (const row of [{ ...card, id: paymentId }, { ...card, method: 'FUTURE' }, { ...card, amount: undefined }]) {
       get.mockResolvedValue(wrapper({ ...success, result: { ...receipt, payments: [cash, row] } }));
       await expect(lookup(commandId)).rejects.toThrow();
     }
+  });
+});
+
+describe('negotiated receipt preview', () => {
+  it('requires the explicit preview response before passing bytes to the UI', async () => {
+    const get = vi.spyOn(client, 'get');
+    for (const value of [undefined, '2', '1, 1', '1 ']) {
+      get.mockResolvedValueOnce({ ...wrapper({ buffer: 'YWJj' }), headers: { 'x-receipt-preview': value } });
+      await expect(posApi.getReceipt(orderId)).rejects.toThrow(/預覽版本/);
+    }
+    get.mockResolvedValueOnce({ ...wrapper({ buffer: 'YWJj', secret: 'hidden' }), headers: { 'x-receipt-preview': '1' } });
+    const receipt = await posApi.getReceipt(orderId);
+    expect(get).toHaveBeenCalledTimes(5);
+    expect(get).toHaveBeenLastCalledWith('/pos/receipt/' + orderId, {
+      headers: { 'x-receipt-preview': '1' }, timeout: 10_000,
+    });
+    expect(receipt.data).toEqual({ success: true, data: { buffer: 'YWJj' } });
   });
 });

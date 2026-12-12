@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { RolesService } from './roles.service';
 import { ServiceError } from '../users/users.service';
+import { roleSetHeaders } from '../../kernel/v1/role-set.generated';
 import {
     identityWire, permissionsResponse, rolesResponse, roleCreatedResponse, roleUpdatedResponse,
 } from '../../kernel/v1/identity.generated';
@@ -14,6 +15,9 @@ export class RolesController {
     async list(_req: Request, res: Response, next: NextFunction) {
         try {
             const roles = await rolesService.list();
+            res.setHeader(roleSetHeaders.support, roleSetHeaders.version);
+            res.setHeader('Access-Control-Expose-Headers', roleSetHeaders.support);
+            res.setHeader('Cache-Control', 'private, no-store');
             res.json(identityWire(rolesResponse, roles));
         } catch (error) {
             next(error);
@@ -43,8 +47,14 @@ export class RolesController {
      */
     async updatePermissions(req: Request, res: Response, next: NextFunction) {
         try {
-            const role = await rolesService.updatePermissions(req.params.id as string, req.body);
-            res.json(identityWire(roleUpdatedResponse, role));
+            const ifMatch = req.get(roleSetHeaders.condition);
+            const role = await rolesService.updatePermissions(req.params.id as string, req.body, ifMatch);
+            const result = identityWire(roleUpdatedResponse, role);
+            if (ifMatch !== undefined) {
+                res.setHeader(roleSetHeaders.matched, ifMatch);
+                res.setHeader('Access-Control-Expose-Headers', roleSetHeaders.matched);
+            }
+            res.json(result);
         } catch (error) {
             if (error instanceof ServiceError) {
                 return res.status(error.statusCode).json({

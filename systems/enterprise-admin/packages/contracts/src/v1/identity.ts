@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { roleSetHeaders, roleSetPattern } from './role-set';
 
 // V1 predates explicit version markers. If a sender provides one it must
 // identify this contract. Additive columns never become public by spreading.
@@ -15,6 +16,7 @@ const id = z.string().min(1).regex(/\S/);
 const status = z.enum(['active', 'suspended', 'pending_verification']);
 const instant = z.iso.datetime({ offset: true });
 const token = z.string().regex(/^\S+$/);
+const roleSetVersion = z.string().regex(roleSetPattern);
 const permission = z.object({ ...v1, action: id, resource: id });
 const identifiedPermission = permission.extend({ id });
 const role = z.object({ ...v1, id, name: id });
@@ -203,13 +205,17 @@ export const identityOperations = [
     { method: 'delete', path: '/users/{id}', operationId: 'deactivateUserV1',
         description: '停用指定的使用者。', params: userIdParamSchema, result: userDeletedResponse },
     { method: 'get', path: '/roles', operationId: 'listRolesV1',
-        description: '依建立時間與識別碼升序列出角色及權限。', result: rolesResponse },
+        description: '依建立時間與識別碼升序列出角色及權限。缺少版本協商標頭時，新管理頁只供查閱。',
+        responseHeaders: z.object({ [roleSetHeaders.support]: z.literal(roleSetHeaders.version) }), result: rolesResponse },
     { method: 'post', path: '/roles', operationId: 'createRoleV1', code: 201,
         description: '新增自訂角色，回覆已指派的動作與資源。', body: createRoleSchema, result: roleCreatedResponse },
     { method: 'get', path: '/roles/permissions', operationId: 'listRolePermissionsV1',
         description: '依資源與動作列出權限定義。', result: permissionsResponse },
     { method: 'put', path: '/roles/{id}/permissions', operationId: 'replaceRolePermissionsV1',
-        description: '替換角色的權限集合。', params: roleIdParamSchema, body: updateRolePermissionsSchema, result: roleUpdatedResponse },
+        description: '替換角色權限。新版依讀取時的角色與權限集合送出強 If-Match，成功時回傳原標記。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。',
+        headers: z.object({ [roleSetHeaders.condition]: roleSetVersion.optional() }),
+        responseHeaders: z.object({ [roleSetHeaders.matched]: roleSetVersion.optional() }), errorStatuses: [400, 412],
+        params: roleIdParamSchema, body: updateRolePermissionsSchema, result: roleUpdatedResponse },
     { method: 'get', path: '/audit-logs', operationId: 'listAuditLogsV1',
         description: '依建立時間降序、識別碼升序查詢稽核摘要，不含異動原文。', query: listAuditLogsQuerySchema, result: auditLogsResponse },
     { method: 'get', path: '/tenants/me/plan', operationId: 'readCurrentTenantPlanV1',

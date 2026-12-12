@@ -1,3 +1,4 @@
+import { receiptPreviewHandshake as preview } from '../../../packages/contracts/src/v1/receipt-print';
 import { parseCheckoutContextV1 } from '../../../packages/contracts/src/v1/checkout-context';
 import { parseCommandId } from '../../../packages/contracts/src/common/command-metadata';
 import {
@@ -156,7 +157,12 @@ export const posApi = {
   },
 
   getReceipt: async (orderId: string) => {
-    const response = await readPosReceiptV1(receiptParams.parse({ orderId }));
+    const response = await readPosReceiptV1(receiptParams.parse({ orderId }), {
+      headers: { [preview.header]: preview.version }, timeout: 10_000,
+    });
+    if (response.headers?.[preview.header] !== preview.version) {
+      throw new Error('無法確認收據預覽版本，請先核對原單');
+    }
     return { ...response, data: readTill(tillResponses.receipt, response) };
   },
 

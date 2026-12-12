@@ -13,11 +13,13 @@ export const receiptControlsV1 = {
   FEED: '\n',
 } as const;
 
+export const receiptPreviewHandshake = { header: 'x-receipt-preview', version: '1' } as const;
 export const receiptByteLimit = 1_048_576;
 
 export type ReceiptDisplayV1 = {
   orderNumber: string;
   totalAmount: string | number;
+  paymentMethod?: string;
   payments?: readonly { method: string; amount: string | number }[];
 };
 
@@ -25,7 +27,7 @@ function unverified(): never {
   throw new Error('收據與原單無法核對，請查原單');
 }
 
-function moneyUnits(value: string | number) {
+export function receiptMoneyUnits(value: string | number) {
   const text = String(value);
   if (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?(?![\s\S])/.test(text)) return unverified();
   const [whole, fraction = ''] = text.split('.');
@@ -50,27 +52,46 @@ export function receiptPreviewV1(raw: string, expected?: ReceiptDisplayV1) {
   rows[total] = rows[total].slice(c.BOLD_ON.length, -c.BOLD_OFF.length);
   const value = /^合計 +(\d+(?:\.\d+)?) 元$/.exec(rows[total])?.[1];
   if (!value || rows.some(line => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line))) return unverified();
-  if (expected && (order !== '訂單：' + expected.orderNumber || moneyUnits(value) !== moneyUnits(expected.totalAmount))) return unverified();
+  if (expected && (order !== '訂單：' + expected.orderNumber || receiptMoneyUnits(value) !== receiptMoneyUnits(expected.totalAmount))) return unverified();
 
-  // Check original tenders as a multiset. Database order is not significant.
-  if (expected?.payments?.length) {
-    if (rows[total + 1] !== '原單付款明細') return unverified();
+  // Check the whole tender section, including the only permitted trailer.
+  const first = total + 1;
+  if (rows.slice(0, first).some(line => line === '原單付款明細' || line.startsWith('原付款合計'))) return unverified();
+  const tail = rows.pop();
+  if (!tail || !/^-+$/.test(tail)) return unverified();
+  if (rows[first] === '缺少原付款分錄，請人工核對') {
+    if (expected?.payments?.length || rows.length > first + 2) return unverified();
+    if (rows.length === first + 2) {
+      const method = /^原單付款欄 +(CASH|CARD|LINE_PAY|TRANSFER|OTHER)$/.exec(rows[first + 1])?.[1];
+      if (!method || (expected?.paymentMethod && expected.paymentMethod !== method)) return unverified();
+    }
+  } else {
+    if (rows[first] !== '原單付款明細') return unverified();
     const tenders: string[] = [];
     let sum = 0n;
-    let i = total + 2;
+    let i = first + 1;
     for (; i < rows.length && !rows[i].startsWith('原付款合計'); i++) {
       const match = /^(CASH|CARD|LINE_PAY|TRANSFER|OTHER) +(\d+(?:\.\d+)?)$/.exec(rows[i]);
       if (!match) return unverified();
-      const amount = moneyUnits(match[2]);
+      const amount = receiptMoneyUnits(match[2]);
       sum += amount;
       tenders.push(match[1] + '/' + amount);
     }
-    const printed = /^原付款合計 +(\d+(?:\.\d+)?)$/.exec(rows[i] ?? '')?.[1];
-    const original = expected.payments.map(p => p.method + '/' + moneyUnits(p.amount)).sort();
-    tenders.sort();
-    if (!printed || moneyUnits(printed) !== sum || tenders.length !== original.length
-        || tenders.some((p, j) => p !== original[j])) return unverified();
+    const printed = /^原付款合計 +(\d+(?:\.\d+)?)$/.exec(rows[i++] ?? '')?.[1];
+    if (!tenders.length || !printed || receiptMoneyUnits(printed) !== sum) return unverified();
+    const difference = sum - receiptMoneyUnits(value);
+    if (difference) {
+      const delta = /^付款減原單，待核對 +(-?)(\d+(?:\.\d+)?)$/.exec(rows[i++] ?? '');
+      if (!delta || (delta[1] ? -1n : 1n) * receiptMoneyUnits(delta[2]) !== difference) return unverified();
+    }
+    if (i !== rows.length) return unverified();
+    if (expected?.payments?.length) {
+      const original = expected.payments.map(p => p.method + '/' + receiptMoneyUnits(p.amount)).sort();
+      tenders.sort();
+      if (tenders.length !== original.length || tenders.some((p, j) => p !== original[j])) return unverified();
+    } else if (expected && (!expected.paymentMethod || tenders.length !== 1
+        || tenders[0] !== expected.paymentMethod + '/' + receiptMoneyUnits(expected.totalAmount))) return unverified();
   }
-  rows.push('感謝您的光臨！');
+  rows.push(tail, '感謝您的光臨！');
   return rows.join('\n');
 }

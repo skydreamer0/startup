@@ -15,7 +15,7 @@ const ok = (data: unknown, status = 200) => ({ status, data: { success: true, da
 const broadcast = { id: 'b1', tenantId: 'store', createdBy: 'operator', title: 'title', content: 'body',
     targetSegment: 'all', createdAt: now, sentAt: now, status: 'partial', sentCount: 2 };
 const sync = { id: 's1', provider: 'mock', entityType: 'order', entityId: 'order',
-    status: 'synced', createdAt: now, syncedAt: now, externalId: 'qa', errorMessage: null };
+    status: 'synced', createdAt: now, syncedAt: now, externalId: 'MOCK-8ad37dba-1a5f-429e-bd2d-860fed97358d', errorMessage: null };
 
 beforeEach(() => { vi.resetAllMocks(); });
 
@@ -39,7 +39,7 @@ it('requires a matching interaction and a confirmed 201, without automatic POST 
     api.post.mockResolvedValueOnce(ok(row, 201)).mockResolvedValueOnce(ok(row, 202))
         .mockResolvedValueOnce(ok({ ...row, customerId: 'wrong' }, 201));
     expect(await crmApi.addInteraction(customer.id, body)).toEqual(row);
-    expect(api.post).toHaveBeenCalledWith('/crm/customers/legacy/interactions', body, { _retry: true });
+    expect(api.post).toHaveBeenCalledWith('/crm/customers/legacy/interactions', body, { _retry: true, timeout: 15000 });
     await expect(crmApi.addInteraction(customer.id, body)).rejects.toThrow();
     await expect(crmApi.addInteraction(customer.id, body)).rejects.toThrow();
     await expect(crmApi.addInteraction(customer.id, { type: 'unknown' })).rejects.toThrow();
@@ -53,7 +53,7 @@ it('does not turn an unknown or different broadcast into the author’s result',
     api.post.mockResolvedValueOnce(ok(broadcast, 201)).mockResolvedValueOnce(ok({ ...broadcast, status: 'unknown' }, 201))
         .mockResolvedValueOnce(ok({ ...broadcast, targetSegment: 'vip' }, 201));
     expect((await lineApi.broadcast(body)).status).toBe('partial');
-    expect(api.post).toHaveBeenCalledWith('/line/broadcast', body, { _retry: true });
+    expect(api.post).toHaveBeenCalledWith('/line/broadcast', body, { _retry: true, timeout: 15000 });
     await expect(lineApi.broadcast(body)).rejects.toThrow();
     await expect(lineApi.broadcast(body)).rejects.toThrow();
     expect(api.post).toHaveBeenCalledTimes(3);
@@ -69,7 +69,7 @@ it('binds accounting results to the correct object and masks historical errors',
     expect(JSON.stringify(logs)).not.toContain('provider-specific-raw');
     api.post.mockResolvedValue(ok({ log: sync, alreadySynced: true }));
     expect((await accountingApi.syncOrder('order')).alreadySynced).toBe(true);
-    expect(api.post).toHaveBeenCalledWith('/accounting/sync/orders/order', undefined, { _retry: true });
+    expect(api.post).toHaveBeenCalledWith('/accounting/sync/orders/order', undefined, { _retry: true, timeout: 15000 });
     await expect(accountingApi.syncOrder('other')).rejects.toThrow();
     await expect(accountingApi.syncExpense('order')).rejects.toThrow();
     await expect(accountingApi.syncExpense('../invalid')).rejects.toThrow();
@@ -97,4 +97,30 @@ it('checks KPI periods, six-month ordering, the full heatmap and forecast bounds
     await expect(dashboardApi.getReorderForecast(1)).rejects.toThrow();
     await expect(dashboardApi.getReorderForecast(1.1)).rejects.toThrow();
     expect(api.get).toHaveBeenCalledTimes(6);
+});
+
+it('keeps old accounting records readable without treating them as new mock acknowledgements', async () => {
+    const old = { ...sync, provider: 'quickbooks', externalId: 'legacy' };
+    api.get.mockResolvedValueOnce(ok({ page: 1, limit: 50, total: 1, data: [old] }));
+    expect((await accountingApi.getSyncStatus({})).data[0].provider).toBe('quickbooks');
+    for (const log of [old, { ...sync, externalId: 'MOCK-legacy' }, { ...sync, provider: 'xero' }]) {
+        api.post.mockResolvedValueOnce(ok({ log, alreadySynced: true }));
+        await expect(accountingApi.syncOrder('order')).rejects.toThrow();
+    }
+    api.get.mockResolvedValueOnce(ok({ name: 'quickbooks', configured: true }));
+    await expect(accountingApi.getProviderInfo()).rejects.toThrow();
+});
+
+it('requires the full Taipei month from the explicit monthly KPI reader', async () => {
+    const row = { gross_margin_pct: 28, cac_twd: 1, aov_twd: 2, ccc_days: 22, ltv_twd: 1, bonus_gate_pass: false };
+    for (const [periodStart, periodEnd] of [
+        ['2028-02-01T00:00:00Z', '2028-02-29T23:59:59.999Z'],
+        ['2028-02-10T00:00:00Z', '2028-02-11T00:00:00Z'],
+        ['2028-01-31T16:00:00Z', '2028-02-29T16:00:00Z'],
+    ]) {
+        api.get.mockResolvedValueOnce(ok({ ...row, periodStart, periodEnd }));
+        await expect(dashboardApi.getAnalyticsKpis('2028-02')).rejects.toThrow();
+    }
+    api.get.mockResolvedValueOnce(ok({ ...row, periodStart: '2028-02-01T00:00:00+08:00', periodEnd: '2028-02-29T23:59:59.999+08:00' }));
+    expect((await dashboardApi.getAnalyticsKpis('2028-02')).gross_margin_pct).toBe(28);
 });

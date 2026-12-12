@@ -13654,7 +13654,7 @@
     "/api/v1/admin/accounting/provider": {
       "get": {
         "operationId": "readAccountingProviderV1",
-        "description": "Read the configured provider name and availability.",
+        "description": "Read the provider and availability. Only an explicitly configured local mock may simulate a sync in this release.",
         "security": [
           {
             "bearerAuth": []
@@ -13690,7 +13690,7 @@
     "/api/v1/admin/accounting/sync/expenses/{expenseId}": {
       "post": {
         "operationId": "syncAccountingExpenseV1",
-        "description": "Submit an expense or return its previous successful sync.",
+        "description": "Simulate a local expense sync or return its previous verified mock receipt. A mock ID does not prove an external posting.",
         "security": [
           {
             "bearerAuth": []
@@ -13747,7 +13747,7 @@
     "/api/v1/admin/accounting/sync/orders/{orderId}": {
       "post": {
         "operationId": "syncAccountingOrderV1",
-        "description": "Submit an order or return its previous successful sync.",
+        "description": "Simulate a local order sync or return its previous verified mock receipt. A mock ID does not prove an external posting.",
         "security": [
           {
             "bearerAuth": []
@@ -13804,7 +13804,7 @@
     "/api/v1/admin/accounting/sync/status": {
       "get": {
         "operationId": "readAccountingSyncStatusV1",
-        "description": "Read scoped sync history without provider diagnostics.",
+        "description": "Read scoped history without provider diagnostics. Historical rows are distinct from fresh mock acknowledgements.",
         "security": [
           {
             "bearerAuth": []
@@ -13885,7 +13885,7 @@
     "/api/v1/admin/analytics/bonus-gate": {
       "get": {
         "operationId": "readBonusGateV1",
-        "description": "Read the monthly bonus estimate and gate conditions.",
+        "description": "Read a monthly bonus estimate. The legacy thresholds are for display only and cannot approve payment.",
         "security": [
           {
             "bearerAuth": []
@@ -14033,7 +14033,7 @@
     "/api/v1/admin/analytics/kpis": {
       "get": {
         "operationId": "readAnalyticsKpisV1",
-        "description": "Read existing monthly KPI estimates.",
+        "description": "Read monthly estimates in Asia/Taipei. Estimates may use current product cost and are not the posted margin or a payroll approval.",
         "security": [
           {
             "bearerAuth": []
@@ -14098,7 +14098,7 @@
     "/api/v1/admin/analytics/product-abc": {
       "get": {
         "operationId": "readProductAbcV1",
-        "description": "Read ABC estimates by revenue with scoped product labels.",
+        "description": "Read estimated ABC rows with read:analytics, read:reports and read:products. Cost is an estimate, not the historical posting.",
         "security": [
           {
             "bearerAuth": []
@@ -14163,7 +14163,7 @@
     "/api/v1/admin/analytics/reorder-forecast": {
       "get": {
         "operationId": "readReorderForecastV1",
-        "description": "Read existing reorder estimates, with the original limit of 100.",
+        "description": "Read up to 100 proposed reorder rows with read:analytics and read:products. This read never orders stock.",
         "security": [
           {
             "bearerAuth": []
@@ -14246,7 +14246,7 @@
     "/api/v1/admin/analytics/supplier-ranking": {
       "get": {
         "operationId": "readSupplierRankingV1",
-        "description": "Read suppliers by composite score for this cohort.",
+        "description": "Read suppliers by composite score for this cohort with read:analytics, read:reports and read:suppliers.",
         "security": [
           {
             "bearerAuth": []
@@ -14311,7 +14311,7 @@
     "/api/v1/admin/analytics/trends": {
       "get": {
         "operationId": "readAnalyticsTrendsV1",
-        "description": "Read the six consecutive months ending at to.",
+        "description": "Read six consecutive estimate months ending at to, using the same Asia/Taipei calendar as the KPI estimate.",
         "security": [
           {
             "bearerAuth": []
@@ -16873,7 +16873,7 @@
     "/api/v1/admin/line/broadcast": {
       "post": {
         "operationId": "createLineBroadcastV1",
-        "description": "Record a segment broadcast. Check the recorded status before any repeat.",
+        "description": "Record a segment broadcast. A partial or unknown outcome can include delivered messages. Review the original before any further action.",
         "security": [
           {
             "bearerAuth": []
@@ -16975,7 +16975,7 @@
     "/api/v1/admin/line/push/{customerId}": {
       "post": {
         "operationId": "pushLineMessageV1",
-        "description": "Request one message for the selected linked customer.",
+        "description": "Request one message for a linked customer. An interrupted request has an unknown outcome. Never replay automatically.",
         "security": [
           {
             "bearerAuth": []
@@ -17661,7 +17661,7 @@
     "/api/v1/admin/pos/receipt/{orderId}": {
       "get": {
         "operationId": "readPosReceiptV1",
-        "description": "Read existing receipt bytes in Base64.",
+        "description": "Read a Base64 UTF-8 preview of the original sale and tenders. Both peers must confirm preview version 1. No automatic print, retry or drawer action. Legacy callers lacking the preview header receive 409.",
         "security": [
           {
             "bearerAuth": []
@@ -17679,6 +17679,15 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "in": "header",
+            "name": "x-receipt-preview",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
           }
         ],
         "responses": {
@@ -17688,6 +17697,25 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/readPosReceiptV1Reply"
+                }
+              }
+            },
+            "headers": {
+              "x-receipt-preview": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "const": "1"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected or outcome unconfirmed. Do not infer an empty result, zero cost or permission to send another write.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
                 }
               }
             }
@@ -19231,7 +19259,7 @@
     "/api/v1/admin/roles": {
       "get": {
         "operationId": "listRolesV1",
-        "description": "依建立時間與識別碼升序列出角色及權限。",
+        "description": "依建立時間與識別碼升序列出角色及權限。缺少版本協商標頭時，新管理頁只供查閱。",
         "security": [
           {
             "bearerAuth": []
@@ -19247,6 +19275,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/listRolesV1Reply"
+                }
+              }
+            },
+            "headers": {
+              "Role-Set-Versioning": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "const": "sha256-v1"
                 }
               }
             }
@@ -19347,7 +19384,7 @@
     "/api/v1/admin/roles/{id}/permissions": {
       "put": {
         "operationId": "replaceRolePermissionsV1",
-        "description": "替換角色的權限集合。",
+        "description": "替換角色權限。新版依讀取時的角色與權限集合送出強 If-Match，成功時回傳原標記。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。",
         "security": [
           {
             "bearerAuth": []
@@ -19365,6 +19402,15 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"sha256-[a-f0-9]{64}\"$"
             }
           }
         ],
@@ -19385,6 +19431,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/replaceRolePermissionsV1Reply"
+                }
+              }
+            },
+            "headers": {
+              "Role-Set-Matched": {
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\"sha256-[a-f0-9]{64}\"$"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected or outcome unconfirmed. Do not infer an empty result, zero cost or permission to send another write.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Request rejected or outcome unconfirmed. Do not infer an empty result, zero cost or permission to send another write.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
                 }
               }
             }

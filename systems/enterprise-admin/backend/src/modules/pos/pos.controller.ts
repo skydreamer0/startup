@@ -17,6 +17,7 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 
 import { tillResponses } from '../../kernel/v1/till.generated';
+import { receiptPreviewHandshake as preview } from '../../kernel/v1/receipt-print.generated';
 import { catalogWire } from '../../platform/access/catalog-wire';
 
 export class PosController {
@@ -144,7 +145,16 @@ export class PosController {
       const orderId = Array.isArray(req.params.orderId)
         ? req.params.orderId[0]
         : req.params.orderId;
+      // Older POS clients automatically send the bytes and pulse a drawer.
+      // Only the print preview needs negotiation. Sale recovery is unchanged.
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.vary(preview.header);
+      if (req.get(preview.header) !== preview.version) {
+        throw new AppError(409, '此版收銀機無法確認收據預覽，請更新後再列印', 'RECEIPT_PREVIEW_REQUIRED');
+      }
       const buffer = await ReceiptService.generateBuffer(orderId);
+      res.setHeader('Access-Control-Expose-Headers', preview.header);
+      res.setHeader(preview.header, preview.version);
       res.json(tillResponses.receipt.parse({ success: true, data: { buffer } }));
     } catch (err) { next(err); }
   }

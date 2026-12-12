@@ -25,10 +25,10 @@ export const accountingApi = {
     },
     syncOrder: async (orderId: string): Promise<AccountingSyncResult> => {
         syncOrderParams.parse({ orderId });
-        return readSynced(await syncAccountingOrderV1({ orderId }, undefined, { _retry: true }), 'order', orderId);
+        return readSynced(await syncAccountingOrderV1({ orderId }, undefined, { _retry: true, timeout: 15000 }), 'order', orderId);
     },
     syncExpense: async (expenseId: string): Promise<AccountingSyncResult> => {
         syncExpenseParams.parse({ expenseId });
-        return readSynced(await syncAccountingExpenseV1({ expenseId }, undefined, { _retry: true }), 'expense', expenseId);
+        return readSynced(await syncAccountingExpenseV1({ expenseId }, undefined, { _retry: true, timeout: 15000 }), 'expense', expenseId);
     },
 };

@@ -141,7 +141,7 @@ const adminPin = readFileSync(new URL('../../systems/enterprise-admin/infrastruc
 const adminSurface = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', import.meta.url), 'utf8'));
 
 test('freezes the 121 additional contracts independently of the generator outputs', () => {
-  assert.equal(createHash('sha256').update(adminPin).digest('hex'), 'd2505fb20ebf64688fcbc26a0b9559bf9fe76ce65f87be621a127408f75511b5');
+  assert.equal(createHash('sha256').update(adminPin).digest('hex'), '55924d98c8850495d266fcec25c4e8611f4cb70387b45aaf64e3bd74a47ec5c6');
   const policy = JSON.parse(adminPin);
   compareOperations(policy, adminSurface, 121);
   // Change a single registration at a time without copying the whole document 121 times.
@@ -159,4 +159,63 @@ test('freezes the 121 additional contracts independently of the generator output
   const changed = structuredClone(adminSurface);
   delete changed.components.securitySchemes.lineSignature;
   assert.throws(() => compareOperations(policy, changed, 121), /components/);
+});
+
+// Review the exact transition from c9a48ebc30da1aabaa75e8f7a8ae9c4b1f171bbd.
+// Restoring only these descriptions and removing only the negotiated headers
+// and named error statuses must reproduce the entire previous pin file.
+test('limits the draft amendment to twelve descriptions and three negotiated operations', () => {
+  const previous = {
+    readAccountingProviderV1: "Read the configured provider name and availability.",
+    syncAccountingExpenseV1: "Submit an expense or return its previous successful sync.",
+    syncAccountingOrderV1: "Submit an order or return its previous successful sync.",
+    readAccountingSyncStatusV1: "Read scoped sync history without provider diagnostics.",
+    readBonusGateV1: "Read the monthly bonus estimate and gate conditions.",
+    readAnalyticsKpisV1: "Read existing monthly KPI estimates.",
+    readProductAbcV1: "Read ABC estimates by revenue with scoped product labels.",
+    readReorderForecastV1: "Read existing reorder estimates, with the original limit of 100.",
+    readSupplierRankingV1: "Read suppliers by composite score for this cohort.",
+    readAnalyticsTrendsV1: "Read the six consecutive months ending at to.",
+    createLineBroadcastV1: "Record a segment broadcast. Check the recorded status before any repeat.",
+    pushLineMessageV1: "Request one message for the selected linked customer.",
+    readPosReceiptV1: "Read existing receipt bytes in Base64.",
+    listRolesV1: "依建立時間與識別碼升序列出角色及權限。",
+    replaceRolePermissionsV1: "替換角色的權限集合。",
+  };
+  const policy = JSON.parse(adminPin);
+  const touched = new Set();
+  for (const [key, value] of Object.entries(policy.operations)) {
+    const [method, path] = key.split(' ');
+    const row = structuredClone(adminSurface.paths[path][method.toLowerCase()]);
+    const id = row.operationId;
+    if (!Object.hasOwn(previous, id)) continue;
+    assert(!touched.has(id));
+    touched.add(id);
+    assert.notEqual(row.description, previous[id]);
+    row.description = previous[id];
+    const receipt = id === 'readPosReceiptV1';
+    const replace = id === 'replaceRolePermissionsV1';
+    if (receipt || replace || id === 'listRolesV1') {
+      const header = receipt ? 'x-receipt-preview' : replace ? 'Role-Set-Matched' : 'Role-Set-Versioning';
+      const { headers } = row.responses[200];
+      assert.deepEqual(Object.keys(headers), [header]);
+      assert.equal(headers[header].required, !replace);
+      delete row.responses[200].headers;
+      if (receipt || replace) {
+        assert.deepEqual(row.parameters.pop(), {
+          in: 'header', name: receipt ? header : 'If-Match', required: receipt, schema: headers[header].schema,
+        });
+        for (const status of receipt ? [409] : [400, 412]) {
+          assert.deepEqual(row.responses[status], row.responses.default);
+          delete row.responses[status];
+        }
+      }
+    }
+    const restored = createHash('sha256').update(JSON.stringify(row)).digest('hex');
+    assert.notEqual(restored, value);
+    policy.operations[key] = restored;
+  }
+  assert.equal(touched.size, 15);
+  assert.equal(createHash('sha256').update(JSON.stringify(policy, null, 2) + '\n').digest('hex'),
+    'd2505fb20ebf64688fcbc26a0b9559bf9fe76ce65f87be621a127408f75511b5');
 });

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { identityApi } from '../api/identity';
+import { identityApi, RoleVersionUnconfirmed } from '../api/identity';
 import { currentAuthGeneration } from '../api/authSession';
 import ReportReadNotice from '../components/ReportReadNotice';
 import { useAuth } from '../hooks/authContext';
@@ -8,7 +8,11 @@ import { useReaderSession } from '../hooks/useReaderSession';
 
 type Role = Awaited<ReturnType<typeof identityApi.roles>>[number];
 type Permission = Role['permissions'][number];
-type Replacement = { roleId: string; permissionIds: string[] };
+type Replacement = {
+    roleId: string;
+    permissionIds: string[];
+    outcome: 'unknown' | 'matched' | 'conflict';
+};
 
 export default function RolesPage() {
     const { user, loading, scope } = useReaderSession();
@@ -22,6 +26,7 @@ function RoleEditor({ scope, editable }: { scope: string; editable: boolean }) {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [phase, setPhase] = useState<'idle' | 'saving' | 'checking' | 'unknown' | 'changed'>('idle');
     const [notice, setNotice] = useState('');
+    const [writeBlock, setWriteBlock] = useState('');
     const pending = useRef<Replacement | null>(null);
     const active = useRef(false);
     const generation = currentAuthGeneration();
@@ -36,7 +41,7 @@ function RoleEditor({ scope, editable }: { scope: string; editable: boolean }) {
         gcTime: 0,
         retry: false,
         queryFn: async ({ signal }) => {
-            const [roles, permissions] = await Promise.all([identityApi.roles(signal), identityApi.permissions(signal)]);
+            const [{ roles, versions }, permissions] = await Promise.all([identityApi.roleSnapshot(signal), identityApi.permissions(signal)]);
             const byId = new Map(permissions.map(p => [p.id, p]));
             if (byId.size !== permissions.length || new Set(roles.map(role => role.id)).size !== roles.length
                 || roles.some(role => new Set(role.permissions.map(p => p.id)).size !== role.permissions.length
@@ -44,7 +49,7 @@ function RoleEditor({ scope, editable }: { scope: string; editable: boolean }) {
                         const known = byId.get(p.id);
                         return !known || p.action !== known.action || p.resource !== known.resource;
                     }))) throw new Error('角色權限與清單不一致');
-            return { roles, permissions };
+            return { roles, permissions, versions };
         },
     });
 
@@ -52,7 +57,7 @@ function RoleEditor({ scope, editable }: { scope: string; editable: boolean }) {
     const roles = rolesData?.roles || [];
     const selectedRole = roles.find(role => role.id === selectedId);
     const allPermissions = rolesData?.permissions || [];
-    const locked = phase !== 'idle' || rolesQuery.isFetching;
+    const locked = phase !== 'idle' || rolesQuery.isFetching || !rolesData?.versions || !!writeBlock;
 
     function isAssigned(role: Role, perm: Permission) {
         return role.permissions.some(p => p.id === perm.id);
@@ -72,10 +77,15 @@ function RoleEditor({ scope, editable }: { scope: string; editable: boolean }) {
         if (!row) {
             setSelectedId(null);
             setNotice('查回的清單已無此角色，請核對角色狀態。');
-        } else if (row.permissions.length === intent.permissionIds.length
+        } else if (intent.outcome === 'matched' && row.permissions.length === intent.permissionIds.length
             && row.permissions.map(p => p.id).sort().every((id, i) => id === intent.permissionIds[i])) {
-            setNotice('已查回目前權限，與本次送出的組合一致。');
+            setNotice('已核對原版本。查回的目前權限與本次送出的組合一致。');
         } else {
+            setNotice(intent.outcome === 'conflict'
+                ? '權限版本衝突，已重新查回。請核對目前的權限再決定是否另作修改。'
+                : intent.outcome === 'unknown'
+                    ? '已查回目前權限，仍無法確認本次修改是否生效。請核對後再繼續。'
+                    : '查回的權限與本次送出不同。請核對下方目前的權限組合。');
             setPhase('changed');
             return;
         }
@@ -86,17 +96,33 @@ function RoleEditor({ scope, editable }: { scope: string; editable: boolean }) {
     async function togglePermission(role: Role, perm: Permission) {
         // The endpoint replaces the entire set. Never base a second click
         // on the snapshot from before the previous write.
-        if (!current() || !editable || role.isSystem || locked || pending.current) return;
+        const ifMatch = rolesData?.versions?.get(role.id);
+        if (!current() || !editable || !ifMatch || role.isSystem || locked || pending.current) return;
         const ids = role.permissions.map(p => p.id);
         const permissionIds = (ids.includes(perm.id) ? ids.filter(id => id !== perm.id) : [...ids, perm.id]).sort();
-        pending.current = { roleId: role.id, permissionIds };
+        const intent: Replacement = { roleId: role.id, permissionIds, outcome: 'unknown' };
+        pending.current = intent;
         setPhase('saving');
         setNotice('');
         try {
-            await identityApi.replacePermissions(role.id, permissionIds);
-            if (current()) await readBack();
-        } catch {
-            if (current()) setPhase('unknown');
+            await identityApi.replacePermissions(role.id, permissionIds, ifMatch);
+            if (!current() || pending.current !== intent) return;
+            intent.outcome = 'matched';
+            await readBack();
+        } catch (error) {
+            if (!current() || pending.current !== intent) return;
+            const status = (error as { response?: { status?: number } } | null)?.response?.status;
+            if (status === 409 || status === 412) {
+                intent.outcome = 'conflict';
+                await readBack();
+                return;
+            }
+            if (status === 401 || status === 403) {
+                setWriteBlock('伺服器未允許此操作。請查回目前權限，重新確認登入與編輯資格。');
+            } else if (error instanceof RoleVersionUnconfirmed || status === 400 || status === 405 || status === 428 || status === 501) {
+                setWriteBlock('伺服器未確認原版本比對，本頁已停止編輯。請查回目前權限並確認服務版本。');
+            }
+            setPhase('unknown');
         }
     }
 
@@ -122,19 +148,23 @@ function RoleEditor({ scope, editable }: { scope: string; editable: boolean }) {
                 </div>
             </div>
 
+            {editable && <p className="text-muted text-sm">{writeBlock || (!rolesData?.versions
+                ? '未確認服務或瀏覽器支援權限版本比對，目前僅能檢視。'
+                : '儲存前會核對原權限組合。舊版工具仍可直接修改，查回只反映當時的權限。')}</p>}
             {phase === 'saving' && <p role="status">正在儲存本次權限…</p>}
             {phase === 'checking' && <p role="status">正在查回角色權限…</p>}
             {phase === 'unknown' && <div role="alert">無法確認權限異動，請先查回目前的權限組合。
                 <button type="button" className="btn btn-ghost" disabled={rolesQuery.isFetching}
                     onClick={() => void readBack()}>重新查詢權限</button>
             </div>}
-            {phase === 'changed' && <div role="alert">查回的權限與本次送出不同。請核對下方目前的權限組合。
+            {phase === 'changed' && <div role="alert">{notice}
                 <button type="button" className="btn btn-ghost" disabled={rolesQuery.isFetching} onClick={() => {
                     pending.current = null;
+                    setNotice('');
                     setPhase('idle');
                 }}>已核對，以目前權限繼續</button>
             </div>}
-            {notice && <p role="status">{notice}</p>}
+            {notice && phase !== 'changed' && <p role="status">{notice}</p>}
             <div className="admin-surface-grid">
                 {/* Role List */}
                 <div className="card role-list-card">

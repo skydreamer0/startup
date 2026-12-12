@@ -1,5 +1,8 @@
 import { once } from './confirmed';
 import {
+    isRoleSetTag, roleSetHeaders, roleSetInput, roleSetTag,
+} from '../../../packages/contracts/src/v1/role-set';
+import {
     changeOperatingPolicyV1, createRoleV1, createUserV1, deactivateUserV1, listAuditLogsV1,
     listRolePermissionsV1, listRolesV1, listStockLocationsV1, listUsersV1, loginAdminV1, logoutAdminV1,
     readAdminProfileV1, readCurrentTenantPlanV1, readOperatingPolicyV1, readUserV1,
@@ -16,6 +19,30 @@ import {
 
 export { IdentityContractError };
 export type { AdminProfile, CurrentPlan, PolicyHistory } from '../../../packages/contracts/src/v1/identity';
+
+export class RoleVersionUnconfirmed extends IdentityContractError {}
+
+function roleHeader(headers: unknown, name: string) {
+    if (!headers || typeof headers !== 'object') return undefined;
+    const fields = Object.entries(headers).filter(([key]) => key.toLowerCase() === name.toLowerCase());
+    return fields.length === 1 && typeof fields[0][1] === 'string' ? fields[0][1] : undefined;
+}
+
+async function snapshotVersions(roles: { id: string; permissions: { id: string }[] }[], headers: unknown) {
+    if (roleHeader(headers, roleSetHeaders.support) !== roleSetHeaders.version || !globalThis.crypto?.subtle) return null;
+    try {
+        const entries = await Promise.all(roles.map(async role => {
+            const wire = roleSetInput(role.id, role.permissions.map(p => p.id));
+            const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(wire));
+            const hex = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+            return [role.id, roleSetTag(hex)] as const;
+        }));
+        return new Map(entries);
+    } catch {
+        // Keep the read available. Never offer an unconditional fallback write.
+        return null;
+    }
+}
 
 function samePage<T extends { meta: { page: number; limit: number } }>(
     result: T, request: { page: number; limit: number },
@@ -88,6 +115,11 @@ export const identityApi = {
         const response = await listRolesV1({ signal });
         return decodeIdentity(rolesResponse, identityPayloadV1(response)).data;
     },
+    async roleSnapshot(signal?: AbortSignal) {
+        const response = await listRolesV1({ signal, headers: { 'Cache-Control': 'no-store' } });
+        const roles = decodeIdentity(rolesResponse, identityPayloadV1(response)).data;
+        return { roles, versions: await snapshotVersions(roles, response.headers) };
+    },
     async permissions(signal?: AbortSignal) {
         const response = await listRolePermissionsV1({ signal });
         return decodeIdentity(permissionsResponse, identityPayloadV1(response)).data;
@@ -101,11 +133,16 @@ export const identityApi = {
         }
         return data;
     },
-    async replacePermissions(id: string, permissionIds: string[]) {
+    async replacePermissions(id: string, permissionIds: string[], ifMatch?: string) {
         const params = decodeIdentity(roleIdParamSchema, { id });
         const body = decodeIdentity(updateRolePermissionsSchema, { permissionIds });
-        const response = await replaceRolePermissionsV1(params, body, once);
+        if (ifMatch !== undefined && !isRoleSetTag(ifMatch)) throw new IdentityContractError();
+        const response = await replaceRolePermissionsV1(params, body, ifMatch === undefined
+            ? once : { ...once, headers: { [roleSetHeaders.condition]: ifMatch } });
         const { data } = decodeIdentity(roleUpdatedResponse, identityPayloadV1(response));
+        if (ifMatch !== undefined && roleHeader(response.headers, roleSetHeaders.matched) !== ifMatch) {
+            throw new RoleVersionUnconfirmed();
+        }
         const actual = data.permissions.map(row => row.id).sort();
         if (data.id !== id || actual.length !== body.permissionIds.length
             || [...body.permissionIds].sort().some((key, i) => key !== actual[i])) throw new IdentityContractError();

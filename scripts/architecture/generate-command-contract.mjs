@@ -55,7 +55,7 @@ const refund = (await read('packages/contracts/src/v2/refund.ts'))
   .replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
 // The final backend image is built from backend/ alone. The two SPAs
 // consume the same contract sources directly from packages/contracts.
-const v1Modules = ['catalog', 'customer', 'identity', 'identifier', 'probes', 'receipt-print', 'receiving', 'register', 'scan-input', 'till'];
+const v1Modules = ['catalog', 'customer', 'identity', 'identifier', 'probes', 'receipt-print', 'receiving', 'register', 'role-set', 'scan-input', 'till'];
 const standalone = [
   ...v1Modules.map(name => ['v1/' + name, 'kernel/v1/' + name]),
   ['v1/checkout-command', 'modules/pos/checkout-command'],
