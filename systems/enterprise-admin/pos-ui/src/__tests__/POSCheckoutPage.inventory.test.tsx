@@ -91,6 +91,85 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); vi.unstubAllGlobals(); });
 
+describe('cashier changes and advisory permissions', () => {
+  it.each(['storage', 'focus', 'pageshow', 'clear'])('isolates the page and keeps an unresolved receipt on %s', async (change) => {
+    localStorage.setItem('pos_accessToken', 'initial');
+    const pending = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
+    vi.mocked(posApi.checkout).mockImplementationOnce(() => pending.promise);
+    const { client } = renderPage();
+    await screen.findByText('帳面 3 件');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' })); });
+    await checkout();
+    const key = `pos-checkout-intent-v1:${scope}`;
+    await waitFor(() => expect(localStorage.getItem(key)).not.toBeNull());
+    const original = localStorage.getItem(key);
+    act(() => {
+      if (change === 'storage') {
+        // An A/B/A sequence invalidates even when the final value is unchanged.
+        window.dispatchEvent(new StorageEvent('storage', { key: 'pos_accessToken', newValue: 'other' }));
+        window.dispatchEvent(new StorageEvent('storage', { key: 'pos_accessToken', newValue: 'initial' }));
+      } else if (change === 'clear') {
+        window.dispatchEvent(new StorageEvent('storage', { key: null }));
+      } else {
+        localStorage.setItem('pos_accessToken', 'other');
+        window.dispatchEvent(new Event(change));
+      }
+    });
+    expect(await screen.findByRole('heading', { name: '請重新確認登入身分' })).toBeInTheDocument();
+    expect(screen.queryByText('帳面 3 件')).not.toBeInTheDocument();
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(useCheckoutRecoveryStore.getState().scope).toBeNull();
+    expect(useCartStore.getState().draftScope).toBeNull();
+    await act(async () => pending.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>));
+    expect(screen.queryByText('已確認的收據')).not.toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBe(original);
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 403])('hides both previous advisory snapshots after %i until authorized again', async (status) => {
+    const forecast = response([{ productId: product.id, name: 'Forecast fixture', sku: 'F', stockQuantity: 3,
+      safetyStock: 4, dailySalesVelocity: 2, estimatedDaysUntilStockout: 1.5, urgency: 'THIS_WEEK' as const }]);
+    const suggested = response([{ productId: product.id, name: 'Suggested fixture', sku: 'S', stockQuantity: 3,
+      retailPrice: 20, lastPurchasedAt: '2026-12-01T00:00:00Z', daysSincePurchase: 12, reason: 'REPLENISHMENT_DUE' as const }]);
+    const denied = { response: { status } };
+    const offline = new Error('offline');
+    vi.mocked(posApi.getReorderForecast).mockResolvedValue(forecast as Awaited<ReturnType<typeof posApi.getReorderForecast>>)
+      .mockResolvedValueOnce(forecast as Awaited<ReturnType<typeof posApi.getReorderForecast>>)
+      .mockRejectedValueOnce(offline).mockRejectedValueOnce(denied).mockRejectedValueOnce(offline);
+    vi.mocked(posApi.getHotRecommendations).mockResolvedValue(suggested as Awaited<ReturnType<typeof posApi.getHotRecommendations>>)
+      .mockResolvedValueOnce(suggested as Awaited<ReturnType<typeof posApi.getHotRecommendations>>)
+      .mockRejectedValueOnce(offline).mockRejectedValueOnce(denied).mockRejectedValueOnce(offline);
+    const { client } = renderPage();
+    const badge = () => screen.queryByRole('button', { name: /Reorder forecast/ });
+    const chip = () => screen.queryByRole('button', { name: 'Add Suggested fixture' });
+    const refresh = async () => {
+      await act(async () => {
+        for (const key of ['pos-reorder-forecast','pos-recommendations']) {
+          await client.invalidateQueries({ queryKey: [key, scope] });
+        }
+      });
+    };
+    await waitFor(() => { expect(badge()).toBeInTheDocument(); expect(chip()).toBeInTheDocument(); });
+    await refresh();
+    await screen.findByText(/顯示資訊可能已過期/);
+    expect(badge()).toBeInTheDocument();
+    expect(chip()).toBeInTheDocument();
+    await refresh();
+    await screen.findByText(/部分推薦或補貨資料無權查看/);
+    expect(badge()).toBeNull();
+    expect(chip()).toBeNull();
+    expect(client.getQueryData(['pos-reorder-forecast', scope])).toBeNull();
+    expect(client.getQueryData(['pos-recommendations', scope, undefined])).toBeNull();
+    await refresh();
+    await screen.findByText(/顯示資訊可能已過期/);
+    expect(badge()).toBeNull();
+    expect(chip()).toBeNull();
+    await refresh();
+    await waitFor(() => { expect(badge()).toBeInTheDocument(); expect(chip()).toBeInTheDocument(); });
+    expect(screen.queryByText(/部分推薦或補貨資料無權查看/)).toBeNull();
+  });
+});
+
 describe('POS inventory refresh after confirmed mutations (synthetic API, real query cache)', () => {
   it('refetches confirmed checkout stock and invalidates every same-scope search/category cache only', async () => {
     const { client } = renderPage();
