@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../../../lib/errors';
 import { InventoryPostingService } from '../../../lib/inventory-posting';
 import { rethrowStockPostingError } from '../../../lib/stock-posting-error';
+import { requireCapability } from '../../../platform/access/capabilities';
 import { requireRequestScope } from '../../../platform/access/request-context';
 import {
   executeScopedCommand, readScopedCommand, scopedCommandIdentity, type CommandResultAssertion,
@@ -87,7 +88,10 @@ export async function moveStock(input: unknown) {
   }, async (tx, beforeCommit, hash) => {
     // An orphaned movement after restore is evidence of a prior posting.
     if (await tx.inventoryTransaction.findFirst({ where: movementFor(tenantId, storeId, commandId) })) return unknown();
-    const movementId = await InventoryPostingService.moveReleasedStock(tx, scope, parsed.data, hash, beforeCommit);
+    const afterLock = async () => {
+      for (const permission of required) await requireCapability(tx, scope, permission);
+    };
+    const movementId = await InventoryPostingService.moveReleasedStock(tx, scope, parsed.data, hash, afterLock, beforeCommit);
     const { productId, batchId, fromLocationId, toLocationId, quantity } = payload;
     return { movementId, productId, batchId, fromLocationId, toLocationId, quantity };
   }).catch(rethrowStockPostingError);

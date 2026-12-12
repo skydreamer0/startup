@@ -68,7 +68,8 @@ function fixture() {
   };
   dependencies.run.mockImplementation((_scope: unknown, work: (scope: unknown) => unknown) => work(tx));
   dependencies.bins.mockResolvedValue(new Set([move.fromLocationId, move.toLocationId]));
-  return { get command() { return command; }, forget: () => { command = null; }, movements, entries, bins };
+  const locked = () => tx.$queryRaw.mock.calls.some(([sql]) => sql.join('?').includes('FROM products'));
+  return { locked, get command() { return command; }, forget: () => { command = null; }, movements, entries, bins };
 }
 
 describe('same-store move command', () => {
@@ -119,6 +120,16 @@ describe('same-store move command', () => {
     dependencies.bins.mockResolvedValueOnce(new Set([move.fromLocationId]));
     await expect(submit()).rejects.toMatchObject({ statusCode: 404 });
     expect(f.entries).toHaveLength(0);
+  });
+
+  it('rechecks access after the product lock before listing active bins', async () => {
+    const f = fixture();
+    dependencies.grants.mockImplementation(async () => {
+      if (f.locked()) throw Object.assign(new Error('store access denied'), { statusCode: 403 });
+    });
+    await expect(submit()).rejects.toMatchObject({ statusCode: 403 });
+    expect(dependencies.bins).not.toHaveBeenCalled();
+    expect(f.movements).toHaveLength(0);
   });
 
   it('rechecks the Taipei date after the final permission wait', async () => {
