@@ -1,3 +1,5 @@
+import { catalogFiles } from '../../platform/access/catalog-files';
+import { releaseFile } from '../../platform/access/file-release';
 import { exportProjection, exportProjectionHeader, type ExportSubject, importedResponse, previewResponse } from '../../kernel/v1/catalog.generated';
 import { Request, Response, NextFunction } from 'express';
 import { ExcelService } from './excel.service';
@@ -21,9 +23,9 @@ function todayStamp(): string {
 }
 
 export class ExcelController {
-    static async exportProducts(req: Request, res: Response, next: NextFunction) {
+    static async exportProducts(_req: Request, res: Response, next: NextFunction) {
         try {
-            const buf = await ExcelService.exportProducts(req.user?.permissions);
+            const buf = await releaseFile(catalogFiles.productsXlsx, grants => ExcelService.exportProducts(grants));
             sendBuffer(res, buf, 'products');
         } catch (err) {
             next(err);
@@ -32,7 +34,7 @@ export class ExcelController {
 
     static async exportCustomers(_req: Request, res: Response, next: NextFunction) {
         try {
-            const buf = await ExcelService.exportCustomers();
+            const buf = await releaseFile(catalogFiles.customersXlsx, () => ExcelService.exportCustomers());
             sendBuffer(res, buf, 'customers');
         } catch (err) {
             next(err);
@@ -42,16 +44,16 @@ export class ExcelController {
     static async exportOrders(req: Request, res: Response, next: NextFunction) {
         try {
             const { from, to } = req.validatedQuery as { from?: string; to?: string };
-            const buf = await ExcelService.exportOrders(from, to, req.user?.permissions);
+            const buf = await releaseFile(catalogFiles.ordersXlsx, grants => ExcelService.exportOrders(from, to, grants));
             sendBuffer(res, buf, 'orders');
         } catch (err) {
             next(err);
         }
     }
 
-    static async exportInventory(req: Request, res: Response, next: NextFunction) {
+    static async exportInventory(_req: Request, res: Response, next: NextFunction) {
         try {
-            const buf = await ExcelService.exportInventory(req.user?.permissions);
+            const buf = await releaseFile(catalogFiles.inventoryXlsx, grants => ExcelService.exportInventory(grants));
             sendBuffer(res, buf, 'inventory');
         } catch (err) {
             next(err);

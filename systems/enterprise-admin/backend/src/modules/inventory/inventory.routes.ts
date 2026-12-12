@@ -1,3 +1,5 @@
+import { catalogFiles } from '../../platform/access/catalog-files';
+import { fileDenied } from '../../platform/access/file-release';
 import operations from './operations.routes';
 import { z } from 'zod';
 import { pageParameter, differenceParameter } from './stock-reconciliation.generated';
@@ -51,7 +53,7 @@ router.post('/products', requirePermission('create:products'), validate({ body: 
 router.put('/products/:id', requirePermission('update:products'), validate({ params: catalogParams, body: updateProductSchema.shape.body }), InventoryController.updateProduct);
 
 // CSV Export/Import
-router.get('/products/export/csv', requirePermission('read:products'), validate({ query: emptyQuery }), CsvController.exportProducts);
+router.get('/products/export/csv', requirePermission('read:products', fileDenied(catalogFiles.productsCsv.target)), validate({ query: emptyQuery }), CsvController.exportProducts);
 router.post('/products/import/csv', requirePermission('create:products'), validate({ query: emptyQuery }), upload.single('file'), CsvController.importProducts);
 
 export default router;
