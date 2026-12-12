@@ -236,6 +236,30 @@ describe.skipIf(!enabled)('scoped stock posting via real HTTP and PostgreSQL', (
       await expect(verifiedApproval(tx, scope, bad, 1, { commandId: first.commandId, payloadHash: a.payloadHash })).resolves.toBeNull();
       await expect(assertApprovalReceipt(first)(tx, scope, bad, null)).rejects.toMatchObject({ errorCode: 'COMMAND_UNKNOWN' });
     });
+    // The owner of a second command need not be the original operator.
+    // Model an inconsistent restore in a disposable transaction. Neither
+    // approval nor full rejection can have two owners in one store.
+    const rollback = new Error('roll back competing receipt commands');
+    await expect(db.$transaction(async tx => {
+      await applyDatabaseScope(tx, scope);
+      const other = await tx.user.create({ data: {
+        email: randomUUID() + '@example.invalid', fullName: 'Other fixture', tenantId, passwordHash: 'SYNTHETIC',
+      } });
+      const receipt = { id: rejected.id, approvalId: second.id, movementId: null, revision: 3, purchaseLineId: line.id };
+      for (const [kind, result] of [
+        ['RECEIPT_APPROVAL', { id: approval.id, purchaseLineId: line.id, lineRevision: 1 }],
+        ['RECEIPT_DELIVERY', receipt],
+      ] as const) {
+        await tx.checkoutCommand.create({ data: {
+          ...scope, actorId: other.id, kind, result, commandId: randomUUID(), expectedRevision: kind === 'RECEIPT_DELIVERY' ? 0 : 1,
+          payloadHash: 'a'.repeat(64), payloadVersion: 2, resultVersion: 2, status: 'SUCCEEDED', completedAt: new Date(),
+        } });
+      }
+      await expect(verifiedApproval(tx, scope, a.result, 1, { commandId: first.commandId,
+        payloadHash: a.payloadHash })).resolves.toBeNull();
+      await expect(verifiedDelivery(tx, scope, receipt, 0, refused)).resolves.toBe(false);
+      throw rollback;
+    })).rejects.toBe(rollback);
     expect(await state()).toEqual(before);
   }, 15000);
 });

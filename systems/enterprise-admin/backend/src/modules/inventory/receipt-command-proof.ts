@@ -23,10 +23,11 @@ function unknown() {
 
 // Approval rows have no command ID. Two commands may legitimately approve
 // the same input twice, but they cannot both own the same approval ID.
-// The same ambiguity applies to pre-outbox, entirely rejected deliveries.
+// A different operator cannot establish a second copy of that receipt.
+// Delivery ownership is checked once by the shared posting verifier.
 async function uniqueClaim(tx: CommandTransaction, scope: CommandScope, kind: string, commandId: string, id: string) {
   const duplicate = await tx.checkoutCommand.findFirst({
-    where: { tenantId: scope.tenantId, storeId: scope.storeId, actorId: scope.actorId, kind,
+    where: { tenantId: scope.tenantId, storeId: scope.storeId, kind,
       commandId: { not: commandId }, status: 'SUCCEEDED', payloadVersion: 2, resultVersion: 2,
       result: { path: ['id'], equals: id } },
     select: { id: true },
@@ -105,8 +106,6 @@ export async function verifiedDelivery(tx: CommandTransaction, scope: CommandSco
       payloadVersion: 2, resultVersion: 2, expectedRevision: 0, payload: { approvalId } });
     if (identity.payloadHash !== evidence.payloadHash) return false;
   } else if (evidence.approvalId !== approvalId) return false;
-  if (parsed.data.movementId === null &&
-      !await uniqueClaim(tx, scope, stockKinds.deliveries, evidence.commandId, parsed.data.id)) return false;
   return matchesReceiptPosting(tx, scope, evidence.commandId, parsed.data);
 }
 
