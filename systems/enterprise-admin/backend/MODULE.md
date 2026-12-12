@@ -514,8 +514,9 @@ payload, approval, exact result and historical posting against that delivery.
 Full rejection requires no receipt movement for the source. Acceptance
 requires one matching movement, one entry per nonzero disposition (pending
 is included in quarantine) and one original cost layer. The check uses the
-recorded stock location, lot, quantities and unit cost after acquiring the
-source command lock. It never compares to the current lot price, balance, purchase
+recorded stock location, lot ID and approved lot number, quantities and unit
+cost after acquiring the source command lock. It never compares to the
+current lot expiry, price, balance, purchase
 line revision or the original actor's current grants. A later delivery on
 the same line can finish first. Missing or unknown versions leave the lease
 to expire under the same five-attempt policy. No original or user content

@@ -61,6 +61,11 @@ export async function verifiedReceiptCommand(tx: Prisma.TransactionClient, scope
           AND m.source_id=d.id AND m.reference_id=d.id AND m.source_revision=p.id
           AND m.command_id=${commandId} AND m.actor_id=${source.actorId} AND m.writer_generation=2
           AND m.product_id=l.product_id AND m.stock_location_id=d.stock_location_id AND m.batch_id IS NOT NULL
+          -- Receipt lookup keys include the approved lot number. The lot's
+          -- expiry, status and cost can be corrected independently later.
+          AND EXISTS (SELECT FROM product_batches b
+            WHERE (b.tenant_id,b.store_id,b.product_id,b.id,b.batch_number)
+              =(d.tenant_id,d.store_id,m.product_id,m.batch_id,p.batch_number))
           AND m.reversal_of IS NULL AND m.quantity=p.delivered-p.rejected AND m.cost_price_at_receipt=p.unit_cost
           -- The writer records each nonzero portion exactly once, combining
           -- pending and quarantined units. Offset pairs cannot cancel here.
