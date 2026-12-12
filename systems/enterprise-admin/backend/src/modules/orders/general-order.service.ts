@@ -24,7 +24,7 @@ export async function postGeneralOrder(input: unknown) {
     const posted = await executeScopedCommand({
         scope, kind: generalOrderKind, commandId, payloadVersion, expectedRevision,
         resultVersion: 2, capability, payload, orderLink, assertCommandResult: confirmGeneralOrder(commandId, payload),
-    }, async (tx, beforeCommit) => {
+    }, async (tx, beforeCommit, payloadHash) => {
         const { order, debits, checkWindow } = await postPendingOrder(tx, { command });
         beforeCommit(checkWindow);
         const result = generalOrderReceipt.parse({
@@ -34,7 +34,7 @@ export async function postGeneralOrder(input: unknown) {
         if (result.totalAmount !== quotedOrderTotal(payload)) {
             throw new AppError(409, '請再次核對商品與金額', 'ORDER_PRICE_CHANGED');
         }
-        await recordGeneralOrder(tx, scope, commandId, order, debits);
+        await recordGeneralOrder(tx, scope, commandId, order, debits, payloadHash);
         return result;
     });
     return generalOrderPosted.parse({ success: true, data: { ...posted, scope, payloadVersion, expectedRevision } });

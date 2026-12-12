@@ -22,6 +22,7 @@ const saved = { ...scopedCommandIdentity(identity), status: 'SUCCEEDED', result:
 const unknown = new AppError(503, 'original receipt only', 'COMMAND_UNKNOWN');
 const calls: string[] = [];
 const access = vi.fn();
+const origin = { commandId, payloadHash: saved.payloadHash, expectedRevision: 0 };
 const assertResult = vi.fn<CommandResultAssertion>();
 const options = { ...identity, capability, assertReceiptAccess: access, assertCommandResult: assertResult };
 const post = vi.fn();
@@ -47,14 +48,15 @@ it('does not put a callback, link or grant in the v2 canonical payload', () => {
 
 it('checks the posted result in the same transaction, then current grants, domain and beforeCommit', async () => {
   checkoutCommand.createMany.mockResolvedValueOnce({ count: 1 });
-  const out = await executeScopedCommand({ ...options, orderLink: () => original.id }, async (inner, beforeCommit) => {
+  const out = await executeScopedCommand({ ...options, orderLink: () => original.id }, async (inner, beforeCommit, payloadHash) => {
     expect(inner).toBe(tx);
+    expect(payloadHash).toBe(origin.payloadHash);
     calls.push('posting');
     beforeCommit(() => { calls.push('beforeCommit'); });
     return original;
   });
   expect(calls).toEqual(['grant', 'grant', 'office', 'posting', 'fact', 'grant', 'office', 'beforeCommit']);
-  expect(assertResult).toHaveBeenCalledWith(tx, scope, original, original.id);
+  expect(assertResult).toHaveBeenCalledWith(tx, scope, original, original.id, origin);
   expect(out.result).toBe(original);
   expect(checkoutCommand.updateMany).toHaveBeenCalledTimes(1);
   expect(db.transaction).toHaveBeenCalledTimes(1);
@@ -64,10 +66,18 @@ it('validates the saved result once on replay without reposting, reserializing o
   const replay = await executeScopedCommand(options, post);
   expect(replay.result).toBe(original);
   expect(calls).toEqual(['grant', 'grant', 'office', 'fact', 'grant', 'office']);
-  expect(assertResult).toHaveBeenCalledWith(tx, scope, original, null);
+  expect(assertResult).toHaveBeenCalledWith(tx, scope, original, null, origin);
   expect(assertResult).toHaveBeenCalledTimes(1);
   expect(post).not.toHaveBeenCalled();
   expect(checkoutCommand.updateMany).not.toHaveBeenCalled();
+});
+
+it('binds reads to the digest on this exact command row', async () => {
+  const changed = { ...origin, payloadHash: '9'.repeat(64) };
+  checkoutCommand.findFirst.mockResolvedValueOnce({ ...saved, ...changed });
+  await lookup();
+  expect(assertResult).toHaveBeenCalledWith(tx, scope, original, null, changed);
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('preserves a conflicting payload and the synchronous order link check ahead of the facts', async () => {

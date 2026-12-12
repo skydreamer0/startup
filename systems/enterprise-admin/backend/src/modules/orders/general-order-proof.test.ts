@@ -10,16 +10,18 @@ const scope = { ...store, actorId: 'actor' };
 const result = { id: 'o', totalAmount: '1', lineCount: 2, status: 'pending', paymentStatus: 'unpaid' };
 const customerId = 'synthetic-customer';
 const address = '  合成收件處 "A"  ';
+const origin = { commandId: 'c', expectedRevision: 0, payloadHash: 'a'.repeat(64) };
 const unknown = { statusCode: 503, errorCode: 'COMMAND_UNKNOWN' };
 
 // Independent wire vectors built from the original transaction. A changed
 // fixture row must not also change the expected historical proof.
-function proof(version: 1 | 2, delivery: string | null = address, who = customerId) {
+function proof(version: 1 | 2 | 3, delivery: string | null = address, who = customerId, hash = origin.payloadHash) {
     const rows = [['A','PA',3,'0.1001'],['B','PB',1,'0.6997']];
     const entries = [
         '["A","PA","A","L1",-2]', '["A","PA","A",null,-1]', '["B","PB","B","L2",-1]',
     ];
-    const input = [version, 't', 's', 'actor', 'c', 'o', ...(version === 1 ? [] : [who, delivery]), rows, entries];
+    const input = [version, 't', 's', 'actor', 'c', 'o', ...(version === 3 ? [hash] : []),
+        ...(version === 1 ? [] : [who, delivery]), rows, entries];
     return JSON.stringify({ version, lineDigest: createHash('sha256').update(JSON.stringify(input)).digest('hex') });
 }
 
@@ -30,7 +32,7 @@ function intent(delivery: string | null = address): GeneralOrderIntent {
     ] };
 }
 
-function fixture(version: 1 | 2 = 2, shippingAddress: string | null = address) {
+function fixture(version: 1 | 2 | 3 = 3, shippingAddress: string | null = address) {
     const items = ['A', 'B'].map((id, i) => ({
         ...store, id, productId: 'P' + id, quantity: i ? 1 : 3, unitPrice: new Prisma.Decimal(i ? '0.6997' : '0.1001'),
         batchAllocations: [{ ...store, batchId: id, movementId: 'M' + id, quantity: i ? 1 : 3 }],
@@ -56,8 +58,9 @@ function fixture(version: 1 | 2 = 2, shippingAddress: string | null = address) {
     const write = () => recordGeneralOrder(db, scope, 'c', { ...order, items: [...items].reverse() },
         items.map(line => ({ id: line.id, productId: line.productId,
             entries: entries.filter(e => e.movementId === 'M' + line.id).reverse(),
-        })));
-    return { call: (payload?: GeneralOrderIntent) => confirmGeneralOrder('c', payload)(db, scope, result, result.id),
+        })), origin.payloadHash);
+    return { call: (payload?: GeneralOrderIntent, source = origin) =>
+        confirmGeneralOrder('c', payload)(db, scope, result, result.id, source),
         write, tx, order, items, entries, movements, audit };
 }
 
@@ -76,14 +79,14 @@ it('binds the original order and command to the exact outbound amounts across lo
     expect(JSON.stringify(selection)).not.toMatch(/"customer"|contact|phone|email|costPrice|retailPrice/i);
 });
 
-it.each([address, null, '', ' ', 'null'])('writes only a scoped v2 digest and checks the exact delivery (%#)', async value => {
-    const f = fixture(2, value);
+it.each([address, null, '', ' ', 'null'])('writes only a scoped v3 digest and checks the exact delivery (%#)', async value => {
+    const f = fixture(3, value);
     await f.write();
     const writes = f.tx.auditLog.create.mock.calls;
     expect(writes).toHaveLength(1);
     expect(writes[0][0].data).toEqual({ ...store, userId: scope.actorId, commandId: 'c',
         action: 'GENERAL_ORDER_CREATE', resourceType: 'Order', resourceId: 'o',
-        reason: '一般訂單建立與出庫', newValue: proof(2, value) });
+        reason: '一般訂單建立與出庫', newValue: proof(3, value) });
     expect(JSON.stringify(writes)).not.toMatch(/customerId|shippingAddress|synthetic-customer|合成收件處/);
     await expect(f.call()).resolves.toBeUndefined();
     await expect(f.call(intent(value))).resolves.toBeUndefined();
@@ -91,6 +94,29 @@ it.each([address, null, '', ' ', 'null'])('writes only a scoped v2 digest and ch
     f.order.shippingAddress = value === '' ? null : '';
     await expect(f.call()).rejects.toMatchObject(unknown);
     expect(writes).toHaveLength(1);
+});
+
+it('requires the original input on v2 and never accepts an unlinked restoration on GET', async () => {
+    const f = fixture(2);
+    await expect(f.call()).rejects.toMatchObject(unknown);
+    await expect(f.call(intent())).resolves.toBeUndefined();
+    f.order.shippingAddress = '另一份資料';
+    f.audit[0].newValue = proof(2, f.order.shippingAddress);
+    await expect(f.call()).rejects.toMatchObject(unknown);
+    await expect(f.call(intent())).rejects.toMatchObject(unknown);
+    expect(f.tx.auditLog.create).not.toHaveBeenCalled();
+});
+
+it('a consistent alternative order and audit cannot borrow the original command', async () => {
+    const f = fixture();
+    f.order.shippingAddress = address.trim();
+    f.audit[0].newValue = proof(3, f.order.shippingAddress, customerId, 'b'.repeat(64));
+    await expect(f.call()).rejects.toMatchObject(unknown);
+    await expect(f.call(intent())).rejects.toMatchObject(unknown);
+    for (const patch of [{ commandId: 'x' }, { expectedRevision: 1 }, { payloadHash: 'x' }]) {
+        await expect(fixture().call(undefined, { ...origin, ...patch })).rejects.toMatchObject(unknown);
+    }
+    expect(f.tx.auditLog.create).not.toHaveBeenCalled();
 });
 
 it('leaves an earlier v1 audit unresolved on GET and accepts only a matching supplied POST intent without backfill', async () => {
@@ -150,7 +176,7 @@ it('requires a matching POST payload even if an unrelated restored order has a s
     expect(f.tx.auditLog.create).not.toHaveBeenCalled();
 });
 
-it.each([1,2] as const)('checks each submitted product, quantity and price with proof v%i', async version => {
+it.each([1,2,3] as const)('checks each submitted product, quantity and price with proof v%i', async version => {
     const f = fixture(version);
     for (const patch of [
         { productId: 'PA' }, { quantity: 2 }, { expectedUnitPrice: '0.6996' },
@@ -172,7 +198,8 @@ const mismatches: Record<string, (f: ReturnType<typeof fixture>) => void> = {
     'changed address whitespace': f => { f.order.shippingAddress = address.trim(); },
     'unavailable address column': f => { Reflect.deleteProperty(f.order, 'shippingAddress'); },
     'version label changed without a new digest': f => { f.audit[0].newValue = proof(1).replace('"version":1', '"version":2'); },
-    'unknown evidence version': f => { f.audit[0].newValue = proof(2).replace('"version":2', '"version":3'); },
+    'unknown evidence version': f => { f.audit[0].newValue = proof(3).replace('"version":3', '"version":4'); },
+    'different original command digest': f => { f.audit[0].newValue = proof(3, address, customerId, 'b'.repeat(64)); },
     'missing audit': f => { f.audit.length = 0; },
     'duplicate audit': f => { f.audit.push(f.audit[0]); },
     'counterbalancing prices with unchanged total': f => {
