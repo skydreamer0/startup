@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -114,7 +115,7 @@ def new_leaf(stage, authority, name):
 
 
 def current_dir(state):
-    generation = (state / "current").read_text().strip()
+    generation = checked_file(state / "current").read_text().strip()
     if not re.fullmatch("leaf-[0-9a-f]{16}", generation):
         raise ValueError("無法確認使用中的主機憑證組。")
     current = state / generation
@@ -122,12 +123,44 @@ def current_dir(state):
     return current
 
 
+def checked_file(path):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid()
+            or info.st_mode & 0o077 or info.st_size > 65536):
+        raise ValueError("憑證檔案或私鑰權限異常。請暫停開放入口並核對原檔。")
+    return path
+
+
+def check_current(current, authority, name):
+    # Check what the operator will actually load, including the exported chain.
+    leaf = checked_file(current / "host.pem")
+    key = checked_file(current / "host-key.pem")
+    issuer = checked_file(authority / "signer/issuer.pem")
+    root = checked_file(authority / "signer/root.pem")
+    chain = checked_file(current / "host-chain.pem")
+    if chain.read_bytes() != leaf.read_bytes() + issuer.read_bytes():
+        raise ValueError("主機憑證鏈不完整或已變更。請關閉私有入口並核對憑證組。")
+    if ssl("x509", "-in", leaf, "-pubkey", "-noout") != ssl("pkey", "-in", key, "-pubout", "-passin", "pass:"):
+        raise ValueError("主機憑證與私鑰不配對。請停用私有入口後重新續發。")
+    try:
+        run(("/usr/bin/security", "verify-cert", "-L", "-N", "-p", "ssl", "-n", name,
+             "-c", leaf, "-c", issuer, "-r", root))
+    except subprocess.CalledProcessError:
+        raise ValueError("主機憑證未通過名稱、期限或簽發鏈驗證。請先關閉私有入口並檢查續期。") from None
+    try:
+        ssl("x509", "-in", leaf, "-noout", "-checkend", str(14 * 86400))
+    except subprocess.CalledProcessError:
+        return "主機憑證將於 14 天內到期，請安排續發。"
+    return "主機名稱、簽發鏈與私鑰已核對。終端信任另驗。"
+
+
 def summary(state, authority, name):
     root = authority / "public" / "Pharmacy-Trial-Root.cer"
     current = current_dir(state)
+    health = check_current(current, authority, name)
     fp = hashlib.sha256(root.read_bytes()).hexdigest().upper()
     leaf = ssl("x509", "-in", current / "host.pem", "-noout", "-enddate").decode().strip().split("=", 1)[1]
-    return (f"固定名稱　{name}\n主機憑證到期　{leaf}\n根憑證 SHA-256\n{fp}\n\n"
+    return (f"{health}\n固定名稱　{name}\n主機憑證到期　{leaf}\n根憑證 SHA-256\n{fp}\n\n"
             f"主機管理 App 選用的憑證鏈與私鑰在\n{current}\n\n"
             f"指定終端只接收這個公開憑證\n{root}")
 
@@ -152,7 +185,12 @@ def manage(action, state, name):
                 create_authority(stage, name)
                 stage.rename(authority)
         private_dir(authority)
-        exported = (authority / "public" / "Pharmacy-Trial-Root.cer").read_bytes()
+        private_dir(authority / "signer")
+        private_dir(authority / "public")
+        checked_file(authority / "signer/root.pem")
+        checked_file(authority / "signer/issuer.pem")
+        checked_file(authority / "signer/issuer-key.pem")
+        exported = checked_file(authority / "public" / "Pharmacy-Trial-Root.cer").read_bytes()
         if exported != ssl("x509", "-in", authority / "signer" / "root.pem", "-outform", "DER"):
             raise ValueError("公開根憑證與主機簽發資料不一致，請暫停註冊。")
         if (authority / "hostname").read_text() != name:
@@ -163,6 +201,7 @@ def manage(action, state, name):
                 stage = tmp / "new"
                 stage.mkdir()
                 new_leaf(stage, authority, name)
+                check_current(stage, authority, name)
                 generation = "leaf-" + secrets.token_hex(8)
                 stage.rename(state / generation)
                 pointer = tmp / "current"
@@ -171,7 +210,9 @@ def manage(action, state, name):
         if action == "public":
             return str(authority / "public")
         if action == "host":
-            return str(current_dir(state))
+            current = current_dir(state)
+            check_current(current, authority, name)
+            return str(current)
         return summary(state, authority, name)
 
 

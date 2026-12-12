@@ -4,12 +4,46 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import certificates as cert
 
 
 @unittest.skipUnless(sys.platform == "darwin", "uses the Apple TLS trust evaluator")
 class LocalTrialCertificateTest(unittest.TestCase):
+    def test_diagnose_chain_key_modes_and_renewal_warning(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp).resolve() / "tls"
+            name = "sample-pharmacy.local"
+            cert.manage("issue", state, name)
+            self.assertIn("私鑰已核對", cert.manage("status", state, name))
+            current = cert.current_dir(state)
+            chain, key = current / "host-chain.pem", current / "host-key.pem"
+            original = chain.read_bytes()
+            chain.write_bytes((current / "host.pem").read_bytes())
+            for action in ("status", "host"):
+                with self.assertRaisesRegex(ValueError, "憑證鏈不完整"):
+                    cert.manage(action, state, name)
+            chain.write_bytes(original)
+            key.chmod(0o640)
+            with self.assertRaisesRegex(ValueError, "權限"):
+                cert.manage("status", state, name)
+            key.chmod(0o600)
+            real_ssl = cert.ssl
+            def nearly_expired(*args, **kwargs):
+                if "-checkend" in args:
+                    raise subprocess.CalledProcessError(1, "checkend")
+                return real_ssl(*args, **kwargs)
+            with patch.object(cert, "ssl", nearly_expired):
+                self.assertIn("14 天", cert.manage("status", state, name))
+            key.write_bytes(cert.private_key())
+            with self.assertRaisesRegex(ValueError, "不配對"):
+                cert.manage("host", state, name)
+            self.assertEqual(current, cert.current_dir(state))
+            cert.manage("issue", state, name)
+            self.assertNotEqual(current, cert.current_dir(state))
+
     def test_renewal_retains_root_and_old_leaf_and_refuses_changed_identity(self):
         mask = os.umask(0o077)
         self.addCleanup(os.umask, mask)

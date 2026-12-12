@@ -410,7 +410,7 @@ class Host:
             shutil.copytree(source,dest/n)
             require(stat.S_IMODE(source.stat().st_mode)==stat.S_IMODE((dest/n).stat().st_mode)
                     and self.backup_tree(dest/n)==tree,'COPY_MISMATCH')
-        seal={'format':'native-cold/v2','source':self.source,'install':m['install'],'system':m['system'],'tree':self.backup_tree(dest)}
+        seal={'format':'native-cold/v2','createdAt':int(time.time()),'source':self.source,'install':m['install'],'system':m['system'],'tree':self.backup_tree(dest)}
         import hmac
         blob=json.dumps(seal,sort_keys=True,separators=(',',':')).encode()
         auth=hmac.digest(bytes.fromhex(m['control']),blob,'sha256').hex()
@@ -418,8 +418,9 @@ class Host:
         require(len(json.dumps(receipt).encode())<=32*1024*1024,'BACKUP_RECEIPT_TOO_LARGE')
         atomic(dest/'receipt.json',receipt)
         atomic(self.state/'last-backup.json',{'id':dest.name});return {'status':'COLD_BACKUP_VERIFIED','id':dest.name}
-    def restore(self,m):
-        self.offline()
+    def verify_backup(self,m):
+        # Inspect only sealed, immutable backup bytes. Never inspect the running PG data tree.
+        private_dir(self.state/'backups')
         b=load(self.state/'last-backup.json')['id'];require(str(uuid.UUID(b))==b,'BACKUP_ID')
         src=self.state/'backups'/b;private_dir(src)
         # Receipts can exceed normal small state limit; this owned directory stores fixtures only.
@@ -437,12 +438,41 @@ class Host:
                 require(hashes==seal['files'],error)
             else:require(tree==seal['tree'],error)
         compare(src,'receipt.json','BACKUP_CHANGED')
+        return src,seal,legacy,compare
+    def restore(self,m):
+        self.offline()
+        src,seal,legacy,compare=self.verify_backup(m)
+        private_dir(self.state/'maintenance')
         dest=self.state/'maintenance'/('restore-hold-'+ident());dest.mkdir(mode=0o700)
         (dest/'RECOVERY-HOLD').touch(mode=0o600)
         for n in ['postgres','originals']:shutil.copytree(src/n,dest/n)
         compare(dest,'RECOVERY-HOLD','RESTORE_CHANGED')
         # Not a resumable host: no host.json or credentials; never run postgres on this directory.
         return {'status':'LEGACY_HASH_COPY_HELD' if legacy else 'VERIFIED_COPY_HELD','id':dest.name}
+    def service_status(self,m):
+        result=self.call(m,'status')
+        if not result:
+            running=load(self.state/'desired.json')['enabled'] or os.path.lexists(self.dat/'postmaster.pid')
+            result={'status':'OFFLINE_UNCONFIRMED' if running else 'STOPPED'}
+        return self.add_diagnostic(result)
+    def health_report(self,m):
+        # Single snapshot under operator.lock. A valid backup does not mean the host is ready.
+        self.verify()
+        report={'status':'HEALTH_REPORT','source':self.source,'backup':'NONE'}
+        if os.path.lexists(self.state/'last-backup.json'):
+            try:
+                _,seal,legacy,_=self.verify_backup(m)
+                report['backup']='LEGACY_FILES_ONLY' if legacy else 'TREE_VERIFIED'
+                if not legacy and type(seal.get('createdAt')) is int:
+                    report['backupAt']=seal['createdAt']
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError) as exc:
+                reason=str(exc)
+                report['backup']=reason if reason in ('BACKUP_WRONG_INSTALL','BACKUP_HMAC','BACKUP_CHANGED',
+                    'UNSAFE_BACKUP_ENTRY','REJECT_LINK_OR_SPECIAL') else 'VERIFY_FAILED'
+        result=self.service_status(m)
+        report['service']=result['status']
+        if 'recovery' in result:report['recovery']=result['recovery']
+        return report
     def label(self,m):return 'local.pharmacy.trial.'+m['install']
     def login_path(self,m):
         parent=Path.home()/'Library/LaunchAgents';st=parent.lstat()
@@ -582,10 +612,8 @@ class Host:
                 return result
             if cmd=='start':return self.start(m)
             if cmd=='stop':return self.stop(m)
-            if cmd=='status':
-                r=self.call(m,'status')
-                if r:return self.add_diagnostic(r)
-                return self.add_diagnostic({'status':'OFFLINE_UNCONFIRMED' if load(self.state/'desired.json')['enabled'] or (self.dat/'postmaster.pid').exists() else 'STOPPED'})
+            if cmd=='status':return self.service_status(m)
+            if cmd=='health-report':return self.health_report(m)
             if cmd in ('backup','restore-verify'):
                 with (self.state/'supervisor.lock').open('a') as sup:
                     fcntl.flock(sup,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -596,7 +624,7 @@ class Host:
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','init','start','stop','serve','guard','status','check-install','lan-status','lan-enable','lan-renew','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','health-report','init','start','stop','serve','guard','status','check-install','lan-status','lan-enable','lan-renew','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
     for key in ['prior-kit','expected-manifest','confirm','lan-name','lan-bind','lan-cert','lan-key','lan-until','lan-revision']:a.add_argument('--'+key)
     a.add_argument('--lan-port',type=int,default=8443);a.add_argument('--lan-peer',action='append');a.add_argument('--port',type=int,default=18771);opts=a.parse_args()

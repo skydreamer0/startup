@@ -7,7 +7,7 @@ final class CertificateAssistant: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var busy = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 730, height: 375),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 730, height: 438),
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "藥局試用｜私網憑證"
         window.delegate = self

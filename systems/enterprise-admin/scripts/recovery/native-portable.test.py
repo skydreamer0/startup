@@ -32,6 +32,38 @@ class PortableTests(unittest.TestCase):
         m={'install':'synthetic','system':'test-cluster','control':'12'*32}
         b=h.backup(m)
         return h,m,root/'backups'/b['id']
+    def test_health_reports_do_not_restore_or_publish_credentials(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve()
+            h,m,b=self.cold_fixture(root)
+            h.verify=lambda:None
+            h.service_status=lambda m:{'status':'DEGRADED','install':'private','origin':'private'}
+            before={p.relative_to(root) for p in root.rglob('*')}
+            r=h.health_report(m)
+            self.assertEqual(r,dict(status='HEALTH_REPORT',source=h.source,backup='TREE_VERIFIED',
+                                    service='DEGRADED',backupAt=host.load(b/'receipt.json')['seal']['createdAt']))
+            self.assertEqual(before,{p.relative_to(root) for p in root.rglob('*')})
+            self.assertEqual(h.health_report(m|{'control':'00'*32})['backup'],'BACKUP_HMAC')
+            self.assertEqual(h.health_report(m|{'install':'other'})['backup'],'BACKUP_WRONG_INSTALL')
+            (b/'postgres/pg_notify').rmdir()
+            self.assertEqual(h.health_report(m)['backup'],'BACKUP_CHANGED')
+            self.assertFalse(list((root/'maintenance').iterdir()))
+            (root/'last-backup.json').write_text('invalid')
+            self.assertEqual(h.health_report(m)['backup'],'VERIFY_FAILED')
+            (root/'last-backup.json').unlink()
+            self.assertEqual(h.health_report(m)['backup'],'NONE')
+    def test_health_never_reports_ready_under_quarantine(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve()
+            h,m,b=self.cold_fixture(root)
+            h.verify=lambda:None
+            h.call=lambda *_:{'status':'READY','origin':'private'}
+            host.atomic(root/'desired.json',{'enabled':True})
+            host.atomic(root/'recovery.json',{'status':'CLEANUP_UNCONFIRMED'})
+            r=h.health_report(m)
+            self.assertEqual(r['service'],'OFFLINE_UNCONFIRMED')
+            self.assertEqual(r['recovery'],'CLEANUP_UNCONFIRMED')
+            self.assertNotIn('origin',r)
     def test_v2_restore_checks_empty_directories_and_file_permissions(self):
         for change,code in [('empty','BACKUP_CHANGED'),('unsafe','UNSAFE_BACKUP_ENTRY'),('owner','BACKUP_CHANGED')]:
             with self.subTest(change=change),tempfile.TemporaryDirectory() as d:
