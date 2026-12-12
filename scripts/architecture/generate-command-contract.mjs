@@ -83,6 +83,7 @@ const artifacts = [
     return ['backend/src/' + target + '.generated.ts', '// Generated from ' + source + '.\n' + contents];
   })),
   ['backend/src/modules/inventory/reservations.schema.ts', '// Generated from packages/contracts/src/v2/reservations.ts.\n' + reservations],
+  ['backend/src/platform/extensions/near-expiry-assistant.generated.ts', '// Generated from packages/contracts/src/v2/near-expiry-assistant.ts.\n' + await read('packages/contracts/src/v2/near-expiry-assistant.ts')],
   ['backend/src/application/refund/refund.schema.generated.ts', '// Generated from packages/contracts/src/v2/refund.ts.\n' + refund],
   ['backend/src/platform/commands/command-metadata.generated.ts', "// Generated compatibility export.\nexport { parseUtcInstant, parseBusinessDate, parseRevision, parseCommandId } from '../../kernel/common/command-metadata.generated';\n"],
   ['backend/src/kernel/common/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],
