@@ -7,6 +7,7 @@ import type { PaymentEntry, PaymentMethod } from '@pharmasaas/types';
 import { buildCheckoutPayload, buildReservedIntent } from '../services/checkoutIntent';
 import { reservedCommand } from '../../../packages/contracts/src/v2/reserved-checkout';
 import { parseReservedReceipt, type PickupQuote, type PosReceipt } from '../services/reservedCheckout';
+import { consistentCommandFailure } from '../../../packages/contracts/src/v2/command-failure';
 import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
 import { posCommandFailure } from '../../../packages/contracts/src/v2/pos-command-error';
 import { CheckoutResultConflict, checkoutResponseDataV1, parseCheckoutReceiptV1, verifyCheckoutLines } from '../../../packages/contracts/src/v1/checkout-result';
@@ -30,7 +31,8 @@ function rejectedCheckoutMessage(payload: PendingCheckout['payload'], response?:
     if (payload.payloadVersion === 3) {
       const request = response.config;
       if (request?.method !== 'post' || request.url !== '/pos/reserved-checkouts'
-          || request.data !== JSON.stringify(payload) || response.status !== 409 || command.code !== 'CONFLICT') return;
+          || request.data !== JSON.stringify(payload) || response.status !== 409 || command.code !== 'CONFLICT'
+          || !consistentCommandFailure(response.status, response.data)) return;
       if (failure.code === 'RESERVED_SALE_PRICE_CHANGED') return '未收款。商品價格已變更，請重新選取保留並核對金額。';
       if (['SHIFT_CROSSED_MIDNIGHT', 'SHIFT_NOT_OPEN', 'DAY_ALREADY_CLOSED'].includes(failure.code ?? ''))
         return '未收款。請重新整理，核對本人班別與營業日。';
