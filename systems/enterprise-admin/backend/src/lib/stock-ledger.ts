@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BatchStockStatus, Prisma, Product, ProductBatch, StockBalance } from '@prisma/client';
 import { AppError } from './errors';
+import { rethrowStockPostingError } from './stock-posting-error';
 
 // Concrete operations used by posting. Both the v1 tenant extension and the
 // scoped command transaction implement these methods on the same live connection.
@@ -67,9 +68,11 @@ export async function writeMovement(tx: StockTransaction, source: MovementSource
   await tx.inventoryTransaction.create({ data: {
     ...source, id, type, quantity, referenceId, notes: source.reason, costPriceAtReceipt: cost,
   } });
-  await tx.stockEntry.createMany({ data: entries.map(entry => ({
-    tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, movementId: id, ...entry,
-  })) });
+  try {
+    await tx.stockEntry.createMany({ data: entries.map(entry => ({
+      tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, movementId: id, ...entry,
+    })) });
+  } catch (error) { rethrowStockPostingError(error); }
   return id;
 }
 
@@ -85,4 +88,16 @@ export async function incrementPhysical(tx: StockTransaction, tenantId: string, 
 export async function checkLotProjection(tx: StockTransaction, scope: StockScope, productId: string, batchId: string, physical: number) {
   const sum = await tx.stockBalance.aggregate({ where: { tenantId: scope.tenantId, storeId: scope.storeId, productId, batchId }, _sum: { quantity: true } });
   if ((sum._sum.quantity ?? 0) !== physical) throw new AppError(409, '批次與庫位實物量不符，請先核對', 'STOCK_PROJECTION_MISMATCH');
+}
+
+/** Change occupancy only. Never write a physical movement for an unshipped hold. */
+export async function changeReservation(tx: StockTransaction, balance: StockBalance, delta: number) {
+  const reserved = balance.reserved + delta;
+  if (!Number.isSafeInteger(delta) || reserved < 0 || reserved > balance.quantity) {
+    throw new AppError(409, '指定庫位可保留數量不足', 'INSUFFICIENT_UNRESERVED_STOCK');
+  }
+  const { tenantId, storeId, id, productId, batchId, stockLocationId, quantity } = balance;
+  const result = await tx.stockBalance.updateMany({ where: { tenantId, storeId, id, productId, batchId,
+    stockLocationId, disposition: 'RELEASED', quantity, reserved: balance.reserved }, data: { reserved } });
+  if (result.count !== 1) throw new AppError(409, '庫位餘額已變更', 'RESERVATION_BALANCE_CHANGED');
 }

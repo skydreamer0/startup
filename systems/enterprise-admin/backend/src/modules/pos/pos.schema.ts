@@ -9,8 +9,10 @@ export const packageCheckoutSchema = {
   body: packageCommand.body,
   query: packageCommand.query,
 };
+export { reservedCheckoutSchema } from './reserved-checkout.generated';
 type BaseSale = z.infer<typeof checkoutSchema.body>;
-export type CheckoutDto = Omit<BaseSale,'payloadVersion'|'cartItems'> & {
-  payloadVersion?: 1 | 2;
+export type CheckoutDto = Omit<BaseSale,'payloadVersion'|'cartItems'|'reservationId'|'expectedRevision'|'expectedAmount'> & {
+  payloadVersion?: 1 | 2 | 3;
+  reservationId?: string; expectedRevision?: number; expectedAmount?: string;
   cartItems: z.infer<typeof packageLine>[];
 };

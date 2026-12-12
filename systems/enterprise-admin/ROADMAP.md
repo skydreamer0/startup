@@ -33,6 +33,10 @@ The schema and posting sequence is #180 → #181 → #182, then #183 → #184 al
 reconciliation (#192) needs the sales facts from #188. Existing-operation pilots and #29
 read-only work can proceed while these entry conditions are open.
 
+**2026-12-12 · #191 隔離候選**　接續 #183、#187–#190 已合併的分店過帳和原銷售事實。
+[固定批號與庫位的保留](infrastructure/verification/stock-reservations/README.md)已在合成 PG 驗證一般出庫競爭、續期、部分釋放、取消、逾期、7 件分 4 與 3 交付、原命令查回及人工收訖。
+保留占用與實物分別重播。此處只記 API 切片。完整訂單履行、B2B、處方授權、實機與上線仍待原工單逐項驗收。
+
 For [#29](https://github.com/skydreamer0/startup/issues/29), the
 [opening shadow comparison](infrastructure/verification/inventory-provenance/README.md#compare-two-observations)
 checks one product and each lot over a captured interval on an isolated copy. Physical

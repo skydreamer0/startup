@@ -2,6 +2,8 @@ import { generalOrderKind, getTodayPosOrders, getPosOrderById } from '../orders/
 import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
+import { claimReservedSale } from '../inventory/public';
+import { scaledInteger } from '../../kernel/common/exact-decimal.generated';
 import type { Product } from '@prisma/client';
 import { requireCapability } from '../../platform/access/capabilities';
 import { requireRequestScope } from '../../platform/access/request-context';
@@ -81,8 +83,10 @@ export class CheckoutService {
         throw new AppError(422, '目前測試退款政策僅支援單一付款來源，請重新選擇付款方式', 'REFUND_SPLIT_TENDER_UNSUPPORTED');
       }
       // 1. Validate shift
-      const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId, ...(enrolled&&scope ? {storeId:scope.storeId,staffId:scope.actorId} : {}) }) });
-      if(enrolled && (!shift||shift.status!=='OPEN'))throw new AppError(409,'請確認本人在本店的當班收銀櫃','SHIFT_NOT_OPEN');
+      const needsOwnShift = !!enrolled || dto.payloadVersion === 3;
+      const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId,
+        ...(needsOwnShift && scope ? { storeId: scope.storeId, staffId: scope.actorId } : {}) }) });
+      if(needsOwnShift && (!shift||shift.status!=='OPEN'))throw new AppError(409,'請確認本人在本店的當班收銀櫃','SHIFT_NOT_OPEN');
       if (!shift) throw new AppError(404, 'Shift not found');
       if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open');
 
@@ -107,10 +111,21 @@ export class CheckoutService {
       }
 
       // 4. Claim aggregate product demand before processing the original price lines.
-      const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock);
+      const reserved = dto.payloadVersion === 3;
+      if (reserved && (!scope || !exactFinance || !dto.customerId || !dto.reservationId || !dto.expectedRevision)) {
+        throw new AppError(409, '保留交付需要已確認的門市政策、顧客及保留版本', 'RESERVED_SALE_POLICY_REQUIRED');
+      }
+      const claim = reserved ? await claimReservedSale(tx, requireRequestScope(), {
+        commandId: dto.commandId, reservationId: dto.reservationId!, expectedRevision: dto.expectedRevision!,
+        customerId, productId: dto.cartItems[0].productId, quantity: dto.cartItems[0].quantity,
+      }) : undefined;
+      const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock, claim);
       const { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion } =
         exactFinance ? priceExactSale(dto, products, lines, enrolled ? policyVersion(enrolled.id) : undefined) : priceLegacySale(dto, products, lines);
 
+      if (reserved && scaledInteger(String(totalAmount), 4) !== scaledInteger(dto.expectedAmount!, 4)) {
+        throw new AppError(409, '交付金額已變更，請重新確認', 'RESERVED_SALE_PRICE_CHANGED');
+      }
       const postedItems = [];
       for (const [index, item] of itemsData.entries()) {
         const selected = dto.cartItems[index];
@@ -125,7 +140,7 @@ export class CheckoutService {
       // 5. Allocate after stock waits, using the same clock as fresh FEFO checks.
       // This runs only for a new command and shares its entire transaction.
       const businessDay = taipeiBusinessDay(clock());
-      if(enrolled && scope){
+      if (needsOwnShift && scope) {
         if(taipeiBusinessDay(shift.openedAt).date !== businessDay.date)
           throw new AppError(409,'跨日請先交班後重新開班','SHIFT_CROSSED_MIDNIGHT');
         await guardPostingDay(tx,scope,businessDay.date);
@@ -165,6 +180,7 @@ export class CheckoutService {
       // 8. Log the already-debited stock in the same transaction as the order.
       await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
 
+      if (claim) return { ...order, reservation: await claim.record(order.id) };
       return order;
     });
   }

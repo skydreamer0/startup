@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Express } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 const enabled = process.env.PHARMACY_STOCK_NATIVE === '1';
 const prefix = '/api/v1/admin';
@@ -65,18 +65,29 @@ describe.skipIf(!enabled)('scoped stock posting via real HTTP and PostgreSQL', (
     const historyBefore = await db.receiptCostLayer.findMany({ where: { tenantId, batchId } });
     const reason = 'Inspected legacy lot';
     const { InventoryPostingService } = await import('../lib/inventory-posting');
+    const { markLedgerWriter } = await import('../platform/access/ledger-cutover');
+    const transfer = (tx: Prisma.TransactionClient) => InventoryPostingService.changeLegacyLotDisposition(tx, {
+      tenantId, storeId: tenantId, productId: product.id, batchId, stockLocationId: null,
+      actorId: null, sourceType: 'LOT_STATUS_CHANGE', sourceId: batchId,
+      sourceRevision: 'QUARANTINE>RELEASED', reason, commandId: null,
+    }, 'QUARANTINE', 'RELEASED');
+    // Moving a balance alone must not release an uninspected lot.
+    await expect(db.$transaction(async tx => {
+      await InventoryPostingService.lockProduct(tx, tenantId, product.id);
+      await transfer(tx);
+    })).rejects.toMatchObject({ statusCode: 409, errorCode: 'CONFLICT' });
     // Interrupt after writing real balance deltas and their immutable source,
     // before commit. A fresh query must see the original receipt unaltered.
     await expect(db.$transaction(async tx => {
       await InventoryPostingService.lockProduct(tx, tenantId, product.id);
-      await InventoryPostingService.changeLegacyLotDisposition(tx, {
-        tenantId, storeId: tenantId, productId: product.id, batchId, stockLocationId: null,
-        actorId: null, sourceType: 'LOT_STATUS_CHANGE', sourceId: batchId,
-        sourceRevision: 'QUARANTINE>RELEASED', reason, commandId: null,
-      }, 'QUARANTINE', 'RELEASED');
+      // Match the real batch-audit writer order before injecting the failure.
+      await markLedgerWriter(tx);
+      await tx.productBatch.update({ where: { id: batchId }, data: { status: 'RELEASED' } });
+      await transfer(tx);
       expect(await tx.inventoryTransaction.count({ where: { tenantId, batchId, type: 'DISPOSITION_TRANSFER' } })).toBe(1);
       throw new Error('Synthetic abort after disposition transfer');
     })).rejects.toThrow('Synthetic abort after disposition transfer');
+    expect((await db.productBatch.findUniqueOrThrow({ where: { id: batchId } })).status).toBe('QUARANTINE');
     expect(await db.stockBalance.findMany({ where: { tenantId, batchId } }))
       .toEqual([expect.objectContaining({ disposition: 'QUARANTINE', quantity: 4 })]);
     expect(await db.inventoryTransaction.count({ where: { tenantId, batchId, type: 'DISPOSITION_TRANSFER' } })).toBe(0);

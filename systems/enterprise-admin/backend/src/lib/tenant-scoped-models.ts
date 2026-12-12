@@ -14,6 +14,8 @@ export const TENANT_SCOPED_MODELS = [
     'UserRole',
     'StockEntry',
     'StockBalance',
+    'StockReservation',
+    'StockReservationEvent',
     'ReceiptCostLayer',
     'PurchaseLine',
     'ReceiptApproval',

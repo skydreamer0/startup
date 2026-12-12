@@ -8,6 +8,7 @@ import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
 import { Request, Response, NextFunction } from 'express';
 import { CheckoutService } from './checkout.service';
+import { reservedCommand } from './reserved-checkout.generated';
 import { CheckoutCommandService } from './checkout-command.service';
 import { parseCheckoutContextV1 } from './checkout-context.generated';
 import { ReceiptService } from './receipt.service';
@@ -41,6 +42,7 @@ export class PosController {
   static async checkout(req: Request, res: Response, next: NextFunction) {
     try {
       const order = await CheckoutService.checkout(req.body);
+      if (req.body.payloadVersion === 3) res.set('Cache-Control', 'private, no-store');
       res.status(201).json({ success: true, data: order });
     } catch (err) { next(err); }
   }
@@ -59,6 +61,22 @@ export class PosController {
       } ?? {};
       const data = await listPosProducts(query);
       res.json(tillResponses.products.parse({ success: true, data: catalogWire(data) }));
+    } catch (err) { next(err); }
+  }
+
+  static async getReservedCheckoutCommand(req: Request, res: Response, next: NextFunction) {
+    try {
+      const recovery: RecoveryRuntime | undefined = res.locals?.recoveryRuntime;
+      if (recovery?.mode === 'RECOVERY_HOLD') requireHeldReceiptScope(recovery, requireRequestScope(), 'POS_CHECKOUT');
+      const commandId = String(req.params.commandId).toLowerCase();
+      const data = await CheckoutCommandService.getVersionedResult(commandId, 3);
+      const saved = reservedCommand.safeParse(data);
+      const scope = requireRequestScope();
+      if (!saved.success || saved.data.commandId !== commandId || (saved.data.status === 'SUCCEEDED' &&
+        (saved.data.result.tenantId !== scope.tenantId || saved.data.result.salesStaffId !== scope.actorId))) {
+        throw new AppError(500, '交付結果待查回', 'COMMAND_UNKNOWN');
+      }
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
     } catch (err) { next(err); }
   }
 

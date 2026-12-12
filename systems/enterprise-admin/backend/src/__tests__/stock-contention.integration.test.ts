@@ -361,14 +361,15 @@ describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
   });
 
   it('stops expiry-day stock at Taipei midnight rather than UTC midnight', async () => {
+    // The DB also enforces real expiry. Keep the positive control in the future.
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-05T15:59:59Z'));
-    expect(saleExpiryCutoff().toISOString()).toBe('2026-10-05T16:00:00.000Z');
+    vi.setSystemTime(new Date('2098-10-05T15:59:59Z'));
+    expect(saleExpiryCutoff().toISOString()).toBe('2098-10-05T16:00:00.000Z');
     const f = await fixture(2);
-    await basePrisma.productBatch.update({ where: { id: f.batch.id }, data: { expiryDate: new Date('2026-10-06T04:00:00Z') } });
+    await basePrisma.productBatch.update({ where: { id: f.batch.id }, data: { expiryDate: new Date('2098-10-06T04:00:00Z') } });
     await checkout(f);
-    vi.setSystemTime(new Date('2026-10-05T16:00:00Z'));
-    expect(saleExpiryCutoff().toISOString()).toBe('2026-10-06T16:00:00.000Z');
+    vi.setSystemTime(new Date('2098-10-05T16:00:00Z'));
+    expect(saleExpiryCutoff().toISOString()).toBe('2098-10-06T16:00:00.000Z');
     await expect(order(f)).rejects.toMatchObject({ statusCode: 400 });
     expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(1);
   });

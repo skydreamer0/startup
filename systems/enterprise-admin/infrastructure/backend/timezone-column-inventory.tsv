@@ -64,6 +64,8 @@ shifts	closed_at	timestamp without time zone	3	YES	-
 shifts	opened_at	timestamp without time zone	3	NO	CURRENT_TIMESTAMP
 stock_entries	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
 stock_locations	archived_at	timestamp without time zone	3	YES	-
+stock_reservation_events	expires_at	timestamp with time zone	3	NO	-
+stock_reservation_events	occurred_at	timestamp with time zone	3	NO	clock_timestamp()
 store_day_closes	business_date	date	0	NO	-
 store_day_closes	recorded_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
 store_memberships	revoked_at	timestamp without time zone	3	YES	-

@@ -36,6 +36,7 @@ GRANT EXECUTE ON FUNCTION public.pharmacy_may_open_colleague_shift(text) TO :"ru
 GRANT INSERT, UPDATE, DELETE ON users, roles, role_permissions, user_roles, customers, tags, customer_tags,
   interactions, suppliers, product_categories, products, orders, order_items, order_payments, expenses,
   shifts, daily_settlements, accounting_sync_logs, message_broadcasts, receiving_drafts, product_batches TO :"runtime_role";
+GRANT INSERT ON stock_reservations, stock_reservation_events TO :"runtime_role";
 GRANT INSERT, UPDATE ON product_packages, product_package_revisions, checkout_commands,
   order_number_counters, purchase_lines, stock_balances, physical_returns TO :"runtime_role";
 GRANT INSERT ON inventory_transactions, sale_batch_allocations, product_batch_changes, audit_logs,

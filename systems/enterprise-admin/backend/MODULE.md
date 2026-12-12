@@ -16,6 +16,16 @@ cross-module imports.
 - Prisma-backed data model or persistence changes.
 - Backend test failures.
 
+### Reservation reads and delivery
+
+The inventory and POS modules implement [ADR-030](../infrastructure/adr/adr_030_located_reservations.md).
+The reservation queue, history, hold command, replay and reserved checkout
+contracts live under `packages/contracts/src/v2/{reservations,reserved-checkout}.ts`.
+Generate the backend copies with `scripts/architecture/generate-command-contract.mjs`
+and their OpenAPI with `backend/scripts/checkout-openapi.ts`. The clients use the
+same queue projection. Scope and availability remain server decisions. A
+closed or ineligible hold stays visible for audit, release and acknowledgement.
+
 ## Directory map
 
 | Path | Purpose |
@@ -145,6 +155,21 @@ refund arithmetic, date attribution, settlement amounts or accounting policy.
 8. POS command orchestration uses `src/modules/pos/checkout-command.service.ts` (ADR-018). The tenant/kind/commandId claim and immutable result share the existing posting transaction. Replay precedes current business checks; result lookup requires manage:pos and missing results stay UNKNOWN. Read `checkout-command.integration.test.ts`; exact money and full G1 remain pending. Confirmed transaction aborts alone receive up to three attempts with the same identity/hash and a fresh transaction (10/20ms waits). Prisma 6.19.3 ORM deadlocks require the exact server diagnostic described in `../infrastructure/verification/checkout-command/abort-retry/README.md`; generic unknown outcomes never retry automatically. The separate `checkout-abort-retry.yml` workflow composes the unchanged Actions-only order-sequence/command/rollback runner with seven native retry cases; it does not modify the shared CI workflow.
    `GET /pos/checkout-context` encodes its server-resolved tenant + current user with the shared v1 OpenAPI-derived decoder. See `../packages/contracts/src/v1/checkout-context.openapi.json`; after editing the fragment run `node scripts/architecture/generate-checkout-context.mjs --write` from repo root. A no-write CI check detects drift between the in-image producer and the POS consumer. This is one route, not the complete AR-02 API.
 9. POS numbering uses `src/lib/business-day.ts` (Taipei midnight) and `src/modules/pos/order-number.ts` (ADR-019). FEFO retains fresh per-debit clock checks; new POS orders persist businessDate and increment a tenant/day counter in the command transaction. Old order dates/numbers are not rewritten. Read `prisma/diagnostics/preflight-order-numbers.sql` before an approved migration; `order-sequence.integration.test.ts` plus `scripts/order-sequence-ci.mjs` provide guarded exact-head synthetic acceptance in the independent `Order sequence PostgreSQL acceptance` CI job. It requires all nine sequence, 21 command, 38 stock and five mocked cases, additive upgrade/duplicate probes, zero remaining fixture rows and owned-DB removal; skipped tests are not acceptance. The integrated workflow retains context/backend/admin/POS, pagination, SKU, batch audit and sequence jobs. The sequence runner also applies both new migrations in order to a populated owned synthetic schema, compares every old row, checks counter initialization and append-only audit, and verifies schema removal. See `../infrastructure/verification/pharmacy-integration/README.md` for integration provenance and rollout gates. Exact-head results must be reviewed before release. See `../infrastructure/verification/order-sequence/README.md`.
+
+### Reserve and deliver a single demand line (#191)
+
+Use [ADR-030](../infrastructure/adr/adr_030_located_reservations.md) and the
+[writer and reader inventory](../infrastructure/verification/stock-reservations/README.md).
+`modules/inventory/reservations.service.ts` owns append-only revisions and scoped
+recovery. Only `InventoryPostingService` changes occupancy. V3 goes through the same
+checkout transaction as an ordinary sale, pinned to one balance. A worker may only
+expire a due line through the same command. No timers run in Express. The old
+`POST /orders` still debits on creation and must not simulate a reservation.
+
+The [posting guard](../infrastructure/verification/stock-reservations/posting-location.md)
+locks the actual store and bin on insertion. An older writer can still show a stale
+quantity. Retain the database guard and reconcile the original command before retrying.
+Historical entries and the gross v1 reconciliation fields keep their existing meaning.
 
 ### Change batch fields or initial release
 

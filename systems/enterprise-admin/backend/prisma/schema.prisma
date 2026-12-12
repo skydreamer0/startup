@@ -867,6 +867,7 @@ model StockBalance {
   disposition BatchStockStatus
   quantity Int
   reserved Int @default(0)
+  @@unique([id, tenantId, storeId, productId, batchId, stockLocationId, disposition], map: "stock_balance_reservation_key")
   @@map("stock_balances")
 }
 
@@ -1038,4 +1039,45 @@ model ReceiptOriginalRevision {
   store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "receipt_original_store_scope")
   @@index([tenantId, storeId, ownerId, draftId, draftRevision], map: "receipt_original_revision_scope_idx")
   @@map("receipt_original_revisions")
+}
+
+// One immutable demand line, one explicit, released lot/bin. See ADR-030 for the
+// composite balance key, immutable history and active-store policies in SQL.
+model StockReservation {
+  tenantId        String @map("tenant_id")
+  storeId         String @map("store_id")
+  id              String
+  customerId      String @map("customer_id")
+  productId       String @map("product_id")
+  batchId         String @map("batch_id")
+  stockLocationId String @map("stock_location_id")
+  balanceId       String @map("balance_id")
+  disposition     BatchStockStatus @default(RELEASED)
+  quantity        Int
+
+  @@id([tenantId, storeId, id])
+  @@index([tenantId, storeId, productId, balanceId], map: "stock_reservations_by_product")
+  @@map("stock_reservations")
+}
+
+model StockReservationEvent {
+  tenantId      String @map("tenant_id")
+  storeId       String @map("store_id")
+  reservationId String @map("reservation_id")
+  revision      Int
+  action        String
+  units         Int
+  remaining     Int
+  delivered     Int
+  expiresAt     DateTime @db.Timestamptz(3) @map("expires_at")
+  occurredAt    DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3) @map("occurred_at")
+  actorId       String @map("actor_id")
+  commandId     String @map("command_id")
+  orderId       String? @map("order_id")
+  reason        String
+
+  @@id([tenantId, storeId, reservationId, revision])
+  @@unique([tenantId, storeId, action, commandId])
+  @@unique([tenantId, storeId, action, orderId])
+  @@map("stock_reservation_events")
 }
