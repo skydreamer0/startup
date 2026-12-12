@@ -1,0 +1,4 @@
+{
+  "sha256": "7b6a7eb9d9ff68796eea8e8b4fede1a85aee8fa700b5d33c50220827133f3905",
+  "fixtureImpact": "The reader fixture creates no OCR jobs, proposals or receipt device intents. The three SQL-only tables must remain empty. Their scopes, leases and foreign keys require no seeded reader inputs."
+}
