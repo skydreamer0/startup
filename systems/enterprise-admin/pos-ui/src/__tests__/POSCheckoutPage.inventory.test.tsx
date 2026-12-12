@@ -92,7 +92,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); vi.unstubAllGlobals(); });
 
 describe('cashier changes and advisory permissions', () => {
-  it.each(['storage', 'focus', 'pageshow', 'clear'])('isolates the page and keeps an unresolved receipt on %s', async (change) => {
+  it.each(['storage', 'focus', 'pageshow', 'clear', 'revoked'])('isolates the page and keeps an unresolved receipt on %s', async (change) => {
     localStorage.setItem('pos_accessToken', 'initial');
     const pending = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
     vi.mocked(posApi.checkout).mockImplementationOnce(() => pending.promise);
@@ -108,6 +108,8 @@ describe('cashier changes and advisory permissions', () => {
         // An A/B/A sequence invalidates even when the final value is unchanged.
         window.dispatchEvent(new StorageEvent('storage', { key: 'pos_accessToken', newValue: 'other' }));
         window.dispatchEvent(new StorageEvent('storage', { key: 'pos_accessToken', newValue: 'initial' }));
+      } else if (change === 'revoked') {
+        window.dispatchEvent(new Event('pos:checkout-access-lost'));
       } else if (change === 'clear') {
         window.dispatchEvent(new StorageEvent('storage', { key: null }));
       } else {
