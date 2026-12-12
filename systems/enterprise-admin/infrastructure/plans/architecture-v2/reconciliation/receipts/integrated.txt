@@ -1,0 +1,147 @@
+本機合驗 · 2026-12-12 台北 · 24 組與另計的補證
+Base   535e64b2703ff50d46bb77bc79241201bcb41ab6
+Head   4094d2eef077e49def2b51ef09b5f1cf1c9eb982
+Tree   8fc6de4492357c85a6e407605a8816ddb9beebed
+
+合成資料執行節錄。各版及限制詳見 integration.md。
+PASS admin-ui-build 2026-12-12T15:24:15Z 5a5f91c29ad9e8f73076f6b13c50842b6e5030ec2b52eab51de9a2722b73d096
+PASS pos-ui-build 2026-12-12T15:24:18Z af56e24d341868e91a8583637e338ed5c455c00430897455977989e8fda96da0
+PASS two-desks 2026-12-12T15:24:43Z ae07c93a39afce88a3f3c8ee2e2bd48ed29bb53f7ba947430b615b6cf0056d49
+PASS settled 2026-12-12T15:25:03Z 30c04ff98205f8d2e94d3e6e325b9f5adfaf36cbff5410b246099c036344a995
+PASS mixed 2026-12-12T15:25:22Z 6096215d03bc5d6df9a210b09d69c7e21f672ef30f67b517d747aecddb737cae
+PASS split 2026-12-12T15:25:26Z 01c3f5defc81e6a51b0a7309a4612c6a8cb7a3b58ae75367756435a54c1c4bb9
+PASS contested 2026-12-12T15:25:30Z 846c8356c9fe7d85d7f15a4f0d2de6b7a0cfa5993a2ad4901e690f3fd260df9e
+PASS wave2 2026-12-12T15:25:33Z 15d62bffd4644b78b61795dbddecb0aeca12d8284d9a3d1e72f5e154873b78ac
+PASS policy 2026-12-12T15:25:40Z 556d5305fc0ac0b550c384f884f804bcf14fdc32ccdc1989459d93571b3304be
+PASS workspace 2026-12-12T15:25:45Z cf2d892a23abd3b391fb940f639e8c3b840798d8baf4b03bfd69c5cff62862b9
+PASS modules 2026-12-12T15:25:58Z 316d5b26d1000baa12aaf4fbcf0e7bed57c86d268a906c4d9296cdff4933a38c
+PASS recover-index 2026-12-12T15:26:00Z 11d2d4e5285a6ffbc356bd8f47c3ae0b5db1849bbf85d49bb9f4a29a01af1f7a
+PASS originals 2026-12-12T15:26:04Z a06d83a5c49b1cb3735c6f62017cf168887f4f4c09f7297431e8c25cabc44485
+PASS fixture-types 2026-12-12T15:26:07Z e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+PASS fixture-lint 2026-12-12T15:26:07Z e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+PASS api-types 2026-12-12T15:26:10Z e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+PASS migration-reader 2026-12-12T15:26:21Z 0018d1c5f7fb32d78efd8bf54e1abfe6fafa777d86b8af50fcb310d83905201b
+PASS admin-ui-types 2026-12-12T15:26:24Z e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+PASS pos-ui-types 2026-12-12T15:26:26Z e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+PASS pos-readonly 2026-12-12T15:26:31Z 73d88d570329fafa66343bcb7209d26ad88b4a67f898ef2be78f2e9555e5fac0
+PASS boundaries 2026-12-12T15:26:32Z 7db40f262563fefa31eba10febd41f0a4685705ca1f2755d71c473d501a05d7e
+PASS boundary-tests 2026-12-12T15:26:32Z 257df1e836d88a6dba900d26b0e9d0a622b00331f1e15e351ff41f7f3bdea151
+PASS compatible 2026-12-12T15:26:32Z cb1a648ed3cbcaf8049843c86b512f99d2d349680db3f26e9e7e95edef936300
+PASS context 2026-12-12T15:26:33Z d4e9038bbe375d7c3102809484b136a408a13dd095ba1fd673f71c6a76c6e695
+
+two-desks  SHA-256  ae07c93a39afce88a3f3c8ee2e2bd48ed29bb53f7ba947430b615b6cf0056d49
+DESK_PASS POS actor B, original reservation from Admin actor A, revision 1 units 4
+DESK_PASS POS actor B, original reservation from Admin actor A, revision 2 units 3
+DESK_PASS two browser profiles, different actors, no automatic print, only one recovery GET, two manual ACKs, 100 CASH + 75 CARD, 2 allocations, COGS 70.0007, margin 104.9993, net cash 100
+
+settled  SHA-256  30c04ff98205f8d2e94d3e6e325b9f5adfaf36cbff5410b246099c036344a995
+RESERVATION_INTEGRATED extensions off, enabled, wrong-store denied; 3 receipts projected once each; stock unchanged
+RESERVATION_INTEGRATED 4+3 at 10.0001 even with another bin at 12.0001; historical 175 - 70.0007 = 104.9993 unchanged after both cost edits
+RESERVATION_INTEGRATED one duplicate-suppressed handoff; partial refund replayed exactly once, stale print denied, net 150, margin 79.9993, no stock movement
+RESERVATION_INTEGRATED physical return to quarantine reverses 10.0001 only, COGS 60.0006, profit 89.9994, cash 150
+RESERVATION_INTEGRATED settled day 175 received - 25 refunded = 150 closed, margin 89.9994, one exact snapshot and no changed or open days
+
+mixed  SHA-256  6096215d03bc5d6df9a210b09d69c7e21f672ef30f67b517d747aecddb737cae
+RESERVATION_INTEGRATED pending order deducted one, no collection, related margin now unknown, other product still 89.9994
+RESERVATION_INTEGRATED expiry process killed after commit 1 while waiting on 2, two fresh processes both confirm same 25 once
+RESERVATION_INTEGRATED pending order count at close (one fixed plus possible race winner) 2
+RESERVATION_INTEGRATED mixed closed day matches ledger. Pending uncollected, margin suppressed; cost 60.0006 and capital 50.0005. Cash 375 25 350
+
+split  SHA-256  01c3f5defc81e6a51b0a7309a4612c6a8cb7a3b58ae75367756435a54c1c4bb9
+RESERVATION_INTEGRATED 10 ordered and 6+4 received, old sale 100=60 CASH+40 CARD, cost 40 and profit 60 preserved, mixed tender refund denied
+RESERVATION_INTEGRATED capital 20 to 68 after later receipt at 12, physical 6 with 1 quarantined, held 3 takes sellable 5 to 2, capital unchanged, threshold unknown
+RESERVATION_INTEGRATED aggregate 275 less 25 refund, cash 210, net revenue 250, COGS 100.0006, margin 149.9994, exact settled day
+
+contested  SHA-256  846c8356c9fe7d85d7f15a4f0d2de6b7a0cfa5993a2ad4901e690f3fd260df9e
+RESERVATION_INTEGRATED both refund requests blocked on original order, 201 + 409, retries stable, 25 + 75 = 100 total refund, no stock change
+RESERVATION_INTEGRATED two actors blocked on same product, 200 + 409 and idempotent replay. 1+3 returned to quarantine, release denied, COGS 30.0003, margin 44.9997
+RESERVATION_INTEGRATED unidentified batch returned once, separate quarantine, no cost assumption, cash day closes exactly at 75
+
+wave2  SHA-256  15d62bffd4644b78b61795dbddecb0aeca12d8284d9a3d1e72f5e154873b78ac
+WAVE2_PASS existing HTTP test, scoped application login, synthetic TEST_ONLY_V1 and TEST_ONLY_D05_V1, 10 ordered, 8+2 received, one batch, two layers at 10 and 12, 3 sold, 1 returned, 8 physical, 7 released, 1 quarantine, 60 - 20 = 40, repeated close matched
+
+policy  SHA-256  556d5305fc0ac0b550c384f884f804bcf14fdc32ccdc1989459d93571b3304be
+MIDNIGHT_SHIFT_LOCK_PASS: actual employee-lock wait crossed midnight; zero new drawer rows.
+FRACTIONAL_DRAWER_PASS: formal cash sale 189.05, integer close refused, exact 189.05 count committed.
+DRAWER_GATE_PASS: opening float 100; +60 yields counted 160, refund-only -20 yields counted 80. Open/missing or mismatched drawer and reopening a closed day rejected through real HTTP.
+FORMAL_HTTP_PASS: owner password required; snapshots TWD 60; refund 20 once; no stock from refund; release denied; physical/sellable/quarantine 8/6/2; immutable day +60, refund day -20, net +40
+
+workspace  SHA-256  cf2d892a23abd3b391fb940f639e8c3b840798d8baf4b03bfd69c5cff62862b9
+PASS geometry 1366 100 {"layout":1366,"scroll":1366,"overflow":0,"minControl":44,"focused":true}
+PASS geometry 1024 100 {"layout":1024,"scroll":1024,"overflow":0,"minControl":44,"focused":true}
+PASS geometry 768 100 {"layout":768,"scroll":768,"overflow":0,"minControl":44,"focused":true}
+PASS geometry 390 100 {"layout":390,"scroll":390,"overflow":0,"minControl":44,"focused":true}
+PASS geometry 320 100 {"layout":320,"scroll":320,"overflow":0,"minControl":44,"focused":true}
+PASS live read revocation, old rows and form removed, explicit touch retry
+PASS geometry 1366 200 {"layout":683,"scroll":683,"overflow":0,"minControl":44,"focused":true}
+PASS browser reads added no receipt, movement, entry, balance, return, order or payment 2/2/4/6/203/1/1/1
+
+modules  SHA-256  316d5b26d1000baa12aaf4fbcf0e7bed57c86d268a906c4d9296cdff4933a38c
+PASS risk filter retains focus after Escape and while product detail is open 1
+PASS 100 book, 50 sellable, 30 reserved, 20 quarantined, 100 near expiry, 60 target gives 10 units
+PASS invalid target policy suppresses prior result, keyboard focus returns and retry starts empty
+PASS keyboard return, disable and re-enable, unknowns, confirmed zero, product switch, revoked and restored membership
+PASS risk filter retains focus after Escape and while product detail is open 2
+PASS 100 book, 50 sellable, 30 reserved, 20 quarantined, 100 near expiry, 60 target gives 10 units
+PASS invalid target policy suppresses prior result, keyboard focus returns and retry starts empty
+PASS keyboard return, disable and re-enable, unknowns, confirmed zero, product switch, revoked and restored membership
+
+recover-index  SHA-256  11d2d4e5285a6ffbc356bd8f47c3ae0b5db1849bbf85d49bb9f4a29a01af1f7a
+PASS seven delivery mismatches (hash, revision, order, actor, result revision/type/shape) before recovery, no projection or receipt
+PASS seven delivery mismatches (hash, revision, order, actor, result revision/type/shape) after recovery, no successful lookup or replay
+PASS SIGKILL after commit, password login, original receipt, concurrent replay, hash and actor restrictions, stale fence
+PASS two operators one winner, original commands, DEAD events, stock, sale, payment, draft and original bytes unchanged
+PASS missing audit, missing index or only the command after partial restore never recreates work
+PASS all-rejected delivery with null movement, one projection, no new stock or changed source data
+
+originals  SHA-256  a06d83a5c49b1cb3735c6f62017cf168887f4f4c09f7297431e8c25cabc44485
+PASS old, missing and mismatched receipts, source DB, substituted root, linked ancestors and wrong hold generation blocked
+PASS redacted, repeatable output, no mutation to held tables, source or held evidence
+PASS #307 real migration, completed OCR proposal unchanged, mismatched source withheld
+PASS state and record drift withheld, sample and byte budgets enforced before hashing
+
+追加混付原單測具  SHA-256  11e56a35a7a392479abb43645d7859520fec906302112447a448745a7d0bc666
+RESERVATION_EXTRA 100 mixed CARD own line, own payment, 1 unit of 4 for 25, submit 1: 409 REFUND_SOURCE_UNSUPPORTED and 15 datasets unchanged
+RESERVATION_EXTRA 100 mixed CARD own line, own payment, 1 unit of 4 for 25, submit 2: 409 REFUND_SOURCE_UNSUPPORTED and 15 datasets unchanged
+RESERVATION_EXTRA 100 mixed CASH own line, own payment, 1 unit of 4 for 25, submit 1: 409 REFUND_SOURCE_UNSUPPORTED and 15 datasets unchanged
+RESERVATION_EXTRA 100 mixed CASH own line, own payment, 1 unit of 4 for 25, submit 2: 409 REFUND_SOURCE_UNSUPPORTED and 15 datasets unchanged
+RESERVATION_EXTRA single-cash control 201 replay 201, mixed GET 409 and two separate POST pairs 409, one order, zero new commands, stock and drawer unchanged
+
+跨版雙向查回  SHA-256  3c23c5b611d15548b79206bb3c5527d0b88a4322706a5749fbde86bca88517b9
+PASS 535e64b2703f client 03-candidate initial, lookup, replay, canonical hash and three negatives
+PASS 535e64b2703f client 06-base initial, lookup, replay, canonical hash and three negatives
+PASS 4094d2eef077 client 03-candidate initial, lookup, replay, canonical hash and three negatives
+PASS 4094d2eef077 client 06-base initial, lookup, replay, canonical hash and three negatives
+PASS both archived POS clients, both persisted receipts, no application or store data changed
+
+補驗成本欄位與庫存  SHA-256  87e05a185215f1b733802c5c33ecd68f26bec621727b56f7a325ba86e85de842
+CHECK 00-empty false [] 1 1 5
+CHECK 01-lost false [] 1 1 3
+CHECK 02-upgraded true [ 'SQL_NULL' ] 1 1 3
+CHECK 03-candidate-lookup true [ 'SQL_NULL' ] 1 1 3
+CHECK 03-candidate-replay true [ 'SQL_NULL' ] 1 1 3
+CHECK 03-candidate-conflict true [ 'SQL_NULL' ] 1 1 3
+CHECK 04-access true [ 'SQL_NULL' ] 1 1 3
+CHECK 05-candidate-lost true [ 'SQL_NULL', 'object' ] 1 1 1
+CHECK 06-base-lookup true [ 'SQL_NULL', 'object' ] 1 1 1
+CHECK 06-base-replay true [ 'SQL_NULL', 'object' ] 1 1 1
+CHECK 06-base-conflict true [ 'SQL_NULL', 'object' ] 1 1 1
+CHECK 07-final true [ 'SQL_NULL', 'object' ] 1 1 1
+
+固定兩版解析器  SHA-256  d52ccb73bec994cb10520d88cd3c29ebda7d71d23ff2106dfe69ee7115d1dad0
+PASS 03-candidate only key order changed 1018 1018 ['$.data', '$.data.items[0]', '$.data.payments[0]']
+PASS 06-base only key order changed 1018 1018 ['$.data', '$.data.items[0]', '$.data.payments[0]']
+PASS statement comparison initial 45 45 True
+PASS statement comparison lookup 16 16 True
+PASS statement comparison replay 18 18 True
+PASS statement comparison conflict 18 18 True
+PASS archived client files 14 and four cross-client projections
+
+私有清單及獨立複審 SHA-256
+assembly 2 603562d2ee7b4b8773b078a3bf599139f63bb258268d5ed80804daa39203d41c
+native 72 e04c2da965f0084635628e3bfa166c66db1197be8b60409b9949384862c19335
+mixed-refund 14 c3be14db2fd32fb498ad692d830d7e40fcde258432cf821a894e98fabebb47ed
+upgrade 231 2bacfef15bea17c9de2b8df6a0299f2eed95834357b48ad14360e16feeaca8ff
+sql-proof 82 a693c8ad70a8bfc32120e999a38c4cb5943a9d6ec8db5b6fbbc17cb49e19244b
+review combined 841447bf45d1a69657ac88ddacbf96c2ccce453338bf408566788a09f0705865
+review upgrade 59516f16eb9d61d69e8b1c6235d63e9e8e43b74678f460bd1ce6efdf96c7773d

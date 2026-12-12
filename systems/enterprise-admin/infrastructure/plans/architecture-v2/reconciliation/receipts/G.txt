@@ -1,0 +1,31 @@
+PTR G · AR-02 · Draft #311 · 庫存過帳工作區契約與截斷提示
+Base   535e64b2703ff50d46bb77bc79241201bcb41ab6
+Head   255d0f44513902006011727807edd4d5d63fda16
+Tree   51e23d7d5ba4e4ce45b80c1038a74fe96f80438f
+執行　契約　　獨立代理　總控複審　　紀錄　2026-12-12T14:47:25Z
+
+範圍　本店庫存工作區欄位投影、草稿原行、台北效期日、100／200 筆截斷、舊新讀者互通與撤權。
+結果　Backend 16、Admin 40、相容 3。6 種顯示條件，獨立核對 875 件摘要及 13 個建置檔，另驗兩個衝突日及五種舊資料。
+限制　單一 GET 入口。授權與命令語義沿用，沒有新增分頁。 全路由、跨版本完整矩陣、實機與輔具待驗。
+歷程　7bfbfde6 雙端讀者均接受與 UTC 不符的日期。現版以台北日期驗證，不可信舊值不宣稱已知。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+node --import tsx scripts/stock-workspace-native.mjs "$PG_BIN" "$CHROME" "$OUT"
+
+native.log  SHA-256 1ec670b46ad9b6af5ca1bd37dae910bc3ab64fb6b8b151fbd919b4b457fd3795
+PASS private socket, scoped runtime, loopback SPA limit 30 with 29 remaining
+PASS authentication, foreign tenant and store, archives, invalid and duplicate filters, normalized IDs
+PASS real receipt, sale, physical return, scope/expiry, order filter, hidden costs, reports, token ceiling, old and new readers
+PASS private rd1 approval preserved for owner through delivery, hidden from peer, duplicate source rejected after revision
+PASS repeatable-read interleaving, 100/200 exact then 101/201, timestamp tie broken by descending ID, sentinel excluded
+PASS live read revocation, old rows and form removed, explicit touch retry
+PASS filter and reset, truncated window, previous rd1 revision blocks duplicate posting, no write 1
+PASS filter and reset, truncated window, previous rd1 revision blocks duplicate posting, no write 2
+PASS isolated Chrome profiles removed
+PASS browser reads added no receipt, movement, entry, balance, return, order or payment 2/2/4/6/203/1/1/1
+PASS private cluster removed
+
+私有檔案 SHA-256
+作者清單（直接比對 875 項）  20726073b7461e4347a30ef5e92f6c3aa81709c1a8a3a0c6ee22a222d2cc59cb
+作者驗收  07fa929dad393c6cf1ca1df5da7ccfa0af968ac66cb0fd312883950cd5f3e5b3
+獨立複審  a4c48429f53aaa9ce7c3c7049ad59216626d536b068996fb9cd3d95419588f02

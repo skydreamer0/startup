@@ -1,0 +1,43 @@
+PTR A · AR-11 · Draft #308 · 指定批次、庫位的保留及分次過帳
+Base   535e64b2703ff50d46bb77bc79241201bcb41ab6
+Head   447e5f775fdccc7af1fd306e8bd0c1e44b151690
+Tree   44321e4a8bbcda5d7068dbecc2a126cbf6ef6844
+執行　庫存總控　　獨立代理　擴充審查　　紀錄　2026-12-12T14:06:58Z
+
+範圍　共用可售量、過帳與原命令查回。單店單行，7 件分兩次出庫，另驗舊 POS、一般訂單、包裝與保留競爭、跨日失效、指定庫位及占用重播。
+結果　後端 74，邊界 11，原生 PG 兩輪，讀取及權限測試 269。非作者覆核原 40 檔及新增 2 檔，增量重跑 19。
+限制　到期處理每次最多 25 筆，未安裝定時工作。完成釋放前仍占用。 沒有多行信用出貨、Rx 版次核准、設備與營運驗收。
+歷程　舊原型未攔截末件再售。初稿另有小數規格及重播疑義。452726a 的 CI 揭露新遷移未列審查，本版補獨立摘要。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+node scripts/reservation-native.mjs "$PG_BIN"
+
+pg-1.log  SHA-256 aa8342bcb1fb170f261871aae7eee7caa6741b3bb1ebbd936b6c9ac96d521b40
+RESERVATION_PASS preflight
+RESERVATION_GUARD held=7 physical=9 quarantine=2 net=0 POS+duplicate lines+package+orders blocked
+RESERVATION_RECOVERY held writes stopped, scoped same-command read only, foreign actor denied
+RESERVATION_PARTIAL 7→4+3 acknowledged once, 2 allocations 2 OUT 175.0000 no reprice or FEFO substitution
+RESERVATION_SCOPE foreign owner / store / role rejected, log immutable and independent replay balanced
+RESERVATION_RETURN original allocation returned into quarantine, delivered hold stays closed
+RESERVATION_RELEASE renew, partial release, cancel remainder, unchanged prior fulfillment
+RESERVATION_RACE cancel vs delivery, expiry during lock wait, expired hold cannot revive
+RESERVATION_HOLD marker applied while worker waited, no release
+RESERVATION_WORKERS due only, renewal protected, two workers and retry produce one release
+RESERVATION_REVOKED role removed while blocked, no claim or occupancy posted
+RESERVATION_SHARED 11 physical, 3+4 held, 1 POS + 1 order + 2 pack, next issue refused
+RESERVATION_BOUNDED 26 due lines, cursor 25+1, 2 passes, drift 0
+RESERVATION_GATES blocked, retired bin and expired lot cannot ship; release restores no eligibility
+RESERVATION_LAST_UNIT POS 409/201 exactly one winner
+RESERVATION_LAST_UNIT ORDER 409/201 exactly one winner
+RESERVATION_LAST_UNIT RESERVE 200/409 exactly one winner
+RESERVATION_LEGACY unknown occupancy reported not repaired
+RESERVATION_POLICY inactive, proposal, approved, wrong/closed shift, closed day, revoked, original cash reconciled 375
+RESERVATION_MEMBERSHIP secondary scope sees no primary lines or revisions
+RESERVATION_PASS exercise
+RESERVATION_PASS restart
+RESERVATION_CLEANUP stopped and removed private cluster
+
+私有檔案 SHA-256
+作者清單（直接比對 12 項）  11d2946ef404cf922d8e5558971834af761301aab2e345a5daca68bb89f3d394
+作者驗收  185a1dd672cbc376b3ac76c5233636a7068866f5e08e14aaa2111b8dd2bc758c
+獨立複審  5853075758e60e4826c9878b7a40897be0f4c420f8d01321b4caae3c770b29e6

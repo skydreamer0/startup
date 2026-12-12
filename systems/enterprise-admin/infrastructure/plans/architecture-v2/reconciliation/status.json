@@ -1,0 +1,571 @@
+{
+  "asOf": "2026-12-12",
+  "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+  "manifestSha256": "1bcec793da0674ebca2b1574653c225176b813f3b164d02a2950276328512f1f",
+  "ledgerSha256": "14ff2d7a28dacffec87b876b2320c93df3e158f91b86703fbdd60037286dd0dc",
+  "entries": [
+    {
+      "id": "AR-00",
+      "issue": 180,
+      "title": "執行基線",
+      "issueState": "CLOSED",
+      "owner": "總控",
+      "implementation": "MASTER_COMPLETE",
+      "merged": [
+        205,
+        252
+      ],
+      "candidates": [],
+      "scope": "原需求 235 處、工作依賴、鎖與證據格式已建。#252 分開主線與候選。",
+      "remaining": "歷史軟體驗收。以原始版本重現，後續產品改動有自己的證據。",
+      "verification": "MASTER_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-01",
+      "issue": 181,
+      "title": "領域邊界",
+      "issueState": "CLOSED",
+      "owner": "總控",
+      "implementation": "MASTER_COMPLETE",
+      "merged": [
+        247
+      ],
+      "candidates": [],
+      "scope": "POS 會員、推薦與庫存寫入回到領域模組，已有 CI 邊界檢查。",
+      "remaining": "歷史軟體驗收。保留相容呼叫清冊和新增違規反例。",
+      "verification": "MASTER_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-02",
+      "issue": 182,
+      "title": "版本化契約",
+      "issueState": "CLOSED",
+      "owner": "契約",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        250,
+        257,
+        260,
+        261
+      ],
+      "candidates": [
+        "G"
+      ],
+      "scope": "共用結帳、登入、原命令查回與 Admin 對帳契約，部分 v2 已接入。#182 已關，收據只覆蓋子集。G 補庫存工作區的讀取契約。 合驗另測 v1 現金結帳雙向換版查回。",
+      "remaining": "逐路由查驗生成、OpenAPI 與雙端消費。須在同一版交付四項 AC 及獨審。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-03",
+      "issue": 183,
+      "title": "門店、批次、包裝",
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        258,
+        259,
+        260,
+        261
+      ],
+      "candidates": [
+        "A",
+        "G"
+      ],
+      "scope": "單店身份、庫位餘額、包裝歷史與條碼。A 只占用已知庫位。",
+      "remaining": "覆蓋跨店鍵、舊資料未知欄、多包裝及換版後原單。尚未開放多店操作。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-04",
+      "issue": 184,
+      "title": "身分與隔離",
+      "issueState": "OPEN",
+      "owner": "總控",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        258,
+        270,
+        276,
+        278
+      ],
+      "candidates": [
+        "A",
+        "C",
+        "D",
+        "G",
+        "H",
+        "J"
+      ],
+      "scope": "受限執行角色、成員資格與即時能力已用於部分流程。",
+      "remaining": "完成全部端點與背景工作的權限矩陣、敏感匯出稽核和撤權回歸。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-05",
+      "issue": 185,
+      "title": "精度與政策",
+      "issueState": "OPEN",
+      "owner": "財務",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        257,
+        258,
+        276,
+        279,
+        281,
+        282,
+        285,
+        286,
+        295
+      ],
+      "candidates": [
+        "B"
+      ],
+      "scope": "精確分攤、退款上限、包裝快照與台北營業日。B 在原單保留四位小數。",
+      "remaining": "跨日、折扣餘數、分拆付款、極值與歷史政策變動須同版核對。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-06",
+      "issue": 186,
+      "title": "交易命令",
+      "issueState": "OPEN",
+      "owner": "總控",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        250,
+        259,
+        260,
+        261
+      ],
+      "candidates": [
+        "A",
+        "F",
+        "H"
+      ],
+      "scope": "v1 原結果、命令防重與過帳交易。A 以專屬 v3 交付命令查回。 v1 同鍵換版重送維持兩單各一筆，改量回 409。",
+      "remaining": "補齊每個寫入點故障、真實死鎖、提交中斷及回應遺失的共用矩陣。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-07",
+      "issue": 187,
+      "title": "庫存過帳",
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        238,
+        239,
+        240,
+        248,
+        258,
+        259,
+        260,
+        261,
+        296,
+        297,
+        298
+      ],
+      "candidates": [
+        "A",
+        "B",
+        "G"
+      ],
+      "scope": "已有批次庫位流水、可售資格、重播和門店工作台。A 將保留責任接回同一餘額。",
+      "remaining": "逐一核銷舊入口與切換條件，舊占用差額不得自動修平。#29 維持獨立。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-08",
+      "issue": 188,
+      "title": "銷售、付款、退款",
+      "issueState": "OPEN",
+      "owner": "財務",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        257,
+        258,
+        259,
+        260,
+        261,
+        276,
+        279,
+        281,
+        285
+      ],
+      "candidates": [
+        "A",
+        "B",
+        "F"
+      ],
+      "scope": "付款、退款、班別與原命令已接線。B 固定可證的出庫成本，退款與實物退回分開。 混付原單的兩個支付 ID 各驗原鍵再送，均拒絕。",
+      "remaining": "混層、跨期調整、新拆付退款、外部款項核實及逐筆全矩陣仍待驗。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-09",
+      "issue": 189,
+      "title": "分次收貨",
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        237,
+        245,
+        256,
+        259,
+        261,
+        266,
+        270,
+        272,
+        277
+      ],
+      "candidates": [
+        "A",
+        "C",
+        "G",
+        "H",
+        "I"
+      ],
+      "scope": "原行及版本核准、分次到貨、來源追溯與 Outbox。保留僅能用已放行餘額。",
+      "remaining": "批量逐行失敗續作、跨版本審核與原圖全鏈。辨識結果不得直接成為核准。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-10",
+      "issue": 190,
+      "title": "退回、移位、盤點",
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        256,
+        259,
+        261,
+        276
+      ],
+      "candidates": [
+        "A",
+        "B"
+      ],
+      "scope": "原分配退回、隔離與試行處置。A 退回不重開已交需求，B 依實退沖成本。 兩位操作者同時退回原單餘量，只有一方成功。",
+      "remaining": "移位、盤點與反轉並發尚未完成。試行政策禁止直接放行，測試規則不得代替營運授權。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-11",
+      "issue": 191,
+      "title": "保留與分次交付",
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "implementation": "CANDIDATE",
+      "merged": [
+        259,
+        260,
+        261,
+        296,
+        297,
+        298
+      ],
+      "candidates": [
+        "A",
+        "E",
+        "F",
+        "G"
+      ],
+      "scope": "Medusa 原型曾漏擋舊出庫。A 單行指定庫存與分次交付，E 訂單管理及逐單收訖，F 現有收銀台交付。",
+      "remaining": "多行、B2B 信用與派送、Rx 授權版次、持續到期處理及實機仍待驗。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-12",
+      "issue": 192,
+      "title": "毛利與經營分析",
+      "issueState": "OPEN",
+      "owner": "財務",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        260,
+        276,
+        286,
+        295,
+        297,
+        298
+      ],
+      "candidates": [
+        "B",
+        "C",
+        "J"
+      ],
+      "scope": "沿用日結、月份與庫存工作台。B 核對毛利、資金、周轉、整月未售及未收款出庫。C 只驗收貨索引。J 在原工作台試算補貨缺口。",
+      "remaining": "全量投影重建、匯出同篩選、混層估值與正式規模待驗。試算未保存門檻，沒有下採購單。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-13",
+      "issue": 193,
+      "title": "Outbox 與 Worker",
+      "issueState": "OPEN",
+      "owner": "背景任務",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        266,
+        269
+      ],
+      "candidates": [
+        "C",
+        "H"
+      ],
+      "scope": "原收貨事件、租約和索引。C 重查權限、保存 OCR 作業並控制內部列印。H 補本地報表索引在重試耗盡後的人工復原。",
+      "remaining": "授權操作入口、跨版本及異序投遞矩陣仍缺。不可將索引復原用於外部傳送。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-14",
+      "issue": 194,
+      "title": "原圖生命週期",
+      "issueState": "OPEN",
+      "owner": "原圖",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        267,
+        270,
+        271,
+        272,
+        275,
+        277
+      ],
+      "candidates": [
+        "C",
+        "I"
+      ],
+      "scope": "原圖、版次權限、上傳與 READY 讀取已存在。C 綁定辨識來源。I 唯讀比對隔離還原複本。",
+      "remaining": "全故障矩陣、跨版本一致還原、保留與刪除規則仍缺。核對報告不可直接用於清理。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-15",
+      "issue": 195,
+      "title": "離線 OCR",
+      "issueState": "OPEN",
+      "owner": "背景任務",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        275,
+        277,
+        293
+      ],
+      "candidates": [
+        "C",
+        "I"
+      ],
+      "scope": "人工覆核與手動帶入未儲存草稿已合併。#291 是獨立引擎研究。C 驗離線工作與實際解析器，辨識使用替身。",
+      "remaining": "本輪未重做真引擎、冷機離線、欄位錯誤、紙本來源及資源與結帳延遲驗收。Windows 代表硬體未驗。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-16",
+      "issue": 196,
+      "title": "模組與效期助理",
+      "issueState": "OPEN",
+      "owner": "擴充",
+      "implementation": "CANDIDATE",
+      "merged": [
+        297,
+        298
+      ],
+      "candidates": [
+        "D",
+        "J"
+      ],
+      "scope": "D 受控清單、依賴、版本、門店開關與錯誤隔離。第一個模組唯讀顯示當頁近效期。J 依可售量與人工目標試算缺口。 J 另修明細未關就篩選時焦點遺失。",
+      "remaining": "擴充升降版、歷史工作保留、故障時完整終端與無障礙驗收未完。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-17",
+      "issue": 197,
+      "title": "外部傳送",
+      "issueState": "OPEN",
+      "owner": "擴充",
+      "implementation": "DESIGN_ONLY",
+      "merged": [],
+      "candidates": [
+        "C"
+      ],
+      "scope": "已有舊轉接介面與模擬。C 僅驗內部列印意圖，外部供應商實作尚缺。",
+      "remaining": "通用外部傳送、去重、回呼、撤權、未知結果對帳及真供應商均未驗，禁止盲送。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-18",
+      "issue": 198,
+      "title": "掃描與列印",
+      "issueState": "OPEN",
+      "owner": "背景任務",
+      "implementation": "CANDIDATE",
+      "merged": [
+        261,
+        283
+      ],
+      "candidates": [
+        "C",
+        "F"
+      ],
+      "scope": "既有掃描／標籤操作。C 內部列印意圖，F 交付不自動列印或簽收。",
+      "remaining": "配對、人工對帳、受控補印、真紙、掃碼、BLE 與 Windows 復原未驗。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-19",
+      "issue": 199,
+      "title": "前端與多終端",
+      "issueState": "OPEN",
+      "owner": "總控",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        241,
+        250,
+        261,
+        283,
+        292,
+        293,
+        294,
+        295,
+        296,
+        297,
+        298
+      ],
+      "candidates": [
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G",
+        "J"
+      ],
+      "scope": "已有新後台、工作台與命令恢復。候選接回既有訂單、收銀、報表與收貨。",
+      "remaining": "獨立設備的資料更新、切回頁面、跨日、IME、Safari、輔具與既有草稿升版仍缺。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-20",
+      "issue": 200,
+      "title": "安裝與升級",
+      "issueState": "OPEN",
+      "owner": "總控",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        258,
+        268,
+        271,
+        274,
+        278,
+        280,
+        284
+      ],
+      "candidates": [],
+      "scope": "已有合成安裝、受控升級、啟動防護及試行入口的歷史證據。 另驗合成庫遷移 31→34 及新舊 API 循序讀取單筆現金命令。",
+      "remaining": "本次未在正式主機安裝、回退、離線冷啟動或執行正式資料遷移。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-21",
+      "issue": 201,
+      "title": "備份與復原",
+      "issueState": "OPEN",
+      "owner": "總控",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        265,
+        267,
+        268,
+        269,
+        271,
+        274
+      ],
+      "candidates": [
+        "A",
+        "C",
+        "H",
+        "I"
+      ],
+      "scope": "已有 PG 演練、備份還原與恢復暫停。候選測查回、暫停時阻止新副作用及核對隔離還原原圖。",
+      "remaining": "整套資料庫與原圖對版還原、未決傳送人工對帳、核准的資料損失與恢復時間目標仍缺。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-22",
+      "issue": 202,
+      "title": "觀測與容量",
+      "issueState": "OPEN",
+      "owner": "總控",
+      "implementation": "PARTIAL_MERGED",
+      "merged": [
+        297,
+        298
+      ],
+      "candidates": [
+        "B",
+        "C"
+      ],
+      "scope": "局部查詢計畫、分頁、租約和故障案例已有資料。沒有全系統壓測結論。",
+      "remaining": "同機同資料的容量、p95、磁碟、記憶體與結帳競爭預算須獨立驗收。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    },
+    {
+      "id": "AR-23",
+      "issue": 203,
+      "title": "整合與啟用",
+      "issueState": "OPEN",
+      "owner": "總控",
+      "implementation": "NOT_STARTED",
+      "merged": [
+        205,
+        252
+      ],
+      "candidates": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G",
+        "H",
+        "I",
+        "J"
+      ],
+      "scope": "隔離組合驗證僅涵蓋指定情境。全系統驗收與正式切換未執行。",
+      "remaining": "同版覆蓋全部工作包、各項決策、完整還原及 G0–G7 個別證據後才可請求啟用。",
+      "verification": "NOT_COMPLETE",
+      "activation": "BLOCKED"
+    }
+  ]
+}

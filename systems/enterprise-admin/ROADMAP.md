@@ -3,6 +3,10 @@
 > This is the engineering status and evidence index for `systems/enterprise-admin`.
 > Completed historical phase detail lives in git history, not in working-tree archive files.
 
+**2026-12-12 · Architecture V2**　[七套開源對照](infrastructure/plans/architecture-v2/reconciliation/upstream.md) · [AR-00～23 與 106 項驗收](infrastructure/plans/architecture-v2/reconciliation/acceptance.md) · [候選依賴與下一批](infrastructure/plans/architecture-v2/reconciliation/README.md) · [合成交易對帳](infrastructure/plans/architecture-v2/reconciliation/integration.md)
+
+[總票 #37](https://github.com/skydreamer0/startup/issues/37) 及原 AR 工單維持唯一待辦。以 `535e64b` 核對，AR-00 與 AR-01 有主線完整軟體收據。#182 已關閉，仍需補跨路由驗收。保留與分交、已過帳毛利、背景工作、原圖稽核、效期與補貨試算各有獨立送審版本。詳見[合併與送審版追溯](infrastructure/plans/architecture-v2/reconciliation/history.md)。RC.2 依 [#303](https://github.com/skydreamer0/startup/pull/303) 分線，開發候選不切換服務。下方檢查點保留當時結論。
+
 ## Current Status
 
 ### 2026-12-09 台灣時間｜版本與證據入口

@@ -1,0 +1,363 @@
+{
+  "originalIndexSha256": "dff30b058395f873f19f56e21f0b2a536b6d3a07c78e8235cc8f087430922dda",
+  "comparedAt": "2026-12-12T13:04:38.266057Z",
+  "compared": [
+    {
+      "repository": "frappe/erpnext",
+      "revision": "9bab8ce692fe3e63094e61a65f9ea0fefd0c0095",
+      "path": "erpnext/controllers/buying_controller.py",
+      "source": "https://github.com/frappe/erpnext/blob/9bab8ce692fe3e63094e61a65f9ea0fefd0c0095/erpnext/controllers/buying_controller.py",
+      "bytes": 61146,
+      "sha256": "25e41fc0b928d492405b90c83702a7829fe3c667f350882f213d1a147b455c46"
+    },
+    {
+      "repository": "frappe/erpnext",
+      "revision": "9bab8ce692fe3e63094e61a65f9ea0fefd0c0095",
+      "path": "erpnext/stock/doctype/purchase_receipt/purchase_receipt.py",
+      "source": "https://github.com/frappe/erpnext/blob/9bab8ce692fe3e63094e61a65f9ea0fefd0c0095/erpnext/stock/doctype/purchase_receipt/purchase_receipt.py",
+      "bytes": 69366,
+      "sha256": "bf73ea89324be9d2a72b8450557ac6a01d27572149e73ce9963b76f8e4c1a6cd"
+    },
+    {
+      "repository": "frappe/erpnext",
+      "revision": "9bab8ce692fe3e63094e61a65f9ea0fefd0c0095",
+      "path": "erpnext/stock/stock_ledger.py",
+      "source": "https://github.com/frappe/erpnext/blob/9bab8ce692fe3e63094e61a65f9ea0fefd0c0095/erpnext/stock/stock_ledger.py",
+      "bytes": 118565,
+      "sha256": "f365f2634f749fcefe7f4b5e98df7de26fd840a5774cbd42e04fe1a41f81cb72"
+    },
+    {
+      "repository": "frappe/erpnext",
+      "revision": "9bab8ce692fe3e63094e61a65f9ea0fefd0c0095",
+      "path": "license.txt",
+      "source": "https://github.com/frappe/erpnext/blob/9bab8ce692fe3e63094e61a65f9ea0fefd0c0095/license.txt",
+      "bytes": 35149,
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "d2b667470886d1e1d3e33d8a7e146951feda49e2",
+      "path": "LICENSE",
+      "source": "https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/LICENSE",
+      "bytes": 43529,
+      "sha256": "abc09dad5f84a76e1b0279237053cae16c03228ab27d8d467677054c2bd17eeb"
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "d2b667470886d1e1d3e33d8a7e146951feda49e2",
+      "path": "addons/product_expiry/__manifest__.py",
+      "source": "https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/product_expiry/__manifest__.py",
+      "bytes": 1414,
+      "sha256": "c644d9e4b5012b685cd96dd6966193ab6eeca475c65b4c67ddce747df3f5e20c"
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "d2b667470886d1e1d3e33d8a7e146951feda49e2",
+      "path": "addons/product_expiry/models/stock_quant.py",
+      "source": "https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/product_expiry/models/stock_quant.py",
+      "bytes": 2019,
+      "sha256": "4e81a45da560fbf6d5b54b45aef85a1fa7fa347ccfbb390f994b8e79870cf470"
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "d2b667470886d1e1d3e33d8a7e146951feda49e2",
+      "path": "addons/stock/__manifest__.py",
+      "source": "https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/stock/__manifest__.py",
+      "bytes": 4689,
+      "sha256": "d5ae42d03f531579bdb42b145aa84f5dfb9857654d719a556e3857a7f9a5c761"
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "d2b667470886d1e1d3e33d8a7e146951feda49e2",
+      "path": "addons/stock/models/stock_move.py",
+      "source": "https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/stock/models/stock_move.py",
+      "bytes": 158032,
+      "sha256": "60cb83c4269841e6f3943c2166aa699d83181b554e04bcb419b9b21dc22a7776"
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "d2b667470886d1e1d3e33d8a7e146951feda49e2",
+      "path": "addons/stock/wizard/stock_picking_return.py",
+      "source": "https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/stock/wizard/stock_picking_return.py",
+      "bytes": 13711,
+      "sha256": "1f8daf0e258f6e5dc2831b3c60c298bb286044c0aae48e15b8454d799ee6bba7"
+    },
+    {
+      "repository": "vendurehq/vendure",
+      "revision": "bdec9209462ae1cc52692bce472bb1dd23d53d5e",
+      "path": "LICENSE.md",
+      "source": "https://github.com/vendurehq/vendure/blob/bdec9209462ae1cc52692bce472bb1dd23d53d5e/LICENSE.md",
+      "bytes": 1861,
+      "sha256": "b78a9d11922dff7b00efee72d40381bc3765e220fd31c575e2d39ffd42883013"
+    },
+    {
+      "repository": "vendurehq/vendure",
+      "revision": "bdec9209462ae1cc52692bce472bb1dd23d53d5e",
+      "path": "license/plugin-exception.txt",
+      "source": "https://github.com/vendurehq/vendure/blob/bdec9209462ae1cc52692bce472bb1dd23d53d5e/license/plugin-exception.txt",
+      "bytes": 1078,
+      "sha256": "641f6b0631fd38a2ac8fe4d785475fe8483935c3c769ac6312c54b9157ba5ef7"
+    },
+    {
+      "repository": "vendurehq/vendure",
+      "revision": "bdec9209462ae1cc52692bce472bb1dd23d53d5e",
+      "path": "packages/core/src/connection/transactional-connection.ts",
+      "source": "https://github.com/vendurehq/vendure/blob/bdec9209462ae1cc52692bce472bb1dd23d53d5e/packages/core/src/connection/transactional-connection.ts",
+      "bytes": 22112,
+      "sha256": "a5b5729b9ca775b8fbb51deb4870b8339c96064ee09143c79bbde457d3185138"
+    },
+    {
+      "repository": "vendurehq/vendure",
+      "revision": "bdec9209462ae1cc52692bce472bb1dd23d53d5e",
+      "path": "packages/core/src/plugin/default-job-queue-plugin/sql-job-queue-strategy.ts",
+      "source": "https://github.com/vendurehq/vendure/blob/bdec9209462ae1cc52692bce472bb1dd23d53d5e/packages/core/src/plugin/default-job-queue-plugin/sql-job-queue-strategy.ts",
+      "bytes": 10751,
+      "sha256": "f10107a384683d884638e6787d9f04638c1c6560d7061f6a3e53f0ff0ff27fbf"
+    },
+    {
+      "repository": "openboxes/openboxes",
+      "revision": "565c6786e50114dba1dbb25912b661469147707f",
+      "path": "LICENSE.md",
+      "source": "https://github.com/openboxes/openboxes/blob/565c6786e50114dba1dbb25912b661469147707f/LICENSE.md",
+      "bytes": 11447,
+      "sha256": "39372d3e392d56ddb75705a5d20a39a92f2b5efda9bbff9e82a521f0f4bdbdd7"
+    },
+    {
+      "repository": "openboxes/openboxes",
+      "revision": "565c6786e50114dba1dbb25912b661469147707f",
+      "path": "grails-app/domain/org/pih/warehouse/inventory/InventoryItem.groovy",
+      "source": "https://github.com/openboxes/openboxes/blob/565c6786e50114dba1dbb25912b661469147707f/grails-app/domain/org/pih/warehouse/inventory/InventoryItem.groovy",
+      "bytes": 4746,
+      "sha256": "ea8f48b0334b698807b7377cb66ebf1c167bee4a2fb129f9e2e453a63778fbe4"
+    },
+    {
+      "repository": "opensourcepos/opensourcepos",
+      "revision": "e5b5279b49b90c1685466dfc458d4dca68862c68",
+      "path": "LICENSE",
+      "source": "https://github.com/opensourcepos/opensourcepos/blob/e5b5279b49b90c1685466dfc458d4dca68862c68/LICENSE",
+      "bytes": 2537,
+      "sha256": "d0feb2cbd116ab741a12374da67e96316da9ef93d34992a3454cac13d5a0a109"
+    },
+    {
+      "repository": "opensourcepos/opensourcepos",
+      "revision": "e5b5279b49b90c1685466dfc458d4dca68862c68",
+      "path": "app/Views/sales/receipt_default.php",
+      "source": "https://github.com/opensourcepos/opensourcepos/blob/e5b5279b49b90c1685466dfc458d4dca68862c68/app/Views/sales/receipt_default.php",
+      "bytes": 7488,
+      "sha256": "92b55ee66552c718c47159d75dcde40bc0627ab2bef15f6cc2a4eb975ac59db8"
+    },
+    {
+      "repository": "msupply-foundation/open-msupply",
+      "revision": "e9e03362164360f3d53cd2b3f5cafdb1e9badb70",
+      "path": "LICENSE",
+      "source": "https://github.com/msupply-foundation/open-msupply/blob/e9e03362164360f3d53cd2b3f5cafdb1e9badb70/LICENSE",
+      "bytes": 6484,
+      "sha256": "c81ecc546b9ae82c86e16c8908afbdbcad02bdcc70ef883446098f6f81ccef01"
+    },
+    {
+      "repository": "msupply-foundation/open-msupply",
+      "revision": "e9e03362164360f3d53cd2b3f5cafdb1e9badb70",
+      "path": "server/service/src/invoice/stock_effect.rs",
+      "source": "https://github.com/msupply-foundation/open-msupply/blob/e9e03362164360f3d53cd2b3f5cafdb1e9badb70/server/service/src/invoice/stock_effect.rs",
+      "bytes": 6552,
+      "sha256": "a51281d2a0cc0280972b439e9deffd1f0b8ff30c318d0eaa803a86d0bce0ede9"
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "path": "ENTERPRISE-LICENSE.md",
+      "source": "https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/ENTERPRISE-LICENSE.md",
+      "bytes": 3520,
+      "sha256": "f7f84d2626d7641f81e2817304298aa8b7930d3ad879750021be5a01dc726de9"
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "path": "LICENSE",
+      "source": "https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/LICENSE",
+      "bytes": 1402,
+      "sha256": "cf67cc556c17e0b00dc0c74a3d71db8dec9aae98af747a2503803a640fba9bb5"
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "path": "packages/core/core-flows/src/reservation/steps/create-reservations.ts",
+      "source": "https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/packages/core/core-flows/src/reservation/steps/create-reservations.ts",
+      "bytes": 1754,
+      "sha256": "8318f769d34f14eb6ad428aa8a555dc8d866b0591dca402ec8538e8ad2fdd8a1"
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "path": "packages/modules/inventory/src/models/inventory-level.ts",
+      "source": "https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/packages/modules/inventory/src/models/inventory-level.ts",
+      "bytes": 1081,
+      "sha256": "96bd016e9a3545c5797dd853307795653cc0a268bba615b433a18abd4c0bbb48"
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "path": "packages/modules/locking/src/providers/in-memory.ts",
+      "source": "https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/packages/modules/locking/src/providers/in-memory.ts",
+      "bytes": 5307,
+      "sha256": "00b63caa16a335080467ad204189f22eb8eed4cf4c9aee8b8e01e7f297c95d3d"
+    }
+  ],
+  "recordedAt": "2026-12-12T14:00:55.898697Z",
+  "newDigests": [
+    {
+      "repository": "frappe/erpnext",
+      "revision": "8e298358239521f7151f24938d3945a594ea7542",
+      "path": "erpnext/stock/stock_ledger.py",
+      "source": "https://github.com/frappe/erpnext/blob/8e298358239521f7151f24938d3945a594ea7542/erpnext/stock/stock_ledger.py",
+      "bytes": 127805,
+      "sha256": "955c1be1ba6922014f227a6d38d18d612269bd87984cde69c863c481c5408057",
+      "mentionedBy": [
+        "receipt-preview.md"
+      ]
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "aca92441745ba17c0f07385921a0a81a607f4711",
+      "path": "addons/stock/models/stock_quant.py",
+      "source": "https://github.com/odoo/odoo/blob/aca92441745ba17c0f07385921a0a81a607f4711/addons/stock/models/stock_quant.py",
+      "bytes": 81250,
+      "sha256": "2d8235252009f59802ef5245d3be9e98e6feef1102f946b3ccf2da5bd53a596b",
+      "mentionedBy": [
+        "receipt-preview.md"
+      ]
+    },
+    {
+      "repository": "openboxes/openboxes",
+      "revision": "565c6786e50114dba1dbb25912b661469147707f",
+      "path": "grails-app/services/org/pih/warehouse/inventory/ProductInventoryTransactionService.groovy",
+      "source": "https://github.com/openboxes/openboxes/blob/565c6786e50114dba1dbb25912b661469147707f/grails-app/services/org/pih/warehouse/inventory/ProductInventoryTransactionService.groovy",
+      "bytes": 9694,
+      "sha256": "b0a0b4bc8ae7f9c0f80c9271680fa73245e4de84639a5953e52d7834c2e3035a",
+      "mentionedBy": [
+        "receipt-preview.md"
+      ]
+    },
+    {
+      "repository": "msupply-foundation/open-msupply",
+      "revision": "e9e03362164360f3d53cd2b3f5cafdb1e9badb70",
+      "path": "server/service/src/invoice/inbound_shipment/update/validate.rs",
+      "source": "https://github.com/msupply-foundation/open-msupply/blob/e9e03362164360f3d53cd2b3f5cafdb1e9badb70/server/service/src/invoice/inbound_shipment/update/validate.rs",
+      "bytes": 7797,
+      "sha256": "1c8f79f738e094d3ca0ca15a5523a41bbd297f97e9aa27a917906f3e2bc9358e",
+      "mentionedBy": [
+        "receipt-preview.md"
+      ]
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "d33ce49461c1a90c2d5a8eb18fa330d1a43cd579",
+      "path": "packages/modules/inventory/src/models/inventory-level.ts",
+      "source": "https://github.com/medusajs/medusa/blob/d33ce49461c1a90c2d5a8eb18fa330d1a43cd579/packages/modules/inventory/src/models/inventory-level.ts",
+      "bytes": 1081,
+      "sha256": "96bd016e9a3545c5797dd853307795653cc0a268bba615b433a18abd4c0bbb48",
+      "mentionedBy": [
+        "receipt-preview.md"
+      ]
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "d2b667470886d1e1d3e33d8a7e146951feda49e2",
+      "path": "addons/stock/models/stock_location.py",
+      "source": "https://github.com/odoo/odoo/blob/d2b667470886d1e1d3e33d8a7e146951feda49e2/addons/stock/models/stock_location.py",
+      "bytes": 34232,
+      "sha256": "c697e35fe35ca10adcc3c3831aaa18662ec31c81550e9598de2a1299e894e537",
+      "mentionedBy": [
+        "MODULE.md"
+      ]
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "path": "packages/modules/stock-location/src/models/stock-location.ts",
+      "source": "https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/packages/modules/stock-location/src/models/stock-location.ts",
+      "bytes": 458,
+      "sha256": "0051588246e3b967fb74afe6a71a72a01974c0a7d99b926748fcd28c4a55ade8",
+      "mentionedBy": [
+        "MODULE.md"
+      ]
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "6791517b41d3c8e1d39c6abd7763482a03f3a48d",
+      "path": "packages/core/utils/src/totals/big-number.ts",
+      "source": "https://github.com/medusajs/medusa/blob/6791517b41d3c8e1d39c6abd7763482a03f3a48d/packages/core/utils/src/totals/big-number.ts",
+      "bytes": 4891,
+      "sha256": "045814ca12f3dc5717a7712022d4e601e760e4f1d3c9e9100704c4fd9c9df18b",
+      "mentionedBy": [
+        "command-upstream-sources.json"
+      ]
+    },
+    {
+      "repository": "frappe/erpnext",
+      "revision": "8e298358239521f7151f24938d3945a594ea7542",
+      "path": "license.txt",
+      "source": "https://github.com/frappe/erpnext/blob/8e298358239521f7151f24938d3945a594ea7542/license.txt",
+      "bytes": 35149,
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "mentionedBy": [
+        "license-verification"
+      ]
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "aca92441745ba17c0f07385921a0a81a607f4711",
+      "path": "LICENSE",
+      "source": "https://github.com/odoo/odoo/blob/aca92441745ba17c0f07385921a0a81a607f4711/LICENSE",
+      "bytes": 43529,
+      "sha256": "abc09dad5f84a76e1b0279237053cae16c03228ab27d8d467677054c2bd17eeb",
+      "mentionedBy": [
+        "license-verification"
+      ]
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "aca92441745ba17c0f07385921a0a81a607f4711",
+      "path": "addons/product_expiry/__manifest__.py",
+      "source": "https://github.com/odoo/odoo/blob/aca92441745ba17c0f07385921a0a81a607f4711/addons/product_expiry/__manifest__.py",
+      "bytes": 1414,
+      "sha256": "c644d9e4b5012b685cd96dd6966193ab6eeca475c65b4c67ddce747df3f5e20c",
+      "mentionedBy": [
+        "license-verification"
+      ]
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "aca92441745ba17c0f07385921a0a81a607f4711",
+      "path": "addons/stock/__manifest__.py",
+      "source": "https://github.com/odoo/odoo/blob/aca92441745ba17c0f07385921a0a81a607f4711/addons/stock/__manifest__.py",
+      "bytes": 4689,
+      "sha256": "d5ae42d03f531579bdb42b145aa84f5dfb9857654d719a556e3857a7f9a5c761",
+      "mentionedBy": [
+        "license-verification"
+      ]
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "d33ce49461c1a90c2d5a8eb18fa330d1a43cd579",
+      "path": "ENTERPRISE-LICENSE.md",
+      "source": "https://github.com/medusajs/medusa/blob/d33ce49461c1a90c2d5a8eb18fa330d1a43cd579/ENTERPRISE-LICENSE.md",
+      "bytes": 3520,
+      "sha256": "f7f84d2626d7641f81e2817304298aa8b7930d3ad879750021be5a01dc726de9",
+      "mentionedBy": [
+        "license-verification"
+      ]
+    },
+    {
+      "repository": "medusajs/medusa",
+      "revision": "d33ce49461c1a90c2d5a8eb18fa330d1a43cd579",
+      "path": "LICENSE",
+      "source": "https://github.com/medusajs/medusa/blob/d33ce49461c1a90c2d5a8eb18fa330d1a43cd579/LICENSE",
+      "bytes": 1402,
+      "sha256": "cf67cc556c17e0b00dc0c74a3d71db8dec9aae98af747a2503803a640fba9bb5",
+      "mentionedBy": [
+        "license-verification"
+      ]
+    }
+  ]
+}

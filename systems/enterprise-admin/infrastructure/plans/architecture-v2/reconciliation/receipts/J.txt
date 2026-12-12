@@ -1,0 +1,48 @@
+PTR J · AR-16 · Draft #314 · 庫存工作台的單品補貨試算及焦點修正
+Base   9cad3e61070ff240e7d7d82970276163b4f6f885
+Head   a45e044bab9dcddaa99ef1ea9e0c9db37eed93d4
+Tree   6a6a8724dbc5c2e41ced2f1f256d01054e5410da
+執行　財務　　獨立代理　擴充複審　　紀錄　2026-12-12T15:27:39Z
+
+範圍　以本次目標和查詢時可售量試算，僅傳送空白描述讀取。權限或資料不明時清除結果。沒有門檻推定、下單或庫存寫入。
+結果　101 個 Admin、18 個後端測試。7 種寬度與原生 200% 縮放。13/13 建置檔與 17/17 變更來源相符。帳面 100，可售 50，保留 30，隔離 20，近效期 100，輸入 60 得 10。 另由非作者核對矛盾量 4 筆、合法 5 筆與現有測試 64 例。
+限制　使用查詢時庫存。未重新互動的分頁可能保留先前狀態。 實機、輔具、正式門檻、跨版遷移及採購流程未驗。
+歷程　D 開著明細篩選時 6/6 失焦，先按 Esc 的對照 6/6 正常。單一修正與本版各 12/12 通過。首版 b202cc0c1629 放行矛盾資料，補互斥數量上限與效期一致性檢查後重新驗收。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+node --import tsx scripts/expiry-assistant-native.mjs "$PG_BIN" "$CHROME" "$OUT" --with-replenishment
+
+native-trial.log  SHA-256 787bcc81c75132b255f4ced3e0a2ccf42d6bfb06997ab2ab02c6fb3f06127712
+PASS SPA rate limit 20 per minute, 19 remaining after first navigation
+PASS risk filter retains focus after Escape and while product detail is open 1
+PASS 100 book, 50 sellable, 30 reserved, 20 quarantined, 100 near expiry, 60 target gives 10 units
+PASS invalid target policy suppresses prior result, keyboard focus returns and retry starts empty
+PASS keyboard return, disable and re-enable, unknowns, confirmed zero, product switch, revoked and restored membership
+PASS temporary Chrome profile removed 1
+PASS risk filter retains focus after Escape and while product detail is open 2
+PASS 100 book, 50 sellable, 30 reserved, 20 quarantined, 100 near expiry, 60 target gives 10 units
+PASS invalid target policy suppresses prior result, keyboard focus returns and retry starts empty
+PASS keyboard return, disable and re-enable, unknowns, confirmed zero, product switch, revoked and restored membership
+PASS temporary Chrome profile removed 2
+PASS scoped activation, secondary store denial and unchanged stock, allocations and orders
+PASS checkout on disabled and malformed settings; live membership revocation
+PASS disposable PostgreSQL removed
+
+probe-final.log  SHA-256 dd48dc478b316b5c2a1bbb6f000e3339e54c3212642c568ad4c455cb83e7bcef
+320	1	normal	expired	狀態
+320	1	open	expired	狀態
+320	1	settled	expired	狀態
+320	1	open	expired	狀態
+320	1	normal	expired	狀態
+320	1	open	expired	狀態
+683	2	normal	expired	狀態
+683	2	open	expired	狀態
+683	2	settled	expired	狀態
+683	2	open	expired	狀態
+683	2	normal	expired	狀態
+683	2	open	expired	狀態
+
+私有檔案 SHA-256
+作者清單（直接比對 145 項）  9febfa3f6b4c5c39a902fcd75b9d494b61efc7d13977d88d848aac3edc497b34
+作者驗收  7ef2268b0c54760c3ff941a4e6db20903e1b0a10365f22e4d736b5e6547d082d
+獨立複審  4d184cda0124b47b81698e3167c25ae962194d6b9209a844334a396da4287aad
