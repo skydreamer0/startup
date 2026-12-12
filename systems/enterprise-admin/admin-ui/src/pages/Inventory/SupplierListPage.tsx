@@ -1,11 +1,13 @@
 import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useQueryClient } from '@tanstack/react-query';
 import { useReaderSession } from '../../hooks/useReaderSession';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { inventoryApi, Supplier } from '../../api/inventory';
+import { createSupplierSchema } from '../../../../packages/contracts/src/v1/catalog';
+import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogCreationReview } from './useCatalogCreationReview';
 
 type SupplierForm = {
     name: string;
@@ -53,10 +55,11 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
     const [supplierForm, setSupplierForm] = useState<SupplierForm>(emptySupplierForm);
     const [draftOwner, setDraftOwner] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const sending = useRef(false);
     const queryClient = useQueryClient();
 
     const {
-        data: suppliersData, isPending: loading, isFetching, isError: failed, error, refetch, readerId,
+        data: suppliersData, isPending: loading, isFetching, isError: failed, error, refetch, readerId, dataUpdatedAt,
     } = useGuardedRead({
         queryKey: ['inventory', 'suppliers', scope],
         queryFn: ({ signal }) => inventoryApi.getSuppliers(signal),
@@ -64,6 +67,7 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
     });
 
     const accessDenied = isReportAccessDenied(error);
+    const review = useCatalogCreationReview('供應商', scope, accessDenied);
     const visibleData = accessDenied ? undefined : suppliersData;
     const suppliers: Supplier[] = visibleData ?? [];
     // A denied read must not retain a contact-bearing edit draft on screen or restore it later.
@@ -77,7 +81,7 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
     }, [readerId]);
 
     function openCreate() {
-        if (!canCreate || accessDenied) return;
+        if (!canCreate || accessDenied || sending.current || review.blocked) return;
         setDraftOwner(readerId);
         setEditSupplier(null);
         setSupplierForm(emptySupplierForm);
@@ -85,7 +89,7 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
     }
 
     function openEdit(supplier: Supplier) {
-        if (!canUpdate || accessDenied) return;
+        if (!canUpdate || accessDenied || sending.current) return;
         setDraftOwner(readerId);
         setShowCreate(false);
         setEditSupplier(supplier);
@@ -106,10 +110,14 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
         setSupplierForm(emptySupplierForm);
     }
 
+    function requestClose() {
+        if (!sending.current) closeModal();
+    }
+
     async function saveSupplier(e: React.FormEvent) {
         e.preventDefault();
-        if (saving || accessDenied || draftOwner !== readerId || (editSupplier ? !canUpdate : !canCreate)) return;
-        setSaving(true);
+        if (sending.current || saving || accessDenied || draftOwner !== readerId
+            || (editSupplier ? !canUpdate : !canCreate || !showCreate || review.blocked)) return;
         const payload: Partial<Supplier> = {
             name: supplierForm.name.trim(),
             contactName: supplierForm.contactName.trim() || null,
@@ -120,19 +128,32 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
             defectRate: supplierForm.defectRate === '' ? null : Number(supplierForm.defectRate),
         };
 
+        if (!editSupplier && !createSupplierSchema.safeParse(payload).success) {
+            alert('請確認供應商名稱、電子郵件及其他欄位格式。');
+            return;
+        }
+        if (!review.begin(!editSupplier)) return;
+        sending.current = true;
+        setSaving(true);
+
         try {
             if (editSupplier) {
                 await inventoryApi.updateSupplier(editSupplier.id, payload);
             } else {
                 await inventoryApi.createSupplier(payload);
             }
+            if (!review.settle(false, !editSupplier)) return;
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'suppliers'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || '無法確認儲存結果，請先重新查詢供應商，避免重複建立。';
+            const unknown = createResultUnknown(err);
+            if (!review.settle(unknown, !editSupplier)) return;
+            const message = unknown ? '無法確認儲存結果，請先重新查詢供應商，避免重複建立。'
+                : (err as ApiError).response?.data?.error?.message || '無法保存供應商，請確認輸入與權限。';
             alert(message);
         } finally {
-            setSaving(false);
+            sending.current = false;
+            if (review.active.current) setSaving(false);
         }
     }
 
@@ -149,8 +170,13 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
                             : loading ? 'Loading suppliers...' : 'Supplier list unavailable'}
                     </p>
                 </div>
-                <button className="btn btn-primary" onClick={openCreate} disabled={accessDenied || !canCreate}>Add Supplier</button>
+                <button className="btn btn-primary" onClick={openCreate} disabled={accessDenied || !canCreate || saving || review.blocked}>Add Supplier</button>
             </header>
+
+            {!showCreate && !editSupplier && <CatalogCreationReview {...review.notice}
+                key={String(accessDenied)} hint="請以原供應商名稱和聯絡資訊核對清單。"
+                canReview={canCreate && !accessDenied} fetching={isFetching} reload={refetch}
+                visibleAt={!failed && visibleData ? dataUpdatedAt : undefined} />}
 
             <ReportReadNotice label="供應商清單" isError={failed} error={error}
                 hasData={visibleData !== undefined} isFetching={isFetching} onRetry={() => { void refetch({ cancelRefetch: false }); }} />
@@ -212,11 +238,13 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
             </div>
 
             {!accessDenied && draftOwner === readerId && (showCreate || editSupplier) && (
-                <div className="modal-overlay" onClick={closeModal}>
+                <div className="modal-overlay" onClick={requestClose}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">{modalTitle}</h2>
-                        <form onSubmit={saveSupplier}>
-                            <div className="login-form">
+                        {showCreate && review.uncertain && <UnconfirmedCreation />}
+                        <form onSubmit={saveSupplier} aria-busy={saving}>
+                            <fieldset className="login-form" disabled={saving || (showCreate && review.blocked)}
+                                style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
                                 <div className="input-group">
                                     <label className="input-label">Company Name</label>
                                     <input className="input-field" required value={supplierForm.name}
@@ -252,10 +280,10 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
                                     <input className="input-field" type="number" min="0" max="100" step="0.01" value={supplierForm.defectRate}
                                         onChange={(e) => setSupplierForm({ ...supplierForm, defectRate: e.target.value })} />
                                 </div>
-                            </div>
+                            </fieldset>
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={closeModal}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={requestClose}>Cancel</button>
+                                <button type="submit" className="btn btn-primary" disabled={saving || (showCreate && review.blocked)}>
                                     {saving ? 'Saving...' : editSupplier ? 'Save Changes' : 'Create Supplier'}
                                 </button>
                             </div>

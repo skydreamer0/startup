@@ -1,23 +1,14 @@
 import StoreDayPanel from './StoreDayPanel';
 import './ShiftListPage.css';
-import { useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { currentAuthGeneration, subscribeAuthGeneration } from '../../api/authSession';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
-import { useAuth } from '../../hooks/authContext';
-import { legacySettlementInstant } from '../../../../packages/contracts/src/v1/register';
+import { isReportAccessDenied } from '../../components/ReportReadNotice';
+import { UnkeyedReviewNotice, unkeyedResultUnknown, useUnkeyedReview } from '../../hooks/useUnkeyedReview';
+import { closeShiftBody, createSettlementBody, legacySettlementInstant, openShiftBody } from '../../../../packages/contracts/src/v1/register';
 import { shiftsApi, Shift } from '../../api/shifts';
 import { settlementsApi, DailySettlement } from '../../api/batches';
-
-type ApiError = {
-    response?: {
-        data?: {
-            error?: {
-                message?: string;
-            };
-        };
-    };
-};
 
 type ActiveTab = 'shifts' | 'settlements';
 
@@ -70,12 +61,13 @@ const emptySettlementForm: SettlementForm = {
 const amount = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 4 });
 
 export default function ShiftListPage() {
-    const { user } = useAuth();
-    const generation = useSyncExternalStore(subscribeAuthGeneration, currentAuthGeneration);
-    return <ShiftLists key={generation + ':' + user?.id} generation={generation} />;
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user?.permissions.includes('read:shifts')) return <p role="alert">無法核對班別與日結，請確認讀取權限。</p>;
+    return <ShiftLists key={scope} scope={scope} canManage={user.permissions.includes('manage:shifts')} />;
 }
 
-function ShiftLists({ generation }: { generation: number }) {
+function ShiftLists({ scope, canManage }: { scope: string; canManage: boolean }) {
     const [activeTab, setActiveTab] = useState<ActiveTab>('shifts');
     const [statusFilter, setStatusFilter] = useState('');
     const [showCreateShift, setShowCreateShift] = useState(false);
@@ -83,6 +75,9 @@ function ShiftLists({ generation }: { generation: number }) {
     const [shiftForm, setShiftForm] = useState<ShiftForm>(emptyShiftForm);
     const [closeForm, setCloseForm] = useState<CloseShiftForm>(emptyCloseForm);
     const [saving, setSaving] = useState(false);
+    const sending = useRef(false);
+    const [writeMessage, setWriteMessage] = useState('');
+    const [writeDenied, setWriteDenied] = useState(false);
 
     // Settlement state
     const [showCalculate, setShowCalculate] = useState(false);
@@ -90,100 +85,166 @@ function ShiftLists({ generation }: { generation: number }) {
     const [calculateShiftId, setCalculateShiftId] = useState('');
     const [calculateResult, setCalculateResult] = useState<Record<string, unknown> | null>(null);
     const [calculating, setCalculating] = useState(false);
+    const [calculationError, setCalculationError] = useState('');
+    const calculationId = useRef(0);
     const [settlementForm, setSettlementForm] = useState<SettlementForm>(emptySettlementForm);
 
     const queryClient = useQueryClient();
 
     const shiftRead = useGuardedRead({
-        queryKey: ['shifts', generation, statusFilter],
+        queryKey: ['shifts', scope, statusFilter], gcTime: 0,
         queryFn: ({ signal }) => shiftsApi.getAll({ status: statusFilter || undefined }, signal),
         retry: false,
     });
     const settlementRead = useGuardedRead({
-        queryKey: ['settlements', generation],
+        queryKey: ['settlements', scope], gcTime: 0,
         queryFn: ({ signal }) => settlementsApi.getAll({}, signal),
         enabled: activeTab === 'settlements',
         retry: false,
     });
-    const shifts: Shift[] = shiftRead.isError ? [] : shiftRead.data?.data || [];
-    const settlements: DailySettlement[] = settlementRead.isError ? [] : settlementRead.data?.data || [];
+    const denied = writeDenied || isReportAccessDenied(shiftRead.error)
+        || (activeTab === 'settlements' && isReportAccessDenied(settlementRead.error));
+    const shiftReady = !denied && shiftRead.isSuccess && !shiftRead.isError && !shiftRead.isFetching;
+    const settlementReady = !denied && !shiftRead.isError && settlementRead.isSuccess && !settlementRead.isError && !settlementRead.isFetching;
+    const shifts: Shift[] = shiftReady ? shiftRead.data?.data ?? [] : [];
+    const settlements: DailySettlement[] = settlementReady ? settlementRead.data?.data ?? [] : [];
+    const shiftReview = useUnkeyedReview('班別', scope, denied || shiftRead.isError);
+    const settlementReview = useUnkeyedReview('舊日結', scope, denied || shiftRead.isError || settlementRead.isError);
+    const canEditShift = canManage && shiftReady && !saving && !shiftReview.blocked;
+    const canEditSettlement = canManage && settlementReady && !saving && !settlementReview.blocked;
+    const editing = showCreateShift || !!showCloseShift || showCreateSettlement;
+    const notice = writeMessage && <p role="alert">{writeMessage}</p>;
 
-    // --- Shift actions ---
+    function clearEditor() {
+        setShowCreateShift(false);
+        setShiftForm(emptyShiftForm);
+        setShowCloseShift(null);
+        setCloseForm(emptyCloseForm);
+        setShowCreateSettlement(false);
+        setSettlementForm(emptySettlementForm);
+        setWriteMessage('');
+    }
+    function cancelEditor() {
+        if (!sending.current) clearEditor();
+    }
+    function closeCalculation() {
+        calculationId.current++;
+        setShowCalculate(false);
+        setCalculating(false);
+        setCalculateShiftId('');
+        setCalculateResult(null);
+        setCalculationError('');
+    }
+    useLayoutEffect(() => {
+        if (denied || shiftRead.isError || (activeTab === 'settlements' && settlementRead.isError)) {
+            clearEditor();
+            closeCalculation();
+        }
+    }, [denied, shiftRead.isError, settlementRead.isError, activeTab]);
+    useLayoutEffect(() => {
+        // A recalculated snapshot never inherits totals from an older list.
+        calculationId.current++;
+        setCalculating(false);
+        setCalculateResult(null);
+        setCalculationError('');
+    }, [shiftRead.dataUpdatedAt, settlementRead.dataUpdatedAt]);
+
+    async function retryLists() {
+        const shift = await shiftRead.refetch();
+        if (!shiftReview.active.current || !shift.isSuccess) return;
+        if (activeTab === 'settlements') {
+            const settlement = await settlementRead.refetch();
+            if (!settlement.isSuccess || !settlementReview.active.current) return;
+        }
+        setWriteDenied(false);
+    }
+
+    async function submit(kind: ActiveTab, send: () => Promise<unknown>) {
+        const gate = kind === 'shifts' ? shiftReview : settlementReview;
+        if (activeTab !== kind || sending.current || !(kind === 'shifts' ? canEditShift : canEditSettlement)
+            || !gate.begin()) return;
+        sending.current = true;
+        setSaving(true);
+        setWriteMessage('');
+        try {
+            await send();
+            if (!gate.settle(false)) return;
+            clearEditor();
+            void queryClient.invalidateQueries({ queryKey: [kind, scope] });
+        } catch (err) {
+            const unknown = unkeyedResultUnknown(err);
+            if (!gate.settle(unknown)) return;
+            if (isReportAccessDenied(err)) setWriteDenied(true);
+            else if (!unknown) setWriteMessage('要求遭拒，請核對輸入與原紀錄。');
+            else if (editing) setWriteMessage('結果尚未確認，請勿重送。請先記下核對資訊並取消表單，回清單查回原紀錄。');
+        } finally {
+            sending.current = false;
+            if (gate.active.current) setSaving(false);
+        }
+    }
 
     function openCreateShift() {
-        setShiftForm(emptyShiftForm);
+        if (!canEditShift || sending.current || editing) return;
+        clearEditor();
         setShowCreateShift(true);
     }
 
-    async function handleCreateShift(e: React.FormEvent) {
+    function handleCreateShift(e: React.FormEvent) {
         e.preventDefault();
-        setSaving(true);
-        try {
-            await shiftsApi.create({
-                staffId: shiftForm.staffId,
-                openingCash: shiftForm.openingCash ? Number(shiftForm.openingCash) : undefined,
-                notes: shiftForm.notes || undefined,
-            });
-            setShowCreateShift(false);
-            setShiftForm(emptyShiftForm);
-            queryClient.invalidateQueries({ queryKey: ['shifts'] });
-        } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || '開班結果尚未確認，請先重新查詢員工班別，避免重複開班。';
-            alert(message);
-        } finally {
-            setSaving(false);
-        }
+        if (!showCreateShift || !canEditShift) return;
+        const body = openShiftBody.safeParse({
+            staffId: shiftForm.staffId,
+            openingCash: shiftForm.openingCash ? Number(shiftForm.openingCash) : undefined,
+            notes: shiftForm.notes || undefined,
+        });
+        if (!body.success) return setWriteMessage('請確認員工 ID 與開班金額。');
+        void submit('shifts', () => shiftsApi.create(body.data));
     }
 
     function openCloseShift(shift: Shift) {
-        setCloseForm(emptyCloseForm);
+        if (!canEditShift || sending.current || editing || shift.status !== 'OPEN') return;
+        clearEditor();
         setShowCloseShift(shift);
     }
 
-    async function handleCloseShift(e: React.FormEvent) {
+    function handleCloseShift(e: React.FormEvent) {
         e.preventDefault();
-        if (!showCloseShift) return;
-        setSaving(true);
-        try {
-            await shiftsApi.close(showCloseShift.id, {
-                closingCash: Number(closeForm.closingCash),
-                notes: closeForm.notes || undefined,
-            });
-            setShowCloseShift(null);
-            setCloseForm(emptyCloseForm);
-            queryClient.invalidateQueries({ queryKey: ['shifts'] });
-        } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || '交班結果尚未確認，請先查詢原班別的交班紀錄。';
-            alert(message);
-        } finally {
-            setSaving(false);
+        if (!showCloseShift || !canEditShift) return;
+        if (!shifts.some(row => row.id === showCloseShift.id && row.status === 'OPEN')) {
+            return setWriteMessage('原班別已異動，請回清單重新確認。');
         }
+        const body = closeShiftBody.safeParse({ closingCash: Number(closeForm.closingCash), notes: closeForm.notes || undefined });
+        if (!body.success) return setWriteMessage('請確認收班金額。');
+        void submit('shifts', () => shiftsApi.close(showCloseShift.id, body.data));
     }
 
-    // --- Settlement actions ---
-
     async function handleCalculate() {
-        if (!calculateShiftId) {
-            alert('請選擇班別');
-            return;
-        }
+        if (!showCalculate || !canManage || !shiftReady || !settlementReady || calculating
+            || !shifts.some(row => row.id === calculateShiftId)) return;
+        const request = ++calculationId.current;
+        setCalculateResult(null);
+        setCalculationError('');
         setCalculating(true);
         try {
             const result = await settlementsApi.calculate(calculateShiftId);
+            if (request !== calculationId.current || !settlementReview.active.current) return;
+            if (result.data.shiftId !== calculateShiftId) throw new Error('班別不符');
             setCalculateResult(result.data);
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || '此班別的日結金額尚未取得，請重新查詢。';
-            alert(message);
+            if (request !== calculationId.current || !settlementReview.active.current) return;
+            if (isReportAccessDenied(err)) setWriteDenied(true);
+            else setCalculationError('此班別的日結金額尚未取得，請重新試算。');
         } finally {
-            setCalculating(false);
+            if (request === calculationId.current && settlementReview.active.current) setCalculating(false);
         }
     }
 
-    async function handleCreateSettlement(e: React.FormEvent) {
+    function handleCreateSettlement(e: React.FormEvent) {
         e.preventDefault();
-        setSaving(true);
+        if (!showCreateSettlement || !canEditSettlement || !shiftReady) return;
+        if (!shifts.some(row => row.id === settlementForm.shiftId)) return setWriteMessage('請重新確認班別。');
         try {
-            await settlementsApi.create({
+            const body = createSettlementBody.parse({
                 shiftId: settlementForm.shiftId,
                 date: legacySettlementInstant(settlementForm.date),
                 totalSales: Number(settlementForm.totalSales),
@@ -194,26 +255,16 @@ function ShiftLists({ generation }: { generation: number }) {
                 otherAmount: Number(settlementForm.otherAmount),
                 notes: settlementForm.notes || undefined,
             });
-            setShowCreateSettlement(false);
-            setSettlementForm(emptySettlementForm);
-            queryClient.invalidateQueries({ queryKey: ['settlements'] });
-        } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || '日結尚未確認，請先重新查詢原班別與日期，避免重複登錄。';
-            alert(message);
-        } finally {
-            setSaving(false);
+            void submit('settlements', () => settlementsApi.create(body));
+        } catch {
+            setWriteMessage('請確認班別、日期與日結金額。');
         }
     }
 
-    async function handleConfirmSettlement(id: string) {
+    function handleConfirmSettlement(id: string) {
+        if (!canEditSettlement || sending.current || editing || showCalculate || !settlements.some(row => row.id === id && !row.confirmedAt)) return;
         if (!confirm('確定要確認此日結記錄嗎？')) return;
-        try {
-            await settlementsApi.confirm(id);
-            queryClient.invalidateQueries({ queryKey: ['settlements'] });
-        } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || '尚未取得確認結果，請先重新查詢原日結紀錄。';
-            alert(message);
-        }
+        void submit('settlements', () => settlementsApi.confirm(id));
     }
 
     return (
@@ -228,19 +279,23 @@ function ShiftLists({ generation }: { generation: number }) {
                 <button
                     className={`btn ${activeTab === 'shifts' ? 'btn-primary' : 'btn-ghost'}`}
                     style={{ borderRadius: '6px 6px 0 0' }}
-                    onClick={() => setActiveTab('shifts')}
+                    disabled={saving || editing || showCalculate}
+                    onClick={() => { setWriteMessage(''); setActiveTab('shifts'); }}
                 >
                     班別管理
                 </button>
                 <button
                     className={`btn ${activeTab === 'settlements' ? 'btn-primary' : 'btn-ghost'}`}
                     style={{ borderRadius: '6px 6px 0 0' }}
-                    onClick={() => setActiveTab('settlements')}
+                    disabled={saving || editing || showCalculate}
+                    onClick={() => { setWriteMessage(''); setActiveTab('settlements'); }}
                 >
                     日結報表
                 </button>
             </div>
 
+            {!canManage && <p>目前僅可查詢班別與日結。</p>}
+            {!editing && notice}
             {/* Shifts Tab */}
             {activeTab === 'shifts' && (
                 <>
@@ -250,6 +305,7 @@ function ShiftLists({ generation }: { generation: number }) {
                                 className="input-control"
                                 style={{ width: '160px' }}
                                 value={statusFilter}
+                                disabled={saving || editing}
                                 onChange={(e) => setStatusFilter(e.target.value)}
                             >
                                 <option value="">全部</option>
@@ -257,14 +313,18 @@ function ShiftLists({ generation }: { generation: number }) {
                                 <option value="CLOSED">已結班</option>
                             </select>
                         </div>
-                        <button className="btn btn-primary" onClick={openCreateShift}>+ 開班</button>
+                        <button className="btn btn-primary" disabled={!canEditShift || editing} onClick={openCreateShift}>+ 開班</button>
                     </div>
+                    {!editing && <UnkeyedReviewNotice {...shiftReview.notice} key={statusFilter} action="開班或交班"
+                        hint="請切換至全部，以員工、班別時間與金額核對原操作。" acknowledgement="已核對班別，解除操作限制"
+                        canReview={canManage && !denied && !statusFilter} fetching={shiftRead.isFetching}
+                        reload={shiftRead.refetch} visibleAt={shiftReady ? shiftRead.dataUpdatedAt : undefined} />}
 
                     <div className="card table-container shift-table-scroll" role="region" aria-label="班別清單，可水平捲動" tabIndex={0}>
-                        {shiftRead.isError ? <div role="alert">
-                            無法核對班別清單。<button type="button" disabled={shiftRead.isFetching} onClick={() => void shiftRead.refetch()}>重新查詢班別</button>
-                        </div> : shiftRead.isLoading ? (
-                            <div className="card"><p>Loading...</p></div>
+                        {denied || shiftRead.isError ? <div role="alert">
+                            無法核對班別清單。<button type="button" disabled={shiftRead.isFetching} onClick={retryLists}>重新查詢班別</button>
+                        </div> : !shiftReady ? (
+                            <div className="card"><p role="status">正在讀取班別…</p></div>
                         ) : (
                             <table className="table">
                                 <thead>
@@ -311,6 +371,7 @@ function ShiftLists({ generation }: { generation: number }) {
                                                         <button
                                                             className="btn btn-ghost btn-sm"
                                                             onClick={() => openCloseShift(shift)}
+                                                            disabled={!canEditShift || editing}
                                                         >
                                                             交班
                                                         </button>
@@ -331,19 +392,25 @@ function ShiftLists({ generation }: { generation: number }) {
                 <>
                     <StoreDayPanel />
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginBottom: '16px' }}>
-                        <button className="btn btn-ghost" onClick={() => { setCalculateShiftId(''); setCalculateResult(null); setShowCalculate(true); }}>
+                        <button className="btn btn-ghost" disabled={!canManage || !shiftReady || !settlementReady || saving || editing || showCalculate}
+                            onClick={() => { closeCalculation(); setShowCalculate(true); }}>
                             試算日結
                         </button>
-                        <button className="btn btn-primary" onClick={() => { setSettlementForm({ ...emptySettlementForm, date: new Date().toISOString().slice(0, 10) }); setShowCreateSettlement(true); }}>
+                        <button className="btn btn-primary" disabled={!canEditSettlement || !shiftReady || editing || showCalculate}
+                            onClick={() => { clearEditor(); setSettlementForm({ ...emptySettlementForm, date: new Date().toISOString().slice(0, 10) }); setShowCreateSettlement(true); }}>
                             + 建立日結
                         </button>
                     </div>
 
+                    {!editing && !showCalculate && <UnkeyedReviewNotice {...settlementReview.notice} action="舊日結登錄或確認"
+                        hint="請核對原班別、日期、金額和確認狀態。" acknowledgement="已核對舊日結，解除操作限制"
+                        canReview={canManage && !denied && !shiftRead.isError} fetching={settlementRead.isFetching}
+                        reload={settlementRead.refetch} visibleAt={settlementReady ? settlementRead.dataUpdatedAt : undefined} />}
                     <div className="card table-container shift-table-scroll" role="region" aria-label="日結紀錄，可水平捲動" tabIndex={0}>
-                        {settlementRead.isError ? <div role="alert">
-                            無法核對舊日結紀錄。<button type="button" disabled={settlementRead.isFetching} onClick={() => void settlementRead.refetch()}>重新查詢舊日結</button>
-                        </div> : settlementRead.isLoading ? (
-                            <div className="card"><p>Loading...</p></div>
+                        {denied || settlementRead.isError || shiftRead.isError ? <div role="alert">
+                            無法核對舊日結紀錄。<button type="button" disabled={settlementRead.isFetching || shiftRead.isFetching} onClick={retryLists}>重新查詢舊日結</button>
+                        </div> : !settlementReady ? (
+                            <div className="card"><p role="status">正在讀取舊日結…</p></div>
                         ) : (
                             <table className="table">
                                 <thead>
@@ -390,6 +457,7 @@ function ShiftLists({ generation }: { generation: number }) {
                                                         <button
                                                             className="btn btn-ghost btn-sm"
                                                             onClick={() => handleConfirmSettlement(s.id)}
+                                                            disabled={!canEditSettlement || editing || showCalculate}
                                                         >
                                                             確認
                                                         </button>
@@ -406,15 +474,18 @@ function ShiftLists({ generation }: { generation: number }) {
             )}
 
             {/* Create Shift Modal */}
-            {showCreateShift && (
-                <div className="modal-overlay" onClick={() => setShowCreateShift(false)}>
+            {!denied && showCreateShift && (
+                <div className="modal-overlay" onClick={cancelEditor}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">開班</h2>
                         <form onSubmit={handleCreateShift}>
-                            <div className="login-form">
+                            {notice}
+                            <fieldset className="login-form" disabled={!(canEditShift)}
+                                style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                                 <div className="input-group">
-                                    <label className="input-label">員工 ID</label>
+                                    <label className="input-label" htmlFor="opening-staff">員工 ID</label>
                                     <input
+                                        id="opening-staff"
                                         className="input-field"
                                         type="text"
                                         required
@@ -444,10 +515,10 @@ function ShiftLists({ generation }: { generation: number }) {
                                         onChange={(e) => setShiftForm({ ...shiftForm, notes: e.target.value })}
                                     />
                                 </div>
-                            </div>
+                            </fieldset>
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={() => setShowCreateShift(false)}>取消</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={cancelEditor}>取消</button>
+                                <button type="submit" className="btn btn-primary" disabled={!(canEditShift)}>
                                     {saving ? '開班中...' : '確認開班'}
                                 </button>
                             </div>
@@ -457,12 +528,14 @@ function ShiftLists({ generation }: { generation: number }) {
             )}
 
             {/* Close Shift Modal */}
-            {showCloseShift && (
-                <div className="modal-overlay" onClick={() => setShowCloseShift(null)}>
+            {!denied && showCloseShift && (
+                <div className="modal-overlay" onClick={cancelEditor}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">交班 — {showCloseShift.staff?.fullName || showCloseShift.staffId}</h2>
                         <form onSubmit={handleCloseShift}>
-                            <div className="login-form">
+                            {notice}
+                            <fieldset className="login-form" disabled={!(canEditShift)}
+                                style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="shift-closing-cash">收班金額</label>
                                     <input
@@ -486,10 +559,10 @@ function ShiftLists({ generation }: { generation: number }) {
                                         onChange={(e) => setCloseForm({ ...closeForm, notes: e.target.value })}
                                     />
                                 </div>
-                            </div>
+                            </fieldset>
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={() => setShowCloseShift(null)}>取消</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={cancelEditor}>取消</button>
+                                <button type="submit" className="btn btn-primary" disabled={!(canEditShift)}>
                                     {saving ? '處理中...' : '確認交班'}
                                 </button>
                             </div>
@@ -499,18 +572,19 @@ function ShiftLists({ generation }: { generation: number }) {
             )}
 
             {/* Calculate Settlement Modal */}
-            {showCalculate && (
-                <div className="modal-overlay" onClick={() => { setShowCalculate(false); setCalculateResult(null); }}>
+            {!denied && showCalculate && (
+                <div className="modal-overlay" onClick={closeCalculation}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">試算日結</h2>
                         <div className="login-form">
                             <div className="input-group">
-                                <label className="input-label">選擇班別 ID</label>
+                                <label className="input-label" htmlFor="calculate-shift">選擇班別 ID</label>
                                 <select
+                                    id="calculate-shift"
                                     className="input-field"
                                     value={calculateShiftId}
-                                    disabled={calculating}
-                                    onChange={(e) => { setCalculateResult(null); setCalculateShiftId(e.target.value); }}
+                                    disabled={calculating || !shiftReady || !settlementReady}
+                                    onChange={(e) => { setCalculateResult(null); setCalculationError(''); setCalculateShiftId(e.target.value); }}
                                 >
                                     <option value="">選擇班別</option>
                                     {shifts.map((s) => (
@@ -524,11 +598,12 @@ function ShiftLists({ generation }: { generation: number }) {
                                 className="btn btn-primary"
                                 style={{ width: '100%' }}
                                 onClick={handleCalculate}
-                                disabled={calculating || !calculateShiftId}
+                                disabled={!shiftReady || !settlementReady || calculating || !calculateShiftId}
                             >
                                 {calculating ? '計算中...' : '試算'}
                             </button>
-                            {calculateResult && calculateResult.shiftId === calculateShiftId && (
+                            {calculationError && <p role="alert">{calculationError}</p>}
+                            {!calculating && shiftReady && settlementReady && calculateResult && calculateResult.shiftId === calculateShiftId && (
                                 <div className="card" style={{ marginTop: '16px', background: 'var(--bg-secondary)', padding: '16px' }}>
                                     <h3 style={{ marginBottom: '12px', fontWeight: 700 }}>試算結果</h3>
                                     <pre style={{ fontSize: '13px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
@@ -538,22 +613,25 @@ function ShiftLists({ generation }: { generation: number }) {
                             )}
                         </div>
                         <div className="modal-actions">
-                            <button className="btn btn-ghost" onClick={() => { setShowCalculate(false); setCalculateResult(null); }}>關閉</button>
+                            <button className="btn btn-ghost" onClick={closeCalculation}>關閉</button>
                         </div>
                     </div>
                 </div>
             )}
 
             {/* Create Settlement Modal */}
-            {showCreateSettlement && (
-                <div className="modal-overlay" onClick={() => setShowCreateSettlement(false)}>
+            {!denied && showCreateSettlement && (
+                <div className="modal-overlay" onClick={cancelEditor}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">建立日結</h2>
                         <form onSubmit={handleCreateSettlement}>
-                            <div className="login-form">
+                            {notice}
+                            <fieldset className="login-form" disabled={!(canEditSettlement && shiftReady)}
+                                style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                                 <div className="input-group">
-                                    <label className="input-label">班別</label>
+                                    <label className="input-label" htmlFor="settlement-shift">班別</label>
                                     <select
+                                        id="settlement-shift"
                                         className="input-field"
                                         required
                                         value={settlementForm.shiftId}
@@ -658,10 +736,10 @@ function ShiftLists({ generation }: { generation: number }) {
                                         onChange={(e) => setSettlementForm({ ...settlementForm, notes: e.target.value })}
                                     />
                                 </div>
-                            </div>
+                            </fieldset>
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={() => setShowCreateSettlement(false)}>取消</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={cancelEditor}>取消</button>
+                                <button type="submit" className="btn btn-primary" disabled={!(canEditSettlement && shiftReady)}>
                                     {saving ? '建立中...' : '建立日結'}
                                 </button>
                             </div>

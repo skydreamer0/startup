@@ -19,7 +19,7 @@ export const lineApi = {
         content: string;
     }): Promise<MessageBroadcast> => {
         const body = broadcastBody.parse(payload);
-        const response = await createLineBroadcastV1(body, { _retry: true });
+        const response = await createLineBroadcastV1(body, { _retry: true, timeout: 15000 });
         const row = readCustomerWire(broadcastResult, response, 201).data;
         expectCustomer(row.targetSegment === body.segment && row.title === body.title && row.content === body.content);
         return row;

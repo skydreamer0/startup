@@ -13,6 +13,9 @@ import ImportProductsModal from '../../components/ImportProductsModal';
 import MedicineLabelDialog from '../../components/MedicineLabelDialog';
 import './ProductListPage.css';
 import { WorkstationIcon } from '../../components/WorkstationIcon';
+import { createProductSchema } from '../../../../packages/contracts/src/v1/catalog';
+import { isReportAccessDenied } from '../../components/ReportReadNotice';
+import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogCreationReview } from './useCatalogCreationReview';
 
 type ProductForm = {
     sku: string;
@@ -127,6 +130,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
     const [editProduct, setEditProduct] = useState<Product | null>(null);
     const [productForm, setProductForm] = useState<ProductForm>(emptyProductForm);
     const [saving, setSaving] = useState(false);
+    const sending = useRef(false);
     const [showImport, setShowImport] = useState(false);
     const [packageProductId, setPackageProductId] = useState<string | null>(null);
     const [labelProduct, setLabelProduct] = useState<Product | null>(null);
@@ -143,7 +147,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
     });
 
     const { data: productsData, isPending: productsPending, isFetching: productsFetching,
-        isSuccess: productsLoaded, isError: productsFailed,
+        isSuccess: productsLoaded, isError: productsFailed, dataUpdatedAt: productsUpdatedAt,
         error: productsError, refetch: retryProducts } = useQuery({
         queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock, ...(search ? { search } : {}) }, scope],
         queryFn: ({ signal }) => inventoryApi.getProducts({ ...filter, page: String(page), ...(search ? { search } : {}) }, signal, permissions),
@@ -182,6 +186,8 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
         returnFocus.current = null;
     }, [productId, loading]);
     const productStatus = isAxiosError(productsError) ? productsError.response?.status : undefined;
+    const accessDenied = isReportAccessDenied(productsError);
+    const review = useCatalogCreationReview('商品', scope, accessDenied || !!productId);
     const productErrorMessage = productStatus === 403
         ? 'You do not have permission to view products (403).'
         : productStatus
@@ -200,12 +206,14 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
         ? `${editProduct.supplier.name} (current selection)` : 'Current supplier (name unavailable)';
 
     function openCreate() {
+        if (!canCreate || sending.current || accessDenied || review.blocked) return;
         setEditProduct(null);
         setProductForm(emptyProductForm);
         setShowCreate(true);
     }
 
     function openEdit(product: Product) {
+        if (sending.current || accessDenied) return;
         if (product.costPrice == null || product.stockQuantity == null || product.safetyStock == null) return;
         setShowCreate(false);
         setEditProduct(product);
@@ -232,10 +240,17 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
         setProductForm(emptyProductForm);
     }
 
+    useEffect(() => {
+        if (accessDenied || productId) closeModal();
+    }, [accessDenied, productId]);
+
+    function requestClose() {
+        if (!sending.current) closeModal();
+    }
+
     async function saveProduct(e: React.FormEvent) {
         e.preventDefault();
-        if (saving || (editProduct ? !canUpdate : !canCreate)) return;
-        setSaving(true);
+        if (sending.current || saving || accessDenied || (editProduct ? !canUpdate : !canCreate || !showCreate || review.blocked)) return;
         const payload: Partial<Product> = {
             sku: productForm.sku.trim(),
             name: productForm.name.trim(),
@@ -252,22 +267,33 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
             safetyStock: Number(productForm.safetyStock),
         };
 
+        if (!editProduct && !createProductSchema.shape.body.safeParse(payload).success) {
+            alert('請確認商品代碼、名稱、價格及其他欄位格式。');
+            return;
+        }
+        if (!review.begin(!editProduct)) return;
+        sending.current = true;
+        setSaving(true);
+
         try {
             if (editProduct) {
                 await inventoryApi.updateProduct(editProduct.id, payload);
             } else {
                 await inventoryApi.createProduct(payload);
             }
+            if (!review.settle(false, !editProduct)) return;
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
         } catch (err) {
-            const status = (err as { response?: { status?: number } }).response?.status;
-            const message = status && status >= 400 && status < 500
+            const unknown = createResultUnknown(err);
+            if (!review.settle(unknown, !editProduct)) return;
+            const message = !unknown
                 ? (err as ApiError).response?.data?.error?.message || '無法保存商品，請確認輸入與權限'
                 : '商品保存結果未確認，請先以商品代碼查詢，避免重複建立。';
             alert(message);
         } finally {
-            setSaving(false);
+            sending.current = false;
+            if (review.active.current) setSaving(false);
         }
     }
 
@@ -311,13 +337,18 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                         >
                             {exportInventoryMutation.isPending ? '匯出中…' : '匯出庫存'}
                         </button>
-                        <button className="btn btn-ghost" disabled={!canCreate} onClick={() => setShowImport(true)}>
+                        <button className="btn btn-ghost" disabled={!canCreate || accessDenied || saving || review.blocked} onClick={() => setShowImport(true)}>
                             匯入商品
                         </button>
                     </PlanGate>
-                    <button className="btn btn-primary" disabled={!canCreate} onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
+                    <button className="btn btn-primary" disabled={!canCreate || accessDenied || saving || review.blocked} onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
                 </div>
             </header>
+            {!showCreate && !editProduct && <CatalogCreationReview {...review.notice}
+                key={JSON.stringify([page, filter.lowStock, search, accessDenied])}
+                hint="請切換到全部商品，以原商品代碼搜尋並在第一頁核對品名與售價。"
+                canReview={canCreate && !accessDenied && page === 1 && !filter.lowStock && searchDraft.trim() === search}
+                fetching={loading} reload={retryProducts} visibleAt={confirmedProducts ? productsUpdatedAt : undefined} />}
             {showImport && (
                 <ImportProductsModal
                     onClose={() => setShowImport(false)}
@@ -431,11 +462,13 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
             </nav>
 
             {(showCreate || editProduct) && (
-                <div className="modal-overlay" onClick={closeModal}>
+                <div className="modal-overlay" onClick={requestClose}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">{modalTitle}</h2>
-                        <form onSubmit={saveProduct}>
-                            <div className="login-form">
+                        {showCreate && review.uncertain && <UnconfirmedCreation />}
+                        <form onSubmit={saveProduct} aria-busy={saving}>
+                            <fieldset className="login-form" disabled={saving || (showCreate && review.blocked)}
+                                style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-sku">SKU</label>
                                     <input id="product-sku" className="input-field" required value={productForm.sku}
@@ -507,12 +540,12 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-costPrice">Cost Price</label>
-                                    <input id="product-costPrice" className="input-field" type="number" min="0" step="0.01" required value={productForm.costPrice}
+                                    <input id="product-costPrice" className="input-field" type="number" inputMode="decimal" min="0" max="99999999.9999" step="0.0001" required value={productForm.costPrice}
                                         onChange={(e) => setProductForm({ ...productForm, costPrice: e.target.value })} />
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-retailPrice">Retail Price</label>
-                                    <input id="product-retailPrice" className="input-field" type="number" min="0" step="0.01" required value={productForm.retailPrice}
+                                    <input id="product-retailPrice" className="input-field" type="number" inputMode="decimal" min="0" max="99999999.9999" step="0.0001" required value={productForm.retailPrice}
                                         onChange={(e) => setProductForm({ ...productForm, retailPrice: e.target.value })} />
                                 </div>
                                 <div className="input-group">
@@ -525,10 +558,10 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                                     <input className="input-field" type="number" min="0" step="1" required value={productForm.safetyStock}
                                         onChange={(e) => setProductForm({ ...productForm, safetyStock: e.target.value })} />
                                 </div>
-                            </div>
+                            </fieldset>
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={closeModal}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={requestClose}>Cancel</button>
+                                <button type="submit" className="btn btn-primary" disabled={saving || (showCreate && review.blocked)}>
                                     {saving ? 'Saving...' : editProduct ? 'Save Changes' : 'Create Product'}
                                 </button>
                             </div>

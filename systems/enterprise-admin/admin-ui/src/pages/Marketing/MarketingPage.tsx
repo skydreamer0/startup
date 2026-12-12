@@ -1,7 +1,11 @@
-import { useState, FormEvent } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, type FormEvent } from 'react';
 import PlanGate from '../../components/PlanGate';
-import { lineApi, LineSegment, BroadcastsPage } from '../../api/line';
+import { lineApi, type LineSegment, type MessageBroadcast } from '../../api/line';
+import { useReaderSession } from '../../hooks/useReaderSession';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
+import { isReportAccessDenied } from '../../components/ReportReadNotice';
+import { UnkeyedReviewNotice, unkeyedResultUnknown, useUnkeyedReview } from '../../hooks/useUnkeyedReview';
+import { broadcastBody } from '../../../../packages/contracts/src/v1/customer';
 
 const SEGMENT_OPTIONS: { value: LineSegment; label: string }[] = [
     { value: 'all', label: '全部已綁定客戶' },
@@ -17,40 +21,78 @@ const STATUS_BADGE: Record<string, string> = {
     pending: 'badge-info',
 };
 
-function MarketingPageInner() {
-    const queryClient = useQueryClient();
+function accepted(row: MessageBroadcast) {
+    return row.status === 'sent' && row.sentCount > 0 && row.sentAt !== null;
+}
+
+function reviewReason(row: MessageBroadcast) {
+    if (accepted(row)) return '';
+    if (row.sentCount > 0) {
+        const mismatch = row.status !== 'partial' || row.sentAt === null;
+        return `${mismatch ? '狀態與確認紀錄不一致。' : ''}部分已確認（${row.sentCount} 則），其餘待核對，請勿整批重送。`;
+    }
+    return row.status === 'pending' ? '處理中，請勿重送。' : '尚無已確認的筆數，無法判定是否送達，請勿重送。';
+}
+
+function MarketingPageInner({ scope, reader }: { scope: string; reader: string }) {
     const [segment, setSegment] = useState<LineSegment>('all');
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
     const [feedback, setFeedback] = useState<string | null>(null);
-
-    const broadcastsQuery = useQuery<BroadcastsPage>({
-        queryKey: ['line', 'broadcasts'],
+    const [writeDenied, setWriteDenied] = useState(false);
+    const broadcastsQuery = useGuardedRead({
+        queryKey: ['line', 'broadcasts', scope],
         queryFn: lineApi.listBroadcasts,
+        retry: false,
+        gcTime: 0,
     });
+    const denied = writeDenied || isReportAccessDenied(broadcastsQuery.error);
+    const visible = !denied && broadcastsQuery.isSuccess && !broadcastsQuery.isError && !broadcastsQuery.isFetching;
+    const review = useUnkeyedReview('推播歷史', scope, denied);
+    const blocked = review.blocked || !visible;
 
-    const broadcastMutation = useMutation({
-        mutationFn: lineApi.broadcast,
-        onSuccess: (data) => {
-            setFeedback(`已送出 ${data.sentCount} 則訊息（狀態：${data.status}）`);
-            setTitle('');
-            setContent('');
-            queryClient.invalidateQueries({ queryKey: ['line', 'broadcasts'] });
-        },
-        onError: (err: unknown) => {
-            const msg = err instanceof Error ? err.message : '送出失敗，請稍後再試';
-            setFeedback(msg);
-        },
-    });
-
-    function handleSubmit(e: FormEvent) {
-        e.preventDefault();
+    function clearDraft() {
+        setTitle('');
+        setContent('');
         setFeedback(null);
-        if (!title.trim() || !content.trim()) {
-            setFeedback('標題與內容皆為必填');
+    }
+    useEffect(() => {
+        if (denied) clearDraft();
+    }, [denied]);
+
+    async function retryRead() {
+        const result = await broadcastsQuery.refetch();
+        if (result.isSuccess && review.active.current) setWriteDenied(false);
+    }
+
+    async function handleSubmit(e: FormEvent) {
+        e.preventDefault();
+        if (blocked) return;
+        const input = broadcastBody.safeParse({ segment, title: title.trim(), content: content.trim() });
+        if (!input.success) {
+            setFeedback('請確認標題、內容與受眾。');
             return;
         }
-        broadcastMutation.mutate({ segment, title: title.trim(), content: content.trim() });
+        if (!review.begin()) return;
+        setFeedback(null);
+        try {
+            const result = await lineApi.broadcast(input.data);
+            const matches = result.createdBy === reader;
+            const complete = matches && accepted(result);
+            if (!review.settle(!complete)) return;
+            if (!complete) {
+                setFeedback(matches ? reviewReason(result) : '回條與原操作人員不符，請核對推播紀錄。');
+                return;
+            }
+            clearDraft();
+            setFeedback(`LINE 已接受 ${result.sentCount} 則推播，實際送達情形需另行確認。`);
+            void broadcastsQuery.refetch();
+        } catch (err) {
+            const unknown = unkeyedResultUnknown(err);
+            if (!review.settle(unknown)) return;
+            if (isReportAccessDenied(err)) setWriteDenied(true);
+            else setFeedback(unknown ? '未取得可確認的推播回條，請先查核紀錄。' : '推播要求遭拒，請確認輸入與權限。');
+        }
     }
 
     return (
@@ -63,7 +105,7 @@ function MarketingPageInner() {
             </header>
 
             {/* Compose form */}
-            <div className="card section-card" style={{ marginBottom: 28 }}>
+            {!denied && <div className="card section-card" style={{ marginBottom: 28 }}>
                 <h3 className="section-title">
                     <span className="section-icon">📣</span> 新增推播
                 </h3>
@@ -72,6 +114,7 @@ function MarketingPageInner() {
                         <label className="label" htmlFor="line-segment">目標客群</label>
                         <select
                             id="line-segment"
+                            disabled={review.blocked}
                             className="input-field"
                             value={segment}
                             onChange={(e) => setSegment(e.target.value as LineSegment)}
@@ -86,6 +129,7 @@ function MarketingPageInner() {
                         <label className="label" htmlFor="line-title">標題</label>
                         <input
                             id="line-title"
+                            disabled={review.blocked}
                             className="input-field"
                             type="text"
                             maxLength={60}
@@ -99,6 +143,7 @@ function MarketingPageInner() {
                         <label className="label" htmlFor="line-content">訊息內容</label>
                         <textarea
                             id="line-content"
+                            disabled={review.blocked}
                             className="input-field"
                             rows={5}
                             maxLength={1000}
@@ -108,32 +153,36 @@ function MarketingPageInner() {
                         />
                     </div>
 
-                    <div className="flex gap-12" style={{ alignItems: 'center' }}>
+                    <div className="flex gap-12" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
                         <button
                             type="submit"
                             className="btn btn-primary"
-                            disabled={broadcastMutation.isPending}
+                            disabled={blocked}
                         >
-                            {broadcastMutation.isPending ? '送出中…' : '送出推播'}
+                            {review.notice.phase === 'sending' ? '送出中…' : '送出推播'}
                         </button>
-                        {feedback && <span className="text-sm text-muted">{feedback}</span>}
+                        {feedback && <p role={review.uncertain ? 'alert' : 'status'}>{feedback}</p>}
                     </div>
                 </form>
-            </div>
+            </div>}
+            <UnkeyedReviewNotice {...review.notice} key={String(denied)} action="推播"
+                hint="僅顯示最近 20 筆。清單沒有紀錄仍可能已送出，請先核對 LINE 端，避免重複通知。"
+                acknowledgement="已核對推播，清除原稿另建新訊息" onAcknowledged={clearDraft}
+                canReview={!denied} fetching={broadcastsQuery.isFetching}
+                reload={broadcastsQuery.refetch} visibleAt={visible ? broadcastsQuery.dataUpdatedAt : undefined} />
 
             {/* History */}
             <div className="card section-card">
                 <h3 className="section-title">
                     <span className="section-icon">📜</span> 推播歷史
                 </h3>
-                {broadcastsQuery.isLoading ? (
-                    <div className="skeleton skeleton-chart" style={{ height: 160 }} />
-                ) : broadcastsQuery.isError ? (
-                    <div className="empty-state">
-                        <div className="empty-state-icon">❌</div>
-                        <div className="empty-state-title">無法載入</div>
-                        <div className="empty-state-text">推播歷史讀取失敗，請稍後再試。</div>
+                {denied || broadcastsQuery.isError ? (
+                    <div role="alert">
+                        <p>{denied ? '推播存取被拒絕，請確認權限。' : '推播歷史讀取失敗，無法確認送出結果。'}</p>
+                        <button className="btn btn-ghost" type="button" disabled={broadcastsQuery.isFetching} onClick={retryRead}>重新查詢推播歷史</button>
                     </div>
+                ) : !visible ? (
+                    <p role="status">正在讀取推播歷史…</p>
                 ) : (
                     <div className="table-container">
                         <table className="table">
@@ -141,7 +190,7 @@ function MarketingPageInner() {
                                 <tr>
                                     <th>客群</th>
                                     <th>標題</th>
-                                    <th style={{ textAlign: 'right' }}>送出數</th>
+                                    <th style={{ textAlign: 'right' }}>已確認數</th>
                                     <th>狀態</th>
                                     <th>送出時間</th>
                                 </tr>
@@ -158,9 +207,10 @@ function MarketingPageInner() {
                                         </td>
                                         <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{b.sentCount}</td>
                                         <td>
-                                            <span className={`badge ${STATUS_BADGE[b.status] ?? 'badge-info'}`}>
+                                            <span className={`badge ${!accepted(b) && b.status === 'sent' ? 'badge-warning' : STATUS_BADGE[b.status]}`}>
                                                 {b.status.toUpperCase()}
                                             </span>
+                                            {!accepted(b) && <p style={{ whiteSpace: 'normal' }}>{reviewReason(b)}</p>}
                                         </td>
                                         <td>{b.sentAt ? new Date(b.sentAt).toLocaleString() : '—'}</td>
                                     </tr>
@@ -186,9 +236,12 @@ function MarketingPageInner() {
 }
 
 export default function MarketingPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user?.permissions.includes('manage:marketing')) return <p role="alert">無法讀取推播歷史，請確認權限。</p>;
     return (
         <PlanGate plan="pro">
-            <MarketingPageInner />
+            <MarketingPageInner key={scope} scope={scope} reader={user.id} />
         </PlanGate>
     );
 }

@@ -170,4 +170,24 @@ describe('LineService.broadcastToSegment', () => {
         expect(mockMulticast).not.toHaveBeenCalled();
         expect(result).toMatchObject({ sentCount: 0, status: 'failed' });
     });
+
+    it.each([
+        { first: false, second: true, count: 1, status: 'partial' },
+        { first: true, second: false, count: 500, status: 'partial' },
+        { first: false, second: false, count: 0, status: 'failed' },
+        { first: true, second: true, count: 501, status: 'sent' },
+    ])('records the acknowledgement count without automatically resending either batch ($first, $second)',
+        async ({ first, second, count, status }) => {
+            mockCustomerFindMany.mockResolvedValue(Array.from({ length: 501 },
+                (_, index) => ({ lineUserId: 'synthetic-' + index })) as never);
+            mockBroadcastCreate.mockImplementation(async args => ({ id: 'bc', ...args.data } as never));
+            for (const acknowledged of [first, second]) {
+                if (acknowledged) mockMulticast.mockResolvedValueOnce({});
+                else mockMulticast.mockRejectedValueOnce(new Error('simulated transport loss'));
+            }
+            const result = await LineService.broadcastToSegment('all', 'fixture', 'body', 'user-1');
+            expect(result).toMatchObject({ sentCount: count, status, sentAt: count ? expect.any(Date) : null });
+            expect(mockMulticast).toHaveBeenCalledTimes(2);
+            expect(mockBroadcastCreate).toHaveBeenCalledTimes(1);
+        });
 });

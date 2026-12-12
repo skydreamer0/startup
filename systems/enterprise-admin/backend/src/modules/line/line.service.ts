@@ -118,11 +118,7 @@ export class LineService {
             .filter((id): id is string => !!id);
 
         let sentCount = 0;
-        let status: 'sent' | 'failed' | 'partial' = 'sent';
-
-        if (userIds.length === 0) {
-            status = 'failed';
-        } else {
+        if (userIds.length > 0) {
             const batches = chunk(userIds, MULTICAST_BATCH_SIZE);
             for (const batch of batches) {
                 try {
@@ -133,11 +129,14 @@ export class LineService {
                     sentCount += batch.length;
                 } catch {
                     console.error('[LINE] multicast batch failed');
-                    status = sentCount > 0 ? 'partial' : 'failed';
                 }
             }
         }
 
+        // Classify after every batch. Even a first failure followed by
+        // success is partial. A missing acknowledgement is not proof that
+        // nothing arrived. This endpoint never retries a failed batch.
+        const status = sentCount === 0 ? 'failed' : sentCount === userIds.length ? 'sent' : 'partial';
         const broadcast = await prisma.messageBroadcast.create({
             data: {
                 tenantId,

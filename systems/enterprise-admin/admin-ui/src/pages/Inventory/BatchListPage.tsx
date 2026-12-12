@@ -6,6 +6,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { batchesApi, ProductBatch } from '../../api/batches';
 import { loadReceiptProductChoices } from '../../api/receiptProducts';
 import { useAuth } from '../../hooks/authContext';
+import { createProductBatchSchema } from '../../../../packages/contracts/src/v1/catalog';
+import { isReportAccessDenied } from '../../components/ReportReadNotice';
+import { CatalogCreationReview, createResultUnknown, useCatalogCreationReview } from './useCatalogCreationReview';
 import './BatchListPage.css';
 
 type ApiError = {
@@ -107,7 +110,8 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
     const [auditBatchId, setAuditBatchId] = useState<string | null>(null);
     const queryClient = useQueryClient();
 
-    const { data: batchesData, isLoading: loading, isError: batchError, error: batchFailure, isFetching: batchesFetching, refetch: refetchBatches } = useQuery({
+    const { data: batchesData, isLoading: loading, isError: batchError, error: batchFailure,
+        isFetching: batchesFetching, refetch: refetchBatches, dataUpdatedAt: batchesUpdatedAt } = useQuery({
         queryKey: ['batches', expiringSoon, scope], gcTime: 0, enabled: canTrace,
         queryFn: () => batchesApi.getAll({ expiringSoon: expiringSoon || undefined }, permissions),
     });
@@ -118,10 +122,12 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
     });
 
     const batches: ProductBatch[] = canTrace && !batchError ? batchesData?.data || [] : [];
+    const denied = isReportAccessDenied(batchFailure);
+    const review = useCatalogCreationReview('批次', scope, denied || !canTrace);
     const productList = products || [];
 
     function openCreate() {
-        if (!canReceive || submitting.current) return;
+        if (!canReceive || denied || submitting.current || review.blocked) return;
         setBatchForm(emptyBatchForm);
         setReceiptError('');
         setReceiptSuccess('');
@@ -138,33 +144,47 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
         if (!submitting.current) closeCreate();
     }
 
+    useEffect(() => {
+        if (denied || !canTrace) closeCreate();
+    }, [denied, canTrace]);
+
     async function handleCreate(e: React.FormEvent) {
         e.preventDefault();
-        if (submitting.current || !canReceive || productsPending || productError || productList.length === 0 || invalidRelease) return;
+        if (submitting.current || !showCreate || review.blocked || !canReceive || denied
+            || productsPending || productError || productList.length === 0 || invalidRelease) return;
+        const payload = {
+            productId: batchForm.productId,
+            batchNumber: batchForm.batchNumber,
+            expiryDate: `${batchForm.expiryDate}T00:00:00.000Z`,
+            quantity: Number(batchForm.quantity),
+            costPrice: Number(batchForm.costPrice),
+            status: batchForm.status,
+            ...(batchForm.status === 'RELEASED' ? { reason: releaseReason } : {}),
+        };
+        if (!createProductBatchSchema.body.safeParse(payload).success) {
+            setReceiptError('請確認商品、批號、效期、數量及進貨成本。');
+            return;
+        }
+        if (!review.begin()) return;
         submitting.current = true;
         setSaving(true);
         setReceiptError('');
         try {
-            await batchesApi.create({
-                productId: batchForm.productId,
-                batchNumber: batchForm.batchNumber,
-                expiryDate: `${batchForm.expiryDate}T00:00:00.000Z`,
-                quantity: Number(batchForm.quantity),
-                costPrice: Number(batchForm.costPrice),
-                status: batchForm.status,
-                ...(batchForm.status === 'RELEASED' ? { reason: releaseReason } : {}),
-            });
+            await batchesApi.create(payload);
+            if (!review.settle(false)) return;
             closeCreate();
             setReceiptSuccess('批次進貨已登記，正在更新批次與商品帳量。');
             queryClient.invalidateQueries({ queryKey: ['batches'] });
             queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
         } catch (err) {
-            const response = (err as ApiError).response;
+            const unknown = createResultUnknown(err);
+            if (!review.settle(unknown)) return;
+            const response = (err as ApiError | null)?.response;
             setReceiptError(response?.status === 403 ? '權限不足，無法登記進貨或初次放行。請洽有權限的管理者。'
-                : `${response?.data?.error?.message || '未能確認收貨成功。請先核對批次與庫存，再決定是否重新登記。'}${!response?.status || response.status >= 500 ? ' 結果尚未確認，請勿直接重送；先核對批次與庫存。' : ''}`);
+                : `${response?.data?.error?.message || '未能確認收貨成功。請先核對批次與庫存，再決定是否重新登記。'}${unknown ? ' 結果尚未確認，請勿直接重送。請記下批號並取消表單，回清單核對批次與庫存。' : ''}`);
         } finally {
             submitting.current = false;
-            setSaving(false);
+            if (review.active.current) setSaving(false);
         }
     }
 
@@ -186,7 +206,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                     <h1 className="page-title">批號效期管理</h1>
                     <p className="page-subtitle">管理商品批號與效期，追蹤庫存有效期限</p>
                 </div>
-                <button ref={triggerRef} className="btn btn-primary" onClick={openCreate} disabled={!canReceive || saving}>+ 登記批次進貨</button>
+                <button ref={triggerRef} className="btn btn-primary" onClick={openCreate} disabled={!canReceive || denied || saving || review.blocked}>+ 登記批次進貨</button>
             </header>
             <section className="batch-toolbar" aria-label="批次篩選">
                 <div className="batch-filters">
@@ -195,6 +215,10 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                 </div>
                 <p className="batch-help">效期與驗收分開判斷；隔離、封鎖或到期批次不可出庫。</p>
             </section>
+            {!showCreate && <CatalogCreationReview {...review.notice} key={JSON.stringify([expiringSoon, denied])}
+                hint="請切到全部批次，再按原商品、批號與效期核對進貨和庫存。"
+                canReview={canReceive && canTrace && !denied && !expiringSoon} fetching={batchesFetching}
+                reload={refetchBatches} visibleAt={!batchError && batchesData ? batchesUpdatedAt : undefined} />}
             {receiptSuccess && <p className="batch-message" role="status">{receiptSuccess}</p>}
             {!authLoading && !canReceive && <p className="batch-message">缺少登記進貨權限，請洽有權限的管理者。</p>}
 
@@ -293,7 +317,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                         {!productsPending && !productError && productList.length === 0 && <p className="batch-message" role="status">目前沒有可收貨商品，請先建立商品資料。</p>}
                         {receiptError && <p ref={receiptErrorRef} id="receipt-error" tabIndex={-1} className="batch-message batch-message-error" role="alert">{receiptError} 草稿已保留。</p>}
                         <form onSubmit={handleCreate} aria-busy={saving} aria-describedby={receiptError ? 'receipt-error' : undefined}>
-                            <fieldset disabled={saving} className="receipt-fields">
+                            <fieldset disabled={saving || review.blocked} className="receipt-fields">
                             <legend>收貨資料（除驗收狀態外皆必填）</legend>
                             <div className="receipt-form-grid">
                                 <div className="input-group">
@@ -360,8 +384,9 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                                         inputMode="decimal"
                                         className="input-field"
                                         type="number"
-                                        min="0"
-                                        step="0.01"
+                                        min="0.0001"
+                                        max="99999999.9999"
+                                        step="0.0001"
                                         required
                                         value={batchForm.costPrice}
                                         onChange={(e) => setBatchForm({ ...batchForm, costPrice: e.target.value })}
@@ -389,7 +414,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                             </fieldset>
                             <div className="modal-actions receipt-actions">
                                 <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>取消</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving || !canReceive || productsPending || productError || productList.length === 0 || invalidRelease}>
+                                <button type="submit" className="btn btn-primary" disabled={saving || review.blocked || denied || !canReceive || productsPending || productError || productList.length === 0 || invalidRelease}>
                                     {saving ? '登記中...' : '登記進貨'}
                                 </button>
                             </div>
