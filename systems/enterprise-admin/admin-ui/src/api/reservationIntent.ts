@@ -1,9 +1,10 @@
 import { reservationCommand, reservationPosted, reservationReceipt, reservationRecovered } from '../../../packages/contracts/src/v2/reservations';
+import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
 import { isAxiosError } from 'axios';
 import { finishPost, readPendingPost, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
 import api from './client';
 import {
-    amount, denied, ensure, instant, object, operations, payload, reservationsPath, scopeId, uuid,
+    amount, denied, ensure, instant, object, operations, payload, reservationsPath, scopeId, supportedTransport, uuid,
     type Action, type Line, type Lot, type Scope,
 } from './reservations';
 
@@ -128,6 +129,7 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
         const response = await api.post<unknown>(reservationsPath, request, config);
         if (signal.aborted || !active()) return { kind: 'denied' };
         const data = payload(response.data);
+        if (!supportedTransport(data, 2)) return { kind: 'unknown' };
         if (data.commandId !== saved.body.commandId) return conflict(scope, saved);
         return settle(scope, saved, reservationPosted.parse(data));
     } catch (error) {
@@ -135,6 +137,18 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
         try {
             const response = isAxiosError(error) ? error.response : undefined;
             const code = response?.data?.success === false ? response.data.error?.code : undefined;
+            if (response && typeof code === 'string') {
+                if (!supportedTransport(response.data) || !supportedTransport(response.data.error)) return { kind: 'unknown' };
+                const metadata = response.data.error.command;
+                if (metadata !== undefined) {
+                    try {
+                        const detail = parseCommandErrorV2(metadata);
+                        if (detail.outcomeStatus !== 'REJECTED' || detail.code !== classifyCheckoutFailure(response.status)) {
+                            return { kind: 'unknown' };
+                        }
+                    } catch { return { kind: 'unknown' }; }
+                }
+            }
             if (response?.status === 409 && code === 'COMMAND_PAYLOAD_CONFLICT') return conflict(scope, saved);
             if (typeof code === 'string') {
                 const message = response?.status === 409 && Object.keys(rollbacks).includes(code) ? rollbacks[code]
@@ -165,6 +179,7 @@ export async function recoverReservation(scope: Scope, saved: Saved, signal: Abo
         const data = payload(response.data);
         if (data.status !== 'SUCCEEDED') return { kind: 'unknown' };
         if (data.commandId !== commandId || data.resultVersion !== 2 || data.payloadHash !== digest) return conflict(scope, saved);
+        if (!supportedTransport(data, 2) || !supportedTransport(object(data.result), 2)) return { kind: 'unknown' };
         const original = reservationRecovered.parse(data);
         return original.status === 'SUCCEEDED' ? settle(scope, saved, original.result) : { kind: 'unknown' };
     } catch (error) {

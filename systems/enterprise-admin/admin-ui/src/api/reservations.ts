@@ -29,9 +29,15 @@ export function object(value: unknown) {
     ensure(value !== null && typeof value === 'object' && !Array.isArray(value));
     return value as Record<string, unknown>;
 }
+// A v2 receipt inside the v1 envelope keeps its own resultVersion.
+export function supportedTransport(value: Record<string, unknown>, resultVersion = 1) {
+    return (value.version === undefined || value.version === 1)
+        && (value.schemaVersion === undefined || value.schemaVersion === 1)
+        && (value.resultVersion === undefined || value.resultVersion === resultVersion);
+}
 export function payload(value: unknown) {
     const response = object(value);
-    ensure(response.success === true);
+    ensure(response.success === true && supportedTransport(response));
     return object(response.data);
 }
 function text(value: unknown) {
@@ -99,7 +105,9 @@ export type Revision = {
     delivered: number; occurredAt: string; expiresAt: string; orderId: string | null;
 };
 export async function readHistory(scope: Scope, line: Line, beforeRevision: number | undefined, signal: AbortSignal) {
-    const data = reservationDetail.parse(await get(reservationsPath + '/' + line.reservationId, { beforeRevision }, signal));
+    const raw = await get(reservationsPath + '/' + line.reservationId, { beforeRevision }, signal);
+    ensure(supportedTransport(raw));
+    const data = reservationDetail.parse(raw);
     const header = data.line;
     checkScope(header, scope);
     ensure(header.id === line.reservationId && header.productId === line.productId && header.customerId === line.customerId

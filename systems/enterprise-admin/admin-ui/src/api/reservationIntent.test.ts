@@ -55,6 +55,38 @@ async function lost() {
     if (!saved || saved === 'invalid') throw new Error('lost pending intent');
     return saved;
 }
+it.each(['version', 'schemaVersion', 'resultVersion'])('retains an unresolved ACK on unknown outer %s', async field => {
+    post.mockImplementationOnce(async (_url, body) => ({
+        data: { success: true, [field]: 99, data: { ...command(ack).expected, commandId: body.commandId } },
+    }));
+    expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
+    const saved = readIntent(scope);
+    if (!saved || saved === 'invalid') throw new Error('lost pending intent');
+    const receipt = { commandId: saved.body.commandId, status: 'SUCCEEDED', resultVersion: 2,
+        payloadHash: saved.body.digest, result: saved.body.receipt };
+    get.mockResolvedValueOnce({ data: { success: true, [field]: 99, data: receipt } })
+        .mockResolvedValueOnce({ data: { success: true, [field]: 1, data: receipt } });
+    expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('unknown');
+    expect(readIntent(scope)).toEqual(saved);
+    expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('done');
+    expect(readIntent(scope)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+});
+it('rejects a new transport version even when the legacy queue would otherwise be readable', async () => {
+    const data = { scope, items: [], after: null, policy: { canCreate: true, canUpdate: true, canFulfill: false } };
+    get.mockResolvedValueOnce({ data: { success: true, schemaVersion: 99, data } }).mockResolvedValueOnce(ok(data));
+    await expect(readQueue(scope.actorId, { state: 'open' }, signal)).rejects.toThrow();
+    expect((await readQueue(scope.actorId, { state: 'open' }, signal)).items).toEqual([]);
+});
+it.each([
+    { schemaVersion: 99, error: { code: 'RESERVATION_CONFLICT' } },
+    { error: { code: 'RESERVATION_CONFLICT', command: { code: 'UNKNOWN', requestId: 'abc', outcomeStatus: 'UNKNOWN', retryability: 'QUERY_SAME_COMMAND' } } },
+    { error: { code: 'RESERVATION_CONFLICT', command: { code: 'CONFLICT' } } },
+])('retains a command when rejection metadata cannot establish rollback', async data => {
+    post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { ...data, success: false } } });
+    expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
+    expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
+});
 it('persists before posting, skips auth POST replay and keeps a lost command bound to the original owner', async () => {
     const saved = await lost();
     expect(post.mock.calls[0][2]._retry).toBe(true);
