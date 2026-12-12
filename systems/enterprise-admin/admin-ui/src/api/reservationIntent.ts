@@ -149,15 +149,23 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
             const response = isAxiosError(error) ? error.response : undefined;
             const code = response?.data?.success === false ? response.data.error?.code : undefined;
             if (response && typeof code === 'string') {
-                if (!supportedTransport(response.data) || !supportedTransport(response.data.error)) return { kind: 'unknown' };
-                const metadata = response.data.error.command;
+                // A 409/403 mixed with success, data or result is ambiguous. Do
+                // not discard the only local reference to the original command.
+                const uncertain: Result = { kind: denied(error) ? 'denied' : 'unknown' };
+                const failure = response.data.error;
+                if (!unambiguous(response.data, ['success', 'error'], 1)
+                    || !unambiguous(failure, ['code', 'message', 'details', 'command'], 1)
+                    || (failure.message !== undefined && typeof failure.message !== 'string')
+                    || (failure.details !== undefined && (code !== 'VALIDATION_FAILED'
+                        || response.status !== 400 || !Array.isArray(failure.details)))) return uncertain;
+                const metadata = failure.command;
                 if (metadata !== undefined) {
                     try {
                         const detail = parseCommandErrorV2(metadata);
                         if (detail.outcomeStatus !== 'REJECTED' || detail.code !== classifyCheckoutFailure(response.status)) {
-                            return { kind: 'unknown' };
+                            return uncertain;
                         }
-                    } catch { return { kind: 'unknown' }; }
+                    } catch { return uncertain; }
                 }
             }
             if (response?.status === 409 && code === 'COMMAND_PAYLOAD_CONFLICT') return conflict(scope, saved);
@@ -184,8 +192,8 @@ export async function recoverReservation(scope: Scope, saved: Saved, signal: Abo
     try {
         ensure(canonical(readIntent(scope)) === canonical(saved));
         const { commandId, receipt, digest } = saved.body;
-        const response = await api.get<unknown>(operations + 'reservation-commands/' + commandId,
-            { params: { action: receipt.action }, signal, timeout: 15000 });
+        const config = { params: { action: receipt.action }, signal, timeout: 15000, _retry: true };
+        const response = await api.get<unknown>(operations + 'reservation-commands/' + commandId, config);
         if (signal.aborted || !active()) return { kind: 'denied' };
         const data = readReply(response);
         if (data.status !== 'SUCCEEDED') return { kind: 'unknown' };

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import console from 'node:console';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -75,6 +75,67 @@ async function prepare(db, server) {
     commandId: randomUUID(), payloadVersion: 3, reservationId, expectedRevision, shiftId: shift.id, customerId,
     paymentMethod: 'CASH', expectedAmount: (25 * quantity).toFixed(4), cartItems: [{ productId, quantity }],
   }, 201);
+  // Private fixture only. Read every column in one PG snapshot and keep just
+  // per-table counts and hashes. An in-place edit must fail even at zero delta.
+  const businessImage = async () => {
+    const rows = await db.$queryRaw`
+      SELECT * FROM (
+        SELECT 'checkout_commands' AS source, to_jsonb(t)::text AS payload FROM checkout_commands AS t
+        UNION ALL
+        SELECT 'stock_reservations' AS source, to_jsonb(t)::text AS payload FROM stock_reservations AS t
+        UNION ALL
+        SELECT 'stock_reservation_events' AS source, to_jsonb(t)::text AS payload FROM stock_reservation_events AS t
+        UNION ALL
+        SELECT 'stock_balances' AS source, to_jsonb(t)::text AS payload FROM stock_balances AS t
+        UNION ALL
+        SELECT 'stock_entries' AS source, to_jsonb(t)::text AS payload FROM stock_entries AS t
+        UNION ALL
+        SELECT 'stock_locations' AS source, to_jsonb(t)::text AS payload FROM stock_locations AS t
+        UNION ALL
+        SELECT 'inventory_transactions' AS source, to_jsonb(t)::text AS payload FROM inventory_transactions AS t
+        UNION ALL
+        SELECT 'sale_batch_allocations' AS source, to_jsonb(t)::text AS payload FROM sale_batch_allocations AS t
+        UNION ALL
+        SELECT 'products' AS source, to_jsonb(t)::text AS payload FROM products AS t
+        UNION ALL
+        SELECT 'product_batches' AS source, to_jsonb(t)::text AS payload FROM product_batches AS t
+        UNION ALL
+        SELECT 'product_batch_changes' AS source, to_jsonb(t)::text AS payload FROM product_batch_changes AS t
+        UNION ALL
+        SELECT 'orders' AS source, to_jsonb(t)::text AS payload FROM orders AS t
+        UNION ALL
+        SELECT 'order_items' AS source, to_jsonb(t)::text AS payload FROM order_items AS t
+        UNION ALL
+        SELECT 'order_payments' AS source, to_jsonb(t)::text AS payload FROM order_payments AS t
+        UNION ALL
+        SELECT 'refund_facts' AS source, to_jsonb(t)::text AS payload FROM refund_facts AS t
+        UNION ALL
+        SELECT 'physical_returns' AS source, to_jsonb(t)::text AS payload FROM physical_returns AS t
+        UNION ALL
+        SELECT 'shifts' AS source, to_jsonb(t)::text AS payload FROM shifts AS t
+      ) AS facts ORDER BY source COLLATE "C", payload COLLATE "C"`;
+    const tables = ['checkout_commands',
+      'stock_reservations',
+      'stock_reservation_events',
+      'stock_balances',
+      'stock_entries',
+      'stock_locations',
+      'inventory_transactions',
+      'sale_batch_allocations',
+      'products',
+      'product_batches',
+      'product_batch_changes',
+      'orders',
+      'order_items',
+      'order_payments',
+      'refund_facts',
+      'physical_returns',
+      'shifts'];
+    return Object.fromEntries(tables.map(table => {
+      const values = rows.filter(row => row.source === table).map(row => row.payload);
+      return [table, { rows: values.length, sha256: createHash('sha256').update(JSON.stringify(values)).digest('hex') }];
+    }));
+  };
   const check = async (physical, reserved, actions) => {
     const current = await balance();
     assert.deepEqual([current.quantity, current.reserved], [physical, reserved]);
@@ -121,7 +182,7 @@ async function prepare(db, server) {
         viewerGrants: current.filter(row => row.roleId === viewerRole).length, restored: enabled };
     });
   };
-  return { operator, viewer, product, customer, lot, reserve, deliver, check, changeRead,
+  return { operator, viewer, product, customer, lot, reserve, deliver, check, changeRead, businessImage,
     post: data => operate('reservations', data) };
 }
 

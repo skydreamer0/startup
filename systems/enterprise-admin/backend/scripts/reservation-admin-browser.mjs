@@ -124,6 +124,8 @@ async function exercise(page, origin, seed, evidence, zoom) {
     await settle(page);
     assert.equal(replayCalls().length, replayEvidence.length, 'replay must require a user action');
     const pending = await pendingImage();
+    const baseline = await seed.businessImage();
+    assert.ok(baseline.stock_reservation_events.rows > 0 && baseline.checkout_commands.rows > 0);
     const start = requests.length;
     const [response] = await Promise.all([
       page.waitForResponse(row => row.url() === origin + endpoint),
@@ -169,7 +171,10 @@ async function exercise(page, origin, seed, evidence, zoom) {
     assert.equal(browserWrites, 0);
     assert.deepEqual(windowRequests.filter(row => row.path.startsWith(base)), [{ method: 'GET', path: endpoint }]);
     assert.ok(JSON.stringify(await pendingImage()) === JSON.stringify(pending), 'pending reservation changed');
-    replayEvidence.push({ label, input, zoom, cssWidth, status: response.status(), held, pendingBefore: pending.length, browserWrites });
+    const observed = await seed.businessImage();
+    assert.deepEqual(observed, baseline, 'manual replay must not change any business row');
+    replayEvidence.push({ label, input, zoom, cssWidth, status: response.status(), held,
+      pendingBefore: pending.length, browserWrites, baseline, observed });
     assert.equal(replayCalls().length, replayEvidence.length);
   };
   const saveReplay = async (before, after, order) => {
@@ -177,8 +182,9 @@ async function exercise(page, origin, seed, evidence, zoom) {
     assert.deepEqual(replayEvidence.map(item => item.label), order);
     assert.equal(replayCalls().length, order.length);
     await writeFile(join(evidence, 'replay-zoom' + zoom + '.json'), JSON.stringify({
-      checks: replayEvidence, unchangedEvents: before.length, unchangedPaymentsAndDebits:
-        before.filter(event => event.action === 'FULFILL').length,
+      checks: replayEvidence, unchangedEvents: before.length,
+      unchangedPayments: replayEvidence[0].baseline.order_payments.rows,
+      unchangedAllocations: replayEvidence[0].baseline.sale_batch_allocations.rows,
     }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     console.log('PASS manual replay at 320 CSS px, no writes, unchanged reservation history', zoom, order);
   };

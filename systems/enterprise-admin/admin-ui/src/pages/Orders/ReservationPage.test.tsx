@@ -145,6 +145,7 @@ it('checks all balances on demand with read-only permissions, exact large sums a
     expect(replayRegion().getByText('0 顆')).toBeVisible();
     expect(get.mock.calls[2][0]).toBe('/inventory/operations/reservation-replay/' + row.productId);
     expect(get.mock.calls[2][1].params ?? {}).toEqual({});
+    expect(get.mock.calls[2][1]).toMatchObject({ _retry: true, timeout: 15000 });
     expect(get.mock.calls[2][1].signal.aborted).toBe(false);
     for (const value of ['PRIVATE-', row.productId, balance.balanceId, other.stockLocationId, row.customerId])
         expect(screen.getByRole('region', { name: '商品保留量核對' })).not.toHaveTextContent(value);
@@ -183,6 +184,11 @@ it.each([
     ['僅軌跡異常', ok({ ...replay, matches: false, rows: [{ ...balance, trailMatches: false }] }), '需要人工核對'],
     ['總結矛盾', ok({ ...replay, rows: [{ ...balance, trailMatches: false }] }), '無法核對保留量'],
     ['差額矛盾', ok({ ...replay, rows: [{ ...balance, stored: '8' }] }), '無法核對保留量'],
+    ['內層否認成功', ok({ ...replay, success: false }), '無法核對保留量'],
+    ['核對另附結果', ok({ ...replay, result: { matches: false } }), '無法核對保留量'],
+    ['列內錯誤', ok({ ...replay, rows: [{ ...balance, error: { code: 'STALE' } }] }), '無法核對保留量'],
+    ['列內失敗', ok({ ...replay, rows: [{ ...balance, success: false }] }), '無法核對保留量'],
+    ['列內錯誤範圍版本', ok({ ...replay, rows: [{ ...balance, scope: { ...scope, version: 3 } }] }), '無法核對保留量'],
     ['錯誤結果版本', ok({ ...replay, resultVersion: 2 }), '無法核對保留量'],
     ['錯誤列版本', ok({ ...replay, rows: [{ ...balance, schemaVersion: 2 }] }), '無法核對保留量'],
     ['錯誤外層版本', { status: 200, data: { success: true, version: 2, data: replay } }, '無法核對保留量'],

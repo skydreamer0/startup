@@ -80,12 +80,33 @@ it('rejects a new transport version even when the legacy queue would otherwise b
 });
 it.each([
     { schemaVersion: 99, error: { code: 'RESERVATION_CONFLICT' } },
+    { data: { status: 'SUCCEEDED' }, error: { code: 'RESERVATION_CONFLICT' } },
+    { result: {}, error: { code: 'RESERVATION_CONFLICT' } },
+    { error: { code: 'RESERVATION_CONFLICT', success: true } },
+    { error: { code: 'RESERVATION_CONFLICT', result: {} } },
+    { error: { code: 'RESERVATION_CONFLICT', data: { status: 'SUCCEEDED' } } },
+    { error: { code: 'RESERVATION_CONFLICT', details: { status: 'SUCCEEDED' } } },
+    { error: { code: 'COMMAND_PAYLOAD_CONFLICT', error: {} } },
     { error: { code: 'RESERVATION_CONFLICT', command: { code: 'UNKNOWN', requestId: 'abc', outcomeStatus: 'UNKNOWN', retryability: 'QUERY_SAME_COMMAND' } } },
     { error: { code: 'RESERVATION_CONFLICT', command: { code: 'CONFLICT' } } },
 ])('retains a command when rejection metadata cannot establish rollback', async data => {
     post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { ...data, success: false } } });
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
     expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
+});
+it('hides a denied session without dropping a contradictory command', async () => {
+    const denied = reject(403, 'FORBIDDEN');
+    Object.assign(denied.response.data, { result: { status: 'SUCCEEDED' } });
+    post.mockRejectedValueOnce(denied);
+    expect((await submitReservation(scope, ack, signal, current)).kind).toBe('denied');
+    expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
+});
+it('accepts a coherent validation rejection with issues and no success data', async () => {
+    const invalid = reject(400, 'VALIDATION_FAILED');
+    Object.assign(invalid.response.data.error, { message: 'Request validation failed', details: [{ path: ['reason'] }] });
+    post.mockRejectedValueOnce(invalid);
+    expect((await submitReservation(scope, ack, signal, current)).kind).toBe('rejected');
+    expect(readIntent(scope)).toBeNull();
 });
 it('persists before posting, skips auth POST replay and keeps a lost command bound to the original owner', async () => {
     const saved = await lost();
