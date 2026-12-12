@@ -80,6 +80,7 @@ export function InventoryExtensionSlot(props: SlotProps) {
             const url = preview ? '/extensions/replenishment-preview' : '/extensions/near-expiry-assistant';
             const response = await api.get<unknown>(url, { signal: request.signal });
             if (request.signal.aborted) return false;
+            if (response.status !== 200) throw new Error('無法核對擴充設定');
             const { data } = (preview ? replenishmentPreviewResponse : expiryAssistantResponse).parse(response.data);
             if (data.storeId !== storeId) {
                 replaceControls('failed');
