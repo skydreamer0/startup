@@ -273,6 +273,9 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     assert.equal(await owner.auditLog.count({ where: { action: 'POS_CHECKOUT_RECOVERY', userId: manager.id } }), 7);
     // A never-enrolled store must not post a sale after its shift closes.
     // Force the stock wait and observe the actual blocker before closing.
+    const delayedSubmit = payload(3);
+    const freshWatermark = (await call('/pos/checkout-context', ct)).checkoutDraftWatermark;
+    assert.equal((await reserve(delayedSubmit, freshWatermark)).canSubmit, true);
     const late = payload(2);
     assert.equal((await reserve(late, (await call('/pos/checkout-context', ct)).checkoutDraftWatermark)).canSubmit, true);
     let response;
@@ -304,6 +307,10 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     if (postError) throw postError;
     assert.equal((await lookup(late.commandId)).decision, 'POST_REJECTED');
     await post(late, 409);
+    // A different tab reserved while open but first submitted after close.
+    await post(delayedSubmit, 400);
+    assert.equal((await lookup(delayedSubmit.commandId)).decision, 'POST_REJECTED');
+    await post(delayedSubmit, 409);
     assert.equal((await post(historical, 201, false)).id, oldOrder.id);
     assert.equal(await owner.order.count(), 3);
     assert.equal(await owner.orderPayment.count(), 3);
@@ -326,6 +333,7 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
       staleCheckout: 'blocked',
       revokedManager: 'denied',
       shiftClosedDuringStockWait: 'rejected',
+      shiftClosedBeforeSubmit: 'rejected',
     };
   } finally {
     server.closeAllConnections();

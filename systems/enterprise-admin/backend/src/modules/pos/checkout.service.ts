@@ -82,7 +82,7 @@ export class CheckoutService {
       const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId, ...(enrolled&&scope ? {storeId:scope.storeId,staffId:scope.actorId} : {}) }) });
       if(enrolled && (!shift||shift.status!=='OPEN'))throw new AppError(409,'請確認本人在本店的當班收銀櫃','SHIFT_NOT_OPEN');
       if (!shift) throw new AppError(404, 'Shift not found');
-      if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open');
+      if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open', 'SHIFT_NOT_OPEN');
 
       // 2. Resolve salesStaffId
       const salesStaffId = dto.salesStaffId ?? shift.staffId;

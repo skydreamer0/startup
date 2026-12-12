@@ -67,7 +67,7 @@ const baseDto: CheckoutDto = {
 describe('CheckoutService.checkout', () => {
   it('throws 400 when shift is not OPEN', async () => {
     mockTx.shift.findFirst.mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222', status: 'CLOSED', staffId: 'staff-1' });
-    await expect(CheckoutService.checkout(baseDto)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(CheckoutService.checkout(baseDto)).rejects.toMatchObject({ statusCode: 400, errorCode: 'SHIFT_NOT_OPEN' });
   });
 
   it('throws 400 when product has insufficient stock', async () => {
