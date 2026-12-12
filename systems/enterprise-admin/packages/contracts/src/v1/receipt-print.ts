@@ -30,6 +30,15 @@ function unverified(): never {
 export function receiptMoneyUnits(value: string | number) {
   const text = String(value);
   if (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?(?![\s\S])/.test(text)) return unverified();
+  return receiptAggregateUnits(text);
+}
+
+// A sum can exceed the width of a single database field. In particular,
+// two original 50,000,000 tenders can cover a 99,999,999.9999 sale.
+// Keep the per-row numeric(12,4) check above. Even a one-megabyte receipt
+// cannot contain a million such tenders.
+function receiptAggregateUnits(text: string) {
+  if (!/^(?:0|[1-9]\d{0,13})(?:\.\d{1,4})?(?![\s\S])/.test(text)) return unverified();
   const [whole, fraction = ''] = text.split('.');
   return BigInt(whole + fraction.padEnd(4, '0'));
 }
@@ -78,11 +87,11 @@ export function receiptPreviewV1(raw: string, expected?: ReceiptDisplayV1) {
       tenders.push(match[1] + '/' + amount);
     }
     const printed = /^原付款合計 +(\d+(?:\.\d+)?)$/.exec(rows[i++] ?? '')?.[1];
-    if (!tenders.length || !printed || receiptMoneyUnits(printed) !== sum) return unverified();
+    if (!tenders.length || !printed || receiptAggregateUnits(printed) !== sum) return unverified();
     const difference = sum - receiptMoneyUnits(value);
     if (difference) {
       const delta = /^付款減原單，待核對 +(-?)(\d+(?:\.\d+)?)$/.exec(rows[i++] ?? '');
-      if (!delta || (delta[1] ? -1n : 1n) * receiptMoneyUnits(delta[2]) !== difference) return unverified();
+      if (!delta || (delta[1] ? -1n : 1n) * receiptAggregateUnits(delta[2]) !== difference) return unverified();
     }
     if (i !== rows.length) return unverified();
     if (expected?.payments?.length) {

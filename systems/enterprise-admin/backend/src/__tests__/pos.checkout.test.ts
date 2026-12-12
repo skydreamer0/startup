@@ -17,6 +17,7 @@ vi.mock('../lib/tenant.context', () => ({
   requireTenantId: vi.fn(() => 'tenant-1'), tenantContext: { getStore: () => ({ tenantId: 'tenant-1' }) },
 }));
 
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { CheckoutService } from '../modules/pos/checkout.service';
 import { CheckoutDto } from '../modules/pos/pos.schema';
@@ -70,6 +71,14 @@ function saleReceipt(id: string, staff: string, unitPrice: string, totalAmount: 
     payments: [{ id: 'payment-1', orderId: id, tenantId: 'tenant-1', method: 'CASH', amount: totalAmount }] };
 }
 
+function storedReceipt(row: ReturnType<typeof saleReceipt>) {
+  return { ...row, storeId: row.tenantId, createdAt: new Date(row.createdAt), businessDate: new Date(row.businessDate),
+    totalAmount: new Prisma.Decimal(row.totalAmount), discountAmount: new Prisma.Decimal(row.discountAmount),
+    items: row.items.map(item => ({ ...item, tenantId: row.tenantId, storeId: row.tenantId,
+      unitPrice: new Prisma.Decimal(item.unitPrice), finalUnitPrice: new Prisma.Decimal(item.finalUnitPrice) })),
+    payments: row.payments.map(p => ({ ...p, storeId: row.tenantId, amount: new Prisma.Decimal(p.amount) })) };
+}
+
 describe('CheckoutService.checkout', () => {
   it('rejects missing-version package and reserved commands before a transaction can claim inventory', async () => {
     for (const patch of [{ reservationId: 'r' }, { expectedAmount: '100' }, { expectedRevision: 0 },
@@ -103,9 +112,9 @@ describe('CheckoutService.checkout', () => {
     mockTx.productBatch.findMany.mockResolvedValue([
       { id: 'batch-1', quantity: 10, expiryDate: new Date('2027-01-01') },
     ]);
-    mockTx.order.findFirst.mockResolvedValue(null);
     const createdOrder = saleReceipt('order-1', shift.staffId, '100', '180', '20');
     mockTx.order.create.mockResolvedValue(createdOrder);
+    mockTx.order.findFirst.mockResolvedValue(storedReceipt(createdOrder));
     mockTx.inventoryTransaction.create.mockResolvedValue({});
 
     const dto: CheckoutDto = { ...baseDto, orderDiscountAmount: 20 }; // 2×100 − 20 = 180
@@ -125,8 +134,9 @@ describe('CheckoutService.checkout', () => {
     mockTx.customer.findFirst.mockResolvedValue({ id: 'walk-in-id' });
     mockTx.product.findFirst.mockResolvedValue({ id: '11111111-1111-4111-8111-111111111111', stockQuantity: 5, retailPrice: 50, name: 'Item' });
     mockTx.productBatch.findMany.mockResolvedValue([{ id: 'b1', quantity: 5, expiryDate: new Date('2027-01-01') }]);
-    mockTx.order.findFirst.mockResolvedValue(null);
-    mockTx.order.create.mockResolvedValue(saleReceipt('o1', shift.staffId, '50', '100'));
+    const createdOrder = saleReceipt('o1', shift.staffId, '50', '100');
+    mockTx.order.findFirst.mockResolvedValue(storedReceipt(createdOrder));
+    mockTx.order.create.mockResolvedValue(createdOrder);
     mockTx.inventoryTransaction.create.mockResolvedValue({});
 
     await CheckoutService.checkout(baseDto);

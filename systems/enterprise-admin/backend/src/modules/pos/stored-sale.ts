@@ -1,4 +1,7 @@
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import type { prisma } from '../../lib/prisma';
+import { v1OrderReceiptSelect, v1PaymentReceiptSelect } from './v1-order-receipt';
 import { AppError } from '../../lib/errors';
 import type { CheckoutDto } from './pos.schema';
 
@@ -29,7 +32,7 @@ function unverified(): never {
 type Link = { orderId: string | null; tenantId: string; payloadHash: string };
 const unique = (rows: {id: string}[]) => new Set(rows.map(row => row.id)).size === rows.length;
 
-export function verifyStoredSale(raw: unknown, link: Link, input?: CheckoutDto) {
+export function verifyStoredSale(raw: unknown, link: Link, input?: CheckoutDto): asserts raw is z.output<typeof sale> {
   const parsed = sale.safeParse(raw);
   if (!parsed.success || !/^[a-f0-9]{64}(?![\s\S])/.test(link.payloadHash)) unverified();
   const row = parsed.data;
@@ -39,12 +42,84 @@ export function verifyStoredSale(raw: unknown, link: Link, input?: CheckoutDto) 
   // Old split tenders could use a cent tolerance. No new payment policy is
   // retroactive. A GET also lacks the original inputs for re-computing a hash.
   if (input) {
-    const key = (line: { productId: string; quantity: number }) => JSON.stringify([line.productId, line.quantity]);
+    const key = (line: { productId: string; quantity: number; discountRate?: number }) =>
+      JSON.stringify([line.productId, line.quantity, line.discountRate ?? 0]);
     const actual = row.items.map(key).sort();
     const expected = input.cartItems.map(key).sort();
     if (row.paymentMethod !== input.paymentMethod || row.shiftId !== input.shiftId
         || (input.customerId !== undefined && row.customerId !== input.customerId)
         || (input.salesStaffId !== undefined && row.salesStaffId !== input.salesStaffId)
+        || (row.discountNote ?? '') !== (input.orderDiscountNote ?? '')
+        || new Prisma.Decimal(row.discountAmount).toFixed(4) !== posted(input.orderDiscountAmount ?? 0)
         || expected.length !== actual.length || actual.some((value, index) => value !== expected[index])) unverified();
+
+    // Legacy explicit splits could differ from the order by a cent. Bind
+    // each original tender, with multiplicity and no new allocation rules.
+    const tender = (p: { method: string; amount: string | number }) => JSON.stringify([p.method, posted(p.amount)]);
+    const requested = (input.payments?.length ? input.payments : [{ method: input.paymentMethod, amount: row.totalAmount }])
+      .map(tender).sort();
+    const paid = row.payments.map(tender).sort();
+    if (requested.length !== paid.length || requested.some((value, i) => value !== paid[i])) unverified();
   }
+}
+
+// Compare with the existing NUMERIC(12,4) columns. This never serializes a
+// replacement payload, updates the command hash or recalculates a sale.
+function posted(value: string | number) {
+  return new Prisma.Decimal(value).toFixed(4, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+// Check only original facts. Refunds can change current order status,
+// payment status, notes and update time. Current products, package rules,
+// price lists and mutable balances are not receipt evidence.
+export async function confirmPostedSale(tx: Pick<typeof prisma, 'order'>, raw: unknown,
+  link: Link & { storeId: string }, input?: CheckoutDto) {
+  verifyStoredSale(raw, link, input);
+  const { tenantId, storeId } = link;
+  const order = await tx.order.findFirst({
+    where: { id: raw.id, tenantId, storeId },
+    select: {
+      id: true, tenantId: true, storeId: true, customerId: true, orderNumber: true, businessDate: true,
+      createdAt: true, orderType: true, paymentMethod: true, shiftId: true, salesStaffId: true,
+      totalAmount: true, discountAmount: true, financePolicyVersion: true,
+      items: { select: { ...v1OrderReceiptSelect.items.select, tenantId: true, storeId: true, netAmount: true } },
+      payments: { select: { ...v1PaymentReceiptSelect, storeId: true } },
+    },
+  });
+  const outside = (row: { tenantId: string; storeId: string }) => row.tenantId !== tenantId || row.storeId !== storeId;
+  if (!order || outside(order) || order.id !== raw.id || order.orderNumber !== raw.orderNumber
+      || order.customerId !== raw.customerId || order.shiftId !== raw.shiftId || order.salesStaffId !== raw.salesStaffId
+      || order.orderType !== raw.orderType || order.paymentMethod !== raw.paymentMethod
+      || order.createdAt.getTime() !== Date.parse(raw.createdAt)
+      || order.businessDate?.getTime() !== (raw.businessDate ? Date.parse(raw.businessDate) : undefined)
+      || !order.totalAmount.equals(raw.totalAmount) || !order.discountAmount.equals(raw.discountAmount)
+      || order.items.length !== raw.items.length || order.payments.length !== raw.payments.length) unverified();
+
+  const items = new Map(raw.items.map(row => [row.id, row]));
+  let net = new Prisma.Decimal(0);
+  let subtotal = new Prisma.Decimal(0);
+  for (const item of order.items) {
+    const line = items.get(item.id);
+    if (!line || outside(item) || item.orderId !== raw.id || item.productId !== line.productId
+        || item.quantity !== line.quantity || item.discountRate !== line.discountRate
+        || !item.unitPrice.equals(line.unitPrice) || !item.finalUnitPrice?.equals(line.finalUnitPrice)) unverified();
+    items.delete(item.id);
+    if (order.financePolicyVersion) {
+      if (!item.netAmount || item.netAmount.isNegative()) unverified();
+      net = net.plus(item.netAmount);
+      subtotal = subtotal.plus(item.finalUnitPrice.times(item.quantity));
+    }
+  }
+  const payments = new Map(raw.payments.map(row => [row.id, row]));
+  let total = new Prisma.Decimal(0);
+  for (const payment of order.payments) {
+    const original = payments.get(payment.id);
+    if (!original || outside(payment) || payment.orderId !== raw.id || payment.method !== original.method
+        || !payment.amount.equals(original.amount)) unverified();
+    payments.delete(payment.id);
+    total = total.plus(payment.amount);
+  }
+  if (items.size || payments.size || (order.financePolicyVersion
+      && (!total.equals(order.totalAmount) || !net.equals(order.totalAmount)
+        || !subtotal.minus(order.discountAmount).equals(order.totalAmount)))) unverified();
 }

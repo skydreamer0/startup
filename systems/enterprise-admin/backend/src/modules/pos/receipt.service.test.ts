@@ -99,6 +99,19 @@ describe('scoped original tender details', () => {
     expect(await print()).toContain('缺少原付款分錄');
   });
 
+  it('allows nine digits only in a derived legacy tender sum, never in a money field', async () => {
+    const row = sale();
+    row.totalAmount = new D('99999999.9999');
+    row.items[0].unitPrice = row.totalAmount;
+    row.payments.forEach(payment => { payment.amount = new D('50000000'); });
+    findOrder.mockResolvedValue(row);
+    const text = await print();
+    expect(text).toMatch(/原付款合計 +100000000\n/);
+    expect(text).toMatch(/付款減原單，待核對 +0\.0001\n/);
+    row.payments = [{ ...row.payments[0], amount: new D('100000000') }];
+    await expect(print()).rejects.toThrow();
+  });
+
   it('blocks unpaid, mixed scope, unknown method and incomplete versioned receipts', async () => {
     const row = sale();
     for (const patch of [

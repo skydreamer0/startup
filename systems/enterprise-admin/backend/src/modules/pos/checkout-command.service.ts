@@ -4,7 +4,7 @@ import { claimAndPost } from '../../platform/commands/result-repository';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { tenantContext } from '../../lib/tenant.context';
-import { verifyStoredSale } from './stored-sale';
+import { confirmPostedSale } from './stored-sale';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 import { AppError } from '../../lib/errors';
 import { requireRequestScope } from '../../platform/access/request-context';
@@ -64,7 +64,9 @@ export class CheckoutCommandService {
       const result = await claimAndPost(tx, { ...key, ...version, payloadHash }, async () => {
         const order = await post(tx, dto, check => { checks.push(check); });
         return { result: JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject, orderId: order.id };
-      }, authorize, (receipt, orderId) => verifyStoredSale(receipt, { orderId, tenantId: tenant.tenantId, payloadHash }, dto));
+      }, authorize, (receipt, orderId) => confirmPostedSale(tx, receipt, {
+        orderId, tenantId: tenant.tenantId, storeId: version.storeId ?? tenant.tenantId, payloadHash,
+      }, dto));
       // The product, number and shift writes can also wait for locks.
       await authorize();
       for (const check of checks) check();
@@ -96,9 +98,11 @@ export class CheckoutCommandService {
         where: { ...identity, commandId, kind: CHECKOUT_COMMAND_KIND, status: 'SUCCEEDED' },
         select: { orderId: true, payloadHash: true, result: true },
       });
+      if (row) await confirmPostedSale(tx, row.result, {
+        orderId: row.orderId, tenantId, storeId: identity.storeId, payloadHash: row.payloadHash,
+      });
       if (scope) await requireCapability(tx, scope, 'manage:pos');
       if (!row) return { commandId, status: 'UNKNOWN' as const };
-      verifyStoredSale(row.result, { orderId: row.orderId, tenantId, payloadHash: row.payloadHash });
       return { commandId, status: 'SUCCEEDED' as const, payloadHash: row.payloadHash, result: row.result };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }

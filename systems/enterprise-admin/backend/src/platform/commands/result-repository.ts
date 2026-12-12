@@ -31,7 +31,7 @@ export async function claimAndPost(
   identity: Identity,
   post: () => Promise<{ result: Prisma.InputJsonObject; orderId?: string }>,
   assertReceiptAccess?: () => Promise<void>,
-  checkResult?: (result: unknown, orderId: string | null) => void,
+  checkResult?: (result: unknown, orderId: string | null) => void | Promise<void>,
 ) {
   const { tenantId, kind, commandId, payloadHash } = identity;
   // v1 was keyed by tenant and never recorded an actor. Its store was
@@ -50,12 +50,12 @@ export async function claimAndPost(
     if (row.status !== 'SUCCEEDED' || !row.result || row.resultVersion !== (identity.resultVersion ?? null)) {
       throw new AppError(503, 'Query the original command', 'COMMAND_UNKNOWN');
     }
-    checkResult?.(row.result, row.orderId);
+    await checkResult?.(row.result, row.orderId);
     return row.result;
   }
 
   const { result, orderId } = await post();
-  checkResult?.(result, orderId ?? null);
+  await checkResult?.(result, orderId ?? null);
   const completed = await tx.checkoutCommand.updateMany({
     where: { ...key, payloadHash, resultVersion: identity.resultVersion ?? null, status: 'PENDING' }, data: { status: 'SUCCEEDED', orderId, result, completedAt: new Date() },
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { claimAndPost } from '../../../platform/commands/result-repository';
-import { verifyStoredSale } from '../stored-sale';
+import { Prisma } from '@prisma/client';
+import { confirmPostedSale, verifyStoredSale } from '../stored-sale';
 
 const at = '2026-12-12T07:00:00.000Z';
 const link = { tenantId: 'tenant', orderId: 'order', payloadHash: 'a'.repeat(64) };
@@ -21,8 +22,16 @@ describe('historical checkout result proof', () => {
       expect(JSON.stringify(row)).toBe(before);
     }
     const dto = { commandId: 'command', shiftId: 'shift', cartItems: [{ productId: 'p', quantity: 3, discountRate: 0 }],
-      paymentMethod: 'CASH' as const, orderDiscountAmount: 0 };
+      paymentMethod: 'CASH' as const, orderDiscountAmount: 0,
+      payments: [{ method: 'CASH' as const, amount: 0.1 }, { method: 'CARD' as const, amount: 0.2 }] };
     verifyStoredSale(legacy, link, dto);
+    expect(() => verifyStoredSale(legacy, link, { ...dto, payments: undefined })).toThrow();
+    expect(() => verifyStoredSale(legacy, link, { ...dto, payments: [dto.payments[0], dto.payments[0]] })).toThrow();
+    expect(() => verifyStoredSale(legacy, link, { ...dto, orderDiscountAmount: 1 })).toThrow();
+    expect(() => verifyStoredSale(legacy, link, { ...dto, orderDiscountNote: 'changed' })).toThrow();
+    expect(() => verifyStoredSale(legacy, link, {
+      ...dto, cartItems: [{ ...dto.cartItems[0], discountRate: 5 }],
+    })).toThrow();
     for (const patch of [{ paymentMethod: 'CARD' as const }, { shiftId: 'other' }, { customerId: 'other' },
       { salesStaffId: 'other' }, { cartItems: [{ ...dto.cartItems[0], quantity: 2 }] }]) {
       expect(() => verifyStoredSale(legacy, link, { ...dto, ...patch })).toThrow();
@@ -76,5 +85,81 @@ describe('historical checkout result proof', () => {
       undefined, (raw, orderId) => verifyStoredSale(raw, { ...link, orderId })))
       .rejects.toMatchObject({ errorCode: 'COMMAND_UNKNOWN' });
     expect(checkoutCommand.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+const scoped = { ...link, storeId: 'store' };
+function original() {
+  const D = Prisma.Decimal;
+  return {
+    ...legacy, storeId: 'store', status: 'refunded', paymentStatus: 'refunded', discountNote: '[退款]',
+    createdAt: new Date(at), updatedAt: new Date('2026-12-15T00:00:00Z'), businessDate: null as Date | null,
+    financePolicyVersion: null as string | null,
+    totalAmount: new D('0.30'), discountAmount: new D(0),
+    items: [{ ...item, tenantId: 'tenant', storeId: 'store', unitPrice: new D('0.10'), finalUnitPrice: new D('0.1'),
+      netAmount: new D('0.300') }],
+    payments: legacy.payments.map(row => ({ ...row, storeId: 'store', amount: new D(row.amount) })).reverse(),
+  };
+}
+
+describe('check sale facts before returning a saved success', () => {
+  const unknown = { errorCode: 'COMMAND_UNKNOWN', statusCode: 503 };
+  it('uses the original tender and line records even after refund and payment reordering', async () => {
+    const row = original();
+    const tx = { order: { findFirst: vi.fn().mockResolvedValue(row) } };
+    const read = () => confirmPostedSale(tx as unknown as Parameters<typeof confirmPostedSale>[0], legacy, scoped);
+    await read();
+    expect(tx.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'order', tenantId: 'tenant', storeId: 'store' },
+    }));
+    expect(JSON.stringify(tx.order.findFirst.mock.calls)).not.toMatch(/costPrice|retailPrice|discountNote|paymentStatus|shippingAddress/);
+    row.financePolicyVersion = 'TEST';
+    await read();
+    row.items[0].netAmount = new Prisma.Decimal('0.2999');
+    await expect(read()).rejects.toMatchObject(unknown);
+  });
+  it('compares a legacy split as posted and enforces equal tenders only on exact orders', async () => {
+    const row = original();
+    row.payments[0].amount = new Prisma.Decimal('0.1999');
+    const receipt = { ...legacy, payments: [payment, { ...legacy.payments[1], amount: '0.1999' }] };
+    const tx = { order: { findFirst: vi.fn().mockResolvedValue(row) } };
+    const read = () => confirmPostedSale(tx as unknown as Parameters<typeof confirmPostedSale>[0], receipt, scoped);
+    await read();
+    row.financePolicyVersion = 'TEST';
+    await expect(read()).rejects.toMatchObject(unknown);
+  });
+  const gaps: Record<string, (order: ReturnType<typeof original>) => void> = {
+    'missing tender': row => { row.payments.pop(); },
+    'wrong tender ID': row => { row.payments[0].id = 'other'; },
+    'crossed tender IDs': row => { [row.payments[0].id, row.payments[1].id] = [row.payments[1].id, row.payments[0].id]; },
+    'wrong tender amount': row => { row.payments[0].amount = new Prisma.Decimal('1'); },
+    'wrong tender method': row => { row.payments[0].method = 'OTHER'; },
+    'wrong tender store': row => { row.payments[0].storeId = 'cross'; },
+    'wrong line tenant': row => { row.items[0].tenantId = 'cross'; },
+    'wrong line price': row => { row.items[0].finalUnitPrice = new Prisma.Decimal('0.2'); },
+    'wrong line ID': row => { row.items[0].id = 'other'; },
+    'different original total': row => { row.totalAmount = new Prisma.Decimal('0.4'); },
+    'wrong shift': row => { row.shiftId = 'other'; },
+    'different business date': row => { row.businessDate = new Date(at); },
+  };
+  it.each(Object.keys(gaps))('requires a consistent restore (%s)', async label => {
+    const order = original();
+    gaps[label](order);
+    const tx = { order: { findFirst: vi.fn().mockResolvedValue(order) } };
+    await expect(confirmPostedSale(tx as unknown as Parameters<typeof confirmPostedSale>[0], legacy, scoped))
+      .rejects.toMatchObject(unknown);
+  });
+  it('awaits asynchronous evidence before completing a new command or replaying a prior one', async () => {
+    for (const count of [0, 1]) {
+      const checkoutCommand = {
+        createMany: vi.fn().mockResolvedValue({ count }),
+        findFirst: vi.fn().mockResolvedValue({ ...link, status: 'SUCCEEDED', resultVersion: null, result: legacy }),
+        updateMany: vi.fn(),
+      };
+      const proof = async () => { await Promise.resolve(); throw new Error('incomplete'); };
+      await expect(claimAndPost({ checkoutCommand }, identity, async () => ({ result: legacy, orderId: legacy.id }),
+        undefined, proof)).rejects.toThrow('incomplete');
+      expect(checkoutCommand.updateMany).not.toHaveBeenCalled();
+    }
   });
 });
