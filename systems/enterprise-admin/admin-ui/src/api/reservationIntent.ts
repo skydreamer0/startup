@@ -2,9 +2,9 @@ import { reservationCommand, reservationPosted, reservationReceipt, reservationR
 import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
 import { isAxiosError } from 'axios';
 import { finishPost, readPendingPost, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
-import api from './client';
+import { postReservationV2, recoverReservationV2 } from './contract-client.generated';
 import {
-    amount, denied, ensure, instant, object, operations, payload, reservationsPath, scopeId, supportedTransport, uuid,
+    amount, denied, ensure, instant, object, payload, reservationsPath, scopeId, supportedTransport, uuid,
     type Action, type Line, type Lot, type Scope,
 } from './reservations';
 
@@ -126,7 +126,7 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
     try {
         // Never let the shared 401 refresh interceptor issue another POST.
         const config = { signal, timeout: 15000, _retry: true };
-        const response = await api.post<unknown>(reservationsPath, request, config);
+        const response = await postReservationV2(request, config);
         if (signal.aborted || !active()) return { kind: 'denied' };
         const data = payload(response);
         if (!supportedTransport(data, 2)) return { kind: 'unknown' };
@@ -173,7 +173,7 @@ export async function recoverReservation(scope: Scope, saved: Saved, signal: Abo
     try {
         ensure(canonical(readIntent(scope)) === canonical(saved));
         const { commandId, receipt, digest } = saved.body;
-        const response = await api.get<unknown>(operations + 'reservation-commands/' + commandId,
+        const response = await recoverReservationV2({ commandId },
             { params: { action: receipt.action }, signal, timeout: 15000 });
         if (signal.aborted || !active()) return { kind: 'denied' };
         const data = payload(response);

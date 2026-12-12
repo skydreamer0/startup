@@ -1,6 +1,9 @@
 import { readReservationPage, reservationDetail, reservationReplay } from '../../../packages/contracts/src/v2/reservations';
 import { isAxiosError } from 'axios';
-import api from './client';
+import {
+    listReservationsV2, readReservationV2, compareReservationsV2,
+    listCustomersV1, listProductsV1, getStockWorkspaceV2,
+} from './contract-client.generated';
 
 export const operations = '/inventory/operations/';
 export const reservationsPath = operations + 'reservations';
@@ -90,12 +93,13 @@ function readLine(row: Record<string, unknown>) {
         stockEligible: row.stockEligible === undefined ? null : bool(row.stockEligible) };
 }
 export type Line = ReturnType<typeof readLine>;
-async function get(path: string, params: Record<string, unknown>, signal: AbortSignal) {
-    const response = await api.get<unknown>(path, { params, signal, timeout: 15000 });
+type Reader = typeof listReservationsV2;
+async function get(reader: Reader, params: Record<string, unknown>, signal: AbortSignal) {
+    const response = await reader({ params, signal, timeout: 15000 });
     return payload(response);
 }
 export async function readQueue(actorId: string, filter: Filter, signal: AbortSignal) {
-    const data = readReservationPage(await get(reservationsPath, filter, signal), filter);
+    const data = readReservationPage(await get(listReservationsV2, filter, signal), filter);
     const { scope, policy, after } = data;
     if (scope.actorId !== actorId) throw new AccessChanged();
     // This page needs neither the retail price nor the POS permission hint.
@@ -105,7 +109,7 @@ export async function readQueue(actorId: string, filter: Filter, signal: AbortSi
 export type Queue = Awaited<ReturnType<typeof readQueue>>;
 
 async function fetchReservationReplay(productId: string, signal: AbortSignal) {
-    const response = await api.get<unknown>(operations + 'reservation-replay/' + productId, { signal, timeout: 15000 });
+    const response = await compareReservationsV2({ productId }, { signal, timeout: 15000 });
     return payload(response);
 }
 
@@ -170,7 +174,7 @@ export type Revision = {
     delivered: number; occurredAt: string; expiresAt: string; orderId: string | null;
 };
 export async function readHistory(scope: Scope, line: Line, beforeRevision: number | undefined, signal: AbortSignal) {
-    const raw = await get(reservationsPath + '/' + line.reservationId, { beforeRevision }, signal);
+    const raw = await get(options => readReservationV2({ reservationId: line.reservationId }, options), { beforeRevision }, signal);
     ensure(supportedTransport(raw));
     const data = reservationDetail.parse(raw);
     const header = data.line;
@@ -187,8 +191,8 @@ export async function readHistory(scope: Scope, line: Line, beforeRevision: numb
 
 // Search and page within the original endpoints. A masked label never identifies
 // the selected person on its own. Only the user-selected row supplies the UUID.
-async function choices(path: string, scope: Scope, page: number, signal: AbortSignal, search?: string) {
-    const data = await get(path, { page, limit: 20, search }, signal);
+async function choices(reader: Reader, scope: Scope, page: number, signal: AbortSignal, search?: string) {
+    const data = await get(reader, { page, limit: 20, search }, signal);
     const total = amount(data.total);
     const items = rows(data.data, 20);
     ensure(data.page === page && data.limit === 20 && items.length === Math.min(20, Math.max(0, total - (page - 1) * 20)));
@@ -197,11 +201,11 @@ async function choices(path: string, scope: Scope, page: number, signal: AbortSi
     return { items, more: page * 20 < total };
 }
 export async function readProducts(scope: Scope, page: number, search: string, signal: AbortSignal) {
-    const { items, more } = await choices('/inventory/products', scope, page, signal, search);
+    const { items, more } = await choices(listProductsV1, scope, page, signal, search);
     return { more, items: items.map(row => product({ ...row, productId: row.id })) };
 }
 export async function readCustomers(scope: Scope, page: number, signal: AbortSignal) {
-    const { items, more } = await choices('/crm/customers', scope, page, signal);
+    const { items, more } = await choices(listCustomersV1, scope, page, signal);
     return { more, items: items.filter(row => row.phone !== 'WALK_IN').map((row): Customer => {
         const name = typeof row.name === 'string' ? Array.from(row.name.trim())[0] : null;
         const phone = typeof row.phone === 'string' ? row.phone.replace(/\D/g, '') : '';
@@ -221,7 +225,7 @@ export function deadline(local: string, previous?: string) {
         return new Date(ms).toISOString();
 }
 export async function readLots(scope: Scope, productId: string, signal: AbortSignal) {
-    const data = await get(operations + 'workspace', { productId }, signal);
+    const data = await get(getStockWorkspaceV2, { productId }, signal);
     checkScope(object(data.scope), scope, true);
     const current = data.schemaVersion === 2;
     // v1 has no clock or cursor hint. Never reinterpret an unknown or

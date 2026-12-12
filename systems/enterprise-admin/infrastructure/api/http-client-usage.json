@@ -12,6 +12,9 @@
     "calculateSettlementV1": [
       "call:api/settlements.ts"
     ],
+    "cancelReceiptOcrV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
+    ],
     "changeBatchDispositionV1": [
       "call:api/batches.ts"
     ],
@@ -29,6 +32,9 @@
     ],
     "closeStoreDayV2": [
       "call:api/settlements.ts"
+    ],
+    "compareReservationsV2": [
+      "call:api/reservations.ts"
     ],
     "confirmProductImportV1": [
       "call:api/excel.ts"
@@ -107,7 +113,8 @@
       "call:api/stock-reconciliation.ts"
     ],
     "getStockWorkspaceV2": [
-      "call:api/stockWorkspace.ts"
+      "call:api/stockWorkspace.ts",
+      "reference:api/reservations.ts"
     ],
     "importProductsCsvV1": [],
     "listAuditLogsV1": [
@@ -118,7 +125,8 @@
       "call:api/productBatches.ts"
     ],
     "listCustomersV1": [
-      "call:api/crm.ts"
+      "call:api/crm.ts",
+      "reference:api/reservations.ts"
     ],
     "listExpensesV1": [
       "call:api/expenses.ts"
@@ -133,7 +141,8 @@
       "call:api/productPackages.ts"
     ],
     "listProductsV1": [
-      "call:api/inventory.ts"
+      "call:api/inventory.ts",
+      "reference:api/reservations.ts"
     ],
     "listReceivingDraftsV1": [
       "call:api/receivingDrafts.ts"
@@ -143,6 +152,9 @@
     ],
     "listReceivingVersionsV1": [
       "call:api/receivingDrafts.ts"
+    ],
+    "listReservationsV2": [
+      "reference:api/reservations.ts"
     ],
     "listRolePermissionsV1": [
       "call:api/identity.ts"
@@ -179,6 +191,9 @@
     ],
     "postGeneralOrderV2": [
       "call:api/generalOrders.ts"
+    ],
+    "postReservationV2": [
+      "call:api/reservationIntent.ts"
     ],
     "previewProductImportV1": [
       "call:api/excel.ts"
@@ -235,6 +250,9 @@
     "readDashboardKpisV1": [
       "call:api/dashboard.ts"
     ],
+    "readExpiryAssistantV1": [
+      "call:pages/Inventory/InventoryExtensionSlot.tsx"
+    ],
     "readGeneralOrderV2": [
       "call:api/generalOrders.ts"
     ],
@@ -253,11 +271,20 @@
     "readOrderV1": [
       "call:api/orders.ts"
     ],
+    "readPostedMarginV1": [
+      "call:api/postedMargin.ts"
+    ],
     "readProductAbcV1": [
       "call:pages/Inventory/InventoryAnalyticsPage.tsx"
     ],
     "readProductV1": [
       "call:api/inventory.ts"
+    ],
+    "readReceiptOcrProposalV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
+    ],
+    "readReceiptOcrStatusV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
     ],
     "readReceivingDraftV1": [
       "call:api/receivingDrafts.ts"
@@ -270,6 +297,12 @@
     ],
     "readReorderForecastV1": [
       "call:api/dashboard.ts"
+    ],
+    "readReplenishmentPreviewV1": [
+      "call:pages/Inventory/InventoryExtensionSlot.tsx"
+    ],
+    "readReservationV2": [
+      "call:api/reservations.ts"
     ],
     "readSalesHeatmapV1": [
       "call:api/dashboard.ts"
@@ -308,6 +341,9 @@
     "receivePhysicalReturnV2": [
       "reference:api/stockOperations.ts"
     ],
+    "recoverReservationV2": [
+      "call:api/reservationIntent.ts"
+    ],
     "refreshAdminAccessV1": [
       "transport:api/requestLifecycle.ts"
     ],
@@ -326,6 +362,9 @@
     ],
     "saveReceivingDraftV1": [
       "call:api/receivingDrafts.ts"
+    ],
+    "scheduleReceiptOcrV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
     ],
     "setOrderStatusV1": [
       "call:api/orders.ts"
@@ -372,6 +411,9 @@
     "listPosStaffV1": [
       "call:api/pos.ts"
     ],
+    "listReservationsV2": [
+      "call:api/pos.ts"
+    ],
     "listShiftsV1": [],
     "loginAdminV1": [
       "call:pages/POSLoginPage.tsx"
@@ -397,6 +439,9 @@
     ],
     "postPackageCheckoutV2": [
       "reference:api/pos.ts"
+    ],
+    "postReservedSaleV3": [
+      "call:api/pos.ts"
     ],
     "readActivePosShiftV1": [
       "call:api/pos.ts"
@@ -427,11 +472,17 @@
     "readRefundOriginalV2": [
       "call:components/OrderLookupModal.tsx"
     ],
+    "readReservationV2": [
+      "call:api/pos.ts"
+    ],
     "readShiftReportV1": [
       "call:api/pos.ts"
     ],
     "readShiftV1": [],
     "readTodayOrdersV1": [
+      "call:api/pos.ts"
+    ],
+    "recoverReservedSaleV3": [
       "call:api/pos.ts"
     ],
     "refreshAdminAccessV1": [],
