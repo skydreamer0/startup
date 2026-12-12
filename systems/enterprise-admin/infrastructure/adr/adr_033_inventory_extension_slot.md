@@ -21,6 +21,10 @@ The registry checks installation, live authorization, configuration, activation
 and compatibility separately. Every dependency must resolve to a ready
 installation for the same store and actor. A missing dependency, dependency
 cycle, version mismatch or failed validator leaves the reader unavailable.
+Each compiled reader has one unique literal route matching its ID and one local
+settings source. The HTTP handler reads only the requested installation and
+its dependencies. A shared dependency is checked once per request. The response
+contains only the requested configuration, never its peers' settings.
 Validation runs when the operator opens the slot, outside startup and checkout.
 The HTTP descriptor is private and uncached. The host validates its exact ID,
 version, slot, store and settings before rendering.
@@ -59,8 +63,9 @@ CPU work. Untrusted modules, durable jobs, migrations, external deliveries
 
 ## Verification
 
-Run the focused tests in `backend/src/__tests__/expiry-extension.test.ts`
-and `admin-ui/src/pages/Inventory/InventoryWorkbench.test.tsx`. With locked
+Run the focused tests in `backend/src/__tests__/expiry-extension.test.ts`,
+`backend/src/__tests__/inventory-reader-graph.test.ts` and
+`admin-ui/src/pages/Inventory/InventoryWorkbench.test.tsx`. With locked
 dependencies, the generated Prisma client and a fresh Admin production build,
 run the following from `backend/` in a clean synthetic checkout without
 `.env`, `DATABASE_URL` or the module setting.

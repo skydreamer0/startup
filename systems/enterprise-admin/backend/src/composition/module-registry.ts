@@ -1,8 +1,6 @@
-import { Router } from 'express';
 import { z } from 'zod';
-import { routePolicy } from '../lib/admin-route-policy';
-import { requireRequestScope } from '../platform/access/request-context';
-import { resolveModule, type Manifest } from '../platform/extensions/manifest';
+import type { Manifest } from '../platform/extensions/manifest';
+import { inventoryReaderRoutes } from './inventory-readers';
 
 const workbench = {
   version: 1, coreApiRange: [1, 2], configVersion: 1,
@@ -19,36 +17,7 @@ const replenishment = {
   configSchema: z.strictObject({}),
 } as const satisfies Manifest;
 
-const registry = new Map<string, Manifest>([[expiry.id, expiry], [replenishment.id, replenishment]]);
-const router = Router();
-
-// Installation is local to one store. Parse off the boot/checkout path. No file
-// or module name is accepted from an HTTP client or from the deployment settings.
-function localSettings(raw: string | undefined) {
-  if (raw === undefined) return undefined;
-  try { return JSON.parse(raw) as unknown; } catch { return null; }
-}
-
-function mountReader(manifest: Manifest, setting: () => string | undefined) {
-  router.get(manifest.route, (_req, res, next) => {
-    res.set('Cache-Control', 'private, no-store');
-    next();
-  }, ...routePolicy({ permission: manifest.capabilities[0], validation: { query: z.strictObject({}) } }), (req, res) => {
-    const { storeId } = requireRequestScope();
-    const state = resolveModule(manifest.id, registry, new Map([[manifest.id, localSettings(setting())]]),
-      { storeId, permissions: req.user!.permissions });
-    if (state.health === 'invalid') {
-      res.status(503).json({ success: false, error: { code: 'MODULE_UNAVAILABLE', message: 'Module unavailable' } });
-      return;
-    }
-    res.json({ success: true, data: {
-      id: manifest.id, version: manifest.version, slot: manifest.slot, storeId,
-      config: state.health === 'ready' ? state.config : null,
-    } });
-  });
-}
-
-mountReader(expiry, () => process.env.PHARMACY_EXPIRY_ASSISTANT);
-mountReader(replenishment, () => process.env.PHARMACY_REPLENISHMENT_PREVIEW);
-
-export default router;
+export default inventoryReaderRoutes([
+  [expiry, () => process.env.PHARMACY_EXPIRY_ASSISTANT],
+  [replenishment, () => process.env.PHARMACY_REPLENISHMENT_PREVIEW],
+]);
