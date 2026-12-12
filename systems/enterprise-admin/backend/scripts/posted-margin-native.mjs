@@ -14,6 +14,29 @@ await isolated(bin, async ({ cluster, backend }) => {
   const pg = await cluster('profit'), db = 'posted_margin_synthetic';
   await pg.create(db);
   await pg.migrate(db);
+  // Before cutover, even an OUT tagged SALE has no v2 posting. This exercises
+  // the same legacy lifecycle as the provenance diagnostic and admin trace.
+  assert.equal(await pg.sql(db, `
+    BEGIN;
+    INSERT INTO tenants (id,name,slug) VALUES ('t','Synthetic ledger','legacy');
+    INSERT INTO products (id,tenant_id,sku,name,stock_quantity,cost_price,retail_price,updated_at)
+      VALUES ('p','t','SKU','Synthetic product',0,1,2,now());
+    INSERT INTO product_batches (id,tenant_id,product_id,batch_number,quantity,status,expiry_date,cost_price)
+      VALUES ('b','t','p','lot',0,'RELEASED','2099-01-01',1);
+    INSERT INTO customers (id,tenant_id,updated_at) VALUES ('c','t',now());
+    INSERT INTO orders (id,tenant_id,customer_id,total_amount,status,updated_at)
+      VALUES ('o','t','c',2,'completed',now());
+    INSERT INTO order_items (id,order_id,product_id,quantity,unit_price) VALUES ('i','o','p',1,2);
+    INSERT INTO inventory_transactions (id,tenant_id,product_id,type,quantity,source_type,source_id,reference_id)
+      VALUES ('m','t','p','OUT',1,'SALE','i','o');
+    INSERT INTO sale_batch_allocations (id,tenant_id,product_id,batch_id,movement_id,order_id,order_item_id,
+      quantity,expiry_date_at_sale,cost_evidence)
+      VALUES ('a','t','p','b','m','o','i',1,'2099-01-01','{"version":1,"amount":"999"}');
+    SELECT writer_generation FROM inventory_transactions WHERE id='m';
+    DELETE FROM sale_batch_allocations WHERE id='a' RETURNING cost_evidence IS NULL;
+    ROLLBACK;
+  `), '1\nt');
+  console.log('POSTED_LEGACY_PASS', 'v1 SALE ignores supplied cost and has no posted fact');
   await pg.sql(db, 'CREATE ROLE profit_runtime LOGIN');
   for (const script of ['runtime-grants', 'activate-inventory-ledger']) {
     await pg.run('psql', [...pg.args, '-Xq', '-d', db, '-v', 'ON_ERROR_STOP=1', '-v', 'runtime_role=profit_runtime',

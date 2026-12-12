@@ -214,7 +214,14 @@ async function fixture() {
     await owner.orderPayment.update({where:{id:options.payments[0].paymentId},data:{amount:'57.0003'}});
     assert.equal((await report()).summary.matchedDays,1);
     // A new sale from a mixed-price bin must not retroactively select a FIFO layer.
-    await post('/pos/checkout',{...checkout,commandId:randomUUID(),orderDiscountAmount:0,cartItems:[{productId:product.id,quantity:1}]},201);
+    const mixedSale = await post('/pos/checkout',{...checkout,commandId:randomUUID(),orderDiscountAmount:0,
+      cartItems:[{productId:product.id,quantity:1}]},201);
+    const [unknown] = await owner.$queryRaw<{evidence: object}[]>`
+      SELECT cost_evidence AS evidence FROM sale_batch_allocations WHERE order_id=${mixedSale.id}`;
+    assert.deepEqual(unknown.evidence,{version:1,reason:'COST_UNPROVEN'});
+    await assert.rejects(owner.$executeRaw`DELETE FROM sale_batch_allocations WHERE order_id=${mixedSale.id}`,
+      /posted facts are immutable/);
+    console.log('POSTED_V2_PASS', 'both priced and unproven sales retain immutable evidence');
     const mixed = await report();
     assert.deepEqual([mixed.items[0].saleCost,mixed.items[0].margin,mixed.items[0].capital,mixed.summary.missingProducts],
       [null,null,null,1]);

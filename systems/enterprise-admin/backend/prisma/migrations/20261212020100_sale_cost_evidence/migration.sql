@@ -13,13 +13,20 @@ CREATE FUNCTION capture_sale_cost_evidence() RETURNS trigger
   LANGUAGE plpgsql SECURITY INVOKER AS $$
 BEGIN
   NEW.cost_evidence := (
-    WITH bins AS (
+    -- Legacy allocations carry no posted cost fact. Ignore any caller-supplied
+    -- evidence. A real SALE still receives an immutable negative result when
+    -- the order reference, released entries or receipt costs cannot be proved.
+    WITH posted_sale AS (
+      SELECT m.id, m.source_id, m.reference_id
+      FROM inventory_transactions m
+      WHERE (m.tenant_id,m.store_id,m.product_id,m.id)=
+        (NEW.tenant_id,NEW.store_id,NEW.product_id,NEW.movement_id)
+        AND m.writer_generation=2 AND m.type='OUT' AND m.source_type='SALE'
+    ), bins AS (
       SELECT e.stock_location_id, -sum(e.delta) AS qty
-      FROM stock_entries e JOIN inventory_transactions m ON m.id=e.movement_id
-        AND (m.tenant_id,m.store_id,m.product_id)=(e.tenant_id,e.store_id,e.product_id)
+      FROM stock_entries e JOIN posted_sale m ON m.id=e.movement_id
       WHERE (e.tenant_id,e.store_id,e.product_id,e.batch_id,e.movement_id)=
         (NEW.tenant_id,NEW.store_id,NEW.product_id,NEW.batch_id,NEW.movement_id)
-        AND m.writer_generation=2 AND m.type='OUT' AND m.source_type='SALE'
         AND m.source_id=NEW.order_item_id AND m.reference_id=NEW.order_id
       GROUP BY e.stock_location_id
       HAVING bool_and(e.delta<0 AND e.disposition='RELEASED')
@@ -57,7 +64,8 @@ BEGIN
       FROM bins b LEFT JOIN entries e ON e.stock_location_id IS NOT DISTINCT FROM b.stock_location_id
       GROUP BY b.stock_location_id,b.qty
     )
-    SELECT CASE WHEN sum(qty)=NEW.quantity AND bool_and(price IS NOT NULL) THEN
+    SELECT CASE WHEN NOT EXISTS (SELECT FROM posted_sale) THEN NULL
+      WHEN sum(qty)=NEW.quantity AND bool_and(price IS NOT NULL) THEN
       jsonb_build_object('version',1,'amount',trim_scale(sum(qty*price))::text,
         'unitCost',CASE WHEN min(price)=max(price) THEN trim_scale(min(price))::text END,
         'bins',jsonb_agg(jsonb_build_object('locationId',stock_location_id,'quantity',qty,
