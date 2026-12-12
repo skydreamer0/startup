@@ -11,6 +11,7 @@ import { requireCapability } from '../../platform/access/capabilities';
 import { assertDatabaseWriteOpen } from '../../platform/recovery/runtime-hold';
 import { executeScopedCommand, readScopedCommand } from '../../platform/commands/unit-of-work';
 import { transition } from './domain/reservation';
+import { assertReservationResult, checkReservationConflict, reservationEventReceipt as receipt } from './reservation-proof';
 import type { ReservationCommand } from './reservations.schema';
 
 type ReservationTx = StockTransaction & Parameters<typeof requireCapability>[0] & {
@@ -72,16 +73,12 @@ async function current(tx: ReservationTx, scope: RequestScope, reservationId: st
   return { header, previous };
 }
 
-function receipt(row: StockReservationEvent) {
-  const { reservationId, revision, action, units, remaining, delivered, expiresAt, orderId } = row;
-  return { reservationId, revision, action, units, remaining, delivered, expiresAt: expiresAt.toISOString(), orderId };
-}
-
 const permissions = (action: ReservationCommand['action']) =>
   action === 'RESERVE' ? [...read, 'create:orders'] : fulfillCapabilities;
 
 export async function getReservationCommand(commandId: string, action: ReservationCommand['action']) {
-  const saved = await readScopedCommand(requireRequestScope(), 'STOCK_RESERVATION', commandId, permissions(action));
+  const saved = await readScopedCommand(requireRequestScope(), 'STOCK_RESERVATION', commandId, permissions(action),
+    undefined, undefined, assertReservationResult(commandId, action));
   // A caller may not use its grant for one action to view a different receipt.
   if (saved.status !== 'SUCCEEDED' || typeof saved.result !== 'object' || saved.result === null ||
       Array.isArray(saved.result) || saved.result.action !== action) return { commandId, status: 'UNKNOWN' };
@@ -101,6 +98,8 @@ async function postReservation(scope: RequestScope, input: ReservationCommand) {
   const { commandId, ...payload } = input;
   const capability = permissions(input.action);
   const command = await executeScopedCommand({ scope, commandId, payload, capability, kind: 'STOCK_RESERVATION',
+    assertCommandResult: assertReservationResult(commandId, input.action),
+    checkConflict: checkReservationConflict(commandId, input.action),
     expectedRevision: input.action === 'RESERVE' ? 0 : input.expectedRevision, resultVersion: 2, payloadVersion: 2 }, async tx => {
     const { reservationId, reason, action } = input;
     const key = { ...store(scope), reservationId };
