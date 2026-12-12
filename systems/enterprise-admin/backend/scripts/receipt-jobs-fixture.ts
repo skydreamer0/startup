@@ -123,6 +123,23 @@ async function verify() {
     await http(first.url,'POST',{...post,engine:'untrusted'},400);
     await http(first.url,'POST',{...post,sha256:'0'.repeat(64)},409);
     process.env.PHARMACY_RECEIPT_OCR='0';await http(first.url,'POST',post,503);process.env.PHARMACY_RECEIPT_OCR='1';
+    const grant = await db.rolePermission.findFirstOrThrow({where:{roleId:'qa-live-role-'+s.actorId,permission:{action:'read',resource:'receipt_originals'}},
+      select:{roleId:true,permissionId:true}});
+    // SHARE permits the queue reads but blocks the last INSERT. The grant
+    // removed in that wait must roll back the job before it can be claimed.
+    let refused!:Promise<void>;
+    await db.$transaction(async tx=>{
+      await tx.$executeRaw`LOCK TABLE receipt_ocr_jobs IN SHARE MODE NOWAIT`;
+      refused=assert.rejects(scheduleOcr(s,first.key,null),{statusCode:403});
+      await until(async()=>(await tx.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks
+        WHERE relation='receipt_ocr_jobs'::regclass AND NOT granted AND mode='RowExclusiveLock'
+          AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`).length===1);
+      await tx.rolePermission.delete({where:{roleId_permissionId:grant}});
+    });
+    await refused;
+    assert.deepEqual(await db.$queryRaw`SELECT id FROM receipt_ocr_jobs`,[]);
+    await db.rolePermission.create({data:grant});
+    console.log('PASS permission removed during OCR enqueue wait rolls back the unclaimed job');
     const [j,k]=await Promise.all([http(first.url,'POST',post),http(first.url,'POST',post)]);
     assert.equal(j.id,k.id);assert.equal(j.state,'READY');
     assert.equal((await http(first.url+'/'+j.id,'DELETE')).state,'CANCELLED');
@@ -153,8 +170,6 @@ async function verify() {
     assert.equal(await renewOcr(s,lease),true);
     assert.equal(await publishOcr(foreign.scope,lease,propose(lease),binarySha256),false);
     await assert.rejects(publishOcr(s,lease,{...propose(lease),reviewRequired:false} as never,binarySha256));
-    const grant = await db.rolePermission.findFirstOrThrow({where:{roleId:'qa-live-role-'+s.actorId,permission:{action:'read',resource:'receipt_originals'}},
-      select:{roleId:true,permissionId:true}});
     await db.rolePermission.delete({where:{roleId_permissionId:grant}});
     await assert.rejects(publishOcr(s,lease,propose(lease),binarySha256),{statusCode:403});
     await db.rolePermission.create({data:grant});

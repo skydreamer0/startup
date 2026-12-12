@@ -26,6 +26,10 @@ export function withWorkerScope<T>(
       for (const capability of capabilities) await requireCapability(tx, scope, capability);
     };
     await recheck();
-    return work(tx, recheck);
+    const result = await work(tx, recheck);
+    // Even a SKIP LOCKED claim can wait on a table lock. Recheck after
+    // the last database operation, before any lease or private result escapes.
+    await recheck();
+    return result;
   }, isolation);
 }

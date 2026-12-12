@@ -12,7 +12,8 @@ const bin=process.env.PG_BINDIR;
 assert.ok(bin,'Set PG_BINDIR to native PostgreSQL bin');
 const psql=process.env.PSQL || join(bin,'psql');
 const jobs=process.argv[2]==='--local-jobs';
-assert.ok(process.argv.length===2 || (jobs && process.argv.length===3));
+const order=process.argv[2]==='--index-order';
+assert.ok(process.argv.length===2 || ((jobs || order) && process.argv.length===3));
 const temp=mkdtempSync(join(realpathSync(tmpdir()),'pharm-ar13-'));
 const data=join(temp,'postgres');
 const pass=randomBytes(24).toString('hex'), runtime=randomBytes(24).toString('hex');
@@ -38,7 +39,8 @@ try {
  sql('ar13_test',readFileSync(join(backend,'prisma/roles/activate-inventory-ledger.sql'),'utf8'));
  const originals=join(temp,'originals');
  if(jobs) mkdirSync(originals,{mode:0o700});
- const result=run(process.execPath,['--import','tsx',jobs?'scripts/receipt-jobs-fixture.ts':'scripts/receipt-outbox-fixture.ts'],undefined,{
+ const fixture=order?'scripts/receipt-index-order-fixture.ts':jobs?'scripts/receipt-jobs-fixture.ts':'scripts/receipt-outbox-fixture.ts';
+ const result=run(process.execPath,['--import','tsx',fixture],undefined,{
    DATABASE_URL:url,AR13_TEST_OWNER:owner,AR13_TEST_OWNED:data,
    ...(jobs ? {PGPASSWORD:'',JWT_ACCESS_SECRET:randomBytes(32).toString('hex'),JWT_REFRESH_SECRET:randomBytes(32).toString('hex'),
      PHARMACY_RECEIPT_ORIGINAL_ROOT:originals,PHARMACY_RECEIPT_OCR:'1'} : {}),
