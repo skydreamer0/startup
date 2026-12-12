@@ -148,6 +148,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
 
     const { data: productsData, isPending: productsPending, isFetching: productsFetching,
         isSuccess: productsLoaded, isError: productsFailed, dataUpdatedAt: productsUpdatedAt,
+        isFetchedAfterMount, fetchStatus,
         error: productsError, refetch: retryProducts } = useQuery({
         queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock, ...(search ? { search } : {}) }, scope],
         queryFn: ({ signal }) => inventoryApi.getProducts({ ...filter, page: String(page), ...(search ? { search } : {}) }, signal, permissions),
@@ -188,6 +189,10 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
     const productStatus = isAxiosError(productsError) ? productsError.response?.status : undefined;
     const accessDenied = isReportAccessDenied(productsError);
     const review = useCatalogWriteReview('商品', scope, accessDenied || !!productId);
+    // A changed filter or a later 5xx can clear a previous 403 without
+    // confirming access. Only start a new write from a current catalogue.
+    const canAdd = canCreate && !!confirmedProducts && isFetchedAfterMount && fetchStatus === 'idle'
+        && !saving && !review.blocked;
     const productErrorMessage = productStatus === 403
         ? 'You do not have permission to view products (403).'
         : productStatus
@@ -202,11 +207,12 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
             : 'Unable to load suppliers. Check your connection and retry.';
     const selectedSupplierMissing = productForm.supplierId
         && !suppliers.some((supplier) => supplier.id === productForm.supplierId);
+    const hasSupplier = !!(editProduct?.supplierId || editProduct?.supplier?.id);
     const retainedSupplierName = editProduct?.supplier?.id === productForm.supplierId
         ? `${editProduct.supplier.name} (current selection)` : 'Current supplier (name unavailable)';
 
     function openCreate() {
-        if (!canCreate || sending.current || accessDenied || review.blocked) return;
+        if (!canAdd || sending.current) return;
         setEditProduct(null);
         setProductForm(emptyProductForm);
         setShowCreate(true);
@@ -256,6 +262,12 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
     async function saveProduct(e: React.FormEvent) {
         e.preventDefault();
         if (sending.current || saving || accessDenied || review.blocked || (editProduct ? !canUpdate : !canCreate || !showCreate)) return;
+        // Omitting an existing supplier retains it. The v1 update contract
+        // supports changing the supplier but has no operation to unlink it.
+        if (hasSupplier && !productForm.supplierId) {
+            alert('請保留原供應商或改選其他供應商。');
+            return;
+        }
         const payload: Partial<Product> = {
             sku: productForm.sku.trim(),
             name: productForm.name.trim(),
@@ -265,7 +277,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
             genericName: productForm.genericName.trim() || (editProduct ? null : undefined),
             nhiCode: productForm.nhiCode.trim() || (editProduct ? null : undefined),
             licenseNumber: productForm.licenseNumber.trim() || (editProduct ? null : undefined),
-            description: productForm.description.trim() || undefined,
+            description: productForm.description.trim() || (editProduct?.description ? '' : undefined),
             supplierId: productForm.supplierId || undefined,
             costPrice: Number(productForm.costPrice),
             retailPrice: Number(productForm.retailPrice),
@@ -345,11 +357,11 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                         >
                             {exportInventoryMutation.isPending ? '匯出中…' : '匯出庫存'}
                         </button>
-                        <button className="btn btn-ghost" disabled={!canCreate || accessDenied || saving || review.blocked} onClick={() => setShowImport(true)}>
+                        <button className="btn btn-ghost" disabled={!canAdd} onClick={() => setShowImport(true)}>
                             匯入商品
                         </button>
                     </PlanGate>
-                    <button className="btn btn-primary" disabled={!canCreate || accessDenied || saving || review.blocked} onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
+                    <button className="btn btn-primary" disabled={!canAdd} onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
                 </div>
             </header>
             {!showCreate && !editProduct && <CatalogCreationReview {...review.notice}
@@ -520,16 +532,17 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                                         onChange={(e) => setProductForm({ ...productForm, licenseNumber: e.target.value })} />
                                 </div>
                                 <div className="input-group">
-                                    <label className="input-label">Description</label>
-                                    <input className="input-field" value={productForm.description}
+                                    <label className="input-label" htmlFor="product-description">Description</label>
+                                    <input id="product-description" className="input-field" value={productForm.description}
                                         onChange={(e) => setProductForm({ ...productForm, description: e.target.value })} />
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-supplier">Supplier</label>
                                     <select id="product-supplier" className="input-field" value={productForm.supplierId}
                                         disabled={suppliersLoading || suppliersFailed}
+                                        aria-describedby={hasSupplier ? 'product-supplier-note' : undefined}
                                         onChange={(e) => setProductForm({ ...productForm, supplierId: e.target.value })}>
-                                        <option value="">No supplier</option>
+                                        <option value="" disabled={hasSupplier}>No supplier</option>
                                         {selectedSupplierMissing && (
                                             <option value={productForm.supplierId}>{retainedSupplierName}</option>
                                         )}
@@ -537,6 +550,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                                             <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
                                         ))}
                                     </select>
+                                    {hasSupplier && <p id="product-supplier-note">此處無法解除現有的供應商連結。</p>}
                                     {suppliersFetching && <p role="status">Loading suppliers...</p>}
                                     {suppliersFailed && (
                                         <div role="alert">

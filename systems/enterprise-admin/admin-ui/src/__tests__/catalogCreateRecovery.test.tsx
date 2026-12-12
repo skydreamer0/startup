@@ -61,6 +61,102 @@ describe('manual reconciliation after an unconfirmed catalogue edit', () => {
     const release = () => button('已核對清單，解除編輯限制');
     const supplierEditor = ['read:suppliers', 'update:suppliers'];
 
+    it.each([401, 403])('requires a new catalogue read after %i even across a 5xx and a filter change', async status => {
+        const current = reply({ total: 1, page: 1, limit: 50, data: [product] });
+        const catalogue = vi.fn().mockResolvedValue(current);
+        const original = http.get.getMockImplementation()!;
+        http.get.mockImplementation((path: string) => {
+            if (path === '/inventory/products') return catalogue();
+            if (path === '/tenants/me/plan') return Promise.resolve(reply({ plan: 'starter', features: [] }));
+            return original(path);
+        });
+        render(page(<ProductListPage />, [...permissions, 'update:products']));
+        fireEvent.click(await screen.findByRole('button', { name: '商品操作 Test item' }));
+        expect(await screen.findByRole('button', { name: '匯入商品' })).toBeEnabled();
+        fireEvent.click(button('編輯'));
+        write(screen.getByLabelText('Name'), 'Private draft');
+        catalogue.mockRejectedValueOnce({ isAxiosError: true, response: { status } });
+        await act(async () => { await client.invalidateQueries({ queryKey: ['inventory', 'products'] }); });
+        expect(await screen.findByRole('alert')).toHaveTextContent(String(status));
+        const locked = () => {
+            expect(button('新增商品')).toBeDisabled();
+            expect(button('匯入商品')).toBeDisabled();
+            expect(screen.queryByDisplayValue('Private draft')).not.toBeInTheDocument();
+            expect(screen.queryByText(product.name)).not.toBeInTheDocument();
+        };
+        locked();
+        catalogue.mockRejectedValueOnce({ isAxiosError: true, response: { status: 503 } });
+        fireEvent.click(button('重試商品查詢'));
+        await screen.findByText(/HTTP 503/);
+        locked();
+        // The superseded transport deliberately ignores its abort signal.
+        let previous!: (data: typeof current) => void;
+        let active!: (data: typeof current) => void;
+        catalogue.mockReturnValueOnce(new Promise<typeof current>(resolve => { previous = resolve; }))
+            .mockReturnValueOnce(new Promise<typeof current>(resolve => { active = resolve; }));
+        fireEvent.click(button('低庫存'));
+        await waitFor(() => expect(catalogue).toHaveBeenCalledTimes(4));
+        locked();
+        fireEvent.click(button('全部商品'));
+        await waitFor(() => expect(catalogue).toHaveBeenCalledTimes(5));
+        await act(async () => { previous(current); });
+        locked();
+        await act(async () => { active(current); });
+        await screen.findByText(product.name);
+        expect(button('匯入商品')).toBeEnabled();
+        fireEvent.click(button('新增商品'));
+        expect(screen.getByLabelText('Name')).toHaveValue('');
+        expect(screen.getByRole('option', { name: 'No supplier' })).toBeEnabled();
+        expect(http.post).not.toHaveBeenCalled();
+        expect(http.put).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('binds a description clear and supplier change to the PUT reply (cleared %s)', async cleared => {
+        const replacement = { id: 'supplier-2', name: 'Alternate supplier' };
+        const linked = { ...product, supplierId: supplier.id, supplier, description: 'Original description' };
+        const saved = { ...product, supplierId: replacement.id, supplier: replacement,
+            description: cleared ? '' : linked.description };
+        const original = http.get.getMockImplementation()!;
+        http.get.mockImplementation(async (path: string) => {
+            if (path === '/inventory/suppliers') return reply([supplier, replacement]);
+            if (path === '/inventory/products') return reply({
+                total: 1, page: 1, limit: 50, data: [http.put.mock.calls.length ? saved : linked],
+            });
+            return original(path);
+        });
+        http.put.mockImplementationOnce(async (_path: string, body: Record<string, unknown>) => reply({ ...body, ...saved }));
+        render(page(<ProductListPage />, ['read:products', 'update:products', 'read:suppliers']));
+        fireEvent.click(await screen.findByRole('button', { name: '商品操作 Test item' }));
+        fireEvent.click(button('編輯'));
+        const selector = screen.getByRole('combobox', { name: 'Supplier' });
+        expect(selector).toHaveAccessibleDescription('此處無法解除現有的供應商連結。');
+        expect(screen.getByRole('option', { name: 'No supplier' })).toBeDisabled();
+        expect(selector).toHaveValue(supplier.id);
+        // A synthetic change must not bypass the disabled unlink option.
+        write(selector, '');
+        fireEvent.submit(selector.closest('form')!);
+        expect(window.alert).toHaveBeenCalledWith('請保留原供應商或改選其他供應商。');
+        expect(http.put).not.toHaveBeenCalled();
+        write(selector, replacement.id);
+        write(screen.getByLabelText('Description'), '   ');
+        fireEvent.click(button('Save Changes'));
+        expect(http.put).toHaveBeenCalledWith('/inventory/products/product-1',
+            expect.objectContaining({ description: '', supplierId: replacement.id }), { _retry: true, timeout: 15000 });
+        if (cleared) {
+            await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument());
+            await screen.findByText(replacement.name);
+            fireEvent.click(button('編輯'));
+            expect(screen.getByLabelText('Description')).toHaveValue('');
+            expect(screen.getByLabelText('Supplier')).toHaveValue(replacement.id);
+        } else {
+            await screen.findByText(/結果尚未確認，請勿直接重送/);
+            expect(button('Save Changes')).toBeDisabled();
+            fireEvent.submit(selector.closest('form')!);
+        }
+        expect(http.put).toHaveBeenCalledTimes(1);
+        expect(http.post).not.toHaveBeenCalled();
+    });
+
     it('keeps the product locked after an accepted PUT until an update-only reader checks fresh data', async () => {
         http.put.mockResolvedValueOnce(reply({ ...product, name: 'Pending' }, 202));
         render(page(<ProductListPage />, ['read:products', 'update:products']));
