@@ -65,6 +65,16 @@ describe('api client', () => {
     expect(localStorage.getItem('pos_accessToken')).toBeNull();
   });
 
+  it.each([true, false])('preserves a later login on a delayed 401 (first login present: %s)', async (signedIn) => {
+    if (signedIn) localStorage.setItem('pos_accessToken', 'initial');
+    await import('../api/client');
+    const config = requestUse.mock.calls[0][0]({ headers: {}, url: '/pos/checkout' });
+    localStorage.setItem('pos_accessToken', 'replacement');
+    const failure = { config, response: { status: 401 } };
+    await expect(responseUse.mock.calls[0][1](failure)).rejects.toBe(failure);
+    expect(localStorage.getItem('pos_accessToken')).toBe('replacement');
+  });
+
   it('lets exempt 401 responses reach the caller without clearing POS auth', async () => {
     localStorage.setItem('pos_accessToken', 'token-1');
     const { createPosJsonApiClient } = await import('../api/requestLifecycle');

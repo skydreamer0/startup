@@ -5,6 +5,7 @@ import { isAxiosError } from 'axios';
 import { posApi, PosStaff, PosOrderSummary } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
+import CheckoutIdentityBoundary from '../components/CheckoutIdentityBoundary';
 import CategoryNav from '../components/CategoryNav';
 import ManualScanDialog from '../components/ManualScanDialog';
 import ImageScanDialog from '../components/ImageScanDialog';
@@ -47,7 +48,23 @@ import {
   type CheckoutAction,
 } from '../services/checkoutIntent';
 
+// A permission denial replaces the last successful snapshot. A later offline
+// refetch can then retain only that denial until we get a new authorized reply.
+async function readAdvisory<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    const status = (error as { response?: { status?: number } } | null)?.response?.status;
+    if (status === 401 || status === 403) return null;
+    throw error;
+  }
+}
+
 export default function POSCheckoutPage() {
+  return <CheckoutIdentityBoundary><CheckoutWorkspace /></CheckoutIdentityBoundary>;
+}
+
+function CheckoutWorkspace() {
   const [staffList, setStaffList] = useState<PosStaff[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -157,22 +174,27 @@ export default function POSCheckoutPage() {
     enabled: !!checkoutScope,
   });
 
-  const { data: recommendations = [], isError: recommendationsError, isFetching: fetchingRecommendations } = useQuery({
+  const { data: suggestions, isError: recommendationsError, isFetching: fetchingRecommendations } = useQuery({
     queryKey: ['pos-recommendations', checkoutScope, selectedCustomer?.id],
-    queryFn: () => selectedCustomer
+    queryFn: () => readAdvisory(selectedCustomer
       ? posApi.getRecommendations(selectedCustomer.id).then((r) => r.data.data)
-      : posApi.getHotRecommendations().then((r) => r.data.data),
+      : posApi.getHotRecommendations().then((r) => r.data.data)),
     staleTime: 60_000,
+    gcTime: 0,
     enabled: !!checkoutScope,
   });
 
-  const { data: reorderForecast = [], isError: forecastError, isFetching: fetchingForecast } = useQuery({
+  const { data: forecast, isError: forecastError, isFetching: fetchingForecast } = useQuery({
     queryKey: ['pos-reorder-forecast', checkoutScope],
-    queryFn: () => posApi.getReorderForecast(8).then((r) => r.data.data),
+    queryFn: () => readAdvisory(posApi.getReorderForecast(8).then((r) => r.data.data)),
     staleTime: 60_000,
+    gcTime: 0,
     retry: false,
     enabled: !!checkoutScope,
   });
+  const advisoryDenied = suggestions === null || forecast === null;
+  const recommendations = suggestions ?? [];
+  const reorderForecast = forecast ?? [];
 
   function refreshInventory(scope: string, refetchType: 'active' | 'none' = 'active') {
     // The authenticated tenant/cashier scope covers every search/category variant.
@@ -428,9 +450,12 @@ export default function POSCheckoutPage() {
       <LegacyCheckoutNotice />
       <div className="pos-body">
         <div className="pos-product-area">
-          {(productsError || recommendationsError || forecastError) && (
+          {(productsError || recommendationsError || forecastError || advisoryDenied) && (
             <div role="alert" style={{ padding: 12, color: 'var(--danger)' }}>
-              商品或庫存資料更新失敗，顯示資訊可能已過期。請重新整理後確認。
+              {advisoryDenied && <span>部分推薦或補貨資料無權查看，已隱藏。</span>}
+              {(productsError || recommendationsError || forecastError) && (
+                <span>商品或庫存資料更新失敗，顯示資訊可能已過期。請重新整理後確認。</span>
+              )}
               <button type="button" onClick={() => checkoutScope && refreshInventory(checkoutScope)}>
                 重新整理庫存
               </button>
