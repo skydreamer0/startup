@@ -42,6 +42,13 @@ cross-module imports.
 
 ## Common task routes
 
+### Check receiving originals in an isolated held copy
+
+Use the [offline audit](../scripts/recovery/README.md#held-original-audit) on an authorized,
+quiescent #271 restore with its optional comparison receipt. [ADR-035](../infrastructure/adr/adr_035_held_original_audit.md)
+defines the full READY and STAGED inventory, report limits and hold boundary.
+Keep HTTP, original access policy, upload, OCR and posting unchanged.
+
 ### Change reviewed product/package mapping
 
 Read ADR-024 and `../infrastructure/api/product-packages.md`, then
