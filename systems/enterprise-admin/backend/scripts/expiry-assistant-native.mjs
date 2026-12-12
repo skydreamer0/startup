@@ -13,8 +13,11 @@ import rateLimit from 'express-rate-limit';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { isolated } from '../../scripts/recovery/owned-postgres-test.mjs';
+import { checkReplenishment, previewSetting, selectPreview } from './replenishment-preview-checks.mjs';
 
-const [bin, chrome, evidence] = process.argv.slice(2);
+const [bin, chrome, evidence, mode] = process.argv.slice(2);
+const withPreview = mode === '--with-replenishment';
+assert.ok(!mode || (withPreview && chrome && evidence));
 const require = createRequire(import.meta.url);
 const path = '/api/v1/admin/extensions/near-expiry-assistant';
 const setting = 'PHARMACY_EXPIRY_ASSISTANT';
@@ -22,7 +25,7 @@ const select = (storeId, enabled) => {
   process.env[setting] = JSON.stringify({ storeId, enabled, configVersion: 1, config: { previewLimit: 3 } });
 };
 
-async function browserChecks(app, seed) {
+async function browserChecks(app, seed, owner) {
   const { chromium, expect } = createRequire(new URL('../../pos-ui/package.json', import.meta.url))('@playwright/test');
   const web = express();
   const dist = resolve('../admin-ui/dist');
@@ -104,25 +107,48 @@ async function browserChecks(app, seed) {
         await first.press('Enter');
         const detail = page.getByRole('complementary', { name: 'E 效期邊界' });
         await expect(detail).toBeVisible();
+        await expect(page.locator('#iw-detail-title')).toBeFocused();
         await page.keyboard.press('Escape');
+        await expect(detail).toHaveCount(0);
         await expect(first).toBeFocused();
-        await panel.getByRole('button', { name: /今日到期或已過期（1 項）/ }).tap();
-        await expect(page.locator('.iw-table tbody tr')).toHaveCount(1);
-        await expect(page.getByLabel('狀態', { exact: true })).toBeFocused();
-        await expect(page.locator('.iw-table tbody')).toContainText('E 效期邊界');
+        const status = page.getByLabel('狀態', { exact: true });
+        const applyRisk = async () => {
+          await panel.getByRole('button', { name: /今日到期或已過期（1 項）/ }).tap();
+          await expect(page.locator('.iw-table tbody tr')).toHaveCount(1);
+          await expect(page.locator('.iw-table tbody')).toContainText('E 效期邊界');
+          await expect(status).toHaveValue('expired');
+          await expect(status).toBeFocused();
+        };
+        await applyRisk();
+        await status.selectOption('all');
+        await expect(page.locator('.iw-table tbody tr')).toHaveCount(9);
+        await toggle.press('Enter');
+        await first.press('Enter');
+        await expect(page.locator('#iw-detail-title')).toBeFocused();
+        await applyRisk();
+        await expect(detail).toHaveCount(0);
+        console.log('PASS risk filter retains focus after Escape and while product detail is open', zoom);
+        if (withPreview) {
+          select(seed.tenantId, false);
+          await checkReplenishment({ page, origin, expect, seed, owner, evidence, zoom });
+        }
         assert.deepEqual(errors, []);
         console.log('CHROME', await page.evaluate(() => navigator.userAgent));
       } finally {
         await context?.close();
         await rm(profile, { force: true, recursive: true });
+        assert.ok(!existsSync(profile));
+        console.log('PASS temporary Chrome profile removed', zoom);
       }
     }
   } finally { await new Promise(resolve => server.close(resolve)); }
 }
 
-await isolated(bin, async ({ cluster, backend }) => {
+let scratch;
+await isolated(bin, async ({ cluster, backend, base }) => {
+  scratch = base;
   assert.equal(resolve(backend), process.cwd());
-  assert.ok(!existsSync('.env') && !process.env.DATABASE_URL && !process.env[setting]);
+  assert.ok(!existsSync('.env') && !process.env.DATABASE_URL && !process.env[setting] && !process.env[previewSetting]);
   const pg = await cluster('overview'), db = 'rc2_inventory_overview';
   await pg.create(db);
   await pg.migrate(db);
@@ -145,13 +171,18 @@ await isolated(bin, async ({ cluster, backend }) => {
     const [runtime] = await basePrisma.$queryRaw`SELECT current_user::text AS role, inet_client_addr() IS NULL AS local`;
     assert.deepEqual(runtime, { role: 'overview_runtime', local: true });
     const seed = await seedWorkbench(owner);
+    if (withPreview) await owner.product.update({ where: { id: seed.productId }, data: {
+      safetyStock: 777, name: 'A 綜合庫存藥品　合成長品名測試用大包裝多批次原廠封裝規格（門市專用）',
+    } });
     const { body } = await request(server).post('/api/v1/admin/auth/login')
       .send({ email: seed.email, password: seed.password }).expect(200);
     const auth = 'Bearer ' + body.data.accessToken;
     const read = () => request(server).get(path).set('Authorization', auth);
+    const preview = () => request(server).get('/api/v1/admin/extensions/replenishment-preview').set('Authorization', auth);
     const snapshot = () => Promise.all([
       owner.stockBalance.findMany({ orderBy: { id: 'asc' } }), owner.productBatch.findMany({ orderBy: { id: 'asc' } }),
       owner.stockEntry.count(), owner.inventoryTransaction.count(), owner.saleBatchAllocation.count(), owner.order.count(),
+      owner.product.findMany({ orderBy: { id: 'asc' } }), owner.orderPayment.count(),
     ]);
     const before = await snapshot();
     assert.equal((await read().expect(200)).body.data.config, null);
@@ -160,7 +191,16 @@ await isolated(bin, async ({ cluster, backend }) => {
     await read().set('x-store-id', seed.otherStoreId).expect(403);
     select(seed.tenantId, true);
     assert.equal((await read().expect(200)).body.data.config.previewLimit, 3);
-    if (chrome) await browserChecks(app, seed);
+    if (withPreview) {
+      assert.equal((await preview().expect(200)).body.data.config, null);
+      selectPreview(seed.otherStoreId, true);
+      assert.equal((await preview().expect(200)).body.data.config, null);
+      await preview().set('x-store-id', seed.otherStoreId).expect(403);
+      selectPreview(seed.tenantId, true);
+      assert.deepEqual((await preview().expect(200)).body.data.config, {});
+      assert.equal((await read().expect(200)).body.data.config.previewLimit, 3);
+    }
+    if (chrome) await browserChecks(app, seed, owner);
     assert.deepEqual(await snapshot(), before);
     console.log('PASS scoped activation, secondary store denial and unchanged stock, allocations and orders');
 
@@ -170,6 +210,11 @@ await isolated(bin, async ({ cluster, backend }) => {
     for (const broken of [false, true]) {
       if (broken) process.env[setting] = '{';
       else select(seed.tenantId, false);
+      if (withPreview) {
+        if (broken) process.env[previewSetting] = '{';
+        else selectPreview(seed.tenantId, false);
+        await preview().expect(broken ? 503 : 200);
+      }
       await read().expect(broken ? 503 : 200);
       await request(server).post('/api/v1/admin/pos/checkout').set('Authorization', auth).send({
         shiftId: shift.id, commandId: randomUUID(), paymentMethod: 'CASH',
@@ -178,12 +223,15 @@ await isolated(bin, async ({ cluster, backend }) => {
     }
     assert.equal(await owner.order.count(), 2);
     select(seed.tenantId, true);
+    if (withPreview) selectPreview(seed.tenantId, true);
     await owner.storeMembership.updateMany({ where: { tenantId: seed.tenantId, userId: seed.actorId }, data: { revokedAt: new Date() } });
     await read().expect(403);
+    if (withPreview) await preview().expect(403);
     console.log('PASS checkout on disabled and malformed settings; live membership revocation');
   } finally {
     await new Promise(resolve => server.close(resolve));
     await Promise.all([owner.$disconnect(), basePrisma.$disconnect()]);
   }
 });
+assert.ok(scratch && !existsSync(scratch));
 console.log('PASS disposable PostgreSQL removed');

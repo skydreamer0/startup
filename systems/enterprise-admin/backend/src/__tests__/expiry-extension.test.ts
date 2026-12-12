@@ -60,7 +60,7 @@ describe('first-party modules', () => {
   });
 });
 
-describe('expiry slot HTTP gate with synthetic membership and token verification', () => {
+describe('workbench slot HTTP gates with synthetic membership and token verification', () => {
   const path = '/extensions/near-expiry-assistant';
   const app = express().use('/extensions', extensionRoutes);
   const read = () => request(app).get(path).set('Authorization', 'Bearer synthetic');
@@ -69,6 +69,59 @@ describe('expiry slot HTTP gate with synthetic membership and token verification
     vi.mocked(verifyAccessToken).mockReturnValue({ userId, email: 'synthetic@example.invalid', permissions });
   beforeEach(() => { identity(); configure(settings); });
   afterEach(() => vi.unstubAllEnvs());
+
+  const previewPath = '/extensions/replenishment-preview';
+  const preview = () => request(app).get(previewPath).set('Authorization', 'Bearer synthetic');
+  const install = (overrides = {}) => vi.stubEnv('PHARMACY_REPLENISHMENT_PREVIEW',
+    JSON.stringify({ ...settings, config: {}, ...overrides }));
+
+  it('keeps the two readers independently configured, disabled and re-enabled', async () => {
+    vi.stubEnv('PHARMACY_REPLENISHMENT_PREVIEW', undefined);
+    expect((await preview().expect(200)).body.data.config).toBeNull();
+    install();
+    const { body, headers } = await preview().expect(200);
+    expect(body).toEqual({ success: true, data: {
+      id: 'replenishment-preview', version: 1, storeId: 'store', slot: 'inventory.workbench', config: {},
+    } });
+    expect(headers['cache-control']).toContain('no-store');
+    install({ enabled: false });
+    expect((await preview().expect(200)).body.data.config).toBeNull();
+    expect((await read().expect(200)).body.data.config).toEqual(settings.config);
+    install();
+    configure({ ...settings, enabled: false });
+    expect((await read().expect(200)).body.data.config).toBeNull();
+    expect((await preview().expect(200)).body).toEqual(body);
+    configure({ ...settings, configVersion: 5 });
+    await read().expect(503);
+    expect((await preview().expect(200)).body).toEqual(body);
+  });
+
+  it('does not accept a target, policy, wrong version or unknown settings', async () => {
+    for (const invalid of [{ config: { target: 60 } }, { config: settings.config },
+      { config: { script: 'private-sentinel' } }, { configVersion: 2 }, { enabled: 'true' }, { config: null }]) {
+      install(invalid);
+      const response = await preview().expect(503);
+      expect(response.body.error.code).toBe('MODULE_UNAVAILABLE');
+      expect(response.text).not.toContain('private-sentinel');
+      expect((await read().expect(200)).body.data.config).toEqual(settings.config);
+    }
+    install();
+    await preview().query({ target: '60' }).expect(400);
+    await request(app).post(previewPath).set('Authorization', 'Bearer synthetic').expect(404);
+  });
+
+  it('requires the same store, authenticated reader, token permission and live grant for each trial', async () => {
+    install();
+    await request(app).get(previewPath).expect(401);
+    await preview().set('x-store-id', 'second').expect(403);
+    await preview().set('x-tenant-id', 'second').expect(401);
+    identity('other');
+    expect((await preview().expect(200)).body.data).toMatchObject({ storeId: 'second', config: null });
+    identity('reader', []);
+    await preview().expect(403);
+    identity('no-grant');
+    await preview().expect(403);
+  });
 
   it('returns only the read slot and honors disable, unconfigured and re-enable without restarting', async () => {
     const { body, headers } = await read().expect(200);

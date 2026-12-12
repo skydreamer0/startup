@@ -31,6 +31,21 @@
 .iw .iw-extension li > div { display: flex; flex-wrap: wrap; gap: 2px 16px; }
 .iw .iw-extension li > div strong { color: var(--ws-alert); }
 .iw .iw-expiry-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.iw-detail .iw-extension { margin-top: 0; min-width: 0; }
+.iw-trial { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.iw-trial-source, .iw-trial-checks, #iw-trial-note { color: var(--ws-muted); }
+.iw-trial p { text-wrap: balance; }
+.iw-trial-checks span { display: inline-block; max-width: 100%; }
+.iw-trial-entry { display: flex; gap: 8px; flex-wrap: wrap; }
+.iw .iw-trial-entry input { text-align: right; min-width: 0; flex: 1 1 10rem; scroll-margin-block: 5rem; }
+.iw .iw-trial-entry button {
+    background: var(--ws-action); color: var(--ws-paper); font-weight: 650; flex: 1 0 auto;
+}
+.iw .iw-trial-entry button[aria-disabled="true"] { background: var(--ws-soft); color: var(--ws-muted); }
+.iw .iw-trial [role="alert"] { color: var(--ws-alert); }
+.iw-trial output:not(:empty) { background: var(--ws-soft); border-radius: 5px; padding: 8px 12px; }
+.iw-trial output strong { display: block; font-size: 1.15rem; }
+.iw-trial-checks { border-top: 1px solid var(--ws-line); padding-top: 8px; }
 @media (max-width: 900px) {
     .iw .iw-extension li { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 4px 8px; }
 }

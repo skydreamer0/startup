@@ -23,6 +23,8 @@
 
 [#196](https://github.com/skydreamer0/startup/issues/196) 的[效期助理](infrastructure/adr/adr_033_inventory_extension_slot.md)沿用 #297 的門市快照與 #298 的工作台。這個候選涵蓋第一方唯讀模組、版本與相依檢查、門市啟停和故障隔離。預設關閉。仍須獨立審查與同版整合，後續任務、外部整合、裝置與跨終端更新依 #193、#197–199 另驗。
 
+2026-12-12 隔離候選沿用 [#305](https://github.com/skydreamer0/startup/pull/305) 的同一插槽，新增[指定商品的補貨試算](infrastructure/adr/adr_036_replenishment_preview.md)，對應 #192、#196、#199。預設關閉。使用者輸入本次目標，工作台比較查詢當時的本店可售量。門市補貨門檻仍未核定，不產生採購或庫存異動。實機、正式政策與跨終端驗收另追蹤。
+
 ### Store-scoped integration（歷史背景）
 
 The scope and migration slice preserves v1 identities and receipts, validates primary-store mapping, and checks membership and isolation with a restricted PostgreSQL login. Unknown historical bins and costs remain explicit. The integration order and same-version verification are tracked on [Roadmap #37](https://github.com/skydreamer0/startup/issues/37) and [PR #258](https://github.com/skydreamer0/startup/pull/258). This earlier checkpoint predates #276's bounded trial policy; do not infer formal store activation.

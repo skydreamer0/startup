@@ -99,6 +99,14 @@ separate from the server's cross-page counts. Scope changes cancel pending
 reads. The original product detail and risk filter retain navigation.
 See [ADR-033](../infrastructure/adr/adr_033_inventory_extension_slot.md).
 
+### Compare a manual target in a selected product
+
+`InventoryDetails` hosts a separate instance of that slot. The descriptor is
+rechecked on open and before calculation. `ReplenishmentPreview` compares a
+one-time target with verified net sellable units. Keep targets and results
+local to the selected item, login and snapshot. Never derive availability or a
+store threshold from the product master. See [ADR-036](../infrastructure/adr/adr_036_replenishment_preview.md).
+
 ### Change inventory product pagination
 
 1. `inventoryApi.getProducts` consumes ApiSuccess<InventoryProductPage> with total/page/limit/data, not the shared meta/items pagination types.

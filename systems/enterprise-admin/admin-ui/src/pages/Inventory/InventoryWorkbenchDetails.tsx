@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { InventoryOverviewItem as Item } from '../../api/inventoryOverview';
 
 const reasons: Record<string,string> = {
@@ -22,9 +22,9 @@ export function statusText(row: Item) {
     return '可售有貨';
 }
 export function reasonText(code:string) { return reasons[code] ?? '其他原因待核對'; }
-export function InventoryDetails({ row, close, batches }: { row:Item; close:()=>void; batches:()=>void }) {
+export function InventoryDetails({ row, close, batches, children }: { row:Item; close:()=>void; batches:()=>void; children?:ReactNode }) {
     const heading = useRef<HTMLHeadingElement>(null);
-    useEffect(() => { heading.current?.focus(); }, [row.id]);
+    useLayoutEffect(() => { heading.current?.focus(); }, [row.id]);
     const fields = [
         ['帳面', row.bookQuantity], ['可售', row.sellableQuantity], ['隔離', row.quarantineQuantity],
         ['封鎖', row.blockedQuantity], ['保留', row.reservedQuantity], ['到期當天及已過期', row.expiredQuantity],
@@ -34,6 +34,7 @@ export function InventoryDetails({ row, close, batches }: { row:Item; close:()=>
         <header><div><small>商品明細 · {row.sku}</small><h2 id="iw-detail-title" ref={heading} tabIndex={-1}>{row.name}</h2></div>
             <button type="button" onClick={close} aria-label="關閉商品明細">關閉</button></header>
         <p>{row.categoryName ?? '分類未確認'} · {row.strength ?? '規格未確認'}</p>
+        {children}
         <dl>{fields.map(([label,n])=><div key={label}><dt>{label}</dt><dd>{quantity(n,row.stockUnitLabel)}</dd></div>)}
             <div><dt>最近未來效期（台北）</dt><dd>{row.nextExpiryDate ?? '未確認'}</dd></div></dl>
         {row.dataQuality==='mismatch' && row.sourceObservations && <div><h3>帳差來源（非可售量）</h3>
