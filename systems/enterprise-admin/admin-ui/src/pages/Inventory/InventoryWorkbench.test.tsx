@@ -118,6 +118,21 @@ describe('效期助理的唯讀工作台插槽', () => {
         expect(screen.getByLabelText('狀態')).toHaveFocus();
     });
 
+    it('keeps the risk filter focused when the operator filters while detail is still open', async () => {
+        const due = expiryRows[3];
+        get.mockResolvedValueOnce(ok({ items: expiryRows })).mockResolvedValueOnce(extension())
+            .mockResolvedValueOnce(ok({ items: [due] }));
+        setup(); await screen.findByText('有到期庫存');
+        fireEvent.click(toggle());
+        fireEvent.click(await slot().findByRole('button', { name: /有到期庫存/ }));
+        await waitFor(() => expect(screen.getByRole('heading', { name: '有到期庫存' })).toHaveFocus());
+        fireEvent.click(slot().getByRole('button', { name: /今日到期或已過期（4 項）/ }));
+        await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+        await screen.findByRole('button', { name: /有到期庫存/ });
+        expect(screen.getByLabelText('狀態')).toHaveValue('expired');
+        expect(screen.getByLabelText('狀態')).toHaveFocus();
+    });
+
     it('rechecks disabled, unsupported and re-enabled contracts on each explicit open or retry', async () => {
         get.mockResolvedValueOnce(ok({ items: expiryRows })).mockResolvedValueOnce(extension({ config: null }))
             .mockResolvedValueOnce(extension({ version: 2 })).mockResolvedValueOnce(extension());

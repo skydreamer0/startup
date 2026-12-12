@@ -104,12 +104,27 @@ async function browserChecks(app, seed) {
         await first.press('Enter');
         const detail = page.getByRole('complementary', { name: 'E 效期邊界' });
         await expect(detail).toBeVisible();
+        await expect(page.locator('#iw-detail-title')).toBeFocused();
         await page.keyboard.press('Escape');
+        await expect(detail).toHaveCount(0);
         await expect(first).toBeFocused();
-        await panel.getByRole('button', { name: /今日到期或已過期（1 項）/ }).tap();
-        await expect(page.locator('.iw-table tbody tr')).toHaveCount(1);
-        await expect(page.getByLabel('狀態', { exact: true })).toBeFocused();
-        await expect(page.locator('.iw-table tbody')).toContainText('E 效期邊界');
+        const status = page.getByLabel('狀態', { exact: true });
+        const applyRisk = async () => {
+          await panel.getByRole('button', { name: /今日到期或已過期（1 項）/ }).tap();
+          await expect(page.locator('.iw-table tbody tr')).toHaveCount(1);
+          await expect(page.locator('.iw-table tbody')).toContainText('E 效期邊界');
+          await expect(status).toHaveValue('expired');
+          await expect(status).toBeFocused();
+        };
+        await applyRisk();
+        await status.selectOption('all');
+        await expect(page.locator('.iw-table tbody tr')).toHaveCount(9);
+        await toggle.press('Enter');
+        await first.press('Enter');
+        await expect(page.locator('#iw-detail-title')).toBeFocused();
+        await applyRisk();
+        await expect(detail).toHaveCount(0);
+        console.log('PASS risk filter retains focus after Escape and while product detail is open', zoom);
         assert.deepEqual(errors, []);
         console.log('CHROME', await page.evaluate(() => navigator.userAgent));
       } finally {

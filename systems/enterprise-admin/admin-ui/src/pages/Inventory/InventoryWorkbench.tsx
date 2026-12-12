@@ -35,7 +35,12 @@ export default function InventoryWorkbench() {
         for(const [k,v] of Object.entries(values)) { if(v)next.set(k,v);else next.delete(k); }
         setParams(next,{replace});
     }
-    function filter(values:Record<string,string|null>) {change({ page:null,item:null,productId:null,...values });}
+    function filter(values:Record<string,string|null>) {
+        // A new filter supersedes the pending return to the previous detail opener.
+        focusReturn.current = null;
+        extensionOpener.current = null;
+        change({ page:null,item:null,productId:null,...values });
+    }
     const query=useQuery({queryKey:['inventory-overview',user?.id,generation,{q,categoryId,risk,page}],
         queryFn:({signal})=>getInventoryOverview({q,categoryId,risk,page,limit:25},signal),
         enabled:allowed&&!batch,retry:false,staleTime:0,gcTime:0,placeholderData:()=>undefined});

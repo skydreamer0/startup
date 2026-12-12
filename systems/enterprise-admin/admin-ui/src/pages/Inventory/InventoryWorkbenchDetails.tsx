@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { InventoryOverviewItem as Item } from '../../api/inventoryOverview';
 
 const reasons: Record<string,string> = {
@@ -24,7 +24,7 @@ export function statusText(row: Item) {
 export function reasonText(code:string) { return reasons[code] ?? '其他原因待核對'; }
 export function InventoryDetails({ row, close, batches }: { row:Item; close:()=>void; batches:()=>void }) {
     const heading = useRef<HTMLHeadingElement>(null);
-    useEffect(() => { heading.current?.focus(); }, [row.id]);
+    useLayoutEffect(() => { heading.current?.focus(); }, [row.id]);
     const fields = [
         ['帳面', row.bookQuantity], ['可售', row.sellableQuantity], ['隔離', row.quarantineQuantity],
         ['封鎖', row.blockedQuantity], ['保留', row.reservedQuantity], ['到期當天及已過期', row.expiredQuantity],
