@@ -335,6 +335,8 @@ The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://git
 
 `reconciled` 表示收付、原單及既有日結快照核對相符。另看 `matchedDays`、`changedDays`、`unclosedDays`、`unresolvedOrders`、`missingProducts` 和 `stockMismatches` 以區分已關帳、差異與缺證。毛利和資金口徑見 [ADR-031](../adr/adr_031_posted_margin_evidence.md)。舊 `/reports/margin`、`/reports/sales-ranking` 仍為目前成本估算。
 
+`summary.pendingUnpaidOrders` 單獨計算所選台北營業月、同店已出庫但尚無收款紀錄的待處理訂單數。同一張單跨商品、批次及分頁只算一次。此數字與日結的 `unresolvedOrders` 分開，沒有訂單明細、客戶資料或新的讀單權限。即使日結相符，只要仍有這類原單，`reconciled` 就是 `false`，全店收入及毛利為 `null`。
+
 ### Version 2 POS partial refunds
 
 The three endpoints under `/api/v1/admin/pos` use the published

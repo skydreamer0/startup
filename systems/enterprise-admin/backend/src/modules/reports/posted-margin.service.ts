@@ -46,6 +46,8 @@ function stockFacts({ tenantId, storeId }: RequestScope) {
       GROUP BY movement_id,product_id,order_id,order_item_id
     ), flows AS MATERIALIZED (
       SELECT m.product_id,m.source_type,m.source_id,m.reference_id,e.qty,original.order_id AS original_id,
+        (m.writer_generation=2 AND m.type='OUT' AND m.source_type='SALE'
+          AND e.qty<0 AND -e.qty=a.qty AND m.quantity=a.qty) AS posted_sale,
         -- A sale may wait across midnight. Its saved business date has
         -- priority over a stock-entry timestamp defaulted at transaction start.
         coalesce(o.business_date::timestamp AT TIME ZONE 'Asia/Taipei',e.posted_at,
@@ -180,6 +182,15 @@ function financialFacts({ tenantId, storeId }: RequestScope) {
       WHERE f.tenant_id=${tenantId} AND f.store_id=${storeId} GROUP BY f.order_id
     ), verified AS (
       SELECT o.id,r.this_month,o.finance_policy_version,o.business_date,
+        -- One observation per order, independent of the number of products,
+        -- allocations and pages. Even a zero payment row is tender evidence.
+        (r.this_month AND o.status='pending' AND o.payment_status='unpaid'
+          AND t.order_id IS NULL AND refund.order_id IS NULL AND EXISTS (
+            SELECT FROM flows f JOIN order_items line ON (line.id,line.order_id,line.product_id)=
+              (f.source_id,f.reference_id,f.product_id)
+            WHERE f.posted_sale AND f.reference_id=o.id
+              AND line.tenant_id=o.tenant_id AND line.store_id=o.store_id
+          )) AS pending_unpaid,
         (o.status='completed' AND o.payment_status IN ('paid','partially_refunded','refunded')
           AND NOT (${inconsistentRefundStatus})
           AND o.business_date IS NOT NULL AND o.shift_id IS NOT NULL
@@ -259,6 +270,7 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
       FROM rows
     ), totals AS (
       SELECT count(*)::int AS total,
+        (SELECT count(*)::int FROM verified WHERE pending_unpaid) AS pending_unpaid,
         count(*) FILTER (WHERE margin IS NULL)::int AS missing,
         count(*) FILTER (WHERE drift)::int AS discrepancies,
         CASE WHEN count(sales)=count(*) AND NOT EXISTS (SELECT FROM verified WHERE this_month AND NOT valid) THEN coalesce(sum(sales),0) END AS sales,
@@ -285,7 +297,8 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
         'turnover',CASE WHEN complete AND opening+closing>0 THEN trim_scale(round(2*cogs/(opening+closing),4))::text END,
         'inactiveCapital',trim_scale(inactive)::text,'missingProducts',missing,'stockMismatches',discrepancies,
         'paid',trim_scale(paid)::text,'paidBack',trim_scale(paid_back)::text,
-        'netCash',trim_scale(cash)::text,'unresolvedOrders',unresolved,'matchedDays',matched,
+        'netCash',trim_scale(cash)::text,'unresolvedOrders',unresolved,'pendingUnpaidOrders',pending_unpaid,
+        'matchedDays',matched,
         'changedDays',changed,'unclosedDays',unclosed,'reconciled',reconciled) AS summary,
       coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'sku',sku,'name',name,'quantity',qty::text,
         'sales',trim_scale(sales)::text,'refunded',trim_scale(refunded)::text,

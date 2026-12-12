@@ -73,7 +73,9 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
       <p className="posted-margin__source">截至 {observedAt.format(new Date(data.observedAt))}（台北）
         {!data.complete && ' · 當月尚未結束，周轉與整月未售金額暫不計算。'}</p>
       {(!summary.reconciled || summary.missingProducts > 0 || summary.stockMismatches > 0) && <p role="alert" className="posted-margin__attention">
-        {!summary.reconciled && '原單、收付款或日結未能核對一致。'}
+        {summary.pendingUnpaidOrders > 0
+          ? `有 ${summary.pendingUnpaidOrders} 筆待處理訂單已出庫，尚無收款紀錄。即使日結相符，毛利仍待核對。請有權限的人員到「訂單」篩選 Pending，核對原單與收款紀錄。`
+          : !summary.reconciled && '原單、收付款或日結未能核對一致。'}
         {summary.unresolvedOrders > 0 && `收付款待核對 ${summary.unresolvedOrders} 筆。`}
         {summary.missingProducts > 0 && `${summary.missingProducts} 項商品缺少可確認的成本或金額。`}
         {summary.stockMismatches > 0 && `${summary.stockMismatches} 項庫存數量與流水不符，請到庫存工作台核對。`}

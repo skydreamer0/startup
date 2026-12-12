@@ -92,7 +92,8 @@ cleanup are in `../infrastructure/verification/admin-readers-native/README.md`.
 
 `reports/posted-margin.service.ts` reads the selected store with three live
 grants and the same `lib/store-day-query.ts` as daily settlement. SQL computes
-the whole selection and a stable page at one observation. The existing sale
+the whole selection and a stable page at one observation. `pendingUnpaidOrders`
+counts pending stock issues separately from unresolved tender records. The existing sale
 writer inserts the allocation after recording its entries. Migration
 `20261212020100_sale_cost_evidence` captures provable costs at that boundary.
 Keep the field SQL-only and leave old or mixed layers unavailable. See

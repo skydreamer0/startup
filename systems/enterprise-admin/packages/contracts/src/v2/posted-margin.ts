@@ -18,7 +18,8 @@ export const postedMarginResponse = z.object({
     page: count.min(1), limit: count.min(1).max(100), total: count,
     summary: metrics.extend({
       paid: amount, paidBack: amount, netCash: amount.nullable(), missingProducts: count, stockMismatches: count,
-      unresolvedOrders: count, matchedDays: count, changedDays: count, unclosedDays: count, reconciled: z.boolean(),
+      unresolvedOrders: count, pendingUnpaidOrders: count,
+      matchedDays: count, changedDays: count, unclosedDays: count, reconciled: z.boolean(),
     }),
     items: z.array(metrics.extend({
       id: z.string().min(1), sku: z.string(), name: z.string(), quantity: z.string().max(64).regex(/^(0|[1-9]\d*)$/).nullable(),

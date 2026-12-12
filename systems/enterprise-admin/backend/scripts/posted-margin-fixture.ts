@@ -74,7 +74,7 @@ async function fixture() {
     const { id: tenantId } = await owner.tenant.create({ data: { slug: 'default', name: '合成財務核對', plan: 'pro' } });
     const role = await owner.role.create({ data: { tenantId, name: 'Synthetic reports operator' } });
     const grants = new Map<string, string>();
-    for (const permission of ['read:reports','read:products','read:orders','create:products','update:products',
+    for (const permission of ['read:reports','read:products','read:orders','create:orders','create:products','update:products',
       'release:product_batches','manage:pos','read:shifts','manage:shifts','register:refund']) {
       const [action,resource] = permission.split(':');
       const p = await owner.permission.upsert({ where: { action_resource: { action,resource } }, create: { action,resource }, update: {} });
@@ -213,6 +213,46 @@ async function fixture() {
       changed.items[0].revenue],[false,1,null,null]);
     await owner.orderPayment.update({where:{id:options.payments[0].paymentId},data:{amount:'57.0003'}});
     assert.equal((await report()).summary.matchedDays,1);
+    // An ordinary /orders issue reduces stock without a payment. A matched
+    // drawer can coexist with one pending order spanning several products.
+    const customer = await owner.customer.findFirstOrThrow({where:{tenantId}});
+    const lines = [];
+    for (const sku of ['PENDING-A','PENDING-B']) {
+      const pendingProduct = await owner.product.create({data:{tenantId,sku,name:sku,retailPrice:25,costPrice:99}});
+      await receive(pendingProduct.id,sku,'10.0001',3);
+      lines.push({productId:pendingProduct.id,quantity:1});
+    }
+    const noDebit = await owner.order.create({data:{tenantId,customerId:customer.id,status:'pending',totalAmount:25,
+      items:{create:{...lines[0],unitPrice:25}}}});
+    assert.equal((await report()).summary.pendingUnpaidOrders,0);
+    const pending = await post('/orders',{customerId:customer.id,items:lines},201);
+    assert.deepEqual([pending.status,pending.paymentStatus,await owner.orderPayment.count({where:{orderId:pending.id}})],
+      ['pending','unpaid',0]);
+    const pendingReport = await report();
+    const p = pendingReport.summary;
+    assert.deepEqual([p.pendingUnpaidOrders,p.matchedDays,p.changedDays,p.unresolvedOrders,p.unclosedDays,p.reconciled,
+      p.sales,p.revenue,p.margin,p.paid,p.paidBack,p.netCash,p.missingProducts],
+      [1,1,0,0,0,false,null,null,null,'57.0003','19.0001','38.0002',2]);
+    for (const {productId} of lines) {
+      const row = pendingReport.items.find((x:{id:string})=>x.id===productId);
+      assert.deepEqual([row.saleCost,row.capital,row.sales,row.margin],['10.0001','20.0002',null,null]);
+    }
+    assert.equal(pendingReport.items.find((x:{id:string})=>x.id===product.id).margin,'18');
+    assert.deepEqual((await report('&limit=1&page=2')).summary,p);
+    const raw = JSON.stringify(pendingReport);
+    for (const id of [pending.id,customer.id,noDebit.id]) assert(!raw.includes(id));
+    for (const otherScope of [{...scope,tenantId:other.id,storeId:other.id},{...scope,storeId:randomUUID()}]) {
+      const [outside] = await owner.$queryRaw<{summary:{pendingUnpaidOrders:number}}[]>(
+        postedMarginSql(otherScope,postedMarginQuery.parse({period})));
+      assert.equal(outside.summary.pendingUnpaidOrders,0);
+    }
+    for (const [status,paymentStatus] of [['cancelled','unpaid'],['pending','paid'],['completed','unpaid']]) {
+      await owner.order.update({where:{id:pending.id},data:{status,paymentStatus}});
+      assert.equal((await report()).summary.pendingUnpaidOrders,0);
+    }
+    await owner.order.update({where:{id:pending.id},data:{status:'pending',paymentStatus:'unpaid'}});
+    assert.deepEqual((await report()).summary,p);
+    console.log('POSTED_PENDING',JSON.stringify(p));
     // A new sale from a mixed-price bin must not retroactively select a FIFO layer.
     const mixedSale = await post('/pos/checkout',{...checkout,commandId:randomUUID(),orderDiscountAmount:0,
       cartItems:[{productId:product.id,quantity:1}]},201);
@@ -223,8 +263,13 @@ async function fixture() {
       /posted facts are immutable/);
     console.log('POSTED_V2_PASS', 'both priced and unproven sales retain immutable evidence');
     const mixed = await report();
-    assert.deepEqual([mixed.items[0].saleCost,mixed.items[0].margin,mixed.items[0].capital,mixed.summary.missingProducts],
-      [null,null,null,1]);
+    const mixedItem = mixed.items.find((x:{id:string})=>x.id===product.id);
+    assert.deepEqual([mixedItem.saleCost,mixedItem.margin,mixedItem.capital,mixed.summary.missingProducts],
+      [null,null,null,3]);
+    // An actual tender is evidence even if an imported status is stale.
+    await owner.order.update({where:{id:mixedSale.id},data:{status:'pending',paymentStatus:'unpaid'}});
+    assert.equal((await report()).summary.pendingUnpaidOrders,1);
+    await owner.order.update({where:{id:mixedSale.id},data:{status:'completed',paymentStatus:'paid'}});
     const [still] = await owner.$queryRaw<{evidence: object}[]>`SELECT cost_evidence AS evidence FROM sale_batch_allocations WHERE id=${allocation.id}`;
     assert.deepEqual(still.evidence,cost.evidence);
     const bin2 = await owner.stockLocation.create({data:{tenantId,storeId:tenantId,code:'B',name:'架二'}});
@@ -245,7 +290,6 @@ async function fixture() {
     assert.equal(partial.returnCost,null);
     assert.equal(partial.margin,null);
     // A status-only legacy sale has no historical basis, even if its current cost is known.
-    const customer = await owner.customer.findFirstOrThrow({where:{tenantId}});
     const oldProduct = await owner.product.create({data:{tenantId,sku:'LEGACY',name:'舊資料',retailPrice:10,costPrice:2}});
     await owner.order.create({data:{tenantId,customerId:customer.id,totalAmount:10,status:'refunded',paymentStatus:'paid',
       businessDate:new Date(day),items:{create:{productId:oldProduct.id,quantity:1,unitPrice:10}}}});
@@ -255,6 +299,7 @@ async function fixture() {
     await history(owner,tenantId,actor.id,shift.id,bin.id);
     const feb = await get('/reports/posted-margin?period=2024-02&sort=inactive');
     assert.equal(feb.complete,true);
+    assert.equal(feb.summary.pendingUnpaidOrders,0);
     assert.equal(feb.items[0].sku,'IDLE');
     assert.deepEqual([feb.summary.sales,feb.summary.refunded,feb.summary.margin,feb.summary.openingCapital,
       feb.summary.capital,feb.summary.turnover,feb.summary.inactiveCapital],['20','0','12','90','82','0.093','50']);
@@ -281,6 +326,16 @@ async function fixture() {
       legacySplitCash:may.summary.netCash, legacySplitMargin:may.summary.margin}));
     console.log('POSTED_TURNOVER',JSON.stringify(feb.summary));
     console.log('POSTED_NEGATIVES', 'mixed costs, ambiguous partial return, legacy refund, both orphan refund flags, stale paid flag, changed tender, projection drift, three revoked grants, scope, pagination');
+    // A report reader receives only the aggregate, never access to orders.
+    await owner.rolePermission.deleteMany({where:{roleId:role.id,
+      permissionId:{in:[grants.get('read:orders')!,grants.get('create:orders')!]}}});
+    const limited = (await request(app).post(prefix+'/auth/login').send({email,password}).expect(200)).body.data.accessToken;
+    await request(app).get(prefix+'/orders').set('Authorization','Bearer '+limited).expect(403);
+    await request(app).post(prefix+'/orders').set('Authorization','Bearer '+limited)
+      .send({customerId:customer.id,items:lines}).expect(403);
+    const limitedReport = (await request(app).get(prefix+route).set('Authorization','Bearer '+limited).expect(200)).body.data;
+    assert.equal(limitedReport.summary.pendingUnpaidOrders,1);
+    assert(!JSON.stringify(limitedReport).includes(pending.id));
     if (process.env.POSTED_BROWSER) {
       const browserScript = './posted-margin-browser.mjs';
       const { verifyPostedMargin } = await import(browserScript);

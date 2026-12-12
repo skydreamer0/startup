@@ -119,7 +119,8 @@ Actual-entry/real-API/owned-PG scope and unverified operational limits are in
 `pages/Reports/PostedMargin.tsx` is shared by the existing margin and ranking
 pages. The reader requires reports, products and shifts read grants. A basis
 switch suspends the estimate queries. Validate decimal strings and the requested
-page in `api/postedMargin.ts`. Unknown amounts stay visible as 待核對. A denied
+page in `api/postedMargin.ts`. Unknown amounts stay visible as 待核對. Pending
+unpaid issues use a count and text guidance without links to orders. A denied
 refresh drops inactive posted pages and sorts. Follow a product to the existing
 inventory workbench to check current availability, reservations and expiry.
 See [the browser checks](../infrastructure/verification/posted-margin/README.md).

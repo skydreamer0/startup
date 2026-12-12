@@ -22,7 +22,7 @@ function response(params: Params) {
   return { success: true, data: {
     ...params, basis: 'POSTED_V1', observedAt: '2026-03-02T00:00:00.000Z', complete: true, total: 1,
     summary: { ...metrics, paid: '20', paidBack: '0', netCash: '20', missingProducts: 0, stockMismatches: 0,
-      unresolvedOrders: 0, matchedDays: 1, changedDays: 0, unclosedDays: 0, reconciled: true },
+      unresolvedOrders: 0, pendingUnpaidOrders: 0, matchedDays: 1, changedDays: 0, unclosedDays: 0, reconciled: true },
     items: [{ ...metrics, id: 'id', sku: 'SKU-1', name: '合成商品', quantity: '2', marginPct: '60', stockMismatch: false }],
   } };
 }
@@ -105,6 +105,28 @@ describe('posted margin reader', () => {
     expect(screen.getAllByText('0').length).toBeGreaterThan(1);
   });
 
+  it('explains a matched day with unpaid issues without requesting or linking to orders', async () => {
+    get.mockImplementation(async (path, { params }) => {
+      if (path !== route) return pending;
+      const { data } = response(params);
+      return { data: { success: true, data: { ...data,
+        summary: { ...data.summary, pendingUnpaidOrders: 2, sales: null, revenue: null, margin: null,
+          reconciled: false, missingProducts: 1 },
+        items: [{ ...data.items[0], sales: null, quantity: null, revenue: null, margin: null, marginPct: null }] } } };
+    });
+    setup(<MarginAnalysisPage />,'read:orders');
+    switchReport();
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('2 筆待處理訂單已出庫，尚無收款紀錄');
+    expect(notice).toHaveTextContent('即使日結相符，毛利仍待核對');
+    expect(notice).toHaveTextContent('到「訂單」篩選 Pending');
+    expect(notice).not.toHaveTextContent('收付款待核對');
+    expect(screen.getByText(/日結相符 1 天/)).toBeVisible();
+    expect(screen.getByText('毛利試算').parentElement).toHaveTextContent('待核對');
+    expect(document.querySelector('a[href*="/orders"]')).toBeNull();
+    expect(get.mock.calls.some(([path]) => path.includes('/orders'))).toBe(false);
+  });
+
   it.each([401,403])('hides current and cached sorts on %s and requires a fresh allowed read', async status => {
     get.mockImplementation(async (path, { params }) => path === route ? { data: response(params) } : pending);
     const changeReader = setup(<MarginAnalysisPage />);
@@ -160,6 +182,8 @@ describe('posted wire contract', () => {
     { ...data, summary: { ...data.summary, margin: 0.1 } },
     { ...data, summary: { ...data.summary, margin: '0.00001' } },
     { ...data, summary: { ...data.summary, capital: 'NaN' } },
+    { ...data, summary: { ...data.summary, pendingUnpaidOrders: -1 } },
+    { ...data, summary: { ...data.summary, pendingUnpaidOrders: 1.5 } },
     { ...data, items: [{ ...data.items[0], quantity: '-1' }] },
   ])('rejects a wrong page, duplicate product or lossy number %#', async malformed => {
     get.mockResolvedValueOnce({ data: { success: true, data: malformed } });
