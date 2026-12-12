@@ -30,7 +30,11 @@ export function createPosJsonApiClient(options: PosJsonClientOptions): AxiosInst
       const requestUrl = error.config?.url ?? '';
       const isAuthRedirectExempt = options.authRedirectExemptPaths?.some((path) => requestUrl === path);
       if (error.response?.status === 401 && !isAuthRedirectExempt) {
-        clearPosAuthAndRedirect(options.accessTokenKey, options.loginPath);
+        // A response from a previous checkout must not sign out the next cashier.
+        const current = localStorage.getItem(options.accessTokenKey);
+        if (!error.config || error.config.headers?.Authorization === (current ? `Bearer ${current}` : undefined)) {
+          clearPosAuthAndRedirect(options.accessTokenKey, options.loginPath);
+        }
       }
       return Promise.reject(error);
     },
