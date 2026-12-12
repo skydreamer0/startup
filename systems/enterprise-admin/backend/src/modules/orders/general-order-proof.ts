@@ -16,18 +16,20 @@ function auditKey(scope: CommandScope, commandId: string, orderId: string) {
         action: generalOrderKind, resourceType: 'Order', resourceId: orderId };
 }
 
-// The old audit bound only prices and physical debits. A new audit also binds
-// the posted delivery fields, without writing them to the audit or receipt.
-// A null delivery argument is solely for verifying a legacy proof on replay.
+// The audit version is independent of the v2 HTTP command. v1 bound the
+// amounts and physical debits, v2 also bound the delivery. v3 includes the
+// original canonical command hash, which preserves line order and exact input.
+// Only the final digest enters the audit. No customer details or raw intent.
 function originalLineEvidence(scope: CommandScope, commandId: string, orderId: string,
-    items: PostedLine[], debits: PostedDebit[], delivery: Delivery | null) {
+    items: PostedLine[], debits: PostedDebit[], delivery: Delivery | null, payloadHash?: string) {
     const rows = [...items].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
         .map(item => [item.id, item.productId, item.quantity, item.unitPrice.toFixed(4)]);
     // A batch can span locations. Preserve each debit, including its sign
     // and multiplicity, even if compensating changes leave a lot total intact.
     const entries = debits.map(d => JSON.stringify([d.lineId, d.productId, d.batchId, d.stockLocationId, d.delta])).sort();
-    const version = delivery === null ? 1 : 2;
+    const version = payloadHash === undefined ? (delivery === null ? 1 : 2) : 3;
     const raw = JSON.stringify([version, scope.tenantId, scope.storeId, scope.actorId, commandId, orderId,
+        ...(payloadHash === undefined ? [] : [payloadHash]),
         ...(delivery === null ? [] : [delivery.customerId, delivery.shippingAddress]), rows, entries]);
     const lineDigest = createHash('sha256').update(raw).digest('hex');
     return JSON.stringify({ version, lineDigest });
@@ -48,15 +50,20 @@ function matchesIntent(order: PostedOrder, payload: GeneralOrderIntent) {
 
 export async function recordGeneralOrder(tx: CommandTransaction, scope: CommandScope, commandId: string,
     order: PostedOrder & { id: string },
-    lines: { id: string; productId: string; entries: Outbound[] }[]) {
+    lines: { id: string; productId: string; entries: Outbound[] }[], payloadHash: string) {
+    if (!validHash(payloadHash)) return incomplete();
     const debits = lines.flatMap(line => line.entries.map(entry => ({
         lineId: line.id, productId: line.productId, ...entry,
     })));
     await tx.auditLog.create({ data: {
         ...auditKey(scope, commandId, order.id),
         reason: '一般訂單建立與出庫',
-        newValue: originalLineEvidence(scope, commandId, order.id, order.items, debits, order),
+        newValue: originalLineEvidence(scope, commandId, order.id, order.items, debits, order, payloadHash),
     } });
+}
+
+function validHash(value: unknown): value is string {
+    return typeof value === 'string' && value.length === 64 && /^[0-9a-f]+$/.test(value);
 }
 
 function incomplete(): never {
@@ -67,7 +74,9 @@ function incomplete(): never {
 // order has progressed from pending. Read only the two original order fields
 // needed for delivery verification, never the customer's current profile.
 export function confirmGeneralOrder(commandId: string, payload?: GeneralOrderIntent): CommandResultAssertion {
-    return async (tx, scope, result, orderId) => {
+    return async (tx, scope, result, orderId, origin) => {
+        if (!origin || origin.commandId !== commandId || origin.expectedRevision !== 0 ||
+            !validHash(origin.payloadHash)) return incomplete();
         const receipt = generalOrderReceipt.safeParse(result);
         if (!receipt.success || !orderId || receipt.data.id !== orderId) return incomplete();
         const { actorId, ...store } = scope;
@@ -116,12 +125,13 @@ export function confirmGeneralOrder(commandId: string, payload?: GeneralOrderInt
             const k = key(entry.movementId, entry.productId, entry.batchId);
             lots.set(k, (lots.get(k) ?? 0n) - BigInt(entry.delta));
         }
-        if (audit[0].newValue !== originalLineEvidence(scope, commandId, orderId, order.items, debits, order)) {
-            // A GET has no original intent. The v1 line digest alone cannot
-            // prove the customer or shipping address. Keep the result UNKNOWN.
-            // Only a hash-matched POST may compare these fields directly above.
-            // Never upgrade old audit records or post a second order.
-            if (!payload || audit[0].newValue !== originalLineEvidence(scope, commandId, orderId, order.items, debits, null)) {
+        const evidence = audit[0].newValue;
+        if (evidence !== originalLineEvidence(scope, commandId, orderId, order.items, debits, order, origin.payloadHash)) {
+            // An old digest cannot link a restored command to its original
+            // input. Only an identical, hash-checked POST supplies the exact
+            // intent for matchesIntent above. Never rewrite an old receipt.
+            if (!payload || (evidence !== originalLineEvidence(scope, commandId, orderId, order.items, debits, order)
+                && evidence !== originalLineEvidence(scope, commandId, orderId, order.items, debits, null))) {
                 return incomplete();
             }
         }

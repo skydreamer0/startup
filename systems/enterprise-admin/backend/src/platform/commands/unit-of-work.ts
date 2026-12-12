@@ -16,7 +16,9 @@ type ReceiptAuthority = (tx: CommandTransaction, scope: CommandScope) => Promise
 // A domain may check the original posted facts before releasing the receipt.
 // This is a read on the caller's transaction, never a second posting attempt.
 export type CommandResultAssertion = (tx: CommandTransaction, scope: CommandScope, result: unknown,
-  orderId: string | null) => Promise<void>;
+  orderId: string | null, origin?: Readonly<{
+    commandId: string; payloadHash: string; expectedRevision: number | null;
+  }>) => Promise<void>;
 
 interface CommandOptions {
   scope: CommandScope;
@@ -68,7 +70,7 @@ export function scopedCommandIdentity(options: Omit<CommandOptions, 'capability'
 
 export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
   options: CommandOptions,
-  post: (tx: CommandTransaction, beforeCommit: (check: () => void) => void) => Promise<R>,
+  post: (tx: CommandTransaction, beforeCommit: (check: () => void) => void, payloadHash: string) => Promise<R>,
 ) {
   const { scope, commandId, capability, expectedRevision, payloadVersion, resultVersion } = options;
   try {
@@ -84,7 +86,7 @@ export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
     let orderId: string | null = null;
     const result = await claimAndPost(tx, identity,
       async () => {
-        const saved = await post(tx, check => { checks.push(check); });
+        const saved = await post(tx, check => { checks.push(check); }, identity.payloadHash);
         return { result: saved, orderId: options.orderLink?.(saved) };
       },
       async () => {
@@ -96,7 +98,7 @@ export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
         }
         orderId = id;
       });
-    await options.assertCommandResult?.(tx, scope, result, orderId);
+    await options.assertCommandResult?.(tx, scope, result, orderId, { commandId, payloadHash: identity.payloadHash, expectedRevision });
     // A duplicate key can wait behind the original commit. Never return the
     // receipt, or commit fresh effects, under a grant revoked during that wait.
     await authorize(tx, scope, capability);
@@ -122,7 +124,9 @@ export async function readScopedCommand(scope: CommandScope, kind: string, comma
     }
     if (row && verified && assertCommandResult) {
       try {
-        await assertCommandResult(tx, scope, row.result, row.orderId);
+        await assertCommandResult(tx, scope, row.result, row.orderId, {
+          commandId, payloadHash: row.payloadHash, expectedRevision: row.expectedRevision,
+        });
       } catch (error) {
         if (!(error instanceof AppError && error.statusCode === 503 && error.errorCode === 'COMMAND_UNKNOWN')) throw error;
         verified = false;
