@@ -21,6 +21,10 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/dashboard', () => ({ dashboardApi: api }));
 // Plan-gated sections are outside the supply-chain display contract.
 // Do not mount their plan reader or make a real network request.
+vi.mock('../hooks/usePlan', async load => ({
+    ...await load<typeof import('../hooks/usePlan')>(),
+    usePlan: () => ({ data: { plan: 'pro' }, isError: false }),
+}));
 vi.mock('../components/PlanGate', () => ({
     default: ({ fallback }: { children?: ReactNode; fallback?: ReactNode }) => fallback ?? null,
 }));

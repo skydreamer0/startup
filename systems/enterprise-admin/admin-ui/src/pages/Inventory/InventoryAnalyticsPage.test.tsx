@@ -17,9 +17,10 @@ beforeEach(() => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
 });
 afterEach(() => { act(() => root.unmount()); client.clear(); host.remove(); });
-const auth = (id: string): AuthContextType => ({ user: { id, email: 'synthetic@example.test', fullName: 'Synthetic', roles: [], permissions: [] }, loading: false,
-    login: async () => {}, logout: () => {}, demoLogin: () => {}, hasPermission: () => false });
-function mount(id: string | null = 'reader-a') { act(() => root.render(<AuthContext.Provider value={id ? auth(id) : { ...auth('unused'), user: null, loading: true }}><QueryClientProvider client={client}><Page /></QueryClientProvider></AuthContext.Provider>)); }
+const allAccess = ['read:products', 'read:suppliers', 'read:analytics', 'read:reports'];
+const auth = (id: string, permissions = allAccess): AuthContextType => ({ user: { id, email: 'synthetic@example.test', fullName: 'Synthetic', roles: [], permissions }, loading: false,
+    login: async () => {}, logout: () => {}, demoLogin: () => {}, hasPermission: name => permissions.includes(name) });
+function mount(id: string | null = 'reader-a', permissions = allAccess) { act(() => root.render(<AuthContext.Provider value={id ? auth(id, permissions) : { ...auth('unused'), user: null, loading: true }}><QueryClientProvider client={client}><Page /></QueryClientProvider></AuthContext.Provider>)); }
 async function until(check: () => void) { await vi.waitFor(async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); check(); }); }
 function button(name: string) { const found = [...host.querySelectorAll('button')].find(element => element.textContent?.trim() === name); expect(found).toBeDefined(); return found!; }
 async function click(name: string) { await until(() => { expect(button(name).disabled).toBe(false); }); await act(async () => { button(name).click(); }); }
@@ -95,7 +96,8 @@ describe('inventory analytics read state with real QueryClient', () => {
         api.get.mockImplementation((_url: string, options: {signal: AbortSignal}) => { signals.push(options.signal); return new Promise(() => {}); });
         mount(); await until(() => expect(signals).toHaveLength(2)); act(() => root.render(null));
         expect(signals.every(signal => signal.aborted)).toBe(true);
-        expect(client.getQueryData(['analytics','product-abc',currentTaipeiReportMonth(),{readerId:'reader-a'}])).toBeUndefined();
+        expect(client.getQueriesData({ queryKey: ['analytics', 'product-abc', currentTaipeiReportMonth()] })
+            .every(([, data]) => data === undefined)).toBe(true);
     });
 });
 
@@ -130,4 +132,26 @@ it('wraps the analytics tab row instead of forcing whole-page horizontal scrolli
     const tabs = button('📦 ABC Product Analysis').parentElement!;
     expect(tabs.style.flexWrap).toBe('wrap');
     expect(tabs.contains(button('🏢 Supplier Ranking'))).toBe(true);
+});
+
+it('does not retain supplier names from an older API or allow a restricted reader to query them', async () => {
+    const old = { ...products, products: [{ ...products.products[0], supplierName: 'UPSTREAM_SUPPLIER' }] };
+    api.get.mockImplementation(async (url: string) => envelope(url.includes('product-abc') ? old : suppliers));
+    mount();
+    await until(() => expect(host.textContent).toContain('UPSTREAM_SUPPLIER'));
+    api.get.mockClear();
+    mount('reader-a', ['read:analytics', 'read:reports', 'read:products']);
+    expect(host.textContent).not.toContain('UPSTREAM_SUPPLIER');
+    await until(() => expect(host.textContent).toContain('SYNTHETIC_PRODUCT'));
+    expect(host.textContent).not.toContain('UPSTREAM_SUPPLIER');
+    await click('🏢 Supplier Ranking');
+    expect(host.textContent).toContain('供應商排行需要');
+    expect(host.textContent).not.toContain('SYNTHETIC_RANKING');
+    expect(api.get.mock.calls.every(([url]) => String(url).includes('product-abc'))).toBe(true);
+    api.get.mockClear();
+    mount('reader-a', ['read:analytics', 'read:products', 'read:suppliers']);
+    await click('📦 ABC Product Analysis');
+    expect(host.textContent).toContain('商品分析需要');
+    expect(host.textContent).not.toContain('SYNTHETIC_PRODUCT');
+    expect(api.get).not.toHaveBeenCalled();
 });

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/authContext';
 import { currentAuthGeneration } from '../api/authSession';
 import { useReaderSession } from '../hooks/useReaderSession';
+import { planMeets, usePlan } from '../hooks/usePlan';
 import { useGuardedRead } from '../hooks/useGuardedRead';
 import { currentTaipeiReportMonth } from './Reports/report-month';
 import './DashboardPage.css';
@@ -41,7 +42,7 @@ export default function DashboardPage() {
         </>}
         {dashboard || crm || analytics
             ? <DashboardReports key={scope} readerScope={scope} actorId={user.id}
-                canReadDashboard={dashboard} canReadCrm={crm} canReadAnalytics={analytics} />
+                canReadDashboard={dashboard} canReadCrm={crm} canReadAnalytics={analytics} canReadProducts={products} />
             : !products && <p role="status">目前帳號沒有可在工作台開啟的作業。</p>}
     </div>;
 }
@@ -57,22 +58,25 @@ function useDashboardRead<T>(queryKey: readonly unknown[], permitted: boolean, l
     };
 }
 
-function DashboardReports({ actorId, readerScope, canReadDashboard, canReadCrm, canReadAnalytics }: {
-    actorId: string; readerScope: string; canReadDashboard: boolean; canReadCrm: boolean; canReadAnalytics: boolean;
+function DashboardReports({ actorId, readerScope, canReadDashboard, canReadCrm, canReadAnalytics, canReadProducts }: {
+    actorId: string; readerScope: string; canReadDashboard: boolean; canReadCrm: boolean; canReadAnalytics: boolean; canReadProducts: boolean;
 }) {
+    const plan = usePlan(canReadAnalytics);
+    const basic = canReadAnalytics && planMeets(plan.data?.plan, 'starter');
+    const pro = canReadAnalytics && planMeets(plan.data?.plan, 'pro');
     const [period, setPeriod] = React.useState(currentTaipeiReportMonth);
     const scope = ['dashboard', actorId, currentAuthGeneration()] as const;
-    const key = (report: string) => [...scope, report, { readerScope, period, canReadCrm, canReadDashboard, canReadAnalytics }];
+    const key = (report: string) => [...scope, report, { readerScope, period, canReadCrm, canReadDashboard, canReadAnalytics, canReadProducts, basic, pro }];
     const queryClient = useQueryClient();
     const toast = useToast();
 
     const kpiRead = useDashboardRead(key('kpis'), canReadDashboard, () => dashboardApi.getKPIs(canReadCrm));
     const crmRead = useDashboardRead(key('crm'), canReadCrm, dashboardApi.getCrmMetrics);
-    const analyticsRead = useDashboardRead(key('analytics'), canReadAnalytics, () => dashboardApi.getAnalyticsKpis(period));
-    const trendRead = useDashboardRead(key('trends'), canReadAnalytics, () => dashboardApi.getAnalyticsTrends(period));
-    const bonusRead = useDashboardRead(key('bonus-gate'), canReadAnalytics, () => dashboardApi.getBonusGate(period));
-    const heatmapRead = useDashboardRead(key('heatmap'), canReadAnalytics, () => dashboardApi.getHeatmap(period));
-    const forecastRead = useDashboardRead(key('reorder-forecast'), canReadAnalytics, () => dashboardApi.getReorderForecast(8));
+    const analyticsRead = useDashboardRead(key('analytics'), basic, () => dashboardApi.getAnalyticsKpis(period));
+    const trendRead = useDashboardRead(key('trends'), basic, () => dashboardApi.getAnalyticsTrends(period));
+    const bonusRead = useDashboardRead(key('bonus-gate'), pro, () => dashboardApi.getBonusGate(period));
+    const heatmapRead = useDashboardRead(key('heatmap'), pro, () => dashboardApi.getHeatmap(period));
+    const forecastRead = useDashboardRead(key('reorder-forecast'), pro && canReadProducts, () => dashboardApi.getReorderForecast(8));
     const kpis = kpiRead.data;
     const crm = crmRead.data;
     const analytics = analyticsRead.data;
@@ -80,9 +84,10 @@ function DashboardReports({ actorId, readerScope, canReadDashboard, canReadCrm, 
     const bonusGate = bonusRead.data;
     const heatmap = heatmapRead.data;
     const reorderForecast = forecastRead.data;
-    const readFailed = [kpiRead, crmRead, analyticsRead, trendRead, bonusRead, heatmapRead, forecastRead].some(read => read.failed);
+    const readFailed = (canReadAnalytics && plan.isError) || [kpiRead, crmRead, analyticsRead, trendRead, bonusRead, heatmapRead, forecastRead].some(read => read.failed);
 
     function handleRefresh() {
+        if (canReadAnalytics && plan.isError) void plan.refetch();
         const month = currentTaipeiReportMonth();
         if (month !== period) setPeriod(month);
         else void queryClient.invalidateQueries({ queryKey: scope });
@@ -98,7 +103,7 @@ function DashboardReports({ actorId, readerScope, canReadDashboard, canReadCrm, 
             <header className="page-header">
                 <div>
                     <h2 className="page-title" id="dashboard-reports-heading">Operations Overview</h2>
-                    {canReadAnalytics && <p className="page-subtitle">營運試算月份 {period}（台北時間）</p>}
+                    {basic && <p className="page-subtitle">營運試算月份 {period}（台北時間）</p>}
                 </div>
                 <div className="flex gap-12">
                     <button className="btn btn-primary" onClick={handleRefresh}>Refresh Data</button>
@@ -351,12 +356,15 @@ function DashboardReports({ actorId, readerScope, canReadDashboard, canReadCrm, 
                 {/* AI Reorder Forecast */}
                 {reorderForecast && <PlanGate plan="pro" fallback={null}>
                     <section className="card section-card">
-                        <h3 className="section-title" style={{ color: 'var(--danger)' }}>AI Reorder Forecast</h3>
+                        <h3 className="section-title" style={{ color: 'var(--danger)' }}>商品主檔補貨預估</h3>
+                        <p className="text-muted text-sm">
+                            依最近 30 天的已完成訂單估算。主檔數量未扣除保留、隔離、封存與過期庫存，採購前請回庫存工作台核對本店可售量。
+                        </p>
                         {reorderForecast.length === 0 ? (
                             <div className="empty-state">
                                 <div className="empty-state-icon">OK</div>
-                                <div className="empty-state-title">All Clear</div>
-                                <div className="empty-state-text">No SKU needs reorder attention from the 30-day sales forecast.</div>
+                                <div className="empty-state-title">目前沒有符合預估門檻的商品</div>
+                                <div className="empty-state-text">尚未核對本店可售量。</div>
                             </div>
                         ) : (
                             <div className="table-container">
@@ -364,7 +372,7 @@ function DashboardReports({ actorId, readerScope, canReadDashboard, canReadCrm, 
                                     <thead>
                                         <tr>
                                             <th>Product</th>
-                                            <th>Stock</th>
+                                            <th>主檔數量／安全量</th>
                                             <th>Velocity</th>
                                             <th>Urgency</th>
                                         </tr>

@@ -1,3 +1,4 @@
+import { useReaderSession } from './useReaderSession';
 import { useQuery } from '@tanstack/react-query';
 import { identityApi, type CurrentPlan } from '../api/identity';
 
@@ -18,12 +19,17 @@ async function fetchPlan(): Promise<PlanInfo> {
  * TanStack Query hook returning the current tenant's plan info.
  * Cached for the session — plan rarely changes during a session.
  */
-export function usePlan() {
-    return useQuery<PlanInfo>({
-        queryKey: ['tenant', 'plan'],
+export function usePlan(enabled = true) {
+    const { user, loading, scope } = useReaderSession();
+    const ready = enabled && !!user?.id && !loading;
+    const result = useQuery<PlanInfo>({
+        queryKey: ['tenant', 'plan', scope],
+        enabled: ready,
+        retry: false,
         queryFn: fetchPlan,
         staleTime: 5 * 60 * 1000,
     });
+    return { ...result, data: ready && !result.isError ? result.data : undefined };
 }
 
 /**

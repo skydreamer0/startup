@@ -190,7 +190,7 @@ describe('initial fault shell exists before data and survives errors', () => {
             const rejects: ((reason: unknown) => void)[] = [];
             get.mockImplementation(() => new Promise((_resolve, reject) => { rejects.push(reject); }));
             client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-            const auth: AuthContextType = { user: { id: 'reader-a', email: 'synthetic@example.test', fullName: 'Reader', roles: [], permissions: [] }, loading: false, login: vi.fn(), demoLogin: vi.fn(), logout: vi.fn(), hasPermission: () => true };
+            const auth: AuthContextType = { user: { id: 'reader-a', email: 'synthetic@example.test', fullName: 'Reader', roles: [], permissions: ['read:reports', 'read:analytics', 'read:products', 'read:suppliers'] }, loading: false, login: vi.fn(), demoLogin: vi.fn(), logout: vi.fn(), hasPermission: () => true };
             const view = render(<AuthContext.Provider value={auth}><QueryClientProvider client={client}><Component /></QueryClientProvider></AuthContext.Provider>);
             await waitFor(() => expect(rejects.length).toBeGreaterThan(0));
             expect(client.isFetching()).toBeGreaterThan(0);

@@ -12,6 +12,10 @@ import InventoryAnalyticsPage from '../pages/Inventory/InventoryAnalyticsPage';
 import SupplierListPage from '../pages/Inventory/SupplierListPage';
 
 const state = vi.hoisted(() => ({ denied: false, fetching: false, refetch: vi.fn() }));
+vi.mock('../hooks/useReaderSession', () => ({ useReaderSession: () => ({
+    user: { id: 'synthetic-layout-reader', permissions: ['read:reports', 'read:analytics', 'read:products', 'read:suppliers'] },
+    loading: false, scope: 'synthetic-layout-reader',
+}) }));
 vi.mock('../hooks/useGuardedRead', () => ({ useGuardedRead: ({ queryKey }: { queryKey: string[] }) => {
     const key = queryKey[1];
     const data = key === 'cashflow' ? { beginningCash: 300000, operatingInflows: 0, operatingOutflows: 0, investingOutflows: 0, endingCash: 300000, expensesBreakdown: [] }

@@ -23,6 +23,10 @@ vi.mock('../components/toastContext', () => ({
     }),
 }));
 
+vi.mock('../hooks/usePlan', async load => ({
+    ...await load<typeof import('../hooks/usePlan')>(),
+    usePlan: () => ({ data: { plan: 'pro' }, isError: false }),
+}));
 vi.mock('../components/PlanGate', () => ({
     default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

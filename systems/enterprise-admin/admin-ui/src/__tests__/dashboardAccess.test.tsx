@@ -23,6 +23,11 @@ vi.mock('recharts', () => {
 });
 
 const toast = { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() };
+const plan = vi.hoisted(() => ({ tier: 'pro' }));
+vi.mock('../hooks/usePlan', async load => ({
+    ...await load<typeof import('../hooks/usePlan')>(),
+    usePlan: () => ({ data: { plan: plan.tier }, isError: false }),
+}));
 const grants = ['read:dashboard', 'read:crm', 'read:analytics'];
 const kpis = (name: string) => ({
     customers: { total: 1, newThisMonth: 1 },
@@ -60,6 +65,7 @@ function expectHidden() {
 }
 beforeEach(() => {
     vi.resetAllMocks();
+    plan.tier = 'pro';
     client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false, staleTime: 30000 } } });
     api.getKPIs.mockResolvedValue(kpis('First visitor'));
     api.getCrmMetrics.mockResolvedValue(metrics);
@@ -160,4 +166,26 @@ describe('Dashboard session and business estimates', () => {
         expect(api.getCrmMetrics).toHaveBeenCalledTimes(1);
         for (const [name, read] of Object.entries(api)) if (name !== 'getCrmMetrics') expect(read).not.toHaveBeenCalled();
     });
+});
+
+it('does not query pro reports or display master inventory for a starter account', async () => {
+    plan.tier = 'starter';
+    render(view('starter', [...grants, 'read:products']));
+    await screen.findByText('First visitor');
+    expect(api.getAnalyticsKpis).toHaveBeenCalledTimes(1);
+    expect(api.getAnalyticsTrends).toHaveBeenCalledTimes(1);
+    expect(api.getBonusGate).not.toHaveBeenCalled();
+    expect(api.getHeatmap).not.toHaveBeenCalled();
+    expect(api.getReorderForecast).not.toHaveBeenCalled();
+    expect(screen.queryByText(/未扣除保留/)).toBeNull();
+});
+
+it('drops forecast data immediately when a pro reader loses product access', async () => {
+    const tree = render(view('same', [...grants, 'read:products']));
+    await screen.findByText(/主檔數量未扣除保留/);
+    expect(api.getReorderForecast).toHaveBeenCalledTimes(1);
+    tree.rerender(view('same', grants));
+    expect(screen.queryByText(/主檔數量未扣除保留/)).toBeNull();
+    await screen.findByText('First visitor');
+    expect(api.getReorderForecast).toHaveBeenCalledTimes(1);
 });

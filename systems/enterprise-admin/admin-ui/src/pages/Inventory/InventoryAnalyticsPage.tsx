@@ -2,6 +2,7 @@ import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
 import { currentTaipeiReportMonth } from '../Reports/report-month';
 import { useState } from 'react';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { readProductAbcV1, readSupplierRankingV1 } from '../../api/contract-client.generated';
 import {
@@ -61,17 +62,27 @@ export default function InventoryAnalyticsPage() {
     const [activeTab, setActiveTab] = useState<'products' | 'suppliers'>('products');
     const [period, setPeriod] = useState(currentTaipeiReportMonth);
 
+    const { user, loading, scope } = useReaderSession();
+    const can = (permission: string) => !loading && Boolean(user?.permissions.includes(permission));
+    const canReadMargin = can('read:analytics') && can('read:reports');
+    const canReadProducts = canReadMargin && can('read:products');
+    const canReadSuppliers = canReadMargin && can('read:suppliers');
+
     const abcQuery = useGuardedRead({
-        queryKey: ['analytics', 'product-abc', period],
+        enabled: canReadProducts,
+        queryKey: ['analytics', 'product-abc', period, scope],
         queryFn: async ({ signal }) => {
             const params = analyticsPeriod.parse({ period });
             const res = await readProductAbcV1({ signal, params });
-            return readCustomerWire(productAbcResult, res).data satisfies AbcResult;
+            const rows = readCustomerWire(productAbcResult, res).data satisfies AbcResult;
+            // Older servers can include supplier names in the product ranking.
+            return canReadSuppliers ? rows : { ...rows, products: rows.products.map(row => ({ ...row, supplierName: null })) };
         },
     });
 
     const supplierQuery = useGuardedRead({
-        queryKey: ['analytics', 'supplier-ranking', period],
+        enabled: canReadSuppliers,
+        queryKey: ['analytics', 'supplier-ranking', period, scope],
         queryFn: async ({ signal }) => {
             const params = analyticsPeriod.parse({ period });
             const res = await readSupplierRankingV1({ signal, params });
@@ -79,8 +90,8 @@ export default function InventoryAnalyticsPage() {
         },
     });
 
-    const abcData = isReportAccessDenied(abcQuery.error) ? undefined : abcQuery.data;
-    const supplierData = isReportAccessDenied(supplierQuery.error) ? undefined : supplierQuery.data;
+    const abcData = !canReadProducts || isReportAccessDenied(abcQuery.error) ? undefined : abcQuery.data;
+    const supplierData = !canReadSuppliers || isReportAccessDenied(supplierQuery.error) ? undefined : supplierQuery.data;
 
     function scorebadge(score: number) {
         if (score >= 80) return 'badge-success';
@@ -133,7 +144,11 @@ export default function InventoryAnalyticsPage() {
             </div>
 
             {/* ══════════ Products Tab ══════════ */}
-            {activeTab === 'products' && (
+            {activeTab === 'products' && !canReadProducts && !loading &&
+                <p role="alert">商品分析需要分析、報表及商品讀取權限。</p>}
+            {activeTab === 'suppliers' && !canReadSuppliers && !loading &&
+                <p role="alert">供應商排行需要分析、報表及供應商讀取權限。</p>}
+            {activeTab === 'products' && canReadProducts && (
                 <div className="space-y-24">
                     <ReportReadNotice label="商品分析" isError={abcQuery.isError} error={abcQuery.error}
                         hasData={abcData !== undefined} isFetching={abcQuery.isFetching} onRetry={() => { void abcQuery.refetch({ cancelRefetch: false }); }} />
@@ -198,7 +213,7 @@ export default function InventoryAnalyticsPage() {
                                                         </td>
                                                         <td>
                                                             <div className="text-sm">{p.categoryName || '—'}</div>
-                                                            <div className="text-sm text-muted">{p.supplierName || '—'}</div>
+                                                            <div className="text-sm text-muted">{(canReadSuppliers && p.supplierName) || '—'}</div>
                                                         </td>
                                                         <td>
                                                             <span className={`badge ${quad.badge}`}>
@@ -232,7 +247,7 @@ export default function InventoryAnalyticsPage() {
             )}
 
             {/* ══════════ Suppliers Tab ══════════ */}
-            {activeTab === 'suppliers' && (
+            {activeTab === 'suppliers' && canReadSuppliers && (
                 <div className="space-y-24">
                     <ReportReadNotice label="供應商排行" isError={supplierQuery.isError} error={supplierQuery.error}
                         hasData={supplierData !== undefined} isFetching={supplierQuery.isFetching} onRetry={() => { void supplierQuery.refetch({ cancelRefetch: false }); }} />

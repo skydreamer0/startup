@@ -47,9 +47,14 @@ export const dashboardApi = {
         const params = analyticsPeriod.parse({ period });
         const row = readCustomerWire(analyticsKpiResult, await readAnalyticsKpisV1({ params })).data;
         if (period?.length === 7) {
-            // Midnight at either end of the month may be in a different UTC month.
-            const midpoint = (Date.parse(row.periodStart) + Date.parse(row.periodEnd)) / 2;
-            expectCustomer(new Date(midpoint).toISOString().slice(0, 7) === period);
+            // V1 publishes an inclusive last millisecond. A UTC month or a
+            // partial period can share the same midpoint as a Taipei month.
+            const first = new Date(period + '-01T00:00:00Z');
+            const next = new Date(first);
+            next.setUTCMonth(first.getUTCMonth() + 1);
+            const taipeiOffset = 8 * 60 * 60 * 1000;
+            expectCustomer(Date.parse(row.periodStart) === first.getTime() - taipeiOffset
+                && Date.parse(row.periodEnd) === next.getTime() - taipeiOffset - 1);
         }
         return row;
     },
