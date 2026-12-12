@@ -1,0 +1,6 @@
+{
+  "DELETE /api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId/ocr/:jobId": {"auth":true,"guards":["permission:read:products","permission:read:receipt_originals"],"validation":true},
+  "GET /api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId/ocr": {"auth":true,"guards":["permission:read:products","permission:read:receipt_originals"],"validation":true},
+  "GET /api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId/ocr/:jobId/proposal": {"auth":true,"guards":["permission:read:products","permission:read:receipt_originals"],"validation":true},
+  "POST /api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId/ocr": {"auth":true,"guards":["permission:read:products","permission:read:receipt_originals"],"validation":true}
+}
