@@ -1,5 +1,7 @@
 import { validate } from '../../middleware/validate.middleware';
-import { postedMarginQuery, readPostedMargin } from './posted-margin.service';
+import { requirePermission } from '../../middleware/rbac.middleware';
+import { postedMarginResponse } from './posted-margin.generated';
+import { confirmPostedMarginAccess, postedMarginQuery, readPostedMargin } from './posted-margin.service';
 import { Router } from 'express';
 import { AppError } from '../../lib/errors';
 import { postedPageWorkbook, postedPageMime } from './posted-margin-workbook';
@@ -11,7 +13,8 @@ const router = Router();
 router.use(...routePolicy({ permission: 'read:reports', plan: 'starter' }));
 
 // Separate wire contract from v1's explicitly labelled current-price estimates.
-router.get('/posted-margin', validate({ query: postedMarginQuery }), async (req, res) => {
+router.get('/posted-margin', requirePermission('read:products'), requirePermission('read:shifts'),
+  validate({ query: postedMarginQuery }), async (req, res) => {
     res.set('Cache-Control', 'private, no-store').vary('Accept');
     const workbook = req.get('Accept') === postedPageMime;
     const expected = req.get('X-Posted-Page');
@@ -19,14 +22,20 @@ router.get('/posted-margin', validate({ query: postedMarginQuery }), async (req,
         throw new AppError(400, '請從已核對的報表頁面匯出');
     }
     const data = await readPostedMargin(postedMarginQuery.parse(req.query));
+    const result = postedMarginResponse.safeParse({
+        success: true, data: { ...data, observedAt: data.observedAt.toISOString() },
+    });
+    if (!result.success) throw new AppError(503, '報表與過帳資料無法核對', 'POSTED_MARGIN_UNCONFIRMED');
     if (!workbook) {
-        res.json({ success: true, data });
+        await confirmPostedMarginAccess();
+        res.json(result.data);
         return;
     }
     if (expected !== data.pageFingerprint || data.items.length === 0) {
         throw new AppError(409, '報表已變動或本頁沒有商品，請重新核對', 'POSTED_PAGE_CHANGED');
     }
     const bytes = await postedPageWorkbook(data);
+    await confirmPostedMarginAccess();
     res.set('Content-Type', postedPageMime)
         .set('Content-Disposition', `attachment; filename="posted-margin-${data.period}-${data.sort}-p${data.page}.xlsx"`)
         .set('X-Posted-Page', data.pageFingerprint)

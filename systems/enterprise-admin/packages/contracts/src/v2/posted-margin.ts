@@ -17,6 +17,14 @@ const metrics = z.object({
   openingCapital: amount.nullable(), capital: amount.nullable(), turnover: amount.nullable(), inactiveCapital: amount.nullable(),
 });
 export const postedSort = z.enum(['margin', 'revenue', 'quantity', 'capital', 'inactive']);
+const positive = (maximum: number, fallback: number) => z.string().regex(/^[1-9]\d{0,6}(?![\s\S])/)
+  .transform(Number).pipe(z.int().max(maximum)).optional().transform(value => value ?? fallback);
+
+export const postedMarginQuery = z.strictObject({
+  period: z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])(?![\s\S])/),
+  page: positive(1_000_000, 1), limit: positive(100, 25),
+  sort: postedSort.default('margin'),
+});
 export const postedMarginResponse = z.object({
   ...unversioned, success: z.literal(true), error: absent,
   data: z.object({

@@ -1,0 +1,3 @@
+{
+  "GET /api/v1/admin/reports/posted-margin": {"auth":true,"guards":["permission:read:reports","plan:starter","permission:read:products","permission:read:shifts"],"validation":true}
+}

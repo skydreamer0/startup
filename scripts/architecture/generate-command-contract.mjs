@@ -54,6 +54,8 @@ const refund = (await read('packages/contracts/src/v2/refund.ts'))
   .replace("'../common/command-metadata'", "'../../kernel/common/command-metadata.generated'")
   .replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
 const artifacts = [
+  ['backend/src/modules/reports/posted-margin.generated.ts', '// Generated from packages/contracts/src/v2/posted-margin.ts.\n' +
+    (await read('packages/contracts/src/v2/posted-margin.ts')).replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'")],
   ['backend/src/application/refund/refund.schema.generated.ts', '// Generated from packages/contracts/src/v2/refund.ts.\n' + refund],
   ['backend/src/platform/commands/command-metadata.generated.ts', "// Generated compatibility export.\nexport { parseUtcInstant, parseBusinessDate, parseRevision, parseCommandId } from '../../kernel/common/command-metadata.generated';\n"],
   ['backend/src/kernel/common/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],

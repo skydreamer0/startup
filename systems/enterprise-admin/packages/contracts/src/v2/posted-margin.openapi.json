@@ -1,0 +1,790 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Pharmacy / posted-margin",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/admin/reports/posted-margin": {
+      "get": {
+        "operationId": "readPostedMarginV1",
+        "description": "Taipei month. Requires starter, read:reports, read:products and read:shifts. Unknown costs remain null. Use JSON for the original page. Excel requires the exact spreadsheet Accept value and X-Posted-Page. A changed or empty page is not exported. Page 1..1000000, limit 1..100. Reject repeated or extra query keys.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])(?![\\s\\S])"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,6}(?![\\s\\S])"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,6}(?![\\s\\S])"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "margin",
+              "type": "string",
+              "enum": [
+                "margin",
+                "revenue",
+                "quantity",
+                "capital",
+                "inactive"
+              ]
+            }
+          },
+          {
+            "name": "X-Posted-Page",
+            "in": "header",
+            "required": false,
+            "description": "Required only for the exact spreadsheet media type. Reuse the displayed page fingerprint.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Validated result for the current store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "not": {}
+                    },
+                    "schemaVersion": {
+                      "not": {}
+                    },
+                    "resultVersion": {
+                      "not": {}
+                    },
+                    "payloadVersion": {
+                      "not": {}
+                    },
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "error": {
+                      "not": {}
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "not": {}
+                        },
+                        "schemaVersion": {
+                          "not": {}
+                        },
+                        "resultVersion": {
+                          "not": {}
+                        },
+                        "payloadVersion": {
+                          "not": {}
+                        },
+                        "error": {
+                          "not": {}
+                        },
+                        "basis": {
+                          "type": "string",
+                          "const": "POSTED_V1"
+                        },
+                        "period": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                        },
+                        "sort": {
+                          "type": "string",
+                          "enum": [
+                            "margin",
+                            "revenue",
+                            "quantity",
+                            "capital",
+                            "inactive"
+                          ]
+                        },
+                        "observedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "store": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "not": {}
+                            },
+                            "schemaVersion": {
+                              "not": {}
+                            },
+                            "resultVersion": {
+                              "not": {}
+                            },
+                            "payloadVersion": {
+                              "not": {}
+                            },
+                            "code": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "pageFingerprint": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "days": {
+                          "maxItems": 31,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "version": {
+                                "not": {}
+                              },
+                              "schemaVersion": {
+                                "not": {}
+                              },
+                              "resultVersion": {
+                                "not": {}
+                              },
+                              "payloadVersion": {
+                                "not": {}
+                              },
+                              "businessDate": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              "paid": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                              },
+                              "paidBack": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                              },
+                              "netCash": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "unresolvedOrders": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "closeStatus": {
+                                "type": "string",
+                                "enum": [
+                                  "MATCHED",
+                                  "CHANGED",
+                                  "UNCLOSED"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "businessDate",
+                              "paid",
+                              "paidBack",
+                              "netCash",
+                              "unresolvedOrders",
+                              "closeStatus"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "page": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "summary": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "not": {}
+                            },
+                            "schemaVersion": {
+                              "not": {}
+                            },
+                            "resultVersion": {
+                              "not": {}
+                            },
+                            "payloadVersion": {
+                              "not": {}
+                            },
+                            "sales": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "refunded": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "revenue": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "saleCost": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "returnCost": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "cogs": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "margin": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "openingCapital": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "capital": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "turnover": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "inactiveCapital": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "paid": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                            },
+                            "paidBack": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                            },
+                            "netCash": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "missingProducts": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "stockMismatches": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "unresolvedOrders": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "pendingUnpaidOrders": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "matchedDays": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "changedDays": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "unclosedDays": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "reconciled": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sales",
+                            "refunded",
+                            "revenue",
+                            "saleCost",
+                            "returnCost",
+                            "cogs",
+                            "margin",
+                            "openingCapital",
+                            "capital",
+                            "turnover",
+                            "inactiveCapital",
+                            "paid",
+                            "paidBack",
+                            "netCash",
+                            "missingProducts",
+                            "stockMismatches",
+                            "unresolvedOrders",
+                            "pendingUnpaidOrders",
+                            "matchedDays",
+                            "changedDays",
+                            "unclosedDays",
+                            "reconciled"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "version": {
+                                "not": {}
+                              },
+                              "schemaVersion": {
+                                "not": {}
+                              },
+                              "resultVersion": {
+                                "not": {}
+                              },
+                              "payloadVersion": {
+                                "not": {}
+                              },
+                              "sales": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "refunded": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "revenue": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "saleCost": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "returnCost": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "cogs": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "margin": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "openingCapital": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "capital": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "turnover": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "inactiveCapital": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "sku": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "quantity": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^(0|[1-9]\\d*)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "marginPct": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d{0,3}[1-9])?$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "stockMismatch": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "sales",
+                              "refunded",
+                              "revenue",
+                              "saleCost",
+                              "returnCost",
+                              "cogs",
+                              "margin",
+                              "openingCapital",
+                              "capital",
+                              "turnover",
+                              "inactiveCapital",
+                              "id",
+                              "sku",
+                              "name",
+                              "quantity",
+                              "marginPct",
+                              "stockMismatch"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "basis",
+                        "period",
+                        "sort",
+                        "observedAt",
+                        "complete",
+                        "store",
+                        "pageFingerprint",
+                        "days",
+                        "page",
+                        "limit",
+                        "total",
+                        "summary",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Posted-Page": {
+                "description": "Exact fingerprint echoed for workbook responses.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "No usable result. Refresh the original resource before any further action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "error"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

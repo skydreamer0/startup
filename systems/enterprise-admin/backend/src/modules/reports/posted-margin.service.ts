@@ -6,19 +6,13 @@ import { AppError } from '../../lib/errors';
 import { inconsistentRefundStatus, ledgerQuery } from '../../lib/store-day-query';
 import { CURRENCY, POLICY_VERSION, testFinanceEnabled } from '../../lib/test-finance-policy';
 import { requireTenantId } from '../../lib/tenant.context';
-import { requireCapability } from '../../platform/access/capabilities';
+import { currentAccess, requireCapability } from '../../platform/access/capabilities';
 import { requireRequestScope, type RequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { taipeiReportPeriod } from './taipei-period';
 
-const positive = (maximum: number, fallback: number) => z.string().regex(/^[1-9]\d{0,6}$/)
-  .transform(Number).pipe(z.int().max(maximum)).optional().transform(value => value ?? fallback);
-
-export const postedMarginQuery = z.strictObject({
-  period: z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/),
-  page: positive(1_000_000, 1), limit: positive(100, 25),
-  sort: z.enum(['margin', 'revenue', 'quantity', 'capital', 'inactive']).default('margin'),
-});
+import { postedMarginQuery } from './posted-margin.generated';
+export { postedMarginQuery } from './posted-margin.generated';
 type Input = z.infer<typeof postedMarginQuery>;
 
 // Cost flows are read from posted stock, never from a price list. A monetary
@@ -328,6 +322,21 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
     FROM summary`;
 }
 
+const readerGrants = ['read:reports', 'read:products', 'read:shifts'] as const;
+
+// The report query needs a consistent snapshot. Do the final permission
+// check in a new transaction so a revocation during export is visible.
+export function confirmPostedMarginAccess() {
+  const scope = requireRequestScope();
+  return withScopedTransaction(scope, async tx => {
+    const access = await currentAccess(tx, scope);
+    if (!['starter', 'pro'].includes(access.plan) ||
+      readerGrants.some(name => !access.permissions.includes(name))) {
+      throw new AppError(403, '報表存取權已變更，請重新確認');
+    }
+  });
+}
+
 export async function readPostedMargin(input: Input) {
   requireTenantId();
   const scope = requireRequestScope();
@@ -335,7 +344,7 @@ export async function readPostedMargin(input: Input) {
     throw new AppError(400, '請選擇已開始的台北營業月份');
   }
   return withScopedTransaction(scope, async tx => {
-    for (const permission of ['read:reports', 'read:products', 'read:shifts']) {
+    for (const permission of readerGrants) {
       await requireCapability(tx, scope, permission);
     }
     const store = await tx.store.findFirst({
