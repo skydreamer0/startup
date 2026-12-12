@@ -271,6 +271,44 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     assert.equal(await owner.saleBatchAllocation.count(), 3);
     assert.equal((await owner.product.findUniqueOrThrow({ where: { id: product.id } })).stockQuantity, 3);
     assert.equal(await owner.auditLog.count({ where: { action: 'POS_CHECKOUT_RECOVERY', userId: manager.id } }), 7);
+    // A never-enrolled store must not post a sale after its shift closes.
+    // Force the stock wait and observe the actual blocker before closing.
+    const late = payload(2);
+    assert.equal((await reserve(late, (await call('/pos/checkout-context', ct)).checkoutDraftWatermark)).canSubmit, true);
+    let response;
+    await owner.$transaction(async (lock) => {
+      await lock.$queryRaw`SELECT id FROM products WHERE id = ${product.id} FOR UPDATE`;
+      response = post(late, 409).then(
+        () => null,
+        (error) => error,
+      );
+      const deadline = Date.now() + 4000;
+      for (;;) {
+        const [waiter] = await lock.$queryRaw`
+          SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND usename = 'checkout_runtime'
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+        if (waiter) break;
+        assert.ok(Date.now() < deadline, 'checkout did not wait for the product');
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      const closed = await fetch(api + '/shifts/' + shiftId + '/close', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + mt },
+        body: JSON.stringify({ closingCash: 50 }),
+      });
+      assert.equal(closed.status, 200);
+      assert.equal((await closed.json()).data.status, 'CLOSED');
+    }, { timeout: 8000 });
+    const postError = await response;
+    if (postError) throw postError;
+    assert.equal((await lookup(late.commandId)).decision, 'POST_REJECTED');
+    await post(late, 409);
+    assert.equal((await post(historical, 201, false)).id, oldOrder.id);
+    assert.equal(await owner.order.count(), 3);
+    assert.equal(await owner.orderPayment.count(), 3);
+    assert.equal(await owner.saleBatchAllocation.count(), 3);
+    assert.equal((await owner.product.findUniqueOrThrow({ where: { id: product.id } })).stockQuantity, 3);
     await owner.$executeRaw`DELETE FROM store_policy_officers WHERE actor_id=${manager.id}`;
     await call('/pos/checkout-reviews', mt, undefined, 403);
     return {
@@ -287,6 +325,7 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
       equalBasketNewCustomer: 'explicit',
       staleCheckout: 'blocked',
       revokedManager: 'denied',
+      shiftClosedDuringStockWait: 'rejected',
     };
   } finally {
     server.closeAllConnections();

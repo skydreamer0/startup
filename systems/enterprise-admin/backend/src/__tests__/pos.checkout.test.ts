@@ -38,6 +38,9 @@ const mockTx = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockTx.$queryRaw.mockImplementation((sql: TemplateStringsArray) =>
+    sql.join('?').includes('FROM shifts') ? [{ id: baseDto.shiftId }] : [],
+  );
   mockTx.orderNumberCounter.createMany.mockResolvedValue({ count: 1 });
   mockTx.orderNumberCounter.updateMany.mockResolvedValue({ count: 1 });
   mockTx.orderNumberCounter.findFirstOrThrow.mockResolvedValue({ lastSequence: 1 });

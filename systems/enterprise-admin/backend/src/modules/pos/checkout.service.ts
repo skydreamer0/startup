@@ -124,10 +124,17 @@ export class CheckoutService {
         if(taipeiBusinessDay(shift.openedAt).date !== businessDay.date)
           throw new AppError(409,'跨日請先交班後重新開班','SHIFT_CROSSED_MIDNIGHT');
         await guardPostingDay(tx,scope,businessDay.date);
-        const [stillOpen]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM shifts WHERE id=${shift.id} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND staff_id=${scope.actorId} AND status='OPEN' FOR SHARE`;
-        if(!stillOpen)throw new AppError(409,'班別已交班，請重新確認','SHIFT_NOT_OPEN');
-        if(taipeiBusinessDay(clock()).date!==businessDay.date)throw new AppError(409,'營業日已切換，請重新確認','SHIFT_CROSSED_MIDNIGHT');
       }
+      // Shift close takes the same row FOR UPDATE. Recheck after stock waits
+      // and keep it open until commit, including stores without an active policy.
+      const [stillOpen] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM shifts
+        WHERE id = ${shift.id} AND tenant_id = ${tenant.tenantId}
+          AND store_id = ${shift.storeId} AND staff_id = ${shift.staffId}
+          AND status = 'OPEN' FOR SHARE`;
+      if (!stillOpen) throw new AppError(409, '班別已交班，請重新確認', 'SHIFT_NOT_OPEN');
+      if (enrolled && scope && taipeiBusinessDay(clock()).date !== businessDay.date)
+        throw new AppError(409, '營業日已切換，請重新確認', 'SHIFT_CROSSED_MIDNIGHT');
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
 
       // 7. Create Order + OrderItems
