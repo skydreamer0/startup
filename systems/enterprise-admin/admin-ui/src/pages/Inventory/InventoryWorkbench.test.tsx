@@ -278,6 +278,52 @@ describe('本次補貨試算只使用所選商品的已確認可售量', () => {
         expect(trial().queryByText(/可售缺口/)).not.toBeInTheDocument();
     });
 
+    // Keep quality and reason codes consistent so these cases exercise the amounts themselves.
+    function quantities(patch: Partial<InventoryOverviewItem>) {
+        const item = { ...mixed, ...patch };
+        item.sellableStockoutState = item.sellableQuantity === 0 ? 'zero' : 'nonzero';
+        item.reasonCodes = ['SAFETY_SCOPE_UNKNOWN'];
+        if (item.reservedQuantity) item.reasonCodes.push('RESERVED');
+        if (item.quarantineQuantity) item.reasonCodes.push('QUARANTINED');
+        if (item.blockedQuantity) item.reasonCodes.push('BLOCKED');
+        if (item.expiredQuantity) item.reasonCodes.push('EXPIRY_DAY_OR_PAST');
+        if (item.nearExpiryQuantity) item.reasonCodes.push('NEAR_EXPIRY');
+        return item;
+    }
+
+    it.each<Partial<InventoryOverviewItem>>([
+        { reservedQuantity: 51 },
+        { quarantineQuantity: 26, blockedQuantity: 25 },
+        { expiredQuantity: 51, nearExpiryQuantity: 49 },
+        { expiredQuantity: 2, nearExpiryQuantity: 99 },
+        { sellableQuantity: 0, expiredQuantity: 100, nearExpiryQuantity: 0 },
+        { sellableQuantity: 0, expiredQuantity: 99, nearExpiryQuantity: 0, nextExpiryDate: null },
+        { sellableQuantity: 1, bookQuantity: Number.MAX_SAFE_INTEGER, reservedQuantity: Number.MAX_SAFE_INTEGER },
+    ])('rejects contradictory stock totals or future expiry even on a confirmed row %j', async patch => {
+        await openTrial([quantities(patch)]);
+        expect(trial().getByRole('status')).toHaveTextContent('庫存資料待核對');
+        expect(trial().queryByRole('textbox')).not.toBeInTheDocument();
+        expect(trial().queryByText(/可售缺口/)).not.toBeInTheDocument();
+    });
+
+    it.each<Partial<InventoryOverviewItem>>([
+        { reservedQuantity: 50, quarantineQuantity: 0 },
+        { reservedQuantity: 0, quarantineQuantity: 25, blockedQuantity: 25 },
+        { reservedQuantity: 0, quarantineQuantity: 0, expiredQuantity: 50, nearExpiryQuantity: 50 },
+        { expiredQuantity: 20, nearExpiryQuantity: 80 },
+    ])('accepts exact bounds and overlapping stock observations without double counting %j', async patch => {
+        await openTrial([quantities(patch)]);
+        enter('60'); calculate();
+        await trial().findByText('可售缺口 10 顆');
+    });
+
+    it('accepts fully expired stock with zero sellable and no future expiry', async () => {
+        await openTrial([quantities({ sellableQuantity: 0, expiredQuantity: 100, nearExpiryQuantity: 0,
+            reservedQuantity: 0, quarantineQuantity: 0, nextExpiryDate: null })]);
+        enter('60'); calculate();
+        await trial().findByText('可售缺口 60 顆');
+    });
+
     it('rechecks activation, resists double submission and discards a late check on a product switch', async () => {
         await openTrial([mixed, { ...mixed, id: 'other', name: '另一個品項', sku: 'OTHER' }]);
         let finish!: (value: unknown) => void;

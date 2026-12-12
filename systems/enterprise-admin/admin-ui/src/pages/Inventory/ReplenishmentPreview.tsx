@@ -17,16 +17,26 @@ const time = new Intl.DateTimeFormat('zh-TW', {
 });
 const observations = new Set(['SAFETY_SCOPE_UNKNOWN', 'RESERVED', 'QUARANTINED', 'BLOCKED', 'EXPIRY_DAY_OR_PAST', 'NEAR_EXPIRY']);
 
+function within(value: number | null, limit: number): value is number {
+    return value !== null && Number.isSafeInteger(value) && value >= 0 && value <= limit;
+}
+
 // The host owns availability. Never derive it from overlapping stock observations.
 function verified(item: Item): item is Item & { unit: string; sellable: number } {
-    const { book, sellable } = item;
+    const { book, sellable, reserved, quarantine, blocked, expired, upcoming } = item;
+    if (!within(book, Number.MAX_SAFE_INTEGER) || !within(sellable, book)) return false;
+
+    // The overview excludes reservations, restricted stock and expired units from
+    // sellable. Check each bound separately. These three groups may overlap.
+    const excluded = book - sellable;
+    if (!within(reserved, excluded) || !within(expired, excluded)) return false;
+    // A balance has exactly one disposition. Expiry bands are disjoint as well.
+    if (!within(quarantine, excluded) || !within(blocked, excluded - quarantine)) return false;
+    if (!within(upcoming, book - expired) || (item.next !== null) !== (book > expired)) return false;
+
     return item.quality === 'confirmed' && !!item.unit?.trim() && !!item.sku.trim()
-        && book !== null && sellable !== null
-        && [book, sellable, item.reserved, item.quarantine, item.blocked, item.expired, item.upcoming]
-            .every(n => n !== null && Number.isSafeInteger(n) && n >= 0 && n <= book)
         && item.bookState === (book === 0 ? 'zero' : 'nonzero')
         && item.sellableState === (sellable === 0 ? 'zero' : 'nonzero')
-        && (item.next !== null || (item.expired === book && item.upcoming === 0 && sellable === 0))
         && item.reasons.every(code => observations.has(code));
 }
 
