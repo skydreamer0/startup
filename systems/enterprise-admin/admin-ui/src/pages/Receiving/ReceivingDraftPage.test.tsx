@@ -222,7 +222,30 @@ it('refreshes confirmed saved summaries so create-save-close-reopen works withou
  let stored:typeof saved|undefined;
  api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url==='/inventory/products'?{data:[],total:0}:url==='/receiving-drafts'?{tenantId:'tenant-a',ownerId:'actor-a',data:stored?[{id:stored.id,title:stored.payload.title,revision:stored.revision}]:[],total:stored?1:0,page:1,limit:50}:stored)));
  api.put.mockImplementation((url:string,body:{payload:typeof payload})=>{stored={...saved,id:url.split('/').pop()!,payload:body.payload};return Promise.resolve(wrap(stored));});
- mount();await waitFor(()=>expect((screen.getByText('新增私人草稿') as HTMLButtonElement).disabled).toBe(false));fireEvent.click(screen.getByText('新增私人草稿'));fireEvent.change(await screen.findByLabelText('草稿名稱'),{target:{value:'可重開草稿'}});fireEvent.click(screen.getByText('保存草稿'));await screen.findByText('可重開草稿 · v1');fireEvent.click(screen.getByText('關閉本頁草稿'));await waitFor(()=>expect(screen.queryByLabelText('草稿名稱')).toBeNull());fireEvent.click(screen.getByText('可重開草稿 · v1'));await screen.findByDisplayValue('可重開草稿');expect(api.put).toHaveBeenCalledTimes(1);
+ const {router}=mount();
+ const fresh=screen.getByRole('button',{name:'新增私人草稿'});
+ await waitFor(()=>expect((fresh as HTMLButtonElement).disabled).toBe(false));
+ fireEvent.click(fresh);
+ fireEvent.change(await screen.findByLabelText('草稿名稱'),{target:{value:'可重開草稿'}});
+ await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));});
+ const summary=await screen.findByRole('button',{name:'可重開草稿 · v1'});
+ const close=screen.getByRole('button',{name:'關閉本頁草稿'});
+ await waitFor(()=>expect((close as HTMLButtonElement).disabled).toBe(false));
+ await act(async()=>{fireEvent.click(close);});
+ // A listed draft can be present before it is ready to receive a click.
+ // Require the closed route and the actionable control, not another timer.
+ await waitFor(()=>{
+   expect(router.state.location.search).toBe('');
+   expect(screen.queryByLabelText('草稿名稱')).toBeNull();
+   expect((summary as HTMLButtonElement).disabled).toBe(false);
+ });
+ await act(async()=>{fireEvent.click(summary);});
+ await screen.findByDisplayValue('可重開草稿');
+ expect(stored).toBeDefined();
+ expect(router.state.location.search).toBe('?draft='+stored!.id);
+ expect(api.get).toHaveBeenCalledWith('/receiving-drafts/'+stored!.id,expect.anything());
+ expect(api.put).toHaveBeenCalledTimes(1);
+ expect(api.post).not.toHaveBeenCalled();
 });
 it('normalizes a new draft URL after unknown save recovery so reload opens the committed record',async()=>{
  let stored:typeof saved|undefined;

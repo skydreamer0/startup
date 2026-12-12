@@ -5,7 +5,8 @@ import type { Page, TestInfo } from '@playwright/test';
 import type { ImportPreview } from '../../../admin-ui/src/api/excel';
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Import Products from Excel', exact: true });
-const opener = (page: Page) => page.getByRole('button', { name: 'Import Products', exact: true });
+const opener = (page: Page) => page.getByRole('button', { name: '匯入商品', exact: true });
+const workbenchEmpty = (page: Page) => page.getByText('沒有符合條件的品項。', { exact: true });
 const input = (page: Page) => dialog(page).getByLabel('Excel File (.xlsx)');
 const button = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true });
 const summary = { created: 1, updated: 0, errors: [], warnings: [] };
@@ -16,9 +17,13 @@ const preview = (letter = 'a'): ImportPreview => ({ ...summary, previewToken: `s
 async function ready(page: Page, history = false) {
   if (history) {
     await page.goto(`${origin}/suppliers`);
-    await page.getByRole('link', { name: '📦 Inventory', exact: true }).click();
+    const menu = page.getByRole('button', { name: '開啟後台導覽' });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole('link', { name: '商品庫存', exact: true }).click();
+    await expect(workbenchEmpty(page)).toBeVisible();
+    await page.getByRole('link', { name: '商品主檔與管理', exact: true }).click();
   } else await page.goto(`${origin}/inventory`);
-  await expect(page.getByText('No products found', { exact: true })).toBeVisible();
+  await expect(page.getByText('沒有符合條件的商品', { exact: true })).toBeVisible();
   await opener(page).click();
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'true');
   await expect(input(page)).toBeFocused();
@@ -151,15 +156,17 @@ test.describe('import requests', () => {
           name: '合成匯入後商品', costPrice: '10', retailPrice: '20', stockQuantity: 0, safetyStock: 1 }] : [],
       } });
       page.on('dialog', async message => { alerts.push(message.message()); await message.accept(); });
+      harness.importWorkbench = true;
       harness.importHandler = entry => entry.endpoint === phase ? held.promise : { status: 200, data: preview() };
       await ready(page, true); await choose(page); await button(page, 'Preview').click();
       if (phase === 'confirm') await button(page, 'Confirm Import').click();
       await expect(dialog(page)).toHaveAttribute('aria-busy', 'true');
       await expect.poll(() => harness.imports.length).toBe(phase === 'preview' ? 1 : 2);
       // Browser history causes an actual React route unmount without a page reload.
-      await page.goBack(); await expect(page).toHaveURL(`${origin}/suppliers`); await expect(dialog(page)).toHaveCount(0);
+      await page.goBack(); await expect(page).toHaveURL(`${origin}/inventory?view=workbench`);
+      await expect(workbenchEmpty(page)).toBeVisible(); await expect(dialog(page)).toHaveCount(0);
       await page.goForward(); await expect(page).toHaveURL(`${origin}/inventory`);
-      await expect(page.getByText('No products found', { exact: true })).toBeVisible();
+      await expect(page.getByText('沒有符合條件的商品', { exact: true })).toBeVisible();
       await opener(page).click(); await expect(input(page)).toBeFocused();
       const reads = harness.reads.length, responses = harness.responses.length;
       const returned = page.waitForResponse(response => response.url().endsWith(`/excel/import/products/${phase}`));
@@ -175,7 +182,7 @@ test.describe('import requests', () => {
       expect(alerts).toEqual([]);
       await expect.poll(() => harness.reads.length).toBe(reads + (committed ? 1 : 0));
       if (committed) await expect(page.getByRole('row').filter({ hasText: 'SYNTHETIC-IMPORTED' })).toHaveCount(1);
-      else await expect(page.getByText('No products found', { exact: true })).toBeVisible();
+      else await expect(page.getByText('沒有符合條件的商品', { exact: true })).toBeVisible();
       await capture(page, info, 'late-response-ignored');
     });
   }

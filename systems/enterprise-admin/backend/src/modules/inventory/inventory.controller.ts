@@ -43,6 +43,7 @@ export class InventoryController {
     static async getProducts(req: Request, res: Response, next: NextFunction) {
         try {
             const queryParams = {
+                search: req.query.search as string | undefined,
                 lowStock: req.query.lowStock as string | undefined,
                 page: req.query.page as string | undefined,
                 limit: req.query.limit as string | undefined,

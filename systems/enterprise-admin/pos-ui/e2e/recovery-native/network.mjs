@@ -98,6 +98,25 @@ export function createRecoveryDispatch(state, { pace = createPacer(), id = rando
     } finally { if (reply) await reply.response.dispose(); state.controllers.delete(request); }
   };
 }
+// Track the entire route callback, including fixture error handling, so an
+// already-dispatched APIRequestContext fetch can finish before context.close.
+export function trackRoute(active, execute) {
+  const task = Promise.resolve().then(execute).finally(() => active.delete(task));
+  active.add(task);
+  return task;
+}
+export async function drainRoutes(active, timeoutMs = 5_000) {
+  let timer;
+  const drain = async () => {
+    // Closing can still deliver callbacks that were already queued locally.
+    while (active.size) await Promise.allSettled([...active]);
+  };
+  try {
+    await Promise.race([drain(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Owned browser routes did not drain')), timeoutMs);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 export function endRecovery(state) {
   state.ending = true;
   for (const controller of state.controllers.values()) controller.abort();

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../api/client';
+import ReportReadNotice from '../components/ReportReadNotice';
 
 interface Permission { id: string; action: string; resource: string; }
 interface Role {
@@ -15,7 +16,7 @@ export default function RolesPage() {
     const [selectedRole, setSelectedRole] = useState<Role | null>(null);
     const queryClient = useQueryClient();
 
-    const { data: rolesData } = useQuery({
+    const rolesQuery = useQuery({
         queryKey: ['roles'],
         queryFn: async () => {
             const [rolesRes, permsRes] = await Promise.all([
@@ -26,6 +27,7 @@ export default function RolesPage() {
         },
     });
 
+    const rolesData = rolesQuery.data;
     const roles = rolesData?.roles || [];
     const allPermissions = rolesData?.permissions || [];
 
@@ -57,6 +59,12 @@ export default function RolesPage() {
         if (!groupedPerms[p.resource]) groupedPerms[p.resource] = [];
         groupedPerms[p.resource].push(p);
     });
+
+    if (rolesQuery.isError) {
+        return <ReportReadNotice label="角色權限" error={rolesQuery.error} isError
+            hasData={false} isFetching={rolesQuery.isFetching} onRetry={() => { void rolesQuery.refetch(); }} />;
+    }
+    if (rolesQuery.isPending) return <p role="status">正在讀取角色權限…</p>;
 
     return (
         <div className="admin-page roles-page">

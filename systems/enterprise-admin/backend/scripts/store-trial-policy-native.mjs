@@ -5,9 +5,15 @@ import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { isolated,testEnv } from '../../scripts/recovery/owned-postgres-test.mjs';
 const bin=process.argv[2], st='10000000-0000-4000-8000-000000000001', ids=[1,2,3].map(i=>'20000000-0000-4000-8000-00000000000'+i);
-await isolated(bin,async({cluster,backend})=>{
+const matrix=process.argv[3]==='--timezone-matrix';
+assert(process.argv.length===3 || (process.argv.length===4 && matrix));
+const zones=['UTC','Asia/Taipei','America/Los_Angeles'];
+// Each pair gets the same pre-existing formal journey in its own fresh database/cluster.
+for(const nodeZone of matrix?zones:[null]) for(const dbZone of matrix?zones:[null]) await isolated(bin,async({cluster,backend})=>{
  const pg=await cluster('policy'),db='rc1_synthetic_policy';
- await pg.create(db);await pg.migrate(db);
+ await pg.create(db);
+ if(dbZone)await pg.sql('postgres',`ALTER DATABASE "${db}" SET TimeZone TO '${dbZone}'`);
+ await pg.migrate(db);
  await pg.sql(db,`INSERT INTO tenants(id,name,slug) VALUES ('${st}','fixture','synthetic-policy');
  INSERT INTO users(id,tenant_id,email,full_name,password_hash,updated_at) VALUES
  ${ids.map((id,i)=>"('"+id+"','"+st+"','p"+i+"@fixture.invalid','fixture','not-a-hash',now())").join(',')};
@@ -28,7 +34,7 @@ await isolated(bin,async({cluster,backend})=>{
  await appoint('fixture_owner',ids[2],randomUUID(),'SUPERVISOR','NONE');
  assert.equal(await pg.sql(db,'SELECT count(*) FROM store_policy_events'),'0');
  console.log('OFFICE_BOOTSTRAP_PASS: owner-only exact appointment, idempotent replay, revoked appointment, held DB/stale/member/role denials; zero policy activations');
- const env={...testEnv,NODE_ENV:'production',DATABASE_URL:'postgresql://policy_runtime@localhost/'+db+'?host='+encodeURIComponent(pg.s)};
+ const env={...testEnv,...(matrix?{TZ:nodeZone,RC2_FORMAL_DB_ZONE:dbZone}:{}),NODE_ENV:'production',DATABASE_URL:'postgresql://policy_runtime@localhost/'+db+'?host='+encodeURIComponent(pg.s)};
  const out=await promisify(execFile)(process.execPath,['--import','tsx',join(backend,'scripts/store-trial-policy-fixture.ts'),st,...ids],{cwd:backend,env,timeout:30000});
  assert.match(out.stdout,/POLICY_RUNTIME_PASS/);console.log(out.stdout.trim());
  const end=await promisify(execFile)(process.execPath,['--import','tsx',join(backend,'scripts/store-trial-journey-fixture.ts')],{cwd:backend,

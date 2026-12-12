@@ -84,7 +84,7 @@ async function main() {
     phases['native-focus-preflight'] = await runOwnedPhase(owner, 'xvfb-run', [
       '--auto-servernum', '--server-args=-screen 0 1920x1080x24 -nolisten tcp', process.execPath,
       path.join(backend, 'node_modules/tsx/dist/cli.mjs'), path.join(app, 'e2e/category-native/focus-preflight.ts'),
-    ], { cwd: app, env, stdio: ['ignore', log, log] }, state, () => cleanupRunProcesses(scope));
+    ], { cwd: app, env, stdio: ['ignore', log, log], observeXvfbExit: true }, state, () => cleanupRunProcesses(scope));
     assert.equal(phases['native-focus-preflight'].exitCode, 0, 'Native focus prerequisite must pass');
     assert.equal(phases['native-focus-preflight'].signal, null); assert.equal(phases['native-focus-preflight'].error, null);
     const commands = [

@@ -3,6 +3,7 @@ import '../ReaderControls.css';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useState } from 'react';
+import { currentTaipeiReportMonth } from './report-month';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { reportsApi, CashFlowStatement } from '../../api/reports';
 import { expensesApi } from '../../api/expenses';
@@ -10,7 +11,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 
 export default function CashFlowPage() {
     const readerFocus = useReaderFocusReveal();
-    const [period, setPeriod] = useState(new Date().toISOString().substring(0, 7));
+    const [period, setPeriod] = useState(currentTaipeiReportMonth);
     const [showExpenseModal, setShowExpenseModal] = useState(false);
     const queryClient = useQueryClient();
 

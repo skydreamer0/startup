@@ -1,0 +1,12 @@
+/* Scoped to the existing review flow; no state or transaction semantics. */
+.receipt-ocr-review { margin-block: 16px; padding: 16px; min-width: 0; background: var(--ws-paper, #fff); border: 1px solid var(--ws-line, #d7e0e7); border-radius: 10px; }
+.receipt-ocr-review h3 { margin: 0 0 8px; color: var(--ws-ink, #142435); font-size: 20px; }
+.receipt-ocr-review > p { line-height: 1.6; }
+.receipt-ocr-review .ocr-file-label, .receipt-ocr-review .ocr-value-label { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-block: 10px; font-weight: 600; }
+.receipt-ocr-review .ocr-value-label input, .receipt-ocr-review .ocr-value-label select { box-sizing: border-box; min-height: 44px; max-width: 100%; width: 100%; padding: 8px; font: inherit; font-weight: 400; color: inherit; background: var(--bg-card, transparent); border: 1px solid var(--border-color, #999); border-radius: 4px; }
+.receipt-ocr-review .ocr-file-label input { max-width: 100%; min-width: 0; font: inherit; font-weight: 400; }
+.receipt-ocr-review .ocr-confirm-label { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
+.receipt-ocr-review .ocr-confirm-label input { flex: none; margin-top: .35em; }
+.receipt-ocr-review .btn { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.receipt-ocr-review fieldset > p { line-height: 1.5; }
+.receipt-ocr-review [role="alert"] { padding: 10px 12px; border-left: 3px solid var(--danger, #b42318); background: var(--ws-soft, #e5edf3); }

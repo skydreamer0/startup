@@ -210,23 +210,33 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
   }
   if (blocked) return <p role="alert">登入或權限已變更，已隱藏草稿。請重新登入後開啟。</p>;
   return <main className="receipt-draft-editor">
-    <h1>人工收貨草稿</h1>
+    <header className="receipt-draft-heading">
+      <p className="receipt-draft-eyebrow">RECEIVING / 01</p>
+      <h1>人工收貨草稿</h1>
+      <p className="receipt-draft-intro">私人草稿不會入庫、放行庫存或付款。請先保存，再核對單據與批次。</p>
+    </header>
     {blocker.state === 'blocked' && <section role="dialog" aria-label="離開草稿確認">
       <p>{pending || uncertain ? '保存仍在處理或尚未確認，請留在此頁查回結果。' : '離開會放棄本頁未保存變更，已保存版本保留。'}</p>
       <button type="button" onClick={() => blocker.reset()}>留在草稿</button>
       <button type="button" disabled={pending || uncertain} onClick={() => blocker.proceed()}>放棄未保存變更並離開</button>
     </section>}
-    <p>只限目前登入人員的私人草稿。按「保存草稿」才寫入；離開前請保存。沒有入庫、庫存放行或付款操作。</p>
     {listLoading && <p role="status">載入我的草稿…</p>}
     {listError && <p role="alert">{listError}<button type="button" onClick={() => setRetry(n => n + 1)}>重試清單</button></p>}
-    <button type="button" disabled={!scope || pending || dirty || !editable} onClick={fresh}>新增私人草稿</button>
-    {list && <section aria-label="已保存草稿">
-      {list.data.length === 0 ? <p>尚無已保存草稿。</p> : list.data.map(row => <button key={row.id} type="button" disabled={pending || dirty}
-        onClick={() => setParams({ draft: row.id })}>{row.title} · v{row.revision}</button>)}
-      <p>第 {page} 頁，共 {list.total} 份。</p>
-      <button type="button" disabled={page <= 1 || pending || dirty} onClick={() => setPage(p => p - 1)}>草稿上一頁</button>
-      <button type="button" disabled={page * 50 >= list.total || pending || dirty} onClick={() => setPage(p => p + 1)}>草稿下一頁</button>
-    </section>}
+    <section className="receipt-draft-list" aria-label="已保存草稿">
+      <div className="receipt-draft-list-header">
+        <h2>我的草稿</h2>
+        <button className="btn btn-primary" type="button" disabled={!scope || pending || dirty || !editable} onClick={fresh}>新增私人草稿</button>
+      </div>
+      {list && <>
+        {list.data.length === 0 ? <p>尚無已保存草稿。</p> : <div className="receipt-draft-list-items">{list.data.map(row => <button className="btn btn-ghost" key={row.id} type="button" disabled={pending || dirty}
+          onClick={() => setParams({ draft: row.id })}>{row.title} · v{row.revision}</button>)}</div>}
+        <nav className="receipt-draft-pagination" aria-label="草稿分頁">
+          <button className="btn btn-ghost" type="button" disabled={page <= 1 || pending || dirty} onClick={() => setPage(p => p - 1)}>草稿上一頁</button>
+          <span>第 {page} 頁，共 {list.total} 份。</span>
+          <button className="btn btn-ghost" type="button" disabled={page * 50 >= list.total || pending || dirty} onClick={() => setPage(p => p + 1)}>草稿下一頁</button>
+        </nav>
+      </>}
+    </section>
     {selectedId && !view && !pending && <button type="button" onClick={() => setParams({})}>回到草稿清單</button>}
     {selectedId && !view && !pending && <button type="button" onClick={() => setOpenRetry(n => n + 1)}>重試開啟草稿</button>}
     {message && <p role={uncertain ? 'alert' : 'status'}>{message}</p>}
@@ -236,7 +246,7 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
       {serverRevision > 0 && scope && selectedId===view.draft.id && !dirty && !pending && !uncertain && !remote &&
         <ReceiptOriginals handoff={handoff} tenant={scope.tenantId} owner={ownerId} draft={view.draft.id} revision={serverRevision} onDenied={deny} />}
       {serverRevision > 0 && scope && selectedId === view.draft.id && <ReceiptDraftHistory key={JSON.stringify([scope.tenantId, ownerId, view.draft.id])} id={view.draft.id} ownerId={ownerId} tenantId={scope.tenantId} revision={serverRevision} onDenied={deny} />}
-      <label>草稿名稱<input value={title} maxLength={120} disabled={!editable || pending || uncertain} onChange={event => setTitle(event.target.value)} /></label>
+      <label className="receipt-draft-title">草稿名稱<input value={title} maxLength={120} disabled={!editable || pending || uncertain} onChange={event => setTitle(event.target.value)} /></label>
       <section className="receipt-draft-save-panel" aria-label="草稿保存">
         <p>伺服器版本 {serverRevision} · {uncertain ? (pending ? '查回保存結果中' : '保存結果待確認') : pending ? '保存中' : dirty ? '有未保存變更' : '已保存'}</p>
         <div className="receipt-draft-save-actions">

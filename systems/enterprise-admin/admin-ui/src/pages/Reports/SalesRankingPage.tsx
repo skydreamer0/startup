@@ -3,13 +3,14 @@ import '../ReaderControls.css';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useState } from 'react';
+import { currentTaipeiReportMonth } from './report-month';
 import { useQueryClient } from '@tanstack/react-query';
 import { reportsApi, SalesRankingProduct } from '../../api/reports';
 import { PieChart, Pie, Cell, Tooltip as PieTooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export default function SalesRankingPage() {
     const readerFocus = useReaderFocusReveal();
-    const [period, setPeriod] = useState(new Date().toISOString().substring(0, 7));
+    const [period, setPeriod] = useState(currentTaipeiReportMonth);
     const [sortBy, setSortBy] = useState<'revenue' | 'quantity'>('revenue');
     const queryClient = useQueryClient();
 

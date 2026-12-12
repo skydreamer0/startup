@@ -65,7 +65,13 @@ export function assertReaderGeometry(geometry) {
   assert.equal(geometry.keyboardReachable, true);
   assert.equal(geometry.scrollX, 0);
   assert.ok(geometry.documentWidth <= geometry.viewport.width + 1);
-  assert.ok(Number.isFinite(geometry.sidebarRight) && geometry.sidebarRight > 0);
+  assert.ok(Number.isFinite(geometry.sidebarRight) && geometry.sidebarRight >= 0);
+  if (geometry.navigationMode === 'drawer') {
+    assert.ok(geometry.viewport.width <= 800 && geometry.sidebarRight === 0);
+    assert.equal(geometry.menuVisible, true); assert.equal(geometry.drawerOpen, false);
+  } else {
+    assert.equal(geometry.navigationMode, 'rail'); assert.ok(geometry.sidebarRight > 0);
+  }
   assert.ok(geometry.target.x >= geometry.sidebarRight);
   assert.deepEqual(geometry.hitTest, [true, true, true, true, true]);
   const b=geometry.target;

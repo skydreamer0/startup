@@ -110,6 +110,11 @@ Additional workflows:
   package choice at three widths, plus denied-camera recovery. Browser counts
   are planned until the submitted head actually runs; unit success is not Chrome
   or physical-camera acceptance. No new API/schema or native PG gate is added.
+- Exact SKU separates Linux browser dependencies, the pinned Chromium headless
+  shell cache/download, and the actual journeys into separately timed steps.
+  Cache keys include the platform and the canonical pnpm lock, with no
+  cross-lock restore. Installation still verifies the locked shell on a warm
+  run and the native API/DB steps still run official Chrome.
 - Browser downloads require access to the relevant Playwright/CDN hosts or a valid
   pre-populated cache. A denied launch or unavailable prerequisite is BLOCKED / NOT
   RUN. Do not bypass security restrictions or relabel it as successful verification.

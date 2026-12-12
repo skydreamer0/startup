@@ -51,6 +51,10 @@ function fixture(harness: { readerId?: string; receivingHandler?: (url: URL, met
   };
   return { rows, history, control };
 }
+async function openInventoryFromShell(page: Page) {
+  if ((page.viewportSize()?.width ?? 1440) <= 800) await page.getByRole('button', { name: '開啟後台導覽', exact: true }).click();
+  await page.getByRole('navigation', { name: '後台導覽' }).getByRole('link', { name: '商品庫存', exact: true }).click();
+}
 async function fresh(page: Page) { await page.goto(origin+path); await page.getByRole('button', { name: '新增私人草稿', exact: true }).click(); await expect(page.getByLabel('草稿名稱')).toBeVisible(); }
 for (const width of [1440, 390]) test.describe(`receiving ${width}`, () => {
   test.use({ viewport: { width, height: 900 } });
@@ -77,13 +81,13 @@ for (const width of [1440, 390]) test.describe(`receiving ${width}`, () => {
   test(`receiving ${width}: lost response and navigation`, async ({ page, harness }, info) => {
     const state = fixture(harness); await fresh(page); await page.getByLabel('草稿名稱').fill('合成失回應草稿');
     await page.getByRole('button', { name: '關閉本頁草稿', exact: true }).click(); await expect(page.getByRole('dialog', { name: '確認放棄未保存內容' })).toBeVisible(); await page.getByRole('button', { name: '繼續編輯', exact: true }).click(); await expect(page.getByLabel('草稿名稱')).toHaveValue('合成失回應草稿');
-    await page.locator('a[href="/inventory"]').click(); await expect(page.getByRole('dialog', { name: '離開草稿確認' })).toBeVisible(); await page.getByRole('button', { name: '留在草稿', exact: true }).click();
+    await openInventoryFromShell(page); await expect(page.getByRole('dialog', { name: '離開草稿確認' })).toBeVisible(); await page.getByRole('button', { name: '留在草稿', exact: true }).click();
     await page.goBack(); await expect(page.getByRole('dialog', { name: '離開草稿確認' })).toBeVisible(); await page.getByRole('button', { name: '留在草稿', exact: true }).click();
     let release!: () => void; state.control.pause = new Promise<void>(resolve => { release = resolve; }); state.control.loseResponse = true;
     await page.getByRole('button', { name: '保存草稿', exact: true }).click(); await expect(page.getByText('保存中，請等待確認…', { exact: true })).toBeVisible();
-    await page.locator('a[href="/inventory"]').click(); await expect(page.getByRole('button', { name: '放棄未保存變更並離開', exact: true })).toBeDisabled(); await page.getByRole('button', { name: '留在草稿', exact: true }).click();
+    await openInventoryFromShell(page); await expect(page.getByRole('button', { name: '放棄未保存變更並離開', exact: true })).toBeDisabled(); await page.getByRole('button', { name: '留在草稿', exact: true }).click();
     release(); await expect(page.getByRole('button', { name: '查回保存結果', exact: true })).toBeVisible();
-    await page.locator('a[href="/inventory"]').click(); await expect(page.getByRole('button', { name: '放棄未保存變更並離開', exact: true })).toBeDisabled(); await page.getByRole('button', { name: '留在草稿', exact: true }).click();
+    await openInventoryFromShell(page); await expect(page.getByRole('button', { name: '放棄未保存變更並離開', exact: true })).toBeDisabled(); await page.getByRole('button', { name: '留在草稿', exact: true }).click();
     await capture(page, info, 'receiving-before', page.getByRole('button', { name: '查回保存結果', exact: true })); await page.keyboard.press('Enter');
     await expect(page.getByText('查回內容與本次草稿完全一致，已確認保存，沒有再次送出。', { exact: true })).toBeVisible(); expect(new URL(page.url()).searchParams.get('draft')).toBe([...state.rows.keys()][0]);
     await page.reload(); await expect(page.getByLabel('草稿名稱')).toHaveValue('合成失回應草稿'); await expect(page.getByRole('button', { name: '保存草稿', exact: true })).toBeDisabled();
@@ -105,7 +109,7 @@ test('receiving 1440: identity and invalid URL', async ({ page, harness }, info)
   await page.setViewportSize({width:1440,height:900}); fixture(harness); await page.goto(origin+path+'?draft=new-');
   await expect(page.getByText('草稿連結格式無效，請回到清單重新選取。', { exact: true })).toBeVisible(); await page.getByRole('button', { name: '回到草稿清單', exact: true }).click(); await page.getByRole('button', { name: '新增私人草稿', exact: true }).click();
   await page.getByLabel('草稿名稱').fill('合成舊身份私人草稿'); await capture(page, info, 'receiving-before', page.getByRole('button', { name: '保存草稿', exact: true }));
-  await tabTo(page,page.getByRole('button',{name:'Logout',exact:true})); await page.keyboard.press('Enter'); await expect(page.locator('#login-email')).toBeVisible(); await expect(page.getByLabel('草稿名稱')).toHaveCount(0);
+  await tabTo(page,page.getByRole('button',{name:'登出',exact:true})); await page.keyboard.press('Enter'); await expect(page.locator('#login-email')).toBeVisible(); await expect(page.getByLabel('草稿名稱')).toHaveCount(0);
   harness.readerId='synthetic-other-reader'; await page.locator('#login-email').fill('synthetic@example.invalid'); await page.locator('#login-password').fill('synthetic-password-not-a-credential'); await page.locator('#login-submit').click();
   await page.getByRole('link', { name: '查看我的收貨草稿', exact: true }).click();
   await expect(page.getByText('尚無已保存草稿。',{exact:true})).toBeVisible(); expect(await page.locator('input').evaluateAll(inputs=>inputs.map(x=>(x as HTMLInputElement).value))).not.toContain('合成舊身份私人草稿');

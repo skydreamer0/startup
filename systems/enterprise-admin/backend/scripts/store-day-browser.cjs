@@ -56,7 +56,7 @@ async function fixture() {
 async function createProductInAdmin(admin,adminOrigin,f) {
   assert.equal(await db.product.count(),0);
   await admin.goto(adminOrigin+'/inventory');
-  await admin.getByRole('button',{name:'Add Product',exact:true}).click();
+  await admin.getByRole('button',{name:'新增商品',exact:true}).click();
   for (const [label,value] of [['SKU','WAVE2-TEST'],['Name','合成商品'],['Cost Price','9'],['Retail Price','20']])
     await admin.getByLabel(label,{exact:true}).fill(value);
   const created=admin.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/inventory/products'));
@@ -64,6 +64,7 @@ async function createProductInAdmin(admin,adminOrigin,f) {
   const response=await created; assert(response.ok());
   f.product=await db.product.findUniqueOrThrow({where:{id:(await response.json()).data.id}});
   assert.equal(f.product.tenantId,f.actor.tenantId); assert.equal(f.product.stockQuantity,0);
+  await admin.getByRole('button',{name:'商品操作 合成商品'}).click();
   await admin.getByRole('button',{name:'維護 合成商品 的包裝對照'}).click();
   const pack=admin.getByRole('dialog',{name:'商品／包裝對照'});
   for(const [label,value] of [['包裝名稱','雙片盒'],['規格／劑型／內容量（供辨識差異）','二片'],

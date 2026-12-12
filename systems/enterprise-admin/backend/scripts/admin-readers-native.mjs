@@ -99,7 +99,10 @@ const subjects = [
 ];
 export async function navigateReader({ page, subject, adminOrigin, expect, period = readerPeriod, unavailable = false }) {
     const link = page.locator(`a[href="${subject.route}"]`);
-    if (await link.count()) await link.click();
+    if (await link.count()) {
+        if (page.viewportSize().width <= 800) await page.getByRole('button', { name: '開啟後台導覽' }).click();
+        await page.locator(`a[href="${subject.route}"]:visible`).click();
+    }
     else await page.goto(adminOrigin + subject.route);
     // A completed click/URL change can precede React replacing the previous page.
     await expect(page).toHaveURL(adminOrigin + subject.route);

@@ -23,7 +23,7 @@ export const inventoryApi = {
     },
 
     // Products
-    getProducts: async (params?: { lowStock?: string; page?: string }): Promise<InventoryProductPage> => {
+    getProducts: async (params?: { lowStock?: string; page?: string; search?: string }): Promise<InventoryProductPage> => {
         const { data } = await api.get<ApiSuccess<InventoryProductPage>>('/inventory/products', { params });
         return data.data;
     },

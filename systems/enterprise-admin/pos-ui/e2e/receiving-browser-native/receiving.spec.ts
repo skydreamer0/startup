@@ -243,7 +243,9 @@ test('unsaved close cancellation retains content; malformed URL and identity are
   await page.getByRole('button', { name: '繼續編輯', exact: true }).click();
   await expect(page.getByLabel('草稿名稱')).toHaveValue('切換身份前未保存內容');
   await capture(page, info, 'unsaved-content-retained');
-  await page.getByRole('button', { name: 'Logout', exact: true }).click();
+  const menu = page.getByRole('button', { name: '開啟後台導覽' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('button', { name: '登出', exact: true }).click();
   await expect(page.locator('#login-email')).toBeVisible();
   await login(page, 'secondary');
   await expect(page.getByText('尚無已保存草稿。', { exact: true })).toBeVisible();

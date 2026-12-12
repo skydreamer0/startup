@@ -1,8 +1,8 @@
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
 import { Prisma } from '@prisma/client';
-import { addMonths, format, isValid, parseISO } from 'date-fns';
-import { taipeiBusinessDay } from '../../lib/business-day';
+import { format, isValid, parseISO } from 'date-fns';
+import { taipeiReportPeriod } from './taipei-period';
 import { AppError } from '../../lib/errors';
 
 export class CashFlowService {
@@ -11,14 +11,7 @@ export class CashFlowService {
      */
     static async getCashFlowStatement(periodStr: string) {
         const tenantId = requireTenantId();
-        const date = parseISO(`${periodStr}-01`);
-        if (!isValid(date)) throw new Error('Invalid period');
-
-        const first = new Date(`${periodStr}-01T00:00:00.000Z`);
-        const next = new Date(`${format(addMonths(date, 1), 'yyyy-MM')}-01T00:00:00.000Z`);
-        const calendar = { gte: first, lt: next };
-        const instants = { gte: taipeiBusinessDay(first).start, lt: taipeiBusinessDay(next).start };
-        const salePeriod = { OR: [{ businessDate: calendar }, { businessDate: null, createdAt: instants }] };
+        const { calendar, instants, salePeriod } = taipeiReportPeriod(periodStr);
 
         // One snapshot: do not observe a new payout without its corresponding sale/status.
         const [legacyRefund, revenue, refunds, expenses, inventoryIns] = await prisma.$transaction([

@@ -87,7 +87,7 @@ function metric(label: string): HTMLElement {
 async function settled() {
     await vi.waitFor(async () => {
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(host.textContent).toContain('🏢 Supply Chain');
+        expect(host.textContent).toContain(' Supply Chain');
         expect(client.isFetching()).toBe(0);
     });
 }

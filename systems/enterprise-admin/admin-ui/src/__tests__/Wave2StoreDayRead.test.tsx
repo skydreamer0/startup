@@ -86,3 +86,28 @@ it.each([401, 403])('evicts store-day records after %s through retry and remount
     expect(client.getQueryData(sibling)).toBeNull();
     expect(post).not.toHaveBeenCalled();
 });
+
+it('distinguishes refund and unknown methods without changing server money or close payload', async () => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    get.mockImplementation(async (path: string) => ({ data: { success: true, data: {
+        version: 2, date: path.split('/').pop(), storeId: 'synthetic-store', paid: '60.00', refunded: '20.00',
+        netCash: '40.00', unresolved: 1, fingerprint: 'synthetic-fingerprint',
+        closedId: null, closedAt: null, changedAfterClose: false, total: 4, page: 1, pageSize: 20,
+        events: [
+            { kind: 'PAYMENT', id: 'synthetic-a', orderId: 'one', orderNumber: 'SYN-ONE', method: 'CASH', amount: '60.00', occurredAt: '2026-12-03T02:00:00.000Z' },
+            { kind: 'REFUND', id: 'synthetic-b', orderId: 'one', orderNumber: 'SYN-ONE', method: 'CARD', amount: '20.00', occurredAt: '2026-12-03T03:00:00.000Z' },
+            { kind: 'UNRECONCILED_ORDER', id: 'synthetic-c', orderId: 'two', orderNumber: null, method: null, amount: null, occurredAt: '2026-12-03T04:00:00.000Z' },
+            { kind: 'PAYMENT', id: 'synthetic-d', orderId: 'three', orderNumber: null, method: 'FUTURE_METHOD', amount: '0.00', occurredAt: '2026-12-03T05:00:00.000Z' },
+        ],
+    } } }));
+    render(<QueryClientProvider client={client}><AuthContext.Provider value={auth}><StoreDayPanel/></AuthContext.Provider></QueryClientProvider>);
+    expect(await screen.findByText('現金')).toBeVisible();
+    expect(screen.getByText('卡片')).toBeVisible();
+    expect(screen.getByText('未確認')).toBeVisible();
+    expect(screen.getByText('未識別（FUTURE_METHOD）')).toBeVisible();
+    expect(screen.getByText('60.00 元')).toBeVisible();
+    expect(screen.getByText('20.00 元')).toBeVisible();
+    expect(screen.getByText('40.00 元')).toBeVisible();
+    expect(screen.getByRole('button', {name: '確認逐筆日結'})).toBeDisabled();
+    expect(post).not.toHaveBeenCalled();
+});

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../api/client';
+import ReportReadNotice from '../components/ReportReadNotice';
 
 interface Role { id: string; name: string; }
 interface RoleResponse { id: string; name: string; }
@@ -42,7 +43,7 @@ export default function UsersPage() {
 
     const [saving, setSaving] = useState(false);
 
-    const { data: usersData } = useQuery({
+    const usersQuery = useQuery({
         queryKey: ['users', search],
         queryFn: async () => {
             const params: Record<string, string> = {};
@@ -60,6 +61,7 @@ export default function UsersPage() {
         },
     });
 
+    const usersData = usersQuery.data;
     const users = usersData?.users || [];
     const total = usersData?.total || 0;
     const allRoles = rolesData || [];
@@ -134,6 +136,12 @@ export default function UsersPage() {
         };
         return <span className={`badge ${map[status] || ''}`}>{status}</span>;
     }
+
+    if (usersQuery.isError) {
+        return <ReportReadNotice label="使用者" error={usersQuery.error} isError
+            hasData={false} isFetching={usersQuery.isFetching} onRetry={() => { void usersQuery.refetch(); }} />;
+    }
+    if (usersQuery.isPending) return <p role="status">正在讀取使用者…</p>;
 
     return (
         <div className="admin-page users-page">

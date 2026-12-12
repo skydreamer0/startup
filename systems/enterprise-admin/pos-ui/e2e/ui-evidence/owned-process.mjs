@@ -15,7 +15,7 @@ async function liveGroup(group) {
       const end = stat.lastIndexOf(')');
       const fields = stat.slice(end + 2).split(' ');
       if (Number(fields[2]) === group && !['Z', 'X'].includes(fields[0])) {
-        members.push(ownedKinds.get(stat.slice(stat.indexOf('(') + 1, end)) ?? 'other');
+        members.push({ pid: name, started: fields[19], kind: ownedKinds.get(stat.slice(stat.indexOf('(') + 1, end)) ?? 'other' });
       }
     } catch (error) { if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error; }
   }
@@ -24,11 +24,25 @@ async function liveGroup(group) {
 const signal = (group, name) => {
   try { process.kill(-group, name); return true; } catch (error) { if (error.code !== 'ESRCH') throw error; return false; }
 };
-async function settle(group, recoverySignals, closeRemainders) {
-  const members = await liveGroup(group);
+async function settle(group, recoverySignals, closeRemainders, awaitingXvfb) {
+  let members = await liveGroup(group);
+  if (awaitingXvfb && members.length === 1 && members[0].kind === 'xvfb') {
+    // xvfb-run requests its server's termination before returning, but the
+    // selected X server may not yet have exited. Observe only this owned group.
+    // Never continue to recovery signals on a changed or ambiguous identity.
+    const expected = members[0];
+    if (!/^\d+$/.test(expected.started ?? '')) throw new Error('Owned Xvfb start time is missing');
+    for (let remaining = 4; remaining > 0; remaining--) {
+      await delay(25);
+      members = await liveGroup(group);
+      if (!members.length) return;
+      if (members.length !== 1 || members[0].kind !== 'xvfb' || members[0].pid !== expected.pid
+        || members[0].started !== expected.started) throw new Error('Owned Xvfb group identity changed; cleanup refused');
+    }
+  }
   if (!members.length) return;
   // Record only predefined process classes, never raw names, IDs or environment.
-  for (const member of members) closeRemainders[member] = (closeRemainders[member] ?? 0) + 1;
+  for (const {kind} of members) closeRemainders[kind] = (closeRemainders[kind] ?? 0) + 1;
   if (signal(group, 'SIGTERM')) recoverySignals.push({ source: 'settle', signal: 'SIGTERM' });
   for (let i = 0; i < 40; i++) { if (!(await liveGroup(group)).length) return; await delay(50); }
   if (signal(group, 'SIGKILL')) recoverySignals.push({ source: 'settle', signal: 'SIGKILL' });
@@ -47,7 +61,8 @@ export function processOwner() {
     async run(command, args, options) {
       if (cancelled) return { exitCode: null, signal: cancelled, error: null, quiescent: true,
         signalCount: 0, recoverySignals: [], cancelled };
-      const child = spawn(command, args, { ...options, detached: true });
+      const { observeXvfbExit, ...spawnOptions } = options;
+      const child = spawn(command, args, { ...spawnOptions, detached: true });
       let error = null;
       let escalation;
       const recoverySignals = [];
@@ -64,7 +79,8 @@ export function processOwner() {
       if (escalation) clearTimeout(escalation);
       cancelChild = null;
       const closeRemainders = {};
-      if (child.pid) await settle(child.pid, recoverySignals, closeRemainders);
+      if (child.pid) await settle(child.pid, recoverySignals, closeRemainders,
+        observeXvfbExit === true && command === 'xvfb-run' && cancelled === null && result.exitCode === 0 && result.signal === null && error === null);
       return { ...result, error, quiescent: true, signalCount: recoverySignals.length, closeRemainders,
         recoverySignals, cancelled };
     },

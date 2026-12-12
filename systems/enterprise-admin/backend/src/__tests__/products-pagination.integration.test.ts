@@ -123,6 +123,14 @@ describe.skipIf(!databaseUrl)('Product pagination through real tenant-scoped Pri
         const allB = await inTenant(tenantB, () => InventoryService.getProducts({}));
         expect(allB.total).toBe(2);
         expect(allB.data.every((row) => row.tenantId === tenantB)).toBe(true);
+        const [searchA, searchB] = await Promise.all([tenantA, tenantB].map((tenantId) => inTenant(tenantId, () =>
+            InventoryService.getProducts({ search: 'c', lowStock: 'true', limit: '1' }))));
+        expect(searchA.total).toBe(1);
+        expect(searchA.data.map((row) => row.id)).toEqual([ids.C]);
+        expect(searchB.total).toBe(1);
+        expect(searchB.data.every((row) => row.tenantId === tenantB)).toBe(true);
+        expect(searchB.data.some((row) => row.id === ids.C)).toBe(false);
+
     });
 
     it.each([undefined, 'true'])('fails closed without a tenant for lowStock=%s', async (lowStock) => {

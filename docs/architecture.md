@@ -46,16 +46,19 @@ defers a shared UI package until real cross-app reuse justifies it.
   freezes the pre-submit intent. Unknown means query or replay the identical
   command, not a new sale; known conflict must not become retryable unknown.
 - **Refund:** [ADR-015](../systems/enterprise-admin/infrastructure/adr/adr_015_refund_without_stock_receipt.md)
-  registers refund status without stock receipt or provider transfer. Actual
-  return, quarantine/release and financial reconciliation are separate work.
+  registers refund status without stock receipt or provider transfer. Physical
+  return is a separate authorized operation; the #276 trial slice records
+  returned goods in quarantine with rerelease disabled by default. Full
+  disposition and financial reconciliation still have independent gates.
 - **Receiving:** [ReceivingDraft service](../systems/enterprise-admin/backend/src/modules/receiving-drafts/receiving-drafts.service.ts)
-  owns actor-private snapshots with revision CAS and append-only history. It does
-  not create a formal receipt or post stock. Do not conflate draft review with
-  inventory approval.
+  owns actor-private snapshots with revision CAS and append-only history. Saving
+  the draft does not post stock; an explicitly authorized, revision-bound formal
+  receipt command is a separate boundary. Do not conflate review with approval.
 - **Scan, OCR and print:** local evidence and proposals do not change quantities.
   Reviewed product/package revisions are the mapping authority (ADR-024).
   `P1:<SKU>` is a product label identifier, not batch identity or bin authority.
-  OCR/source-image and complete receipt workflows remain open.
+  Source-image upload and local OCR human review exist in scoped merged slices;
+  Windows OCR selection and full operational acceptance remain open (#195/#189).
 
 ## Authentication and tenant isolation
 

@@ -93,7 +93,7 @@ export class StockReconciliationService {
                       AND s.product_id IN (${Prisma.join(products.map(p => p.id))})
                 )
                 SELECT product_id, status, SUM(quantity) AS units,
-                    COALESCE(SUM(quantity) FILTER (WHERE status='RELEASED' AND expiry_date >= ${cutoff}),0) AS eligible
+                    COALESCE(SUM(quantity) FILTER (WHERE status='RELEASED' AND expiry_date >= (${cutoff}::timestamptz AT TIME ZONE 'UTC')),0) AS eligible
                 FROM scoped GROUP BY product_id,status
             `;
             const expired = await tx.productBatch.groupBy({

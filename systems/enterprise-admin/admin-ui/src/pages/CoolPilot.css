@@ -1,0 +1,11 @@
+.workstation {
+  --pilot-ink: var(--ws-ink);
+  --pilot-muted: var(--ws-muted);
+  --pilot-action: var(--ws-action);
+  --pilot-action-hover: var(--ws-action-hover);
+  --pilot-canvas: var(--ws-canvas);
+  --pilot-border: var(--ws-line);
+  --pilot-selected: var(--ws-soft);
+  --pilot-table-head: var(--ws-soft);
+  --pilot-divider: var(--ws-line);
+}

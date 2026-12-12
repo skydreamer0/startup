@@ -1,0 +1,32 @@
+/* Scoped to the existing ledger; this is a presentation layer only. */
+.store-day-panel { padding: 20px; margin-bottom: 20px; min-width: 0; color: var(--pilot-ink); }
+.store-day-panel h2 { margin: 0 0 16px; font-size: 20px; letter-spacing: -.02em; }
+.store-day-panel > label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.store-day-panel input[type="date"] { min-height: 44px; max-width: 100%; padding: 8px 12px; border: 1px solid #aabac5; border-radius: 6px; background: var(--ws-paper, #fff); color: var(--pilot-ink); }
+.store-day-panel > p { line-height: 1.6; font-variant-numeric: tabular-nums; }
+.store-day-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--pilot-border); border-radius: 6px; background: var(--ws-paper, #fff); }
+.store-day-table-scroll:focus-visible { outline: 3px solid var(--pilot-action); outline-offset: 3px; }
+.store-day-table-scroll table { width: 100%; min-width: 660px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.store-day-table-scroll th, .store-day-table-scroll td { padding: 12px; border-bottom: 1px solid #e1e8ec; text-align: left; vertical-align: top; }
+.store-day-table-scroll th { background: var(--pilot-table-head); color: var(--pilot-muted); font-weight: 600; white-space: nowrap; }
+.store-day-table-scroll td:last-child { max-width: 220px; overflow-wrap: anywhere; }
+.store-day-table-scroll th:nth-child(5), .store-day-table-scroll td:nth-child(5) { text-align: right; }
+.store-day-panel button { min-height: 44px; }
+@media (max-width: 600px) { .store-day-panel { padding: 16px; } }
+
+.store-day-summary { margin: 16px 0; border: 1px solid var(--pilot-border); border-radius: 6px; background: var(--ws-soft, #f4f7f8); }
+.store-day-summary dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.store-day-summary dl > div { min-width: 0; padding: 14px; border-right: 1px solid var(--pilot-divider); }
+.store-day-summary dt { color: var(--pilot-muted); font-size: 13px; }
+.store-day-summary dd { margin: 4px 0 0; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.store-day-summary > p { margin: 0; padding: 10px 14px; border-top: 1px solid var(--pilot-divider); color: var(--pilot-muted); }
+@media (max-width: 500px) { .store-day-summary dl { grid-template-columns: 1fr; } .store-day-summary dl > div { display: flex; justify-content: space-between; gap: 12px; border-right: 0; border-bottom: 1px solid var(--pilot-divider); } .store-day-summary dd { margin: 0; text-align: right; } }
+/* Shift state stays legible when the ledger is used with either theme. */
+.shift-list-page .badge { white-space: nowrap; line-height: 1.4; }
+[data-theme="dark"] .shift-list-page .badge-success { color: #8ae1bc; background: #183f36; border-color: #467c69; }
+[data-theme="dark"] .shift-list-page .badge-warning { color: #ffd29d; background: #493322; border-color: #876548; }
+
+/* Text remains the primary event distinction; no calculated financial values. */
+.store-day-event { display: inline-block; border: 1px solid var(--pilot-border); border-radius: 4px; padding: 2px 7px; font-weight: 600; white-space: nowrap; }
+.store-day-event--refund { color: var(--ws-alert, #923b0e); background: var(--ws-alert-bg, #fff2e4); }
+.store-day-event--unreconciled_order { color: var(--ws-alert, #923b0e); background: var(--ws-alert-bg, #fff2e4); }
