@@ -673,6 +673,8 @@ model ProductBatchChange {
 
 // Actual sale deductions only. Historical orders are deliberately not backfilled.
 model SaleBatchAllocation {
+  // SQL-only evidence. Default relation includes (POS/order lookups) must never expose cost.
+  costEvidence Json? @map("cost_evidence") @ignore
   storeId String @default(dbgenerated()) @map("store_id")
   id               String @id @default(uuid())
   tenantId         String @map("tenant_id")

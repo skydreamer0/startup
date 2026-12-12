@@ -1,0 +1,4 @@
+{
+  "sha256": "88bc73aabdea7f9963757ae91438d8169041389c8295dad6ba9db1609d7d2fb3",
+  "fixtureImpact": "No sale allocation is seeded by the reader fixture. Only posted generation 2 sales gain immutable evidence. Legacy rows keep null evidence, and no current price is copied into history."
+}
