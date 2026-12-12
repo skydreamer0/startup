@@ -1,0 +1,7 @@
+# RC.2 native host: bounded, owned process recovery
+Baseline e49f5bca13538bb79286d262d0da2caf27417ceb, #303 only; synthetic native host. No new business function, daemon/service enrollment, real network, deployment or historic record edits.
+
+1. Reproduce supervisor hard exit on a disposable installed native kit. Accept only same install/PG identity and process ownership; no PID-only cleanup. Protect PostgreSQL before its first start, keep the same service lock until old-generation cleanup, and use bounded fail-closed repair. An explicit stop wins.
+2. One restart budget per explicit unmanaged Start; no restart loop. When a login agent is already approved, do not register a second recovery path. A controller status must distinguish active, safely recovered, stopped by operator, stopped after budget exhaustion and unknown.
+3. Cross-check by killing only a uniquely proven private synthetic supervisor; verify no old Node, no stale HTTP endpoint, no old PostgreSQL, correct new PG identity/order/original, fail-closed unknown, retained manual Stop and no parallel supervisors. Preserve normal stop/restart, upgrade/rollback and no extra site writes.
+4. Record true second-host/lost-host restore prerequisites and an ordinary-user opt-in login/real reboot runbook. Fixture tests and local disk-image restore do not count as physical recovery or login. Current package is ad hoc and not notarized; no security bypass.

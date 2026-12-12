@@ -2,6 +2,7 @@ import brandMarkLight from '../assets/brand/flow-capsule-v1/mark-light.svg?no-in
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { isImeKey } from '../lib/ime';
 import { posApi, PosStaff, PosOrderSummary } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
@@ -34,6 +35,7 @@ import { BarcodeLookupFeedback } from '../components/BarcodeLookupFeedback';
 import { useCustomerDisplay, openCustomerDisplay } from '../hooks/useCustomerDisplay';
 import ShiftOpenScreen from './ShiftOpenScreen';
 import CloseShiftDialog from '../components/CloseShiftDialog';
+import CheckoutCases from '../components/CheckoutCases';
 import CheckoutRecovery from '../components/CheckoutRecovery';
 import CustomerLookupPanel from '../components/CustomerLookupPanel';
 import RecommendationChips from '../components/RecommendationChips';
@@ -92,7 +94,7 @@ export default function POSCheckoutPage() {
   const shift = useShift(showToast, setSalesStaff);
   const hasHighDiscount = checkoutNeedsManagerApproval(items, orderDiscountAmount);
 
-  const { checkoutResult, setCheckoutResult, checkoutLoading, handleCheckout, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
+  const { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows, refreshServerRows, leaveForReview, checkoutLoading, handleCheckout, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
     shiftId: shift.activeShift?.id,
     onSuccess: (scope) => {
       setShowPaymentModal(false); setShowSplitModal(false);
@@ -168,7 +170,15 @@ export default function POSCheckoutPage() {
 
   const { data: reorderForecast = [], isError: forecastError, isFetching: fetchingForecast } = useQuery({
     queryKey: ['pos-reorder-forecast', checkoutScope],
-    queryFn: () => posApi.getReorderForecast(8).then((r) => r.data.data),
+    queryFn: async () => {
+      try {
+        return (await posApi.getReorderForecast(8)).data.data;
+      } catch (error) {
+        if (isAxiosError(error) && error.response?.status === 403
+          && error.response.data?.error?.code === 'PLAN_UPGRADE_REQUIRED') return [];
+        throw error;
+      }
+    },
     staleTime: 60_000,
     retry: false,
     enabled: !!checkoutScope,
@@ -252,6 +262,7 @@ export default function POSCheckoutPage() {
   }
 
   const handleKeydown = useCallback((event: KeyboardEvent) => {
+    if (isImeKey(event)) return;
     if (checkoutResult) {
       // Even a key targeted at the window must not operate the background POS.
       if (/^F[2-8]$/.test(event.key) || ((event.key === 'Enter' || event.key === ' ')
@@ -342,13 +353,17 @@ export default function POSCheckoutPage() {
     showToast({ type: 'success', message: '收據已送出列印' });
   }
 
-  const recoveryPanel = <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
-    onQuery={queryCheckout} onRetry={() => handleCheckout()} />;
+  const recoveryPanel = <>
+    {durable && <CheckoutCases key={checkoutScope} rows={serverRows} canReview={canReview} refresh={refreshServerRows} viewOriginal={viewOriginal} />}
+    <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
+    onQuery={queryCheckout} onRetry={durable ? undefined : () => handleCheckout()} onLeave={leaveForReview} chooseMatch={chooseMatch}
+      matches={serverRows.find(row => row.submittedCommandId === pending?.payload.commandId)?.possibleOriginals} />
+  </>;
 
   if (!shift.activeShift) return (
     <>
       {recoveryPanel}
-      {checkoutResult && <ReceiptModal order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={() => setCheckoutResult(null)} />}
+      {checkoutResult && <ReceiptModal order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={closeReceipt} />}
       <fieldset ref={openShiftPanel} disabled={!!pending || !contextReady} style={{ border: 0, padding: 0, margin: 0 }}>
     <ShiftOpenScreen
       openingCash={shift.openingCash}
@@ -519,7 +534,7 @@ export default function POSCheckoutPage() {
           returnFocus={receiptReturnFocus}
           order={checkoutResult}
           onPrint={handlePrint}
-          onClose={() => setCheckoutResult(null)}
+          onClose={closeReceipt}
         />
       )}
       {shift.showCloseShift && (

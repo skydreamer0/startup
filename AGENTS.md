@@ -21,7 +21,7 @@ Do not crawl source files broadly before selecting a task route. Prefer context 
 ## Source-of-truth rules
 
 - Feature progress: `systems/enterprise-admin/ROADMAP.md`
-- Architecture constraints: `systems/enterprise-admin/infrastructure/adr/`
+- Architecture constraints: `systems/enterprise-admin/infrastructure/adr/`. For host, terminal, OCR placement, packaging or LAN work, use native Node/PostgreSQL on Mac mini as primary, retain Compose only as fallback (never a native release gate), and read [ADR-011](systems/enterprise-admin/infrastructure/adr/adr_011_production_deployment.md) first. Keep the browser-based product distinct from host tools, peripheral helpers and retained Windows-host trials; a target topology never authorizes network or data changes.
 - API contract: `systems/enterprise-admin/infrastructure/api/api_spec.md`
 - Database model: `systems/enterprise-admin/backend/prisma/schema.prisma`
 - Engineering workflow: `systems/enterprise-admin/infrastructure/standards/`
@@ -34,6 +34,8 @@ Do not crawl source files broadly before selecting a task route. Prefer context 
 - **Review:** author states evidence and gaps; a different reviewer checks exact diff and artifact. For UI, check role/task flow, information hierarchy, keyboard/touch and data/transaction meaning. Escalate unclear financial, unit, approval or release policy to the owner; never pick a production default from sample data.
 - **Evidence:** record exact head/build, test data ownership, cases, results, not-run checks, cleanup and rollback. Unit, mock/SSR, real API/PostgreSQL, same-build browser and device/store gates are separate. A successful test, merge and deployment are different outcomes.
 - **Safety:** no use of store data in automated tests, no external OCR/AI for the existing local-only scope, no permissions/security/billing changes, external publishing, release or hardware operations merely because a task document mentions them. Preserve existing approval and deployment rules.
+
+For RC.2 terminal acceptance, record the installed manifest, the private ingress state, and separate browser login/readback on each named device. Reuse same-build operating-day evidence for unchanged flows. Keep private hostnames, device addresses, enrollment certificates, key material and trial credentials on the operator’s machines. The [native host runbook](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md) links the GUI enrollment and renewal steps.
 
 ## Encoding policy
 

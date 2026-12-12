@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import {dirname,isAbsolute,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {collectIdentity,InstallIdentityError,readWitness,resumeInstalled,writeWitness} from './local-release-identity.mjs';
+import {collectIdentity,hostHealth,stopInstalled,InstallIdentityError,readWitness,resumeInstalled,writeWitness} from './local-release-identity.mjs';
 
 const keys=['PH_OWNER','PH_RUNTIME','PH_ACCESS','PH_REFRESH'];
 const product=fileURLToPath(new URL('../../',import.meta.url));
@@ -76,7 +76,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     const [cmd,file,socket]=process.argv.slice(2);
     if(cmd==='init'&&process.argv.length===4){await generate(file);console.log('Created private installation secrets; keep an independent encrypted backup.');}
     else {
-      requireThat(['check','start','resume','first-store','first-location','enroll-operator','suspend-operator','status','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|first-store|enroll-operator|suspend-operator|status|stop /private/keys.json /local/docker.sock');
+      requireThat(['check','start','resume','first-store','first-location','enroll-operator','suspend-operator','status','host-health','stop'].includes(cmd)&&isAbsolute(socket||'')&&process.argv.length===5,'Usage: init /private/keys.json OR check|start|resume|first-store|first-location|enroll-operator|suspend-operator|status|host-health|stop /private/keys.json /local/docker.sock');
       requireThat(!process.env.PHARMACY_RECOVERY_GENERATION&&!process.env.PHARMACY_RECOVERY_READ_GRANTS&&!process.env.PHARMACY_FINANCE_PROFILE&&!process.env.PHARMACY_RETURN_RELEASE_POLICY,'Do not use normal launch from a recovery or test policy context');
       const k=await readSecrets(file),env=credentialsEnv(k);
       const run=(args,piped=false)=>execFileSync('docker',['--host','unix://'+socket,'compose',...composeArgs,...args],
@@ -155,7 +155,13 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
         await resumeInstalled({collect,expected:await readWitness(witnessPath),engine,wait});
         console.log('Resumed existing services; no migration, grant change, build or data replacement.');
       }
-      else if(cmd==='stop'){run(['stop']);console.log('Stopped; named data volumes retained.');}
+      else if(cmd==='host-health'){
+        console.log((await hostHealth({collect,expected:await readWitness(witnessPath)})).join(','));
+      }
+      else if(cmd==='stop'){
+        await stopInstalled({collect,expected:await readWitness(witnessPath),engine});
+        console.log('Verified services stopped; named data volumes retained.');
+      }
       else run(['ps']);
     }
   } catch(error) {

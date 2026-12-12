@@ -1,4 +1,5 @@
 import { posLocation } from '../posLocation';
+import { isImeKey } from '../lib/ime';
 import { useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import brandMarkLight from '../assets/brand/flow-capsule-v1/mark-light.svg?no-inline';
@@ -69,7 +70,7 @@ export default function POSLoginPage() {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter') handleLogin(code);
+    if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) handleLogin(code);
   }
 
   return (

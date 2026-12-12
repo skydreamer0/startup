@@ -1,5 +1,7 @@
 # Isolated recovery preflight (#200, #201)
 
+For the Mac mini deployment target follow [ADR-011](../../infrastructure/adr/adr_011_production_deployment.md) and [same-version host gates](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates). A Linux extraction, native PostgreSQL rehearsal or successful file check alone is not a Mac mini Compose store restore.
+
 This directory verifies recovery evidence, not deployment readiness. The first
 manifest version still works. Callers must own an immutable, isolated bundle and
 have an independently captured asset reference inventory from PostgreSQL. A hash
@@ -35,12 +37,7 @@ pending, uncertain, or out-of-scope results must stay unresolved. The tool does
 not attach the hold to the application, allow writes, dispatch externally, or
 implement a database fencing protocol.
 
-Store restore remains blocked on the actual #194 asset reference model,
-maintenance/fencing authority, an independently authenticated expected backup
-manifest and schema provenance, runtime hold wiring before business writes and
-outbox dispatch, and approved operational policies. Do not copy live PostgreSQL
-data files, use this test's synthetic roles for a store, or substitute test
-artifacts for an operational backup.
+The first synthetic rehearsal above is not the latest restore implementation: the [coordinated PostgreSQL + READY restore](#coordinated-postgresql--ready-original-backup-and-fresh-held-restore) below uses actual READY references and a held target. Operational fencing, external trust in the expected backup digest, independent same-version recovery on the target hardware and approved return to service remain separate. Never copy live PostgreSQL data files, promote a test database, or substitute synthetic artifacts for a store backup.
 
 PostgreSQL references: [pg_dump](https://www.postgresql.org/docs/15/app-pgdump.html),
 [pg_restore](https://www.postgresql.org/docs/15/app-pgrestore.html).

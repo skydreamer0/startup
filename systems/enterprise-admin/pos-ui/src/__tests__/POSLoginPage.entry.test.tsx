@@ -49,6 +49,17 @@ it('repeated Enter and click while pending dispatch exactly one request', () => 
   expect(screen.getByTestId('login-submit-button')).toHaveTextContent('登入中');
 });
 
+it.each([{ isComposing: true }, { keyCode: 229 }])('waits for a separate Enter after IME confirmation (%j)', ime => {
+  deferred();
+  render(<POSLoginPage />);
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: '試用店員' } });
+  expect(fireEvent.keyDown(input, { key: 'Enter', ...ime })).toBe(true);
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(api.post).toHaveBeenCalledOnce();
+});
+
 it.each(['resolve', 'reject'] as const)('unmount aborts the request and an adapter ignoring cancellation cannot publish a late %s', async outcome => {
   const pending = deferred(); const view = render(<POSLoginPage />); fillAndSubmit();
   const signal = vi.mocked(api.post).mock.calls[0][2]?.signal as AbortSignal;

@@ -53,8 +53,12 @@ export const posApi = {
   getActiveShift: () =>
     api.get<ApiSuccess<ActiveShift | null>>('/pos/shift/active'),
 
-  checkout: (payload: CheckoutPayload) =>
-    api.post<ApiSuccess<CheckoutResult>>(payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', payload),
+  checkout: (payload: CheckoutPayload, reservationToken?: string) => {
+    const path = payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout';
+    return reservationToken
+      ? api.post<ApiSuccess<CheckoutResult>>(path, payload, {headers:{'X-Checkout-Reservation':reservationToken}})
+      : api.post<ApiSuccess<CheckoutResult>>(path, payload);
+  },
 
   getPackageCheckoutCommand: (commandId: string) =>
     api.get<ApiSuccess<CheckoutCommandResult>>('/pos/package-checkouts/' + encodeURIComponent(commandId)),
@@ -63,7 +67,7 @@ export const posApi = {
     api.get<ApiSuccess<CheckoutCommandResult>>(checkoutRecoveryPathV2({ resultVersion: 1, commandId })),
 
   getCheckoutContext: () =>
-    api.get<ApiSuccess<CheckoutContext>>('/pos/checkout-context'),
+    api.get<ApiSuccess<CheckoutContext & { checkoutRecoveryVersion?: number; canReconcileCheckout?: boolean; checkoutDraftWatermark?:string }>>('/pos/checkout-context'),
 
   getReceipt: (orderId: string) =>
     api.get<ApiSuccess<{ buffer: string }>>(`/pos/receipt/${orderId}`),

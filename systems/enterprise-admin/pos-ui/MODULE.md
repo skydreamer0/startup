@@ -77,6 +77,36 @@ limits: `../infrastructure/verification/pos-manufacturer-barcode-contract/README
 5. Update context if workflow meaning, task routing, or API contract assumptions change.
 6. Checkout recovery uses `src/store/checkoutRecoveryStore.ts`, `src/hooks/useCheckout.ts` and `CheckoutRecovery`. Authenticated checkout context scopes the frozen pre-submit intent to tenant/user, independently of modal and token renewal. Pending/unknown/conflict blocks cart mutations. The shared v1 checkout context decoder rejects missing or ambiguous identity keys. Query verifies both the command ID and saved normalized payloadHash before clearing the original authenticated operator’s confirmed intent. Unexpected status freezes the original; late replies may not change the next operator’s intent. Known conflict requires manual investigation and stays frozen through failed/successful lookup, reauthentication and refresh; it cannot be downgraded to unknown or automatically confirmed. See ADR-018 and `e2e/checkout-recovery.spec.ts`. Full offline synchronization remains separate. The older origin-wide IndexedDB records have no provable tenant/cashier. `src/services/offlineQueue.ts` checks only for records needing review. `LegacyCheckoutNotice` directs the original operator to reconcile the shift’s orders and payment records; it leaves every row intact.
 
+### Checkout across same-account tabs
+
+The native host advertises `checkoutRecoveryVersion:2`. The POS freezes its command,
+cart, displayed amount and server-issued draft watermark before reserving the transaction.
+Only the creator of a fresh server reservation can send its first payment. Recovery after
+reload, reconnect or a lost response queries the original ID, version, scope and hash.
+A confirmed receipt remains on the server until the cashier acknowledges it. If browser
+storage cannot be read, the authenticated operator can still consult server records.
+
+Two commands with equal baskets can belong to different customers. The server returns
+the matching transaction and records the candidate ID. The cashier can explicitly link
+the IDs to read the original, or retain an editable second cart and confirm its own
+payment. This also covers drafts opened before another device acknowledged its receipt.
+A frozen conflict or unknown payment can be left on the server for the appointed
+supervisor. Their review records its evidence and decision without posting a sale. The
+register can continue with unrelated carts. `CheckoutCases` provides the server record
+list and supervisor actions.
+
+Web Locks still coordinate the local frozen draft. Older open tabs are refused new sale
+writes by the native server and may recover already committed commands. Non-native
+deployments that do not advertise this protocol retain their existing lookup/replay API.
+The older two-tab HTTP fixture remains available via `cross-tab.test-config.ts`.
+For an extracted native candidate, use its bundled Node to run
+`pos-ui/e2e/native-business-trial.mjs <candidate-kit> <19fe60d-kit> <candidate-manifest-sha256> <output-parent> <chrome>`
+from the checkout with locked POS dependencies. Use a clean environment and a
+separate output directory. The driver verifies both sealed trees and creates
+its own Unix-socket PostgreSQL cluster, synthetic operators, loopback HTTP/TLS
+servers and Chromium profiles. The output records Chrome's input emulation and
+real transaction outcomes. Physical Windows and iPad acceptance remain separate.
+
 ### Split payment and manager PIN keyboard ownership
 
 `SplitPaymentModal` owns its focus, cancellation and function keys while editable;

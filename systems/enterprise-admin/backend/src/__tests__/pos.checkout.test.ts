@@ -38,6 +38,9 @@ const mockTx = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockTx.$queryRaw.mockImplementation((sql: TemplateStringsArray) =>
+    sql.join('?').includes('FROM shifts') ? [{ id: baseDto.shiftId }] : [],
+  );
   mockTx.orderNumberCounter.createMany.mockResolvedValue({ count: 1 });
   mockTx.orderNumberCounter.updateMany.mockResolvedValue({ count: 1 });
   mockTx.orderNumberCounter.findFirstOrThrow.mockResolvedValue({ lastSequence: 1 });
@@ -64,7 +67,7 @@ const baseDto: CheckoutDto = {
 describe('CheckoutService.checkout', () => {
   it('throws 400 when shift is not OPEN', async () => {
     mockTx.shift.findFirst.mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222', status: 'CLOSED', staffId: 'staff-1' });
-    await expect(CheckoutService.checkout(baseDto)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(CheckoutService.checkout(baseDto)).rejects.toMatchObject({ statusCode: 400, errorCode: 'SHIFT_NOT_OPEN' });
   });
 
   it('throws 400 when product has insufficient stock', async () => {

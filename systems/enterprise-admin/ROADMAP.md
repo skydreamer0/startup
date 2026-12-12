@@ -1,9 +1,23 @@
 # Enterprise Admin Roadmap
 
+#303 原生主機相容更新核對以 [NATIVE-HOST.md](scripts/recovery/NATIVE-HOST.md) 與固定 SHA 收據為準；資料分離、人工切換與回退不等於商店部署、開機恢復或異機備援。
+
 > This is the engineering status and evidence index for `systems/enterprise-admin`.
 > Completed historical phase detail lives in git history, not in working-tree archive files.
 
 ## Current Status
+
+### 2026-12-11｜RC.2 營業時段與交易恢復候選
+
+Mac mini 目前使用 `19fe60d`。候選分支 `fix/rc2-business-trial` 承接隔離修正 `19c3c3a`，以獨立合成資料、原生 PostgreSQL 和獨立主機 App 驗收。原生入口允許主機管理者設定、續期與收回營業時段。收銀使用伺服器交易紀錄查回原單；付款不明時交由受任主管核對。測試與套件須使用同一提交。版本、CI 與當次驗收結果記在 [#37](https://github.com/skydreamer0/startup/issues/37)。
+
+實體試用先以 4070 Chrome 收銀、Mac mini 主管查庫存及原單，再另約 iPad Safari 操作。入口啟用及指定終端根憑證信任均由管理者明確授權。整機重啟、異機還原及收據／標籤設備各自保留現場驗收項目。[候選主機操作說明](scripts/recovery/NATIVE-HOST.md)
+
+### 2026-12-11 台灣時間｜RC.2 私有區網試用
+
+[#303](https://github.com/skydreamer0/startup/pull/303) 的本次核對 head 為 `19fe60d`，承接 `fc0cd40`，保留 `d140b1b`、RC.1 `ef19396`。同版 Mac Chrome 與 PostgreSQL 已有合成營業日、撤權及同機還原收據。Mac mini 已在真實登入階段實點 AppKit 啟停；以設定讀者及收銀員初始化後無人能辦理進貨，故新合成安裝增設獨立主管與試用政策任命。POS 修正繁中輸入法組字期間誤送登入及觸發快捷鍵。
+
+[終端信任與續期](scripts/recovery/mac-trial-tls/裝置信任與續期.txt) 說明指定終端註冊、固定名稱與 90 日主機憑證。跨裝置試用須在實體 4070 Chrome、iPad Safari 使用預設驗證登入同一門市，實測庫存讀回、輸入法及觸控後在 [#37](https://github.com/skydreamer0/startup/issues/37) 更新決定。真實 iPad 操作由 [#288](https://github.com/skydreamer0/startup/issues/288) 追蹤；整機重啟、[#201 異機還原](https://github.com/skydreamer0/startup/issues/201) 與實體周邊另列。
 
 ### 2026-12-09 台灣時間｜版本與證據入口
 
@@ -14,8 +28,8 @@
 | RC.1 | 固定來源 `ef19396` 完成限定範圍合成流程驗收及打包；保留原成品與回退依據。 | 不是正式門市或實體設備驗收。 |
 | RC.2 後台 | #283、#292–#294 已合併冷色導覽、工作台、部分收貨／OCR 與批次畫面。#290 的登入測試阻礙經 #283 同版驗收後已結案，歷史失敗仍保留。 | 不是全站換版；#288 的真實 iPad/Safari、IME、輔具及門市人員試用仍待驗。 |
 | 時間與庫存 | #296 效期查詢、#297 門市庫存唯讀摘要、#298 庫存工作台依序合併；#295 台北月份報表其後合併。主線核對點 `c9d9381`。 | 依同版真 PostgreSQL、瀏覽器及必要 CI 整合；不代表歷史時間資料已遷移、正式門市上線或 iPad／輔具驗收。 |
-| OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源安裝包已合併；#291 是 Windows 引擎研究候選。 | 引擎選型、8GB Windows 目標硬體、實體單據及持久工作恢復未完成；#195 保持 open。 |
-| 安裝與恢復 | 原有來源套件與合成資料冷安裝／備份還原有固定版本證據；實際啟動入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | 未部署真實門市；Mac 原生合成 source-kit 有限定冷安裝驗收。Windows WSL2 source＋launcher 候選的乾淨 Windows／WSL2／Docker 安裝、外設、正式資料遷移及營運恢復仍依 #200/#201/#203，不宣稱已通過。 |
+| OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源包已合併。正式方向優先使用 Mac mini 原生 Apple Vision；候選需人工逐欄確認、另存與過帳。 | 並非已有自動主機 OCR 服務。#195 的持久作業、權限及復原仍待驗；Windows 引擎 #291 是暫停的備用研究，不作本路線放行條件。 |
+| 主機、終端與恢復 | [ADR-011](infrastructure/adr/adr_011_production_deployment.md) 定錨 Mac mini 原生 Node/PostgreSQL 與門市瀏覽器，Compose 僅備用。舊版 Linux Compose／Mac 原生合成驗收分開保留；同機入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | [Mac mini 同版驗收順序、證據與缺口](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)：原生主機生命週期、LAN HTTPS、多台 POS、重啟／復原、實體設備、真人試用與營運核准仍有門檻。Windows 瀏覽器仍須驗收；WSL2／WinForms／MSI 主機研究暫停，保留歷史證據。 |
 
 以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。[#287](https://github.com/skydreamer0/startup/issues/287) 的報表鍵盤焦點已依 #283 同版 macOS／Linux 證據結案；[#289](https://github.com/skydreamer0/startup/issues/289) 冷快取可靠性仍開放。
 

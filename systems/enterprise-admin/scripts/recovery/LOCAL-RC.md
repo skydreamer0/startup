@@ -1,10 +1,15 @@
 # Single-store RC installation (local operator, no deployment approval implied)
 
+**本頁 Compose 為保留的備用路徑。RC.2 正式方向與預設 Finder 界面請見 [Mac 原生主機](NATIVE-HOST.md)。**
+
+
 This is a **source-deployment kit**, not a prebuilt offline image or a complete
 approved pharmacy release. The browser endpoint on the installation machine is
 **http://127.0.0.1:18770** (Admin) and **http://127.0.0.1:18770/pos/** (POS).
 Never publish the DB, bind to a LAN address, expose patient data, run the demo
 seed, enable TEST_ONLY policies, or use just the development docker-compose.yml.
+
+**部署範圍：** 本頁是 Mac mini 中央主機在核准隔離環境的**同機試用**說明，不是可交付門市 LAN 的安裝手冊。Windows、Mac、iPad 的一般操作終端只用瀏覽器；終端的 localhost 並不是主機。主機、更新、還原及 LAN 放行責任見 [ADR-011](../../infrastructure/adr/adr_011_production_deployment.md) 與 [主機實機驗收表](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)。
 
 ### Graphical launcher (macOS candidate)
 
@@ -34,30 +39,48 @@ the installation witness, starts only the stopped PostgreSQL container, runs
 the existing owner-only location SQL, and stops PostgreSQL again. Save the
 exact inputs for replay, then resume the installation before enrolling operators.
 Operator enrollment does not appoint a policy officer or approve store policy;
-those remain separate owner policy gates before operating acceptance. The location action is
-not yet tested against a live Compose stack.
+those remain separate owner policy gates before operating acceptance. The owner command was exercised in the extracted-kit Linux Compose [smoke](https://github.com/skydreamer0/startup/actions/runs/48089922424); that is not an end-to-end interaction with the Mac GUI on the target Mac mini.
 The enrollment forms call the existing guarded owner operation and do not
 create policy approvals. These new forms are not yet tested against a live kit. Do not use an existing
 installation as a first-install target. The GUI does not install Docker, Node,
 or Python, automatically update, restore, or approve use. macOS execution is
 not yet tested against a live Compose stack; Windows native installation is unsupported by the POSIX wrapper.
 
-### Graphical launcher (Windows 11 / WSL2 candidate)
+### RC.2：Mac 主機管理（限本機，不等於門市發布）
+
+已準備好的來源套件可直接在 Finder 開啟同目錄的 **PharmacyHost.app**；
+請整個套件一起保存，不要單獨搬移 App。這是主機管理入口，不是另一套桌面收銀。
+在只有原始碼的目錄，工程人員可使用 `Launch-Pharmacy.command --prepare-finder-app`
+建立同目錄的 App（不取代已存在的 App）；原有的暫時啟動器仍可用。
+由 Finder 開啟後，日常檢查、啟動及停止不需執行 Terminal 指令。
+
+1. **檢查 Docker 環境**不讀金鑰，不啟動任何服務。它分別指出 CLI、所選
+   Unix socket、本機 Engine、Compose 穩定版本的問題；請選擇 socket 本體（常見於
+   `~/.docker/run/docker.sock`），不要手填指向它的符號連結。通過不代表已安裝、資料可用或已登入。
+2. **已安裝服務狀態**先核對私密安裝 witness，再列出資料庫、後端、後台、收銀與
+   入口的容器探測狀態。「已執行／無健康探測」不表示應用健康，資料庫容器的
+   探測不代替受限角色實查，也不證明門市 LAN、安全登入或可結帳。
+3. **停止**只依原安裝 witness 停止所查證的服務，按入口至資料庫的順序；不刪資料卷。
+   無法確認原安裝時拒絕操作；不可改用廣域停機或領用殘留卷來取代身分核對。
+   既有安裝用「啟動既有安裝」，不可用「首次安裝」。
+4. 自啟、更新、離機備份及完整圖形化還原不能由這兩項診斷推定可用。
+   沒有對原命令、還原點、原圖、撤權及停寫狀態完成驗收前不得自動回復營業。
+   標準與尚待實測的範圍見 [H1–H8](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)。
+
+### Retained alternative: Windows 11 / WSL2 trial (not a browser prerequisite)
 
 Use the [Windows WSL2 installation guide](WINDOWS-WSL-TRIAL.md) for the native
 graphical entry to the existing Linux installer. After verifying the supplied
 archive SHA-256, it installs and opens the trial on the same machine using the
 selected WSL2 distribution and its local Unix Docker socket. Windows-native
-MSI installation and clean-host WSL2/Docker acceptance remain separate.
+MSI installation and clean-host WSL2/Docker acceptance remain separate and paused; neither is required for a Windows browser terminal to access an approved Mac-hosted store.
 
 
 Requirements: a local, approved POSIX Docker Engine / Compose 2.24.4+ (Linux or
 macOS Docker Desktop already configured), a canonical absolute path to its
 local Unix socket, Node 22.12+, free disk space and an Internet connection for
 the initial image/dependency build. Secrets are on disk as private files; protect
-them with host encryption and an independent encrypted backup. Membership in
-the local Docker operator group remains privileged. Windows-native installation,
-physical printers/scanners and low-spec performance require independent testing.
+them with host encryption and an independent encrypted backup. Access to the local Docker socket remains privileged and is not required by browser users. Windows-native installation is not a gate for this Mac-hosted route. Physical printers/scanners, Windows browsers and low-spec terminal performance require independent testing.
 
 1. Validate the supplied archive SHA-256 against an independent record, or
    verify the exact Git commit before building. Unpack the archive to one product
@@ -191,8 +214,7 @@ fails before boot. Regular CI events do not run this job.
 It checks actual clean boot from the extracted tarball, loopback Admin and POS
 entry pages and versioned assets, minimal first-account authorization,
 refusal to replace existing volumes, and stop/resume using the same container
-IDs and synthetic setup account. It does not test in-place upgrade, promote a
-held restore, open real cashier permissions, or prove production rollback.
+IDs and synthetic setup account. Newer kits exercise scoped synthetic cashier enrollment and installed POS UI. This does not test an in-place upgrade, promote a held restore, authorize real cashier accounts, or prove production rollback.
 
 Unpack the reviewed git archive under a private parent. Preserve normal read and
 directory-search permission on the shipped application files (for example,

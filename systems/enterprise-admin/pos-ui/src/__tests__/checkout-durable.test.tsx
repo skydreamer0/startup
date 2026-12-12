@@ -1,0 +1,82 @@
+import { webcrypto } from 'node:crypto';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import CheckoutCases from '../components/CheckoutCases';
+import { useCheckout } from '../hooks/useCheckout';
+import { checkoutIntents, type CheckoutIntent } from '../api/checkoutIntents';
+import { posApi } from '../api/pos';
+import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
+import { useCartStore } from '../store/cartStore';
+
+vi.mock('../api/pos', () => ({posApi:{getCheckoutContext:vi.fn(),checkout:vi.fn()}}));
+vi.mock('../api/checkoutIntents', () => ({checkoutIntents:{
+  list:vi.fn(),get:vi.fn(),reserve:vi.fn(),review:vi.fn(),identify:vi.fn(),ack:vi.fn(),
+}}));
+const shiftId = '20000000-0000-4000-8000-000000000000';
+const priorId = '20000000-0000-4000-8000-000000000001';
+const product = {id:'p',name:'合成商品',sku:'SYN',stockQuantity:10,retailPrice:25};
+const receipt = {id:'original-order',orderNumber:'SYN-25',totalAmount:'25',paymentMethod:'CASH', items:[{productId:'p',quantity:1,unitPrice:'25',finalUnitPrice:'25'}]};
+let saved: CheckoutIntent;
+function hook() {return renderHook(() => useCheckout({shiftId,onSuccess:vi.fn(),showToast:vi.fn()}));}
+beforeEach(() => {
+  vi.resetAllMocks(); localStorage.clear(); vi.stubGlobal('crypto',webcrypto);
+  useCheckoutRecoveryStore.setState({scope:null,pending:null});
+  useCartStore.setState({draftScope:null,draftRevision:0,items:[{product,quantity:1,discountRate:0}],orderDiscountNote:'',
+    orderDiscountAmount:0,paymentMethod:'CASH',customerId:null,currentSalesStaffId:null});
+  vi.mocked(posApi.getCheckoutContext).mockResolvedValue({data:{success:true,data:{
+    tenantId:'tenant', userId:'cashier', checkoutRecoveryVersion:2,checkoutDraftWatermark:'server-v1',canReconcileCheckout:false,
+  }}} as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+  vi.mocked(checkoutIntents.list).mockResolvedValue([]);
+  vi.mocked(checkoutIntents.reserve).mockImplementation(async key => (saved = {...key,status:'PREPARED',canSubmit:true,reservationToken:'b'.repeat(64)}));
+  vi.mocked(checkoutIntents.get).mockImplementation(async () => ({...saved,status:'SUCCEEDED',result:receipt}));
+});
+afterEach(() => {vi.restoreAllMocks();vi.unstubAllGlobals();});
+it('reads the matching original after a lost payment response and never posts a second payment', async () => {
+  vi.mocked(posApi.checkout).mockRejectedValue(new Error('lost after commit'));
+  const h = hook();await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  await act(() => h.result.current.handleCheckout());
+  expect(h.result.current.checkoutResult?.id).toBe(receipt.id);
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);expect(checkoutIntents.get).toHaveBeenCalledTimes(1);
+  expect(checkoutIntents.reserve).toHaveBeenCalledWith(expect.objectContaining({draftWatermark:'server-v1',observedTotal:'25'}));
+});
+it('retains the editable second buyer and requires new explicit payment confirmation with the same candidate and watermark',async () => {
+  vi.mocked(checkoutIntents.reserve).mockImplementationOnce(async key => ({...key,submittedCommandId:key.commandId,commandId:priorId,
+    needsIdentification:true,status:'SUCCEEDED',canSubmit:false,result:receipt}));
+  const h=hook();await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  await act(() => h.result.current.handleCheckout());
+  const loser=h.result.current.pending!.payload.commandId;
+  expect(h.result.current.pending?.matchingCommandId).toBe(priorId);
+  expect(h.result.current.checkoutResult).toBeNull();expect(posApi.checkout).not.toHaveBeenCalled();
+  await act(() => h.result.current.chooseMatch(false));
+  expect(useCartStore.getState().items).toHaveLength(1);expect(posApi.checkout).not.toHaveBeenCalled();
+  await act(() => h.result.current.handleCheckout());
+  expect(checkoutIntents.reserve).toHaveBeenLastCalledWith(expect.objectContaining({commandId:loser,distinctFrom:priorId,draftWatermark:'server-v1'}));
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);
+});
+it('keeps an unknown payment discoverable while allowing unrelated shopping after explicit handoff',async () => {
+  vi.mocked(posApi.checkout).mockRejectedValue(new Error('lost'));
+  vi.mocked(checkoutIntents.get).mockImplementation(async () => ({...saved,status:'UNKNOWN'}));
+  const h=hook();await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  await act(() => h.result.current.handleCheckout());await act(() => h.result.current.handleCheckout());
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);
+  expect(h.result.current.serverRows[0].status).toBe('UNKNOWN');
+  await act(() => h.result.current.leaveForReview!());
+  expect(h.result.current.pending).toBeNull();expect(h.result.current.serverRows).toHaveLength(1);
+});
+it('reads server records and disables new sales when browser storage cannot be read',async () => {
+  vi.spyOn(Storage.prototype,'getItem').mockImplementation(() => { throw Error('storage unavailable'); });
+  const h=hook();await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalled());
+  expect(h.result.current.contextReady).toBe(false);
+  await act(() => h.result.current.handleCheckout());
+  expect(checkoutIntents.reserve).not.toHaveBeenCalled(); expect(posApi.checkout).not.toHaveBeenCalled();
+});
+
+it('keeps a pending candidate visible after its suggested original has been reconciled on another terminal',async () => {
+  const original = {commandId:priorId,status:'RECONCILED',createdAt:'2026-12-11T00:00:00Z'};
+  const alias:CheckoutIntent = {...original,status:'RECONCILED',shiftId,payloadHash:'a'.repeat(64),payloadVersion:1,
+    submittedCommandId:'20000000-0000-4000-8000-000000000002',needsIdentification:true,possibleOriginals:[original]};
+  const view = vi.fn().mockResolvedValue(undefined);
+  render(<CheckoutCases rows={[alias]} canReview={false} refresh={vi.fn()} viewOriginal={view}/>);
+  await act(async () => {fireEvent.click(screen.getByRole('button',{name:'確認為 '+priorId+'，查回原單'}));});
+  expect(view).toHaveBeenCalledWith(alias,priorId);
+});

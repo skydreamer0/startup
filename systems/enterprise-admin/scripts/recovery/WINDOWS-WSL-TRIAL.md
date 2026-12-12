@@ -1,5 +1,7 @@
 # Windows 11 本機試用安裝
 
+**備用主機研究（暫停）：** 這份既有操作與證據保留供研究，不是門市主機部署指示，也不是任何 Windows 操作終端的安裝前置。正式架構與路線見 [ADR-011](../../infrastructure/adr/adr_011_production_deployment.md) 與 [主機放行表](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)。
+
 Windows 圖形入口透過 `wsl.exe` 呼叫已審查的 Linux 安裝流程。Windows 負責操作視窗與瀏覽器，服務、程式碼和私密金鑰放在 WSL2 Linux 檔案系統及本機 Docker 資料卷。這是 **WSL2 原始碼試用套件**。原生 MSI、離線封裝、門市營運與資料遷移另行驗收。
 
 ## 事前準備

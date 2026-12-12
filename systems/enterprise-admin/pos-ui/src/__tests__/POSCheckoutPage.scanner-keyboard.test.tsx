@@ -1,5 +1,5 @@
 import { webcrypto } from 'node:crypto';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosHeaders, type AxiosResponse } from 'axios';
@@ -69,6 +69,17 @@ async function tabTo(user: ReturnType<typeof userEvent.setup>, target: HTMLEleme
 }
 
 describe('real POS page + scanner native candidate keyboard integration', () => {
+  it.each([{ isComposing: true }, { keyCode: 229 }])('keeps the staff search open when Escape dismisses IME candidates (%j)', async ime => {
+    render(<QueryClientProvider client={client}><POSCheckoutPage /></QueryClientProvider>);
+    await screen.findByTestId('product-card-p1');
+    fireEvent.keyDown(document.body, { key: 'F6' });
+    const input = screen.getByPlaceholderText('搜尋姓名、員工代碼或 email');
+    fireEvent.keyDown(input, { key: 'Escape', ...ime });
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).not.toBeInTheDocument();
+  });
+
   it.each(['{Enter}', ' '])('Tab then %s selects once without opening payment or losing the candidate', async (key) => {
     const { user, region } = await openCandidates();
     expect(screen.queryByRole('dialog', { name: '付款' })).not.toBeInTheDocument();

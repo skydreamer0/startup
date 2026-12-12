@@ -30,11 +30,13 @@ export async function claimAndPost(
   tx: CommandStore,
   identity: Identity,
   post: () => Promise<{ result: Prisma.InputJsonObject; orderId?: string }>,
+  requireNew = false,
 ) {
   const { tenantId, kind, commandId, payloadHash } = identity;
   const key = { tenantId, kind, commandId };
   const claim = await tx.checkoutCommand.createMany({ data: identity, skipDuplicates: true });
   if (!claim.count) {
+    if (requireNew) throw new AppError(409, '請查核原始交易', 'COMMAND_PAYLOAD_CONFLICT');
     const row = await tx.checkoutCommand.findFirst({ where: { ...key, storeId: identity.storeId, actorId: identity.actorId } });
     if (!row || row.payloadHash !== payloadHash) throw new AppError(409, 'Command ID belongs to another intent', 'COMMAND_PAYLOAD_CONFLICT');
     if (row.status !== 'SUCCEEDED' || !row.result || row.resultVersion !== (identity.resultVersion ?? null)) {

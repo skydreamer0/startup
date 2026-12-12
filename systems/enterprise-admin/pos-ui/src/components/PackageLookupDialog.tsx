@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { isAxiosError } from 'axios';
 import type { PackageCandidate, PackageIdentifier, ScanResultV1 } from '@pharmasaas/types';
 import { productPackagesApi } from '../api/productPackages';
+import { isImeKey } from '../lib/ime';
 import { draftStockLimit } from '../lib/product-stock';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
@@ -68,11 +69,12 @@ export default function PackageLookupDialog({ onClose, scan, returnFocus }: { on
     if (useCheckoutRecoveryStore.getState().pending) invalidateContext();
     function ownKeyboard(event: KeyboardEvent) {
       event.stopPropagation();
+      if (isImeKey(event)) return;
       if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); return; }
       const controls = Array.from(dialog.querySelectorAll<HTMLElement>('textarea:not(:disabled), select:not(:disabled), button:not(:disabled), summary'));
       const index = controls.indexOf(document.activeElement as HTMLElement);
       const inside = event.target instanceof Node && dialog.contains(event.target);
-      if (event.key === 'Enter' && event.target === inputRef.current && !event.shiftKey && !event.isComposing) {
+      if (event.key === 'Enter' && event.target === inputRef.current && !event.shiftKey) {
         event.preventDefault(); lookupRef.current(); return;
       }
       if (event.key === 'Tab' && (index < 0 || (event.shiftKey ? index === 0 : index === controls.length - 1))) {
