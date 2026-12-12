@@ -1,9 +1,9 @@
-import api from './client';
+import { readPostedMarginV1 } from './contract-client.generated';
 import { postedMarginResponse, type PostedReport, type PostedSort } from '../../../packages/contracts/src/v2/posted-margin';
 export type { PostedReport, PostedSort } from '../../../packages/contracts/src/v2/posted-margin';
 
 export async function getPostedMargin(params: { period: string; sort: PostedSort; page: number; limit: number }, signal: AbortSignal) {
-  const response = await api.get<unknown>('/reports/posted-margin', { params, signal });
+  const response = await readPostedMarginV1({ params, signal });
   if (response.status === 401 || response.status === 403) throw { status: response.status };
   const parsed = postedMarginResponse.safeParse(response.data);
   if (response.status !== 200 || !parsed.success) throw new Error('已過帳毛利回應不完整');
@@ -20,7 +20,7 @@ const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 export async function getPostedPageWorkbook(report: PostedReport, signal: AbortSignal) {
   const { period, sort, page, limit, pageFingerprint } = report;
-  const response = await api.get<Blob>('/reports/posted-margin', {
+  const response = await readPostedMarginV1({
     params: { period, sort, page, limit }, signal, responseType: 'blob',
     headers: { Accept: mime, 'X-Posted-Page': pageFingerprint },
   });

@@ -2,7 +2,7 @@ import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isAxiosError } from 'axios';
 import { expiryAssistantResponse } from '../../../../packages/contracts/src/v2/near-expiry-assistant';
 import { replenishmentPreviewResponse } from '../../../../packages/contracts/src/v2/replenishment-preview';
-import api from '../../api/client';
+import { readExpiryAssistantV1, readReplenishmentPreviewV1 } from '../../api/contract-client.generated';
 import type { InventoryOverview, InventoryOverviewItem } from '../../api/inventoryOverview';
 import { WorkstationIcon } from '../../components/WorkstationIcon';
 import { ExpiryAssistant } from './ExpiryAssistant';
@@ -77,8 +77,9 @@ export function InventoryExtensionSlot(props: SlotProps) {
         }, 5000);
         request.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
         try {
-            const url = preview ? '/extensions/replenishment-preview' : '/extensions/near-expiry-assistant';
-            const response = await api.get<unknown>(url, { signal: request.signal });
+            const response = await (preview
+                ? readReplenishmentPreviewV1({ signal: request.signal })
+                : readExpiryAssistantV1({ signal: request.signal }));
             if (request.signal.aborted) return false;
             if (response.status !== 200) throw new Error('無法核對擴充設定');
             const { data } = (preview ? replenishmentPreviewResponse : expiryAssistantResponse).parse(response.data);

@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import api from '../../api/client';
+import {
+  cancelReceiptOcrV1, readReceiptOcrProposalV1, readReceiptOcrStatusV1, scheduleReceiptOcrV1,
+} from '../../api/contract-client.generated';
 import {
   ocrStatusResponse, ocrJobResponse, ocrCancelResponse, ocrProposalResponse,
   ocrScheduleBody, readOcrReply, type OcrStatus,
@@ -28,8 +30,7 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
   const [pending,setPending] = useState(false);
   const active = useRef(false);
   const focus = useRef<HTMLParagraphElement>(null);
-  const base = '/receiving-drafts/'+encodeURIComponent(binding.draftId)+'/history/'+binding.revision+
-    '/originals/'+encodeURIComponent(binding.assetId)+'/ocr';
+  const original = { id: binding.draftId, revision: String(binding.revision), assetId: binding.assetId };
   const job = current?.job;
   const canStart = current?.enabled && (!job || job.state==='CANCELLED' || job.state==='DEAD');
   useLayoutEffect(()=>{if (current || error) focus.current?.focus();},[current,error]);
@@ -44,7 +45,7 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
           const config = { signal, timeout: 8_000 };
           const mutation = { ...config, _retry: true };
           if (action==='view' && job?.state==='DONE') {
-            const reply = await api.get<unknown>(base + '/' + job.id + '/proposal', config);
+            const reply = await readReceiptOcrProposalV1({ ...original, jobId: job.id }, config);
             const { data } = readOcrReply(ocrProposalResponse, reply);
             const proposal = readProposal(JSON.stringify(data), binding);
             return ()=>open(proposal);
@@ -52,16 +53,16 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
           let expected: string | undefined;
           if (action === 'start' && canStart) {
             const request = ocrScheduleBody.parse({ sha256: binding.sha256, predecessor: job?.id ?? null });
-            const receipt = readOcrReply(ocrJobResponse, await api.post<unknown>(base, request, mutation));
+            const receipt = readOcrReply(ocrJobResponse, await scheduleReceiptOcrV1(original, request, mutation));
             if (receipt.data.id === request.predecessor) throw new Error();
             expected = receipt.data.id;
           }
           if (action === 'cancel' && job) {
-            const receipt = readOcrReply(ocrCancelResponse, await api.delete<unknown>(base + '/' + job.id, mutation));
+            const receipt = readOcrReply(ocrCancelResponse, await cancelReceiptOcrV1({ ...original, jobId: job.id }, mutation));
             if (receipt.data.id !== job.id) throw new Error();
             expected = job.id;
           }
-          const next = readOcrReply(ocrStatusResponse, await api.get<unknown>(base, config)).data;
+          const next = readOcrReply(ocrStatusResponse, await readReceiptOcrStatusV1(original, config)).data;
           if (expected && next.job?.id !== expected) throw new Error();
           return ()=>setCurrent(next);
         } catch {
