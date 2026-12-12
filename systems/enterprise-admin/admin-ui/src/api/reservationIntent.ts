@@ -94,6 +94,17 @@ function conflict(scope: Scope, saved: Saved): Result {
         sessionStorage.setItem(key(scope), JSON.stringify({ ...saved, conflict: true }));
     return { kind: 'conflict' };
 }
+// Check the original wire fields before Zod projects the public receipt.
+// Extra failure, identity or command fields cannot settle a pending intent.
+function unambiguous(value: Record<string, unknown>, allowed: string[], resultVersion = 2) {
+    const keys = new Set([...allowed, 'version', 'schemaVersion', 'resultVersion']);
+    return supportedTransport(value, resultVersion) && Object.keys(value).every(name => keys.has(name));
+}
+function readReply(reply: { status: number; data: unknown }) {
+    const data = payload(reply);
+    ensure(unambiguous(object(reply.data), ['success', 'data'], 1));
+    return data;
+}
 function settle(scope: Scope, saved: Saved, value: unknown): Result {
     const result = receipt(value);
     if (canonical(result) !== canonical(saved.body.receipt)) return conflict(scope, saved);
@@ -128,8 +139,8 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
         const config = { signal, timeout: 15000, _retry: true };
         const response = await api.post<unknown>(reservationsPath, request, config);
         if (signal.aborted || !active()) return { kind: 'denied' };
-        const data = payload(response);
-        if (!supportedTransport(data, 2)) return { kind: 'unknown' };
+        const data = readReply(response);
+        if (!unambiguous(data, ['commandId', ...Object.keys(saved.body.receipt)])) return { kind: 'unknown' };
         if (data.commandId !== saved.body.commandId) return conflict(scope, saved);
         return settle(scope, saved, reservationPosted.parse(data));
     } catch (error) {
@@ -176,10 +187,11 @@ export async function recoverReservation(scope: Scope, saved: Saved, signal: Abo
         const response = await api.get<unknown>(operations + 'reservation-commands/' + commandId,
             { params: { action: receipt.action }, signal, timeout: 15000 });
         if (signal.aborted || !active()) return { kind: 'denied' };
-        const data = payload(response);
+        const data = readReply(response);
         if (data.status !== 'SUCCEEDED') return { kind: 'unknown' };
         if (data.commandId !== commandId || data.resultVersion !== 2 || data.payloadHash !== digest) return conflict(scope, saved);
-        if (!supportedTransport(data, 2) || !supportedTransport(object(data.result), 2)) return { kind: 'unknown' };
+        if (!unambiguous(data, ['commandId', 'status', 'payloadHash', 'result'])
+            || !unambiguous(object(data.result), Object.keys(receipt))) return { kind: 'unknown' };
         const original = reservationRecovered.parse(data);
         return original.status === 'SUCCEEDED' ? settle(scope, saved, original.result) : { kind: 'unknown' };
     } catch (error) {
