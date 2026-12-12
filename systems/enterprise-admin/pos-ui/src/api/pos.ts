@@ -7,6 +7,7 @@ import {
   createPosCustomerV1, listPosCategoriesV1, listPosProductsV1, listPosStaffV1, lookupPosCustomerV1,
   readActivePosShiftV1, readDueProductsV1, readHotProductsV1, readPosOrderV1, readPosReceiptV1,
   readPosReorderForecastV1, readTodayOrdersV1,
+  listReservationsV2, readReservationV2, postReservedSaleV3, recoverReservedSaleV3,
 } from './contract-client.generated';
 import {
   closeShiftBody, openShiftBody, readClosedShift, readOpenedShift, readShiftReport, registerId,
@@ -19,7 +20,8 @@ import { readCatalog, requireV1Reply } from '../../../packages/contracts/src/v1/
 import { posOrderResponse, readTodayOrders, readSameOrder, verifyOrderJoins } from '../../../packages/contracts/src/v1/orders';
 import { checkoutCommandQuerySchema, checkoutIntent, checkoutSchema, packageCheckoutSchema, readRefundOrder, refundOrderSchema } from '../../../packages/contracts/src/v1/checkout-command';
 import { checkoutResponseDataV1, readCheckoutCommandV1, readCheckoutSaleV1 } from '../../../packages/contracts/src/v1/checkout-result';
-import api from './client';
+import { pickupReplies } from './reservationReply';
+import { reservedCheckoutSchema, reservedLookupSchema } from '../../../packages/contracts/src/v2/reserved-checkout';
 import type { ReservedPayload } from '../services/reservedCheckout';
 import type {
   PosProduct,
@@ -144,22 +146,27 @@ export const posApi = {
 
   checkout: checkoutCart,
 
-  listPickupReservations: (after: string | undefined, signal: AbortSignal) =>
-    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations', {
+  listPickupReservations: async (after: string | undefined, signal: AbortSignal) =>
+    pickupReplies.page(await listReservationsV2({
       params: { state: 'open', after }, signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
-    }),
+    }), after),
 
-  getPickupReservation: (id: string, signal: AbortSignal) =>
-    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations/' + encodeURIComponent(id), {
+  getPickupReservation: async (id: string, signal: AbortSignal) =>
+    pickupReplies.detail(await readReservationV2({ reservationId: id }, {
       signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
-    }),
+    })),
 
-  checkoutReserved: (payload: ReservedPayload) =>
-    api.post<ApiSuccess<unknown>>('/pos/reserved-checkouts', payload, { timeout: 20_000 }),
+  checkoutReserved: async (payload: ReservedPayload) => {
+    // Reject a misrouted body without rewriting a stored command.
+    reservedCheckoutSchema.body.parse(payload);
+    return pickupReplies.sale(await postReservedSaleV3(payload, { timeout: 20_000 }));
+  },
 
-  getReservedCheckoutCommand: (commandId: string) =>
-    api.get<ApiSuccess<CheckoutCommandResult>>('/pos/reserved-checkouts/' + encodeURIComponent(commandId),
-      { timeout: 10_000, headers: { 'Cache-Control': 'no-store' } }),
+  getReservedCheckoutCommand: async (commandId: string) => {
+    const id = reservedLookupSchema.params.parse({ commandId }).commandId;
+    return pickupReplies.command(await recoverReservedSaleV3({ commandId: id },
+      { timeout: 10_000, headers: { 'Cache-Control': 'no-store' } }));
+  },
 
   getPackageCheckoutCommand: (commandId: string) => readCheckout(commandId, 2),
 
