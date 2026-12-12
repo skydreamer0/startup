@@ -6,8 +6,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useReaderSession } from '../../hooks/useReaderSession';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { inventoryApi, Supplier } from '../../api/inventory';
-import { createSupplierSchema } from '../../../../packages/contracts/src/v1/catalog';
-import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogCreationReview } from './useCatalogCreationReview';
+import { catalogParams, createSupplierSchema, updateSupplierSchema } from '../../../../packages/contracts/src/v1/catalog';
+import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogWriteReview } from './useCatalogCreationReview';
 
 type SupplierForm = {
     name: string;
@@ -67,7 +67,7 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
     });
 
     const accessDenied = isReportAccessDenied(error);
-    const review = useCatalogCreationReview('供應商', scope, accessDenied);
+    const review = useCatalogWriteReview('供應商', scope, accessDenied);
     const visibleData = accessDenied ? undefined : suppliersData;
     const suppliers: Supplier[] = visibleData ?? [];
     // A denied read must not retain a contact-bearing edit draft on screen or restore it later.
@@ -89,7 +89,7 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
     }
 
     function openEdit(supplier: Supplier) {
-        if (!canUpdate || accessDenied || sending.current) return;
+        if (!canUpdate || accessDenied || sending.current || review.blocked || failed || isFetching) return;
         setDraftOwner(readerId);
         setShowCreate(false);
         setEditSupplier(supplier);
@@ -116,8 +116,8 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
 
     async function saveSupplier(e: React.FormEvent) {
         e.preventDefault();
-        if (sending.current || saving || accessDenied || draftOwner !== readerId
-            || (editSupplier ? !canUpdate : !canCreate || !showCreate || review.blocked)) return;
+        if (sending.current || saving || accessDenied || draftOwner !== readerId || review.blocked
+            || (editSupplier ? !canUpdate : !canCreate || !showCreate)) return;
         const payload: Partial<Supplier> = {
             name: supplierForm.name.trim(),
             contactName: supplierForm.contactName.trim() || null,
@@ -128,11 +128,13 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
             defectRate: supplierForm.defectRate === '' ? null : Number(supplierForm.defectRate),
         };
 
-        if (!editSupplier && !createSupplierSchema.safeParse(payload).success) {
+        const schema = editSupplier ? updateSupplierSchema : createSupplierSchema;
+        if (!schema.safeParse(payload).success || (editSupplier && !catalogParams.safeParse({ id: editSupplier.id }).success)) {
             alert('請確認供應商名稱、電子郵件及其他欄位格式。');
             return;
         }
-        if (!review.begin(!editSupplier)) return;
+        const operation = editSupplier ? review.edit : review.create;
+        if (!operation.begin()) return;
         sending.current = true;
         setSaving(true);
 
@@ -142,18 +144,19 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
             } else {
                 await inventoryApi.createSupplier(payload);
             }
-            if (!review.settle(false, !editSupplier)) return;
+            if (!operation.settle(false)) return;
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'suppliers'] });
         } catch (err) {
             const unknown = createResultUnknown(err);
-            if (!review.settle(unknown, !editSupplier)) return;
-            const message = unknown ? '無法確認儲存結果，請先重新查詢供應商，避免重複建立。'
-                : (err as ApiError).response?.data?.error?.message || '無法保存供應商，請確認輸入與權限。';
+            if (!operation.settle(unknown)) return;
+            const message = !unknown ? (err as ApiError).response?.data?.error?.message || '無法保存供應商，請確認輸入與權限。'
+                : editSupplier ? '供應商變更結果未確認。請核對原紀錄與修改內容，勿重送。'
+                    : '無法確認儲存結果，請先重新查詢供應商，避免重複建立。';
             alert(message);
         } finally {
             sending.current = false;
-            if (review.active.current) setSaving(false);
+            if (operation.active.current) setSaving(false);
         }
     }
 
@@ -174,8 +177,9 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
             </header>
 
             {!showCreate && !editSupplier && <CatalogCreationReview {...review.notice}
-                key={String(accessDenied)} hint="請以原供應商名稱和聯絡資訊核對清單。"
-                canReview={canCreate && !accessDenied} fetching={isFetching} reload={refetch}
+                key={JSON.stringify([accessDenied, review.edit.blocked])}
+                hint={review.edit.blocked ? '請核對同一供應商的原紀錄及編輯後的內容。' : '請以原供應商名稱和聯絡資訊核對清單。'}
+                canReview={(review.edit.blocked ? canUpdate : canCreate) && !accessDenied} fetching={isFetching} reload={refetch}
                 visibleAt={!failed && visibleData ? dataUpdatedAt : undefined} />}
 
             <ReportReadNotice label="供應商清單" isError={failed} error={error}
@@ -227,7 +231,7 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
                                             ) : <span className="text-muted">--</span>}
                                         </td>
                                         <td style={{ textAlign: 'right' }}>
-                                            <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)} disabled={!canUpdate}>Edit</button>
+                                            <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)} disabled={!canUpdate || review.blocked || failed || isFetching}>Edit</button>
                                         </td>
                                     </tr>
                                 ))
@@ -241,9 +245,9 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
                 <div className="modal-overlay" onClick={requestClose}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">{modalTitle}</h2>
-                        {showCreate && review.uncertain && <UnconfirmedCreation />}
+                        {review.uncertain && <UnconfirmedCreation />}
                         <form onSubmit={saveSupplier} aria-busy={saving}>
-                            <fieldset className="login-form" disabled={saving || (showCreate && review.blocked)}
+                            <fieldset className="login-form" disabled={saving || review.blocked}
                                 style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
                                 <div className="input-group">
                                     <label className="input-label">Company Name</label>
@@ -283,7 +287,7 @@ function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: r
                             </fieldset>
                             <div className="modal-actions">
                                 <button type="button" className="btn btn-ghost" disabled={saving} onClick={requestClose}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving || (showCreate && review.blocked)}>
+                                <button type="submit" className="btn btn-primary" disabled={saving || review.blocked}>
                                     {saving ? 'Saving...' : editSupplier ? 'Save Changes' : 'Create Supplier'}
                                 </button>
                             </div>

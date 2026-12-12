@@ -13,9 +13,9 @@ import ImportProductsModal from '../../components/ImportProductsModal';
 import MedicineLabelDialog from '../../components/MedicineLabelDialog';
 import './ProductListPage.css';
 import { WorkstationIcon } from '../../components/WorkstationIcon';
-import { createProductSchema } from '../../../../packages/contracts/src/v1/catalog';
+import { catalogParams, createProductSchema, updateProductSchema } from '../../../../packages/contracts/src/v1/catalog';
 import { isReportAccessDenied } from '../../components/ReportReadNotice';
-import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogCreationReview } from './useCatalogCreationReview';
+import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogWriteReview } from './useCatalogCreationReview';
 
 type ProductForm = {
     sku: string;
@@ -187,7 +187,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
     }, [productId, loading]);
     const productStatus = isAxiosError(productsError) ? productsError.response?.status : undefined;
     const accessDenied = isReportAccessDenied(productsError);
-    const review = useCatalogCreationReview('商品', scope, accessDenied || !!productId);
+    const review = useCatalogWriteReview('商品', scope, accessDenied || !!productId);
     const productErrorMessage = productStatus === 403
         ? 'You do not have permission to view products (403).'
         : productStatus
@@ -213,7 +213,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
     }
 
     function openEdit(product: Product) {
-        if (sending.current || accessDenied) return;
+        if (!canUpdate || sending.current || accessDenied || review.blocked) return;
         if (product.costPrice == null || product.stockQuantity == null || product.safetyStock == null) return;
         setShowCreate(false);
         setEditProduct(product);
@@ -241,7 +241,12 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
     }
 
     useEffect(() => {
-        if (accessDenied || productId) closeModal();
+        if (accessDenied || productId) {
+            closeModal();
+            setShowImport(false);
+            setLabelProduct(null);
+            setPackageProductId(null);
+        }
     }, [accessDenied, productId]);
 
     function requestClose() {
@@ -250,7 +255,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
 
     async function saveProduct(e: React.FormEvent) {
         e.preventDefault();
-        if (sending.current || saving || accessDenied || (editProduct ? !canUpdate : !canCreate || !showCreate || review.blocked)) return;
+        if (sending.current || saving || accessDenied || review.blocked || (editProduct ? !canUpdate : !canCreate || !showCreate)) return;
         const payload: Partial<Product> = {
             sku: productForm.sku.trim(),
             name: productForm.name.trim(),
@@ -267,11 +272,13 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
             safetyStock: Number(productForm.safetyStock),
         };
 
-        if (!editProduct && !createProductSchema.shape.body.safeParse(payload).success) {
+        const schema = editProduct ? updateProductSchema : createProductSchema;
+        if (!schema.shape.body.safeParse(payload).success || (editProduct && !catalogParams.safeParse({ id: editProduct.id }).success)) {
             alert('請確認商品代碼、名稱、價格及其他欄位格式。');
             return;
         }
-        if (!review.begin(!editProduct)) return;
+        const operation = editProduct ? review.edit : review.create;
+        if (!operation.begin()) return;
         sending.current = true;
         setSaving(true);
 
@@ -281,19 +288,20 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
             } else {
                 await inventoryApi.createProduct(payload);
             }
-            if (!review.settle(false, !editProduct)) return;
+            if (!operation.settle(false)) return;
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
         } catch (err) {
             const unknown = createResultUnknown(err);
-            if (!review.settle(unknown, !editProduct)) return;
+            if (!operation.settle(unknown)) return;
             const message = !unknown
                 ? (err as ApiError).response?.data?.error?.message || '無法保存商品，請確認輸入與權限'
-                : '商品保存結果未確認，請先以商品代碼查詢，避免重複建立。';
+                : editProduct ? '商品變更結果未確認。請核對商品代碼及修改內容，勿重送。'
+                    : '商品保存結果未確認，請先以商品代碼查詢，避免重複建立。';
             alert(message);
         } finally {
             sending.current = false;
-            if (review.active.current) setSaving(false);
+            if (operation.active.current) setSaving(false);
         }
     }
 
@@ -345,16 +353,17 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                 </div>
             </header>
             {!showCreate && !editProduct && <CatalogCreationReview {...review.notice}
-                key={JSON.stringify([page, filter.lowStock, search, accessDenied])}
-                hint="請切換到全部商品，以原商品代碼搜尋並在第一頁核對品名與售價。"
-                canReview={canCreate && !accessDenied && page === 1 && !filter.lowStock && searchDraft.trim() === search}
+                key={JSON.stringify([page, filter.lowStock, search, accessDenied, review.edit.blocked])}
+                hint={review.edit.blocked ? '請切換到全部商品，依編輯前後的代碼搜尋並核對該筆變更。'
+                    : '請切換到全部商品，以原商品代碼搜尋並在第一頁核對品名與售價。'}
+                canReview={(review.edit.blocked ? canUpdate : canCreate) && !accessDenied && page === 1 && !filter.lowStock && searchDraft.trim() === search}
                 fetching={loading} reload={retryProducts} visibleAt={confirmedProducts ? productsUpdatedAt : undefined} />}
-            {showImport && (
+            {!accessDenied && showImport && (
                 <ImportProductsModal
                     onClose={() => setShowImport(false)}
                 />
             )}
-            {labelProduct && <MedicineLabelDialog product={labelProduct} onClose={() => setLabelProduct(null)} />}
+            {!accessDenied && labelProduct && <MedicineLabelDialog product={labelProduct} onClose={() => setLabelProduct(null)} />}
 
             <div className="table-container product-table-scroll" role="region" aria-label="Products table" tabIndex={0}>
                 {loading ? (
@@ -439,7 +448,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                                                     <div id={`product-actions-${p.id}`} className="product-action-list" hidden={actionProductId !== p.id}>
                                                         <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                                         <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
-                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(p)} disabled={!canUpdate || p.costPrice == null || !validQuantity || !validThreshold}>編輯</button>
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(p)} disabled={review.blocked || !canUpdate || p.costPrice == null || !validQuantity || !validThreshold}>編輯</button>
                                                         <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>
                                                     </div>
                                                 </div>
@@ -461,13 +470,13 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                     onClick={() => setPage((current) => current + 1)}>下一頁</button>
             </nav>
 
-            {(showCreate || editProduct) && (
+            {!accessDenied && (showCreate || editProduct) && (
                 <div className="modal-overlay" onClick={requestClose}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">{modalTitle}</h2>
-                        {showCreate && review.uncertain && <UnconfirmedCreation />}
+                        {review.uncertain && <UnconfirmedCreation />}
                         <form onSubmit={saveProduct} aria-busy={saving}>
-                            <fieldset className="login-form" disabled={saving || (showCreate && review.blocked)}
+                            <fieldset className="login-form" disabled={saving || review.blocked}
                                 style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-sku">SKU</label>
@@ -561,7 +570,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                             </fieldset>
                             <div className="modal-actions">
                                 <button type="button" className="btn btn-ghost" disabled={saving} onClick={requestClose}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving || (showCreate && review.blocked)}>
+                                <button type="submit" className="btn btn-primary" disabled={saving || review.blocked}>
                                     {saving ? 'Saving...' : editProduct ? 'Save Changes' : 'Create Product'}
                                 </button>
                             </div>
@@ -569,7 +578,7 @@ function ProductCatalogue({ scope, permissions }: { scope: string; permissions: 
                     </div>
                 </div>
             )}
-            {packageProductId && <ProductPackagesDialog productId={packageProductId} onClose={() => setPackageProductId(null)} />}
+            {!accessDenied && packageProductId && <ProductPackagesDialog productId={packageProductId} onClose={() => setPackageProductId(null)} />}
         </div>
     );
 }

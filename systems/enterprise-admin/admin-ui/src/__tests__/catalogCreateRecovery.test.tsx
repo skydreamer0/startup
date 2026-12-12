@@ -9,7 +9,7 @@ import ProductListPage from '../pages/Inventory/ProductListPage';
 import SupplierListPage from '../pages/Inventory/SupplierListPage';
 import { CatalogTestSession } from './helpers/CatalogTestSession';
 
-const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock('../api/client', () => ({ default: http }));
 
 const product = { id: 'product-1', sku: 'ONE', name: 'Test item', stockQuantity: 0, safetyStock: 1,
@@ -56,6 +56,109 @@ beforeEach(() => {
     });
 });
 afterEach(() => { cleanup(); client.clear(); vi.restoreAllMocks(); });
+
+describe('manual reconciliation after an unconfirmed catalogue edit', () => {
+    const release = () => button('已核對清單，解除編輯限制');
+    const supplierEditor = ['read:suppliers', 'update:suppliers'];
+
+    it('keeps the product locked after an accepted PUT until an update-only reader checks fresh data', async () => {
+        http.put.mockResolvedValueOnce(reply({ ...product, name: 'Pending' }, 202));
+        render(page(<ProductListPage />, ['read:products', 'update:products']));
+        fireEvent.click(await screen.findByRole('button', { name: '商品操作 Test item' }));
+        fireEvent.click(button('編輯'));
+        const input = screen.getByLabelText('Name');
+        write(input, '    ');
+        fireEvent.submit(input.closest('form')!);
+        expect(http.put).not.toHaveBeenCalled();
+        write(input, 'Pending');
+        fireEvent.click(button('Save Changes'));
+        await screen.findByText(/結果尚未確認，請勿直接重送/);
+        expect(input).toBeDisabled();
+        expect(input).toHaveValue('Pending');
+        fireEvent.submit(input.closest('form')!);
+        fireEvent.click(button('Cancel'));
+        expect(button('編輯')).toBeDisabled();
+        expect(release()).toBeDisabled();
+        http.get.mockRejectedValueOnce({ response: { status: 503 } });
+        fireEvent.click(button('重新讀取商品清單'));
+        await screen.findByText(/重新讀取失敗/);
+        expect(release()).toBeDisabled();
+        http.get.mockResolvedValueOnce(reply({ total: 1, page: 1, limit: 50, data: [{ ...product, name: 'Verified' }] }));
+        await waitFor(() => expect(button('重新讀取商品清單')).toBeEnabled());
+        fireEvent.click(button('重新讀取商品清單'));
+        await waitFor(() => expect(release()).toBeEnabled());
+        expect(screen.getByText('Verified')).toBeVisible();
+        expect(button('編輯')).toBeDisabled();
+        fireEvent.click(release());
+        fireEvent.click(button('編輯'));
+        expect(screen.getByLabelText('Name')).toHaveValue('Verified');
+        expect(http.put).toHaveBeenCalledWith('/inventory/products/product-1', expect.objectContaining({
+            name: 'Pending', costPrice: 10.0001, retailPrice: 11.0001,
+        }), { _retry: true, timeout: 15000 });
+        expect(http.put).toHaveBeenCalledTimes(1);
+        expect(http.post).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes a rejected supplier edit from a lost reply and requires review even after read access returns', async () => {
+        http.put.mockRejectedValueOnce({ response: { status: 409, data: { error: { message: 'Existing record' } } } });
+        http.put.mockRejectedValueOnce(new Error('lost reply'));
+        render(page(<SupplierListPage />, supplierEditor));
+        fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+        const input = screen.getByDisplayValue(supplier.name);
+        write(input, 'Existing');
+        fireEvent.click(button('Save Changes'));
+        await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Existing record'));
+        expect(button('Save Changes')).toBeEnabled();
+        write(input, 'Unconfirmed change');
+        fireEvent.click(button('Save Changes'));
+        await screen.findByText(/結果尚未確認，請勿直接重送/);
+        expect(button('Save Changes')).toBeDisabled();
+        fireEvent.submit(input.closest('form')!);
+        fireEvent.click(button('Cancel'));
+        expect(button('Edit')).toBeDisabled();
+        http.get.mockRejectedValueOnce({ response: { status: 403 } });
+        fireEvent.click(button('重新讀取供應商清單'));
+        await screen.findByText(/存取被拒絕/);
+        expect(screen.queryByText(supplier.name)).not.toBeInTheDocument();
+        expect(release()).toBeDisabled();
+        fireEvent.click(button('重試供應商清單'));
+        await screen.findByText(supplier.name);
+        expect(button('Edit')).toBeDisabled();
+        expect(release()).toBeDisabled();
+        fireEvent.click(button('重新讀取供應商清單'));
+        await waitFor(() => expect(release()).toBeEnabled());
+        fireEvent.click(release());
+        expect(button('Edit')).toBeEnabled();
+        expect(button('Add Supplier')).toBeDisabled();
+        expect(http.put).toHaveBeenCalledTimes(2);
+        expect(http.post).not.toHaveBeenCalled();
+    });
+
+    it('isolates a late supplier PUT from the next editor and retains review on the original scope', async () => {
+        const invalidate = vi.spyOn(client, 'invalidateQueries');
+        let resolve!: (response: unknown) => void;
+        http.put.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+        const view = render(page(<SupplierListPage />, supplierEditor));
+        fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+        write(screen.getByDisplayValue(supplier.name), 'Earlier change');
+        fireEvent.click(button('Save Changes'));
+        expect(button('Cancel')).toBeDisabled();
+        view.rerender(page(<SupplierListPage />, [...supplierEditor, 'create:suppliers']));
+        await screen.findByText(supplier.name);
+        const current = supplierDraft('Current draft');
+        await act(async () => resolve(reply({ ...supplier, ...http.put.mock.calls[0][1] })));
+        expect(invalidate).not.toHaveBeenCalled();
+        expect(window.alert).not.toHaveBeenCalled();
+        expect(current).toHaveValue('Current draft');
+        expect(button('Create Supplier')).toBeEnabled();
+        view.rerender(page(<SupplierListPage />, supplierEditor));
+        expect(button('Edit')).toBeDisabled();
+        expect(release()).toBeDisabled();
+        expect(screen.queryByDisplayValue('Earlier change')).not.toBeInTheDocument();
+        expect(http.put).toHaveBeenCalledTimes(1);
+        expect(http.post).not.toHaveBeenCalled();
+    });
+});
 
 describe('manual reconciliation after an unkeyed creation', () => {
     it('accepts four-place prices, then requires a current 200 list and a separate acknowledgement after a 202', async () => {

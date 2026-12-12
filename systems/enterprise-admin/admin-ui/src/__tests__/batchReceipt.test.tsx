@@ -222,12 +222,40 @@ describe('initial receipt release through real auth and API clients', () => {
         await act(async () => { await client.invalidateQueries({ queryKey: ['inventory', 'products', 'batches'] }); });
         expect(await screen.findByRole('alert')).toHaveTextContent('權限不足');
         expect(screen.getByRole('button', { name: '登記進貨' })).toBeDisabled();
+        expect(screen.getByLabelText('商品')).toHaveValue('');
+        expect(screen.queryByText('SYNTHETIC - Synthetic receipt product')).not.toBeInTheDocument();
+        http.get.mockImplementation((path: string) => path === '/inventory/products' ? Promise.reject({ response: { status: 503 } }) : original(path));
+        fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
+        await waitFor(() => expect(http.get.mock.calls.filter(([url]) => url === '/inventory/products')).toHaveLength(3));
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        await waitFor(() => expect(screen.getByRole('button', { name: '重新載入商品' })).toBeEnabled());
+        expect(screen.getByRole('alert')).toHaveTextContent('權限不足');
+        expect(screen.getByLabelText('商品')).toHaveValue('');
+        expect(screen.queryByText('SYNTHETIC - Synthetic receipt product')).not.toBeInTheDocument();
+        fireEvent.submit(screen.getByRole('button', { name: '登記進貨' }).closest('form')!);
         http.get.mockImplementation(original);
         fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
         await waitFor(() => expect(screen.getByRole('button', { name: '登記進貨' })).toBeEnabled());
         expect(screen.getByLabelText('商品')).toHaveValue(product.id);
         expect(screen.getByLabelText('批號')).toHaveValue('SYNTHETIC-LOT');
         expect(screen.getByLabelText('初次放行原因（必填）')).toHaveValue('  Label and invoice inspected  ');
+        expect(http.post).not.toHaveBeenCalled();
+    });
+    it('does not carry a removed product into a different choice after access is restored', async () => {
+        const client = setup(); await openReceipt();
+        http.get.mockRejectedValueOnce({ response: { status: 403 } });
+        await act(async () => { await client.invalidateQueries({ queryKey: ['inventory', 'products', 'batches'] }); });
+        expect(await screen.findByRole('alert')).toHaveTextContent('權限不足');
+        http.get.mockResolvedValueOnce({ status: 200, data: { success: true, data: {
+            total: 1, page: 1, limit: 50, data: [{ ...product, id: 'different', sku: 'NEW', name: 'New product' }],
+        } } });
+        fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
+        await screen.findByRole('option', { name: 'NEW - New product' });
+        expect(screen.getByLabelText('商品')).toHaveValue('');
+        expect(screen.getByLabelText('批號')).toHaveValue('SYNTHETIC-LOT');
+        expect(screen.getByRole('button', { name: '登記進貨' })).toBeDisabled();
+        expect(screen.getByRole('alert')).toHaveTextContent('原選擇不在目前商品清單');
+        fireEvent.submit(screen.getByRole('button', { name: '登記進貨' }).closest('form')!);
         expect(http.post).not.toHaveBeenCalled();
     });
     it('distinguishes expired batch results after a failed refresh and recovers through an explicit read', async () => {

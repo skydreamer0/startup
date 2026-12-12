@@ -2,13 +2,14 @@ import { useReaderSession } from '../../hooks/useReaderSession';
 import BatchAuditPanel from './BatchAuditPanel';
 import BatchTraceDialog from './BatchTraceDialog';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { batchesApi, ProductBatch } from '../../api/batches';
 import { loadReceiptProductChoices } from '../../api/receiptProducts';
 import { useAuth } from '../../hooks/authContext';
 import { createProductBatchSchema } from '../../../../packages/contracts/src/v1/catalog';
 import { isReportAccessDenied } from '../../components/ReportReadNotice';
-import { CatalogCreationReview, createResultUnknown, useCatalogCreationReview } from './useCatalogCreationReview';
+import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogCreationReview } from './useCatalogCreationReview';
 import './BatchListPage.css';
 
 type ApiError = {
@@ -103,28 +104,33 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
     useLayoutEffect(() => {
         if (receiptError) receiptErrorRef.current?.focus();
     }, [receiptError]);
-    const [traceSelection, setTraceSelection] = useState<{ batch: ProductBatch; userId: string } | null>(null);
-    useEffect(() => {
-        if (traceSelection && (!canTrace || user?.id !== traceSelection.userId)) setTraceSelection(null);
-    }, [canTrace, user?.id, traceSelection]);
+    const [traceBatchId, setTraceBatchId] = useState<string | null>(null);
     const [auditBatchId, setAuditBatchId] = useState<string | null>(null);
     const queryClient = useQueryClient();
 
     const { data: batchesData, isLoading: loading, isError: batchError, error: batchFailure,
-        isFetching: batchesFetching, refetch: refetchBatches, dataUpdatedAt: batchesUpdatedAt } = useQuery({
-        queryKey: ['batches', expiringSoon, scope], gcTime: 0, enabled: canTrace,
+        isFetching: batchesFetching, refetch: refetchBatches, dataUpdatedAt: batchesUpdatedAt } = useGuardedRead({
+        queryKey: ['batches', expiringSoon, scope], gcTime: 0, enabled: canTrace, retry: false,
         queryFn: () => batchesApi.getAll({ expiringSoon: expiringSoon || undefined }, permissions),
     });
 
-    const { data: products, isError: productError, isPending: productsPending, error: productFailure, isFetching: productsFetching, refetch: refetchProducts } = useQuery({
-        queryKey: ['inventory', 'products', 'batches', scope], gcTime: 0, enabled: canTrace,
+    const { data: products, isError: productError, isPending: productsPending, error: productFailure, isFetching: productsFetching, refetch: refetchProducts } = useGuardedRead({
+        queryKey: ['inventory', 'products', 'batches', scope], gcTime: 0, enabled: canTrace, retry: false,
         queryFn: loadReceiptProductChoices,
     });
 
-    const batches: ProductBatch[] = canTrace && !batchError ? batchesData?.data || [] : [];
-    const denied = isReportAccessDenied(batchFailure);
-    const review = useCatalogCreationReview('批次', scope, denied || !canTrace);
-    const productList = products || [];
+    // Both sources include SKU and name. Each denial stays active until that
+    // same source is read successfully, including after an unrelated 5xx.
+    const batchDenied = isReportAccessDenied(batchFailure);
+    const productDenied = isReportAccessDenied(productFailure);
+    const denied = !canTrace || batchDenied || productDenied;
+    const batches: ProductBatch[] = !denied && !batchError ? batchesData?.data || [] : [];
+    const tracedBatch = batches.find(batch => batch.id === traceBatchId);
+    const review = useCatalogCreationReview('批次', scope, denied);
+    const productList = !denied && !productError ? products || [] : [];
+    const selectedProduct = productList.some(product => product.id === batchForm.productId);
+    const retryChoices = <button type="button" className="btn btn-ghost" disabled={productsFetching || saving}
+        onClick={() => void refetchProducts()}>重新載入商品</button>;
 
     function openCreate() {
         if (!canReceive || denied || submitting.current || review.blocked) return;
@@ -144,14 +150,22 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
         if (!submitting.current) closeCreate();
     }
 
-    useEffect(() => {
-        if (denied || !canTrace) closeCreate();
-    }, [denied, canTrace]);
+    useLayoutEffect(() => {
+        if (batchDenied || !canTrace) closeCreate();
+        if (denied || batchError) {
+            setTraceBatchId(null);
+            setAuditBatchId(null);
+        }
+        if (denied) {
+            setReceiptSuccess('');
+            setReceiptError('');
+        }
+    }, [denied, batchDenied, batchError, canTrace]);
 
     async function handleCreate(e: React.FormEvent) {
         e.preventDefault();
         if (submitting.current || !showCreate || review.blocked || !canReceive || denied
-            || productsPending || productError || productList.length === 0 || invalidRelease) return;
+            || productsPending || productsFetching || productError || !selectedProduct || invalidRelease) return;
         const payload = {
             productId: batchForm.productId,
             batchNumber: batchForm.batchNumber,
@@ -210,8 +224,8 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
             </header>
             <section className="batch-toolbar" aria-label="批次篩選">
                 <div className="batch-filters">
-                    <button className="btn btn-ghost" aria-pressed={!expiringSoon} onClick={() => setExpiringSoon(false)}>全部</button>
-                    <button className="btn btn-ghost" aria-pressed={expiringSoon} onClick={() => setExpiringSoon(true)}>到期／30天內需處理</button>
+                    <button className="btn btn-ghost" disabled={denied} aria-pressed={!expiringSoon} onClick={() => setExpiringSoon(false)}>全部</button>
+                    <button className="btn btn-ghost" disabled={denied} aria-pressed={expiringSoon} onClick={() => setExpiringSoon(true)}>到期／30天內需處理</button>
                 </div>
                 <p className="batch-help">效期與驗收分開判斷；隔離、封鎖或到期批次不可出庫。</p>
             </section>
@@ -219,17 +233,23 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                 hint="請切到全部批次，再按原商品、批號與效期核對進貨和庫存。"
                 canReview={canReceive && canTrace && !denied && !expiringSoon} fetching={batchesFetching}
                 reload={refetchBatches} visibleAt={!batchError && batchesData ? batchesUpdatedAt : undefined} />}
-            {receiptSuccess && <p className="batch-message" role="status">{receiptSuccess}</p>}
+            {!denied && receiptSuccess && <p className="batch-message" role="status">{receiptSuccess}</p>}
+            {!canTrace && <p role="alert">權限不足，無法讀取商品與批次。</p>}
+            {canTrace && productDenied && !showCreate && <div className="batch-message batch-message-error">
+                <p role="alert">權限不足，無法讀取商品。已暫停顯示批次資料。</p>{retryChoices}</div>}
             {!authLoading && !canReceive && <p className="batch-message">缺少登記進貨權限，請洽有權限的管理者。</p>}
 
             <div className="batch-list-heading">
                 <h2 id="batch-table-title">{expiringSoon ? '需處理批次' : '批次清單'}</h2>
-                <span>{!batchError && !loading && `${batches.length} 筆（本次載入）`}</span>
+                <span>{!denied && !batchError && !loading && `${batches.length} 筆（本次載入）`}</span>
             </div>
-            {batchesFetching && !loading && <p className="batch-message" role="status">正在更新批次資料，以下為上次載入結果；更新完成後可操作。</p>}
+            {!denied && batchesFetching && !loading && <p className="batch-message" role="status">正在更新批次資料，以下為上次載入結果；更新完成後可操作。</p>}
             <p id="batch-scroll-hint" className="batch-help">欄位較多時，可在表格內左右捲動；鍵盤可聚焦表格後使用方向鍵。</p>
             <div className="card table-container" role="region" aria-labelledby="batch-table-title" aria-describedby="batch-scroll-hint" tabIndex={0} aria-busy={batchesFetching}>
-                {batchError ? <div className="batch-empty"><p role="alert">{(batchFailure as ApiError)?.response?.status === 403 ? '權限不足，無法讀取批次資料。請洽有權限的管理者。' : '無法載入批次資料，請重新整理後再試。'}{batchesData && '先前結果已過期，暫停顯示。'}</p><button type="button" className="btn btn-ghost" onClick={() => void refetchBatches()} disabled={batchesFetching}>重新載入批次</button></div> : loading ? (
+                {!canTrace ? null : batchError ? <div className="batch-empty">
+                    <p role="alert">{batchDenied ? '權限不足，無法讀取批次資料。請洽有權限的管理者。' : '無法載入批次資料，請重新整理後再試。'}{batchesData && '先前結果已過期，暫停顯示。'}</p>
+                    <button type="button" className="btn btn-ghost" onClick={() => void refetchBatches()} disabled={batchesFetching}>重新載入批次</button>
+                </div> : denied ? null : loading ? (
                     <div className="batch-empty"><p role="status">正在載入批次資料…</p></div>
                 ) : batches.length === 0 ? (
                     <div className="batch-empty"><p role="status">{expiringSoon ? '目前沒有到期或 30 天內需處理的批次，可切換「全部」查看。' : '目前沒有批號資料。'}</p></div>
@@ -270,7 +290,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                                             <td className="batch-numeric">{batch.quantity.toLocaleString()}</td>
                                             <td className="batch-numeric">{batch.costPrice == null ? '未提供' : '$' + Number(batch.costPrice).toLocaleString('zh-TW', { maximumFractionDigits: 4 })}</td>
                                             <td className="batch-row-actions">
-                                                <button type="button" className="btn btn-ghost" disabled={batchesFetching || !canTrace} onClick={() => { if (user) setTraceSelection({ batch, userId: user.id }); }}>來源／售出分攤</button>
+                                                <button type="button" className="btn btn-ghost" disabled={batchesFetching || !canTrace} onClick={() => setTraceBatchId(batch.id)}>來源／售出分攤</button>
                                                 <button type="button" className="btn btn-ghost" disabled={batchesFetching} onClick={() => setAuditBatchId(batch.id)}>更正／歷史</button>
                                                 <button
                                                     className="btn btn-danger btn-sm"
@@ -290,9 +310,9 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
 
             {!batchError && auditBatchId && batches.find(batch => batch.id === auditBatchId) && <BatchAuditPanel key={auditBatchId} scope={scope} permissions={permissions} batch={batches.find(batch => batch.id === auditBatchId)!} onClose={() => setAuditBatchId(null)} />}
 
-            {traceSelection && canTrace && user?.id === traceSelection.userId && <BatchTraceDialog key={traceSelection.batch.id} batch={traceSelection.batch} onClose={() => setTraceSelection(null)} />}
+            {tracedBatch && <BatchTraceDialog key={tracedBatch.id} batch={tracedBatch} onClose={() => setTraceBatchId(null)} />}
 
-            {showCreate && (
+            {showCreate && canTrace && !batchDenied && (
                 <div className="modal-overlay" onClick={requestClose}>
                     <dialog ref={dialogRef} className="modal-content card receipt-dialog" aria-labelledby="receipt-title" aria-describedby="receipt-description" aria-modal="true" onKeyDown={e => {
                         if (e.key !== 'Tab') return;
@@ -313,11 +333,14 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                         <p id="receipt-description" className="batch-message">登記後同步增加商品與批次帳量。未驗收的商品保持隔離，不可出庫；到期當日不可出庫。</p>
                         {saving && <p role="status" className="batch-message">正在登記，請稍候；完成前暫停編輯與取消。</p>}
                         {productsPending && <p role="status" className="batch-message">正在載入可收貨商品…</p>}
-                        {productError && <div className="batch-message batch-message-error"><p role="alert">{(productFailure as ApiError)?.response?.status === 403 ? '權限不足，無法讀取商品。請洽有權限的管理者。' : '無法載入商品，請重新整理後再試。'} 草稿已保留。</p><button type="button" className="btn btn-ghost" disabled={productsFetching || saving} onClick={() => void refetchProducts()}>重新載入商品</button></div>}
+                        {productError && <div className="batch-message batch-message-error"><p role="alert">{productDenied ? '權限不足，無法讀取商品。請洽有權限的管理者。' : '無法載入商品，請重新整理後再試。'} 草稿已保留。</p>{retryChoices}</div>}
+                        {!productError && !productsPending && batchForm.productId && !selectedProduct &&
+                            <p role="alert">原選擇不在目前商品清單，請重新核對商品。</p>}
                         {!productsPending && !productError && productList.length === 0 && <p className="batch-message" role="status">目前沒有可收貨商品，請先建立商品資料。</p>}
+                        {!receiptError && review.uncertain && <UnconfirmedCreation />}
                         {receiptError && <p ref={receiptErrorRef} id="receipt-error" tabIndex={-1} className="batch-message batch-message-error" role="alert">{receiptError} 草稿已保留。</p>}
                         <form onSubmit={handleCreate} aria-busy={saving} aria-describedby={receiptError ? 'receipt-error' : undefined}>
-                            <fieldset disabled={saving || review.blocked} className="receipt-fields">
+                            <fieldset disabled={saving || review.blocked || denied} className="receipt-fields">
                             <legend>收貨資料（除驗收狀態外皆必填）</legend>
                             <div className="receipt-form-grid">
                                 <div className="input-group">
@@ -327,7 +350,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                                         disabled={productsPending || productError || productList.length === 0}
                                         className="input-field"
                                         required
-                                        value={batchForm.productId}
+                                        value={selectedProduct ? batchForm.productId : ''}
                                         onChange={(e) => setBatchForm({ ...batchForm, productId: e.target.value })}
                                     >
                                         <option value="">選擇商品</option>
@@ -414,7 +437,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                             </fieldset>
                             <div className="modal-actions receipt-actions">
                                 <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>取消</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving || review.blocked || denied || !canReceive || productsPending || productError || productList.length === 0 || invalidRelease}>
+                                <button type="submit" className="btn btn-primary" disabled={saving || review.blocked || denied || !canReceive || productsPending || productsFetching || productError || !selectedProduct || invalidRelease}>
                                     {saving ? '登記中...' : '登記進貨'}
                                 </button>
                             </div>

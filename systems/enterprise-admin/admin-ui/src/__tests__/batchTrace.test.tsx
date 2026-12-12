@@ -79,6 +79,52 @@ describe('batch source read contract', () => {
 });
 
 describe('batch source dialog through real read client and synthetic HTTP', () => {
+    it.each(['batches', 'products'])('closes the trace on %s denial and stays closed on 503 and recovery', async source => {
+        const { client } = setup({ page: true });
+        const path = source === 'batches' ? '/product-batches' : '/inventory/products';
+        const key = source === 'batches' ? ['batches'] : ['inventory', 'products', 'batches'];
+        const retry = source === 'batches' ? '重新載入批次' : '重新載入商品';
+        fireEvent.click(await screen.findByRole('button', { name: '來源／售出分攤' }));
+        await screen.findByText(/SYN-ORDER-0/);
+        const original = http.get.getMockImplementation()!;
+        http.get.mockImplementation((url: string) => url === path ? Promise.reject({ response: { status: 403 } }) : original(url));
+        await act(async () => { await client.invalidateQueries({ queryKey: key }); });
+        const hidden = () => {
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(screen.queryByText(/SYN-ORDER-0|SYN-A|LOT-A|Synthetic product/)).not.toBeInTheDocument();
+            expect(screen.queryByText(/目前沒有批號資料/)).not.toBeInTheDocument();
+            expect(screen.getByRole('alert')).toHaveTextContent('權限不足');
+        };
+        await waitFor(hidden);
+        http.get.mockImplementation((url: string) => url === path ? Promise.reject({ response: { status: 503 } }) : original(url));
+        fireEvent.click(screen.getByRole('button', { name: retry }));
+        await waitFor(() => expect(http.get.mock.calls.filter(([url]) => url === path)).toHaveLength(3));
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        await waitFor(() => expect(screen.getByRole('button', { name: retry })).toBeEnabled());
+        hidden();
+        http.get.mockImplementation(original);
+        fireEvent.click(screen.getByRole('button', { name: retry }));
+        expect(await screen.findByText('LOT-A')).toBeVisible();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(http.get.mock.calls.filter(([url]) => url === '/product-batches/batch-a')).toHaveLength(1);
+        noWrites();
+    });
+    it('requires separate successful reads when both lists deny access', async () => {
+        const { client } = setup({ page: true });
+        await screen.findByText('LOT-A');
+        const original = http.get.getMockImplementation()!;
+        http.get.mockRejectedValue({ response: { status: 403 } });
+        await act(async () => { await client.invalidateQueries(); });
+        await screen.findByRole('button', { name: '重新載入批次' });
+        http.get.mockImplementation(original);
+        fireEvent.click(screen.getByRole('button', { name: '重新載入批次' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: '重新載入批次' })).not.toBeInTheDocument());
+        expect(screen.queryByText('LOT-A')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
+        expect(await screen.findByText('LOT-A')).toBeVisible();
+        noWrites();
+    });
+
     it('shows actual receipt and allocation identities with Taipei dates and no financial claims', async () => {
         setup(); expect(await screen.findByText('訂單 SYN-ORDER-0・本批實扣數量 3')).toBeVisible();
         expect(screen.getByText(/2026\/10\/1 00:00:00・實收數量 7/)).toBeVisible();

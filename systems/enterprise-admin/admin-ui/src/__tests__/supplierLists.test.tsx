@@ -192,8 +192,10 @@ describe('supplier list contract and consumers', () => {
             fireEvent.click(screen.getByRole('button', { name: '編輯' }));
             fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft Product' } });
             fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-            await waitFor(() => expect(notice).toHaveBeenCalledWith('商品保存結果未確認，請先以商品代碼查詢，避免重複建立。'));
+            await waitFor(() => expect(notice).toHaveBeenCalledWith('商品變更結果未確認。請核對商品代碼及修改內容，勿重送。'));
             expect(screen.getByLabelText('Name')).toHaveValue('Draft Product');
+            expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+            fireEvent.submit(screen.getByLabelText('Name').closest('form')!);
             expect(httpPut).toHaveBeenCalledTimes(1);
             expect(httpPost).not.toHaveBeenCalled();
             expect(invalidate).not.toHaveBeenCalled();
