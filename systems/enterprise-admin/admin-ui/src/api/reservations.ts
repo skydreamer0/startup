@@ -73,7 +73,7 @@ function readLine(row: Record<string, unknown>) {
     const remaining = amount(row.remaining), delivered = amount(row.delivered), quantity = amount(row.quantity, 1);
     ensure(remaining + delivered <= quantity && (remaining > 0 || !row.due));
     return { ...product(row), reservationId: uuid(row.reservationId), customerId: uuid(row.customerId),
-        batchId: uuid(row.batchId), batchNumber: text(row.batchNumber), batchExpiry: instant(row.batchExpiryDate).slice(0, 10),
+        batchId: uuid(row.batchId), batchNumber: text(row.batchNumber), batchExpiry: batchDay(row.batchExpiryDate),
         stockLocationId: uuid(row.stockLocationId), locationCode: text(row.locationCode),
         quantity, delivered, remaining, revision: amount(row.revision, 1), expiresAt: instant(row.expiresAt), due: bool(row.due) };
 }
@@ -154,6 +154,9 @@ export async function readCustomers(scope: Scope, page: number, signal: AbortSig
 }
 
 export const taipeiMinute = (ms: number) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16);
+// A lot expiring at 16:00 UTC belongs to the next Taipei calendar day.
+const batchDay = (value: unknown) => taipeiMinute(Date.parse(instant(value))).slice(0, 10);
+
 export function deadline(local: string, previous?: string) {
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local)) return;
     const ms = Date.parse(local + ':00+08:00');
@@ -180,7 +183,7 @@ export async function readLots(scope: Scope, productId: string, signal: AbortSig
         ensure(row.productId === productId);
         if (row.lotStatus !== 'RELEASED' || row.disposition !== 'RELEASED' || !row.stockLocationId || !row.batchId) continue;
         const locationCode = locations.get(uuid(row.stockLocationId));
-        const expiry = instant(row.expiryDate).slice(0, 10);
+        const expiry = batchDay(row.expiryDate);
         const available = amount(row.quantity) - amount(row.reserved);
         const key = uuid(row.batchId) + ':' + row.stockLocationId;
         ensure(available >= 0 && !seen.has(key));

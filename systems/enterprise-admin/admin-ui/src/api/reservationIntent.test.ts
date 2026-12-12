@@ -153,3 +153,17 @@ it('checks cursor progress and rejects stale details, mismatched scope and out-o
     await expect(readHistory(scope, line, undefined, signal)).rejects.toThrow();
     expect((await readHistory(scope, line, 2, signal)).events[0].action).toBe('RESERVE');
 });
+it.each([
+    ['2098-12-31T15:59:59.999Z', '2098-12-31', false],
+    ['2098-12-31T16:00:00.000Z', '2099-01-01', true],
+] as const)('uses the Taipei lot day in both candidate and queue at %s', async (expiryDate, day, eligible) => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2098-12-31T10:00:00.000Z'));
+    const balance = { ...scope, productId, ...lot, expiryDate, quantity: 10, reserved: 3,
+        lotStatus: 'RELEASED', disposition: 'RELEASED' };
+    get.mockResolvedValueOnce(ok({ scope, locations: [{ id: lot.stockLocationId, code: 'B' }], balances: [balance] }))
+        .mockResolvedValueOnce(ok({ scope, after: null, policy: { canCreate: true, canUpdate: true },
+            items: [{ ...line, due: true, batchExpiryDate: expiryDate, stockUnitLabel: '顆' }] }));
+    expect((await readLots(scope, productId, signal)).items).toEqual(eligible ? [{ ...lot, expiry: day }] : []);
+    const page = await readQueue(scope.actorId, { state: 'open' }, signal);
+    expect(page.items[0].batchExpiry).toBe(day);
+});

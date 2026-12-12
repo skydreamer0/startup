@@ -113,6 +113,7 @@ async function exercise(page, origin, seed, evidence, zoom) {
     await expect(lot.locator('option')).toHaveCount(2);
     await lot.selectOption({ index: 1 });
     await expect(dialog).toContainText(seed.lot);
+    await expect(dialog).toContainText('效期 2099-01-01');
     const count = dialog.getByLabel(/數量（/);
     const review = button(dialog, '核對保留');
     await dialog.getByLabel('保留至（台北時間）').fill(deadline);
@@ -196,12 +197,15 @@ async function exercise(page, origin, seed, evidence, zoom) {
   await recover.tap();
   await expect(root.locator('.rv-success')).toContainText('已查回建立保留');
   await expect(root.locator('.rv-list')).toContainText('2098-06-25 16:25');
+  await expect(root.locator('.rv-list')).toContainText('效期 2099-01-01');
   assert.deepEqual(await pendingKeys(page), []);
   assert.equal(posts.length, 1);
   await geometry(page, zoom, widths, false, evidence);
   console.log('PASS real lost response and double click, reload, failed read, peer login, revoked role, original digest, one command');
 
   await open();
+  await expect(dialog).toContainText('效期 2099-01-01');
+  console.log('PASS 2098-12-31 16:00 UTC is 2099-01-01 Taipei in picker, queue and detail');
   await dialog.getByLabel('保留至（台北時間）').fill(deadline);
   await expect(button(dialog, '核對延長期限')).toBeDisabled();
   await dialog.getByLabel('保留至（台北時間）').fill(renewed);

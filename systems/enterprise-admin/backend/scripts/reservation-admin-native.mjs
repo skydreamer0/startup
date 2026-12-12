@@ -56,7 +56,7 @@ async function prepare(db, server) {
   const lot = 'EXAMPLE-LOT-WITH-LONG-IDENTIFIER-000314159';
   const line = await operate('purchase-lines', { productId, stockLocationId: bin.id, orderedQuantity: 16 });
   const approval = await operate('receipt-approvals', {
-    purchaseLineId: line.id, lineRevision: 1, batchNumber: lot, expiryDate: '2099-01-01T00:00:00.000Z',
+    purchaseLineId: line.id, lineRevision: 1, batchNumber: lot, expiryDate: '2098-12-31T16:00:00.000Z',
     delivered: 16, released: 14, quarantined: 2, pending: 0, rejected: 0, unitCost: '10.0001', sourceRevision: 'SYNTHETIC-1',
   });
   await operate('deliveries', { approvalId: approval.id });
