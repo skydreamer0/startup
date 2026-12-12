@@ -3,8 +3,8 @@ import type { RequestScope } from '../access/request-context';
 
 // Source: #307 8be06fbcad1e75fae2f5f5356a6fa3202679a8e2, platform/jobs/receipt-source.ts.
 // The worker separately locks its command and requires its original outbox event.
-// For interactive receipts bind *all* saved result fields here. Pre-outbox rows
-// have no event. A contradictory event can never establish a historical link.
+// Both readers bind every stored result field here. A legacy interactive
+// receipt can predate the outbox, but it cannot have contradictory owners.
 // scope.actorId is the original delivery operator, not necessarily the approver.
 export async function matchesReceiptPosting(tx: Prisma.TransactionClient, scope: RequestScope, commandId: string,
   delivery: { id: string; approvalId: string; purchaseLineId: string; movementId: string | null; revision: number }) {
@@ -20,6 +20,14 @@ export async function matchesReceiptPosting(tx: Prisma.TransactionClient, scope:
       AND d.purchase_line_id=${delivery.purchaseLineId}
       AND d.movement_id IS NOT DISTINCT FROM ${delivery.movementId}::text
       AND p.line_revision::bigint+1=${delivery.revision}::bigint
+      -- A fully rejected pre-outbox delivery has neither a movement
+      -- nor an event to identify its original actor. A competing success
+      -- in this store is ambiguous even when a different actor owns it.
+      AND NOT EXISTS (
+        SELECT FROM checkout_commands c WHERE (c.tenant_id,c.store_id)=(d.tenant_id,d.store_id)
+          AND c.kind='RECEIPT_DELIVERY' AND c.status='SUCCEEDED'
+          AND c.command_id<> ${commandId} AND c.result->>'id'=d.id
+      )
       AND NOT EXISTS (
         SELECT FROM receipt_posted_events e WHERE (e.tenant_id,e.store_id)=(d.tenant_id,d.store_id)
           AND ((e.event_id=d.id AND e.command_id<>${commandId}) OR (e.command_id=${commandId} AND e.event_id<>d.id))
