@@ -216,6 +216,41 @@ starts and removes three owned socket-only clusters; previous migration → curr
 a contending publisher actually observed in pg_locks (not a sleep), corrupt bundle,
 original rollback inventory and held pending command checks. No real store data.
 
+### Held original audit
+
+This optional #194 check runs only on one authorized, private, quiescent
+`restore-held` copy. Keep the database in Recovery Hold with all other clients
+disconnected. Use the same trusted PostgreSQL 15 binaries, migration set, Unix
+socket, owner and build as the successful rehearsal. Never point it at a store,
+the source image root, or a shared directory.
+
+For an already authorized **fresh** restore, append `--issue-original-audit` to
+the `restore-held` command above. The default path has no extra query. Keep
+`originalAuditSha256` from its successful response independently with the
+approved source and manifest digests. A null or missing receipt cannot cover an
+older copy. A digest never grants permission. Do not rerun a restore on that
+target or generate receipts from suspect files.
+
+Run the read-only check from `systems/enterprise-admin`.
+
+```sh
+node scripts/recovery/audit-originals.mjs "$PGBIN" "$FRESH_SOCKET" "$PORT" "$OWNER" \
+  ph_restore_candidate "$NEW_PRIVATE_ORIGINAL_ROOT" "$FULL_BUILD_SHA" \
+  "$TRUSTED_MANIFEST_SHA256" "$ORIGINAL_AUDIT_SHA256"
+```
+
+| Exit | Status | Interpretation |
+|---|---|---|
+| 0 | `MATCHED` | All READY bytes match. STAGED bytes omitted by #271 are expected. Keep the hold. |
+| 1 | `REVIEW` | Check the counts for missing, altered, staged, temporary, unsafe, unknown and unreferenced objects in this copy. Retain all evidence for authorized review. |
+| 2 | `INCOMPLETE` | Scope, inventory, file stability or resource checks failed. No partial counts. Preserve the copy and verify the independent receipts and isolation first. |
+
+No result permits deletion, publication, repair or activation. See
+[ADR-035](../../infrastructure/adr/adr_035_held_original_audit.md) for limits
+and local incident labels. The script does not assess files excluded from the
+original backup. For disposable synthetic coverage run
+`node scripts/recovery/audit-originals-native.mjs "$PGBIN" "$(git rev-parse HEAD)"`.
+
 ### Operating policy officers
 
 This is an explicit, owner-operated, offline appointment for **one existing active
