@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
+import './Reservations.css';
 import { ordersApi, Order } from '../../api/orders';
 import { crmApi, Customer } from '../../api/crm';
 import { inventoryApi, Product } from '../../api/inventory';
@@ -9,6 +11,8 @@ import { OrderNotice, recoverOrder, submitOrder } from '../../api/generalOrders'
 import { orderPointers, samePointer, type OrderPointer } from '../../lib/orderPointers';
 import { useReaderSession } from '../../hooks/useReaderSession';
 import PlanGate from '../../components/PlanGate';
+
+const ReservationPage = lazy(() => import('./ReservationPage'));
 
 type OrderForm = {
     customerId: string;
@@ -26,9 +30,22 @@ const emptyOrderForm: OrderForm = {
 
 export default function OrderListPage() {
     const { user, loading, scope } = useReaderSession();
+    const [params] = useSearchParams();
     if (loading) return null;
     if (!user?.permissions.includes('read:orders')) return <p role="alert">無法讀取訂單，請確認權限。</p>;
-    return <ScopedOrders key={scope} scope={scope} actorId={user.id} permissions={user.permissions} />;
+    const reservations = params.get('view') === 'reservations';
+    const canReserve = user.permissions.includes('read:products');
+    return <>
+        {canReserve && <nav className="rv-nav" aria-label="訂單作業">
+            <Link aria-current={!reservations ? 'page' : undefined} to="/orders">銷售訂單</Link>
+            <Link aria-current={reservations ? 'page' : undefined} to="/orders?view=reservations">預訂保留</Link>
+        </nav>}
+        {reservations
+            ? canReserve
+                ? <Suspense fallback={<p role="status">正在開啟預訂保留…</p>}><ReservationPage key={scope} /></Suspense>
+                : <p role="alert">無法讀取預訂保留，請確認商品權限。</p>
+            : <ScopedOrders key={scope} scope={scope} actorId={user.id} permissions={user.permissions} />}
+    </>;
 }
 
 function ScopedOrders({ scope, actorId, permissions }: { scope: string; actorId: string; permissions: readonly string[] }) {
@@ -231,12 +248,12 @@ function ScopedOrders({ scope, actorId, permissions }: { scope: string; actorId:
 
     return (
         <div className="orders-page">
-            <header className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+            <header className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
                     <h1 className="page-title">Sales Orders</h1>
                     <p className="page-subtitle" style={{ color: 'var(--text-muted)' }}>Track customer purchases and fulfillment status</p>
                 </div>
-                <div className="flex gap-12">
+                <div className="flex gap-12" style={{ flexWrap: 'wrap', minWidth: 0 }}>
                     <select
                         className="input-control"
                         style={{ width: '180px' }}
