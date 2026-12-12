@@ -218,3 +218,10 @@ The owned browser runner is `../pos-ui/e2e/batch-entry-native/run.mjs`, with the
 
 ### Receiving original OCR review (local pilot)
 On a current saved draft, staff with original-read authority may compare a bounded, unsigned proposal against the exact READY PNG. Opening a proposal, confirming a field, and exporting the binding all verify original-read access and the current draft revision again. On restored page visibility, revalidate before redisplaying original pixels or proposal notes; this is not real-time revocation in an already visible, idle tab. Historical originals remain view/download only. Per-field notes and checkmarks are transient and are never saved as stock or receipts. Since #277, a human may explicitly carry confirmed values into an unsaved draft; a separate Save is still required and neither step posts stock. See [local Vision workflow and acceptance limits](../../../scripts/ocr-evaluation/vision/README.md).
+
+### Review a local OCR proposal
+`src/domain/receiptOcrReview.ts` retains the strict v1 Apple Vision contract.
+The [v2 development contract](../../../scripts/ocr-evaluation/review_v2/README.md)
+requires a build-owned approved engine inventory (none shipped yet), separate
+original row evidence and explicit operator selection. Presentation and unsigned
+proposals never grant receipt, stock or quantity-write authority.

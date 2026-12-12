@@ -1,0 +1,11 @@
+{
+  "engine": "tesseract",
+  "engineVersion": "5.5.0",
+  "files": {
+    "tessdata/chi_tra.traineddata": "529c5b5797d64b126065cd55f2bb4c7fd7b15790798091b1ff259941a829330b",
+    "tessdata/eng.traineddata": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+  },
+  "origin": "tesseract-ocr/tessdata_fast 87416418657359cb625c412a48b6e1d6d41c29bd",
+  "packages": {},
+  "purpose": "synthetic-benchmark-only"
+}
