@@ -23,7 +23,7 @@ export async function postGeneralOrder(input: unknown) {
     const { payload, commandId, payloadVersion, expectedRevision } = command;
     const posted = await executeScopedCommand({
         scope, kind: generalOrderKind, commandId, payloadVersion, expectedRevision,
-        resultVersion: 2, capability, payload, orderLink, assertCommandResult: confirmGeneralOrder(commandId),
+        resultVersion: 2, capability, payload, orderLink, assertCommandResult: confirmGeneralOrder(commandId, payload),
     }, async (tx, beforeCommit) => {
         const { order, debits, checkWindow } = await postPendingOrder(tx, { command });
         beforeCommit(checkWindow);
