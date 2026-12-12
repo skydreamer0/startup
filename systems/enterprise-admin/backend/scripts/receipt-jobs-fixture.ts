@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type OrderPayment } from '@prisma/client';
 import rateLimit from 'express-rate-limit';
 import { grantFixtureRole } from '../src/__tests__/helpers/live-role-fixture';
 import { basePrisma } from '../src/lib/prisma';
@@ -274,13 +274,21 @@ print(json.dumps(dict(schema=1,engine="apple-vision",engine_revision=3,cpu_only=
         ()=>runOcrOnce(s,fake,stop));
     }
 
+    const key={tenantId:s.tenantId,storeId:s.storeId};
     const customer=await db.customer.create({data:{tenantId:s.tenantId}});
-    async function printIntent() {
-      const order=await db.order.create({data:{tenantId:s.tenantId,storeId:s.storeId,customerId:customer.id,
-        totalAmount:'3.30',status:'completed',paymentStatus:'paid'}});
+    const product=await db.product.create({data:{tenantId:s.tenantId,sku:'QA',name:'Synthetic',retailPrice:'3.3001',costPrice:'1'}});
+    const originalPayments:OrderPayment[]=[];
+    async function printIntent(split=false) {
+      const tenders=split?[{...key,method:'CASH',amount:'1.1001'},{...key,method:'CARD',amount:'2.2'}]
+        :[{...key,method:'CASH',amount:'3.3001'}];
+      const order=await db.order.create({data:{...key,customerId:customer.id,
+        totalAmount:'3.3001',status:'completed',paymentStatus:'paid',
+        payments:{create:tenders},items:{create:{...key,productId:product.id,quantity:1,unitPrice:'3.3001',netAmount:'3.3001'}}},
+        include:{payments:true}});
+      originalPayments.push(...order.payments);
       return {id:randomUUID(),deviceId:randomUUID(),orderId:order.id,documentSha256:hash('synthetic:'+order.id)};
     }
-    const print=await printIntent();assert.equal(await prepareReceiptPrint(s,print),'READY');
+    const print=await printIntent(true);assert.equal(await prepareReceiptPrint(s,print),'READY');
     assert.equal(await prepareReceiptPrint(s,print),'READY');
     await assert.rejects(prepareReceiptPrint(s,{...print,documentSha256:hash('other')}),{statusCode:409});
     await assert.rejects(readReceiptPrint(other.scope,print),{statusCode:409});
@@ -295,6 +303,32 @@ print(json.dumps(dict(schema=1,engine="apple-vision",engine_revision=3,cpu_only=
     const refunded=await printIntent();await prepareReceiptPrint(s,refunded);
     await db.order.update({where:{id:refunded.orderId},data:{paymentStatus:'refunded'}});
     await assert.rejects(handoffReceiptPrint(s,refunded,send),{statusCode:409});assert.equal(sent,1);
+    const paidFlag=await printIntent();await prepareReceiptPrint(s,paidFlag);
+    const pay=await db.orderPayment.findFirstOrThrow({where:{...key,orderId:paidFlag.orderId}});
+    async function rejectStalePayment() {
+      await assert.rejects(prepareReceiptPrint(s,paidFlag),{statusCode:409});
+      await assert.rejects(handoffReceiptPrint(s,paidFlag,send),{statusCode:409});
+      assert.equal(sent,1);assert.equal(await readReceiptPrint(s,paidFlag),'READY');
+    }
+    await db.orderPayment.delete({where:{id:pay.id}});
+    await rejectStalePayment();
+    await db.orderPayment.create({data:{...pay,amount:'3.3'}});
+    await rejectStalePayment();
+    await db.orderPayment.update({where:{id:pay.id},data:{amount:pay.amount}});
+    const item=await db.orderItem.findFirstOrThrow({where:{...key,orderId:paidFlag.orderId}});
+    let blockedDispatch!:Promise<void>;
+    const refund=await db.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM orders WHERE id=${paidFlag.orderId} FOR UPDATE`;
+      blockedDispatch=assert.rejects(handoffReceiptPrint(s,paidFlag,send),{statusCode:409});
+      await until(async()=>(await tx.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks
+        WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`).length===1);
+      return tx.refundFact.create({data:{...key,orderId:paidFlag.orderId,orderItemId:item.id,paymentId:pay.id,
+        actorId:s.actorId,commandId:randomUUID(),method:pay.method,currency:'TWD',quantity:1,amount:pay.amount,
+        policyVersion:'TEST_ONLY_V1',reason:'Synthetic refund with stale paid marker',businessDate:new Date('2026-12-12')}});
+    });
+    await blockedDispatch;
+    await rejectStalePayment();
+    console.log('PASS exact split tender accepted, missing payment, 0.0001 drift and refund during lock wait block dispatch');
     const revoked=await printIntent();await prepareReceiptPrint(s,revoked);
     const posGrant=await db.rolePermission.findFirstOrThrow({
       where:{roleId:'qa-live-role-'+s.actorId,permission:{action:'manage',resource:'pos'}},select:{roleId:true,permissionId:true}});
@@ -313,9 +347,10 @@ print(json.dumps(dict(schema=1,engine="apple-vision",engine_revision=3,cpu_only=
     assert.equal(await handoffReceiptPrint(s,hung,async ()=>new Promise(()=>{}),30),'UNKNOWN');
     const mismatch=await printIntent();await prepareReceiptPrint(s,mismatch);
     assert.equal(await handoffReceiptPrint(s,mismatch,async()=>({...mismatch,status:'ACCEPTED_UNVERIFIED',deviceId:randomUUID()})),'UNKNOWN');
+    assert.deepEqual(await db.orderPayment.findMany({orderBy:{id:'asc'}}),originalPayments.sort((a,b)=>a.id.localeCompare(b.id)));
+    assert.deepEqual(await db.refundFact.findMany(),[refund]);
     assert.deepEqual(await db.$queryRaw`SELECT count(*)::int AS count FROM receipt_approvals UNION ALL
-      SELECT count(*)::int FROM receipt_deliveries UNION ALL SELECT count(*)::int FROM stock_entries
-      UNION ALL SELECT count(*)::int FROM order_payments`,[{count:0},{count:0},{count:0},{count:0}]);
+      SELECT count(*)::int FROM receipt_deliveries UNION ALL SELECT count(*)::int FROM stock_entries`,[{count:0},{count:0},{count:0}]);
     console.log('PASS one print handoff, same-key/hash safeguards, lost acknowledgment after process death, timeout and misbound ACK stay UNKNOWN, no approval/stock/payment writes');
   } finally {
     if(server) {server.close();await once(server,'close');}

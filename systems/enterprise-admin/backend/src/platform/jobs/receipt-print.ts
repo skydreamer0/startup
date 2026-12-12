@@ -25,16 +25,34 @@ async function lockIntent(tx:Prisma.TransactionClient, s:RequestScope, request:I
   return row.state;
 }
 
-async function paidSale(tx:Prisma.TransactionClient, s:RequestScope, orderId:string) {
+// Lock in the same order as the refund writer. A fresh statement after a
+// wait must see the committed payment/refund facts, not just a status flag.
+async function lockSale(tx:Prisma.TransactionClient, s:RequestScope, orderId:string) {
   const [order] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM orders
-    WHERE id=${orderId} AND tenant_id=${s.tenantId} AND store_id=${s.storeId}
-      AND order_type='WALK_IN' AND status='completed' AND payment_status='paid' FOR SHARE`;
+    WHERE id=${orderId} AND tenant_id=${s.tenantId} AND store_id=${s.storeId} FOR UPDATE`;
+  if (!order) throw conflict();
+}
+
+async function paidSale(tx:Prisma.TransactionClient, s:RequestScope, orderId:string) {
+  const [order] = await tx.$queryRaw<{id:string}[]>`WITH payments AS MATERIALIZED (
+      SELECT amount FROM order_payments
+      WHERE tenant_id=${s.tenantId} AND store_id=${s.storeId} AND order_id=${orderId}
+      ORDER BY id FOR SHARE
+    )
+    SELECT o.id FROM orders o
+    WHERE o.id=${orderId} AND o.tenant_id=${s.tenantId} AND o.store_id=${s.storeId}
+      AND o.order_type='WALK_IN' AND o.status='completed' AND o.payment_status='paid'
+      AND o.total_amount=(SELECT sum(amount) FROM payments
+        HAVING count(*)>0 AND bool_and(amount>=0 AND amount<'Infinity'::numeric))
+      AND NOT EXISTS (SELECT 1 FROM refund_facts r WHERE
+        (r.tenant_id,r.store_id,r.order_id)=(o.tenant_id,o.store_id,o.id))`;
   if (!order) throw conflict();
 }
 
 export function prepareReceiptPrint(s:RequestScope, input:Intent) {
   const request = intent.parse(input);
   return scoped(s, async (tx,recheck) => {
+    await lockSale(tx,s,request.orderId);
     await paidSale(tx,s,request.orderId);
     await recheck();
     await tx.$executeRaw`INSERT INTO receipt_device_intents
@@ -58,6 +76,7 @@ export function readReceiptPrint(s:RequestScope, input:Intent) {
 
 function transition(s:RequestScope, request:Intent, next:Exclude<State,'READY'>) {
   return scoped(s, async (tx,recheck) => {
+    if (next==='UNKNOWN') await lockSale(tx,s,request.orderId);
     const current = await lockIntent(tx,s,request);
     if (next==='UNKNOWN' && current==='READY') await paidSale(tx,s,request.orderId);
     await recheck();
