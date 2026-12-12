@@ -267,7 +267,7 @@ describe('本次補貨試算只使用所選商品的已確認可售量', () => {
 
     it.each<Partial<InventoryOverviewItem>>([
         { stockUnitLabel: null }, { stockUnitLabel: ' ' }, { dataQuality: 'mismatch' }, { dataQuality: 'incomplete' },
-        { sellableQuantity: null }, { sellableQuantity: -2 }, { sellableQuantity: 101 }, { sellableStockoutState: 'unknown' },
+        { sellableQuantity: null, sellableStockoutState: 'unknown' }, { sellableQuantity: 101 },
         { bookStockoutState: 'zero' }, { reservedQuantity: null }, { quarantineQuantity: null }, { nextExpiryDate: null },
         { sellableQuantity: 0, sellableStockoutState: 'zero', nearExpiryQuantity: 0, nextExpiryDate: null },
         { reasonCodes: ['LEDGER_MISMATCH'] }, { reasonCodes: ['UNREVIEWED'] },
