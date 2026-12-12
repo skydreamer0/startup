@@ -1,10 +1,12 @@
-import { useContext, useState } from 'react';
+import { useContext, useState, useSyncExternalStore } from 'react';
+import { currentAuthGeneration, subscribeAuthGeneration } from '../../api/authSession';
 import { AuthContext } from '../../hooks/authContext';
 
 export function usePostedMode() {
   const auth = useContext(AuthContext);
   const [selectedReader, setSelectedReader] = useState<string | null>(null);
-  const reader = auth?.user?.id;
+  const generation = useSyncExternalStore(subscribeAuthGeneration, currentAuthGeneration);
+  const reader = auth?.user?.id && generation + ':' + auth.user.id;
   const allowed = auth && !auth.loading && reader &&
     ['read:reports','read:products','read:shifts'].every(permission => auth.hasPermission(permission));
   const active = Boolean(allowed && selectedReader === reader);

@@ -8,7 +8,8 @@ import { hashPassword } from '../src/lib/password';
 import { basePrisma } from '../src/lib/prisma';
 import { withScopedTransaction } from '../src/platform/access/scoped-db';
 import { assertRuntimeRole } from '../src/platform/access/runtime-role';
-import { postedMarginQuery, postedMarginSql } from '../src/modules/reports/posted-margin.service';
+import { postedMarginQuery, postedMarginSql, type readPostedMargin } from '../src/modules/reports/posted-margin.service';
+import { compareWorkbook, receiveAtMidnight, sourceDigest } from './posted-margin-checks';
 
 // Synthetic historical data supplied explicitly at original timestamps. This
 // does not backdate the app clock, edit posted facts or insert a valuation.
@@ -118,6 +119,25 @@ async function fixture() {
     const day = taipeiBusinessDay().date, period = day.slice(0,7);
     const route = '/reports/posted-margin?period=' + period;
     const report = (suffix = '') => get(route + suffix);
+    const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const exportRequest = (path: string, fingerprint?: string, bearer = token) => {
+      const operation = request(app).get(prefix + path).set('Authorization','Bearer ' + bearer).set('Accept',mime);
+      return fingerprint ? operation.set('X-Posted-Page',fingerprint) : operation;
+    };
+    const download = async (path:string, source:Awaited<ReturnType<typeof readPostedMargin>>, bearer = token) => {
+      const xlsx = await exportRequest(path,source.pageFingerprint,bearer).buffer(true)
+        .parse((res,callback) => {
+          const chunks:Buffer[] = [];
+          res.on('data',bytes => chunks.push(Buffer.from(bytes)));
+          res.on('end',() => callback(null,Buffer.concat(chunks)));
+        }).expect(200);
+      assert.equal(xlsx.headers['content-type'],mime);
+      assert.equal(xlsx.headers['x-posted-page'],source.pageFingerprint);
+      assert.equal(xlsx.headers['cache-control'],'private, no-store');
+      assert.equal(xlsx.headers['content-disposition'],
+        `attachment; filename="posted-margin-${source.period}-${source.sort}-p${source.page}.xlsx"`);
+      await compareWorkbook(xlsx.body,source);
+    };
     const dayPath = '/daily-settlements/v2/store-days/' + day;
     for (const suffix of ['&tenantId=x','&storeId=x','&limit=101','&page=0','&sort=price','&period=2026-01']) {
       await get(route + suffix, 400);
@@ -127,6 +147,13 @@ async function fixture() {
     const empty = await report();
     assert.equal(empty.total, 0);
     assert.equal(empty.summary.capital, null);
+    assert.deepEqual(empty.store,{code:'PRIMARY',name:'合成財務核對'});
+    assert.deepEqual(empty.days,[]);
+    await exportRequest(route,empty.pageFingerprint).expect(409);
+    await exportRequest(route).expect(400);
+    await exportRequest(route,'bad').expect(400);
+    await request(app).get(prefix+route).set('Authorization','Bearer '+token)
+      .set('X-Posted-Page',empty.pageFingerprint).expect(400);
     await receive(product.id, 'COST-LOT', '10.0001', 10);
     const checkout = { commandId: randomUUID(), shiftId: shift.id, paymentMethod: 'CASH',
       cartItems: [{ productId: product.id, quantity: 3 }], orderDiscountAmount: 3 };
@@ -187,6 +214,29 @@ async function fixture() {
     await post(dayPath+'/close',{fingerprint:ledger.fingerprint});
     const closed = await report();
     assert.deepEqual([closed.summary.matchedDays,closed.summary.changedDays,closed.summary.reconciled],[1,0,true]);
+    assert.deepEqual(closed.days,[{businessDate:day,paid:ledger.paid,paidBack:ledger.refunded,netCash:ledger.netCash,
+      unresolvedOrders:0,closeStatus:'MATCHED'}]);
+    assert.match(closed.pageFingerprint,/^[0-9a-f]{64}$/);
+    await exportRequest(route,observed.pageFingerprint).expect(409);
+    await exportRequest(route+'&sort=revenue',closed.pageFingerprint).expect(409);
+    await exportRequest(route,closed.pageFingerprint).set('x-store-id',randomUUID()).expect(403);
+    await exportRequest(route,closed.pageFingerprint).set('x-tenant-id',other.id).expect(401);
+    const sameStoreReader = await owner.user.create({ data: { tenantId, fullName:'第二位讀者',
+      email:'second@fixture.invalid',passwordHash:actor.passwordHash,userRoles:{create:{roleId:role.id}} } });
+    const secondToken = (await request(app).post(prefix+'/auth/login').send({email:sameStoreReader.email,password}).expect(200)).body.data.accessToken;
+    const ownPage = (await request(app).get(prefix+route).set('Authorization','Bearer '+secondToken).expect(200)).body.data;
+    assert.notEqual(ownPage.pageFingerprint,closed.pageFingerprint);
+    assert.deepEqual(ownPage.items,closed.items);
+    await exportRequest(route,closed.pageFingerprint,secondToken).expect(409);
+    await download(route,ownPage,secondToken);
+    const factsBefore = await sourceDigest(scope);
+    const replay = await report();
+    assert.equal(replay.pageFingerprint,closed.pageFingerprint);
+    assert.deepEqual(replay.days,closed.days);
+    await download(route,replay);
+    const factsAfter = await sourceDigest(scope);
+    assert.deepEqual(factsAfter,factsBefore);
+    console.log('POSTED_READ_ONLY', JSON.stringify({before:factsBefore,after:factsAfter}));
     console.log('POSTED_FLOW', JSON.stringify(closed.summary));
     const [plan] = await withScopedTransaction(scope,tx => tx.$queryRaw<{'QUERY PLAN': {'Execution Time':number}[]}[]>(
       Prisma.sql`EXPLAIN (ANALYZE,FORMAT JSON) ${postedMarginSql(scope,postedMarginQuery.parse({period}))}`));
@@ -204,6 +254,7 @@ async function fixture() {
       const permissionId = grants.get(grant)!;
       await owner.rolePermission.deleteMany({where:{roleId:role.id,permissionId}});
       await get(route,403);
+      await exportRequest(route,closed.pageFingerprint).expect(403);
       await owner.rolePermission.create({data:{roleId:role.id,permissionId}});
     }
     assert.deepEqual((await report()).items,closed.items);
@@ -211,6 +262,10 @@ async function fixture() {
     const changed = await report();
     assert.deepEqual([changed.summary.reconciled,changed.summary.changedDays,changed.summary.margin,
       changed.items[0].revenue],[false,1,null,null]);
+    assert.deepEqual(changed.days,[{businessDate:day,paid:'55',paidBack:'19.0001',netCash:null,
+      unresolvedOrders:1,closeStatus:'CHANGED'}]);
+    await exportRequest(route,closed.pageFingerprint).expect(409);
+    await download(route,changed);
     await owner.orderPayment.update({where:{id:options.payments[0].paymentId},data:{amount:'57.0003'}});
     assert.equal((await report()).summary.matchedDays,1);
     // An ordinary /orders issue reduces stock without a payment. A matched
@@ -285,16 +340,48 @@ async function fixture() {
     assert.equal(firstPage.items[0].sku,'BINS');
     assert.deepEqual([firstPage.items[0].saleCost, firstPage.items[0].margin],['22','78']);
     assert.equal(secondPage.items[0].sku,product.sku);
+    await exportRequest(route+'&limit=1&page=2',firstPage.pageFingerprint).expect(409);
+    await download(route+'&limit=1&page=2',secondPage);
     await ops('returns',{...back,commandId:randomUUID(),allocationId:split.id,observedBatchId:split.batchId});
     const partial = (await report('&sort=revenue')).items.find((i:{sku:string})=>i.sku==='BINS');
     assert.equal(partial.returnCost,null);
     assert.equal(partial.margin,null);
+    await ops('returns',{...back,commandId:randomUUID(),allocationId:split.id,observedBatchId:split.batchId,stockLocationId:bin2.id});
+    const splitBack = (await report()).items.find((i:{sku:string})=>i.sku==='BINS');
+    assert.deepEqual([splitBack.saleCost,splitBack.returnCost,splitBack.capital,splitBack.margin],['22',null,null,null]);
+    // A new product has the same price in both bins. A partial physical
+    // return has an unambiguous unit cost, even in the other bin.
+    const uniform = await owner.product.create({data:{tenantId,sku:'000000000000000000456',name:'=1+2',retailPrice:15,costPrice:990}});
+    await receive(uniform.id,'EQUAL','10.0001',1,bin.id);
+    await receive(uniform.id,'EQUAL','10.0001',1,bin2.id);
+    const both = await post('/pos/checkout',{...checkout,commandId:randomUUID(),orderDiscountAmount:0,
+      cartItems:[{productId:uniform.id,quantity:2}]},201);
+    const source = await owner.saleBatchAllocation.findFirstOrThrow({where:{orderId:both.id}});
+    const samePrice = {...back,commandId:randomUUID(),allocationId:source.id,observedBatchId:source.batchId,stockLocationId:bin2.id};
+    const intake = await ops('returns',samePrice);
+    assert.deepEqual(await ops('returns',samePrice),intake);
+    const equal = (await report()).items.find((i:{sku:string})=>i.sku===uniform.sku);
+    assert.deepEqual([equal.saleCost,equal.returnCost,equal.cogs,equal.capital,equal.margin],
+      ['20.0002','10.0001','10.0001','10.0001','19.9999']);
+    console.log('POSTED_BIN_CONTROL',JSON.stringify({different:[splitBack.saleCost,splitBack.returnCost,splitBack.margin],
+      equal:[equal.saleCost,equal.returnCost,equal.margin]}));
     // A status-only legacy sale has no historical basis, even if its current cost is known.
     const oldProduct = await owner.product.create({data:{tenantId,sku:'LEGACY',name:'舊資料',retailPrice:10,costPrice:2}});
     await owner.order.create({data:{tenantId,customerId:customer.id,totalAmount:10,status:'refunded',paymentStatus:'paid',
       businessDate:new Date(day),items:{create:{productId:oldProduct.id,quantity:1,unitPrice:10}}}});
     const legacy = (await report()).items.find((i:{sku:string})=>i.sku==='LEGACY');
     assert.deepEqual([legacy.quantity,legacy.revenue,legacy.saleCost,legacy.margin],[null,null,null,null]);
+    // Imported tender with no matching item rows must remain visible. Nothing
+    // in the empty product list can prove a zero cost for that sale.
+    await owner.order.create({data:{tenantId,customerId:customer.id,shiftId:shift.id,totalAmount:'13.0001',status:'completed',
+      paymentStatus:'paid',businessDate:new Date('2023-12-31'),createdAt:new Date('2023-12-31T15:59:59.999Z'),
+      payments:{create:{tenantId,storeId:tenantId,method:'CASH',amount:'13.0001'}}}});
+    const noLines = await get('/reports/posted-margin?period=2023-12');
+    assert.deepEqual([noLines.total,noLines.summary.paid,noLines.summary.sales,noLines.summary.saleCost,noLines.summary.cogs,
+      noLines.summary.margin,noLines.summary.reconciled],[0,'13.0001',null,null,null,null,false]);
+    assert.deepEqual(noLines.days,[{businessDate:'2023-12-31',paid:'13.0001',paidBack:'0',netCash:'13.0001',
+      unresolvedOrders:0,closeStatus:'UNCLOSED'}]);
+    console.log('POSTED_NO_LINES',JSON.stringify({days:noLines.days,summary:noLines.summary}));
     // The actual UTC end of a Taipei leap month, followed by a refund one millisecond later.
     await history(owner,tenantId,actor.id,shift.id,bin.id);
     const feb = await get('/reports/posted-margin?period=2024-02&sort=inactive');
@@ -307,6 +394,27 @@ async function fixture() {
     const mar = await get('/reports/posted-margin?period=2024-03');
     assert.deepEqual([mar.summary.sales,mar.summary.paidBack,mar.summary.netCash,mar.summary.margin,mar.summary.capital],
       ['0','10','-10','-10','82']);
+    assert.deepEqual(mar.days,[{businessDate:'2024-03-01',paid:'0',paidBack:'10',netCash:'-10',
+      unresolvedOrders:0,closeStatus:'UNCLOSED'}]);
+    assert.deepEqual(feb.days,[{businessDate:'2024-02-29',paid:'20',paidBack:'0',netCash:'20',
+      unresolvedOrders:0,closeStatus:'UNCLOSED'}]);
+    // The stock entry has its own timestamp. No lock-wait, policy or fiscal
+    // date is simulated. New master costs cannot change either month.
+    await receiveAtMidnight(owner,tenantId,bin.id);
+    const beforeReturn = await get('/reports/posted-margin?period=2024-02&sort=inactive');
+    const afterReturn = await get('/reports/posted-margin?period=2024-03');
+    assert.equal(beforeReturn.pageFingerprint,feb.pageFingerprint);
+    assert.deepEqual(beforeReturn.items,feb.items);
+    assert.deepEqual(beforeReturn.summary,feb.summary);
+    assert.deepEqual(afterReturn.days,mar.days);
+    assert.deepEqual([afterReturn.summary.returnCost,afterReturn.summary.cogs,afterReturn.summary.margin,
+      afterReturn.summary.netCash,afterReturn.summary.openingCapital,afterReturn.summary.capital,
+      afterReturn.summary.turnover,afterReturn.summary.inactiveCapital],['4','-4','-6','-10','82','86','-0.0476','86']);
+    assert.equal(afterReturn.items.find((item:{sku:string})=>item.sku==='TURN').capital,'36');
+    await exportRequest('/reports/posted-margin?period=2024-03',mar.pageFingerprint).expect(409);
+    await download('/reports/posted-margin?period=2024-03',afterReturn);
+    console.log('POSTED_MONTH_BOUNDARY',JSON.stringify({feb:feb.summary,refund:mar.summary,
+      physical:afterReturn.summary,days:afterReturn.days}));
     assert.equal((await get('/reports/posted-margin?period=2024-02&sort=quantity')).items[0].sku,'TURN');
     assert.equal((await get('/reports/posted-margin?period=2024-02&sort=capital')).items[0].sku,'IDLE');
     const april = await get('/reports/posted-margin?period=2024-04');
@@ -335,13 +443,19 @@ async function fixture() {
       .send({customerId:customer.id,items:lines}).expect(403);
     const limitedReport = (await request(app).get(prefix+route).set('Authorization','Bearer '+limited).expect(200)).body.data;
     assert.equal(limitedReport.summary.pendingUnpaidOrders,1);
-    assert(!JSON.stringify(limitedReport).includes(pending.id));
+    for (const text of [pending.id, sale.id, customer.id, actor.id, allocation.id, options.payments[0].paymentId,
+      'FOREIGN_PRODUCT', 'sourceMovements', 'orderNumber', 'cost_evidence', 'costEvidence', 'events']) {
+      assert(!JSON.stringify(limitedReport).includes(text));
+    }
+    await download(route,limitedReport,limited);
+    console.log('POSTED_WORKBOOK', 'verified literal text, exact amount, real zero, unknown, page 2 and scoped monthly totals');
+    console.log('POSTED_SCOPE', 'three revoked grants, actor and scope mismatches, changed results, aggregate-only reader');
     if (process.env.POSTED_BROWSER) {
       const browserScript = './posted-margin-browser.mjs';
       const { verifyPostedMargin } = await import(browserScript);
       await verifyPostedMargin(app,email,password,() => owner.rolePermission.deleteMany({
         where:{ roleId:role.id, permissionId:grants.get('read:products')! },
-      }));
+      }), () => owner.product.update({where:{id:product.id},data:{name:'合成歷史成本商品（改名）'}}), compareWorkbook);
     }
     console.log('POSTED_MARGIN_PASS');
   } finally {

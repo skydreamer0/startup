@@ -333,6 +333,17 @@ The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://git
 
 [回應契約](../../packages/contracts/src/v2/posted-margin.ts) 包含 `basis=POSTED_V1`、選取條件、`observedAt`、曆月是否已結束的 `complete`、商品總數、全選取範圍的 `summary` 及本頁 `items`。每次請求讀取一個交易快照。金額、數量、周轉及百分比使用十進位字串。金額精度至四位，毛利率至兩位，周轉至四位。缺證據、未結月指標或分母無效時相關欄位為 `null`。商品欄位只有合計，不回傳成本來源 ID 或外店資料。
 
+`store` 提供當前門市的 `name`、`code`。`days` 依台北日期遞增，至多 31 日，只列有交易、未核對原單或關帳的日期。各日提供 `businessDate`、`paid`、`paidBack`、`netCash`、`unresolvedOrders`、`closeStatus`。狀態為 `MATCHED`、`CHANGED` 或 `UNCLOSED`，收付款未解時現金淨額為 `null`。逐日合計和月摘要來自同一筆查詢，不傳日結原始事件。
+
+同一路徑、相同查詢參數可傳入以下兩個標頭，要求下載本頁 Excel。一般 JSON 讀取消費者不需傳入。
+
+```text
+Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+X-Posted-Page: <上次 JSON data.pageFingerprint 的 64 位小寫十六進位值>
+```
+
+下載每次重新檢查原讀取權限、重查報表。指紋比對同一讀者、租戶、門市、查詢、本頁商品與全店和逐日摘要，不含觀測時間。比對用途不賦予任何存取權限。缺漏或不合法的標頭組合回 400，資料或範圍改變、空頁回 409 `POSTED_PAGE_CHANGED`。欄位無法完整寫入時回 422。成功回 200、相同 `X-Posted-Page`、上述 XLSX 媒體類型及 `Content-Disposition: attachment`，檔名為 `posted-margin-YYYY-MM-排序-p頁碼.xlsx`。檔內金額與 SKU 以文字保存，未知數值空白，摘要與逐日涵蓋全店，商品只含所選頁面。
+
 `reconciled` 表示收付、原單及既有日結快照核對相符。另看 `matchedDays`、`changedDays`、`unclosedDays`、`unresolvedOrders`、`missingProducts` 和 `stockMismatches` 以區分已關帳、差異與缺證。毛利和資金口徑見 [ADR-031](../adr/adr_031_posted_margin_evidence.md)。舊 `/reports/margin`、`/reports/sales-ranking` 仍為目前成本估算。
 
 `summary.pendingUnpaidOrders` 單獨計算所選台北營業月、同店已出庫但尚無收款紀錄的待處理訂單數。同一張單跨商品、批次及分頁只算一次。此數字與日結的 `unresolvedOrders` 分開，沒有訂單明細、客戶資料或新的讀單權限。即使日結相符，只要仍有這類原單，`reconciled` 就是 `false`，全店收入及毛利為 `null`。

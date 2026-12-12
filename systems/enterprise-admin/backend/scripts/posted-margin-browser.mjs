@@ -14,7 +14,7 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 const { chromium, expect } = createRequire(new URL('../../pos-ui/package.json',import.meta.url))('@playwright/test');
 
-export async function verifyPostedMargin(api, email, password, revoke) {
+export async function verifyPostedMargin(api, email, password, revoke, rename, compareWorkbook) {
   assert.match(email, /@fixture\.invalid$/);
   const out = process.env.POSTED_EVIDENCE;
   assert(out && isAbsolute(out), 'Use an unused absolute evidence directory');
@@ -60,6 +60,50 @@ export async function verifyPostedMargin(api, email, password, revoke) {
     const heading = page.getByRole('heading',{ name:'已過帳毛利與庫存' });
     const firstProduct = grid.locator('tbody tr').first().locator('th');
     const reportBody = page.locator('.posted-margin');
+    const exportButton = button('匯出本頁 Excel');
+    async function focusedTarget() {
+      await exportButton.focus();
+      await exportButton.scrollIntoViewIfNeeded();
+      await expect(exportButton).toBeFocused();
+      const rect = await exportButton.evaluate(async el => {
+        await new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve)));
+        const box = el.getBoundingClientRect();
+        const { document:doc,innerWidth,innerHeight } = globalThis;
+        return { width:box.width,height:box.height, inside:box.left>=0 && box.top>=0 && box.right<=innerWidth+1 &&
+          box.bottom<=innerHeight+1, hit:el.contains(doc.elementFromPoint(box.x+box.width/2,box.y+box.height/2)),
+          client:innerWidth, scroll:doc.documentElement.scrollWidth, font:globalThis.getComputedStyle(el).fontSize };
+      });
+      assert(rect.inside && rect.hit && rect.width>=44 && rect.height>=44 && rect.scroll<=rect.client+1,JSON.stringify(rect));
+      return rect;
+    }
+    const downloads = [];
+    page.on('download', file => downloads.push(file.suggestedFilename()));
+    const isRequest = response => new URL(response.url()).pathname === '/api/v1/admin/reports/posted-margin';
+    const read = sort => page.waitForResponse(response => isRequest(response)
+      && new URL(response.url()).searchParams.get('sort') === sort
+      && !response.request().headers()['x-posted-page'] && response.status() === 200);
+    const exported = status => page.waitForResponse(response => isRequest(response)
+      && !!response.request().headers()['x-posted-page'] && response.status() === status);
+    async function checkDownload(observation) {
+      const data = (await observation.json()).data;
+      await exportButton.focus();
+      await expect(exportButton).toBeFocused();
+      const [file, response] = await Promise.all([
+        page.waitForEvent('download'), exported(200), page.keyboard.press('Enter'),
+      ]);
+      assert.equal(new URL(response.url()).search, new URL(observation.url()).search);
+      assert.equal(response.request().headers()['x-posted-page'], data.pageFingerprint);
+      assert.equal(response.headers()['x-posted-page'],data.pageFingerprint);
+      const name = 'posted-margin-' + data.period + '-' + data.sort + '-p' + data.page;
+      assert.equal(file.suggestedFilename(),name + '.xlsx');
+      const path = join(out,name + '.xlsx');
+      await file.saveAs(path);
+      const bytes = await readFile(path);
+      await compareWorkbook(bytes,data);
+      await writeFile(join(out,name + '.json'),JSON.stringify(data,null,2)+'\n',{flag:'wx'});
+      report.artifacts.push({name:name+'.xlsx',sha256:createHash('sha256').update(bytes).digest('hex')});
+      report.checks.push('matched JSON and XLSX ' + data.period + ' ' + data.sort);
+    }
     await page.goto(origin+'/reports/margin');
     const switcher = button('核對已過帳毛利與庫存');
     await switcher.focus();
@@ -72,7 +116,19 @@ export async function verifyPostedMargin(api, email, password, revoke) {
     await expect(grid).toContainText('待核對');
     await expect(reportBody).toContainText('舊資料');
     await expect(reportBody).not.toContainText('FOREIGN_PRODUCT');
+    await expect(reportBody).toContainText('合成財務核對（PRIMARY）');
+    await expect(reportBody).toContainText('全店合計，跨頁勿重複加總');
     await capture('missing-sources');
+    // One synthetic label changes after the displayed read. No transaction,
+    // grant or cost is fabricated to force a different workbook.
+    await rename();
+    await Promise.all([exported(409),exportButton.click()]);
+    await expect(reportBody).toContainText('報表已變動，未匯出');
+    assert.deepEqual(downloads,[]);
+    await capture('changed-page');
+    const [currentRead] = await Promise.all([read('margin'), button('更新核對').click()]);
+    await expect(reportBody).toContainText('合成歷史成本商品（改名）');
+    await checkDownload(currentRead);
     await page.setViewportSize({width:320,height:850});
     await reportBody.getByRole('alert').scrollIntoViewIfNeeded();
     await expect(reportBody.getByRole('alert')).toBeInViewport({ratio:1});
@@ -87,9 +143,20 @@ export async function verifyPostedMargin(api, email, password, revoke) {
     await expect(reportBody).toContainText('期末庫存占用資金82');
     await expect(reportBody).toContainText('毛利試算12');
     await expect(reportBody.getByRole('alert')).toHaveCount(0);
-    await page.getByLabel('商品排序').selectOption('inactive');
+    const [leap] = await Promise.all([read('inactive'), page.getByLabel('商品排序').selectOption('inactive')]);
     await expect(firstProduct).toContainText('IDLE');
-    const disclosures = page.locator('.posted-margin summary');
+    await checkDownload(leap);
+    const byDay = page.locator('.posted-margin summary').filter({hasText:'查看逐日核對'});
+    await byDay.focus();
+    await page.keyboard.press('Enter');
+    const days = page.getByRole('region',{name:/逐日收付款/});
+    await expect(days).toContainText('2024-02-29');
+    await expect(days).toContainText('尚未關帳');
+    await days.focus();
+    await expect(days).toBeFocused();
+    await capture('daily-ledger');
+    await byDay.click();
+    const disclosures = page.locator('.posted-margin summary').filter({hasText:'核對口徑與資料限制'});
     await disclosures.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByText(/試算不作正式會計估價/)).toBeVisible();
@@ -109,7 +176,7 @@ export async function verifyPostedMargin(api, email, password, revoke) {
           return { element:sel, width:el.clientWidth, scroll:el.scrollWidth };
         });
         const controls = [...globalThis.document.querySelectorAll('.posted-margin button, .posted-margin a, .posted-margin-switch, .posted-margin input, .posted-margin select, .posted-margin summary')];
-        const table = globalThis.document.querySelector('.posted-margin .reader-table-scroll');
+        const table = globalThis.document.querySelector('.posted-margin [aria-label^="商品毛利、退款"]');
         return { root:globalThis.document.documentElement.scrollWidth,dims,
           minHeight:Math.min(...controls.map(el=>el.getBoundingClientRect().height)),
           table:table.clientWidth, tableScroll:table.scrollWidth };
@@ -128,7 +195,16 @@ export async function verifyPostedMargin(api, email, password, revoke) {
       }
       await grid.evaluate(el => { el.scrollLeft=0; });
       if (width===320 || width===390 || width===1440) await capture('table-'+width);
-      report.results.push({ width,height,...geom });
+      const target = await focusedTarget();
+      report.results.push({ width,height,...geom, target });
+      if (width === 320 || width === 390) {
+        const large = await page.addStyleTag({content:'.posted-margin :is(button,summary,p,span,th,td) {font-size:32px !important;}'});
+        const enlarged = await focusedTarget();
+        assert.equal(enlarged.font,'32px');
+        report.checks.push({width,cssTextStress:enlarged});
+        await capture('export-large-text-'+width);
+        await large.evaluate(el=>el.remove());
+      }
     }
     await page.setViewportSize({ width: 1024, height:768 });
     await button('返回目前成本估算').click();
@@ -145,15 +221,35 @@ export async function verifyPostedMargin(api, email, password, revoke) {
     await page.goto(origin+'/reports/sales-ranking');
     await switcher.click();
     await expect(page.getByLabel('商品排序')).toHaveValue('revenue');
-    await page.getByLabel('核對月份').fill('2024-03');
-    await expect(reportBody).toContainText('毛利試算-10');
+    await page.getByLabel('核對月份').fill('2023-12');
+    await expect(reportBody).toContainText('沒有可列出的商品明細');
+    await expect(reportBody).toContainText('收款 13.0001');
+    await expect(grid).toHaveCount(0);
+    await expect(exportButton).toHaveCount(0);
+    await byDay.click();
+    await expect(days).toContainText('2023-12-31');
+    await capture('tender-no-items');
+    const [march] = await Promise.all([read('revenue'),page.getByLabel('核對月份').fill('2024-03')]);
+    await expect(reportBody).toContainText('毛利試算-6');
     await expect(reportBody).toContainText('現金淨額 -10');
+    await expect(reportBody).toContainText('實物退回沖銷 4');
+    await checkDownload(march);
     await revoke();
-    await button('更新核對').click();
+    await exportButton.focus();
+    await Promise.all([exported(403),page.keyboard.press('Enter')]);
+    await expect(button('更新核對')).toBeFocused();
+    await expect(reportBody.getByRole('alert')).toContainText('存取被拒絕');
+    await expect(grid).toHaveCount(0);
+    await expect(exportButton).toHaveCount(0);
+    await expect(reportBody).not.toContainText('毛利試算-6');
+    assert.equal(downloads.length,3);
+    await Promise.all([page.waitForResponse(r=>isRequest(r)&&r.status()===403),button('更新核對').click()]);
     await expect(reportBody.getByRole('alert')).toContainText('存取被拒絕');
     await expect(grid).toHaveCount(0);
     await capture('revoked-access');
-    report.checks.push('keyboard horizontal scroll','sales ranking','refund-only month','revoked product grant');
+    report.checks.push('keyboard horizontal scroll','sales ranking','tender without items',
+      'refund and physical return at month boundary','changed page and revoked grant block download',
+      'denied reread after denied export');
     assert.deepEqual(errors,[]);
     await writeFile(join(out,'browser.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'});
     console.log('POSTED_BROWSER_PASS', browser.version(), report.results.map(r=>r.width).join(','));

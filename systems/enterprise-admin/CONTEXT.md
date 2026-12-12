@@ -58,7 +58,9 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
   [ADR-031](infrastructure/adr/adr_031_posted_margin_evidence.md) for immutable
   allocation costs, separate physical returns and monetary refunds, and the
   store-scoped monthly comparison with day closes. Unknown historical sources
-  remain unavailable. Current-price estimates retain their own disclosure.
+  remain unavailable. Daily totals and the current-page workbook reuse this
+  query. An export rechecks live grants, the reader, store, page and monthly
+  totals. Current-price estimates retain their own disclosure.
 
 - **ReceivingDraft is private preparation.** `admin-ui/src/pages/Receiving/` and
   `backend/src/modules/receiving-drafts/` provide actor-private manual saves,

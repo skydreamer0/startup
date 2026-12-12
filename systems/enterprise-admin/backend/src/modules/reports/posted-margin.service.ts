@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { systemClock, taipeiBusinessDay } from '../../lib/business-day';
@@ -139,7 +140,14 @@ function dayFacts({ tenantId, storeId }: RequestScope) {
         sum((ledger->>'unresolved')::int) AS unresolved,
         count(*) FILTER (WHERE snapshot=ledger) AS matched,
         count(*) FILTER (WHERE snapshot IS NOT NULL AND snapshot<>ledger) AS changed,
-        count(*) FILTER (WHERE snapshot IS NULL AND jsonb_array_length(ledger->'events')>0) AS unclosed
+        count(*) FILTER (WHERE snapshot IS NULL AND jsonb_array_length(ledger->'events')>0) AS unclosed,
+        -- Keep the comparison on the full ledger. Return only daily totals
+        -- from those same observations, never order IDs or individual events.
+        coalesce(jsonb_agg(jsonb_build_object(
+          'businessDate',ledger->>'date','paid',ledger->>'paid','paidBack',ledger->>'refunded',
+          'netCash',ledger->>'netCash','unresolvedOrders',(ledger->>'unresolved')::int,
+          'closeStatus',CASE WHEN snapshot IS NULL THEN 'UNCLOSED' WHEN snapshot=ledger THEN 'MATCHED' ELSE 'CHANGED' END
+        ) ORDER BY day) FILTER (WHERE snapshot IS NOT NULL OR jsonb_array_length(ledger->'events')>0),'[]'::jsonb) AS daily
       FROM days
     )`;
 }
@@ -181,7 +189,7 @@ function financialFacts({ tenantId, storeId }: RequestScope) {
       SELECT f.order_id,sum(f.amount) AS total FROM refund_facts f JOIN relevant o ON o.id=f.order_id
       WHERE f.tenant_id=${tenantId} AND f.store_id=${storeId} GROUP BY f.order_id
     ), verified AS (
-      SELECT o.id,r.this_month,o.finance_policy_version,o.business_date,
+      SELECT o.id,r.this_month,o.finance_policy_version,o.business_date,i.order_id IS NULL AS missing_lines,
         -- One observation per order, independent of the number of products,
         -- allocations and pages. Even a zero payment row is tender evidence.
         (r.this_month AND o.status='pending' AND o.payment_status='unpaid'
@@ -275,11 +283,15 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
         count(*) FILTER (WHERE drift)::int AS discrepancies,
         CASE WHEN count(sales)=count(*) AND NOT EXISTS (SELECT FROM verified WHERE this_month AND NOT valid) THEN coalesce(sum(sales),0) END AS sales,
         CASE WHEN count(refunded)=count(*) THEN coalesce(sum(refunded),0) END AS refunded,
-        CASE WHEN count(cost)=count(*) THEN coalesce(sum(cost),0) END AS cost,
+        -- A legacy receipt can have tender without item rows. No product is
+        -- available to carry a NULL into the aggregate in that case.
+        CASE WHEN count(cost)=count(*) AND NOT EXISTS (SELECT FROM verified WHERE this_month AND missing_lines)
+          THEN coalesce(sum(cost),0) END AS cost,
         CASE WHEN count(reversal)=count(*) THEN coalesce(sum(reversal),0) END AS reversal,
         CASE WHEN count(opening)=count(*) THEN sum(opening) END AS opening,
         CASE WHEN count(closing)=count(*) THEN sum(closing) END AS closing,
-        CASE WHEN count(inactive)=count(*) THEN sum(inactive) END AS inactive
+        CASE WHEN count(inactive)=count(*) AND NOT EXISTS (SELECT FROM verified WHERE this_month AND missing_lines)
+          THEN sum(inactive) END AS inactive
       FROM metrics
     ), summary AS (
       SELECT *,sales-refunded AS revenue,cost-reversal AS cogs,
@@ -288,7 +300,7 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
     ), page AS (
       SELECT * FROM metrics ORDER BY ${order} LIMIT ${input.limit} OFFSET ${(input.page - 1) * input.limit}
     )
-    SELECT total,statement_timestamp() AS "observedAt",complete,
+    SELECT total,statement_timestamp() AS "observedAt",complete,daily AS days,
       jsonb_build_object('sales',trim_scale(sales)::text,'refunded',trim_scale(refunded)::text,
         'revenue',trim_scale(revenue)::text,'saleCost',trim_scale(cost)::text,
         'returnCost',trim_scale(reversal)::text,'cogs',trim_scale(cogs)::text,
@@ -321,9 +333,23 @@ export async function readPostedMargin(input: Input) {
     for (const permission of ['read:reports', 'read:products', 'read:shifts']) {
       await requireCapability(tx, scope, permission);
     }
+    const store = await tx.store.findFirst({
+      where: { id: scope.storeId, tenantId: scope.tenantId, archivedAt: null },
+      select: { code: true, name: true },
+    });
+    if (!store) throw new AppError(403, 'Store access denied');
     const [result] = await tx.$queryRaw<{
-      observedAt: Date; complete: boolean; total: number; summary: Prisma.JsonObject; items: Prisma.JsonArray;
+      observedAt: Date; complete: boolean; total: number; summary: Prisma.JsonObject;
+      items: Prisma.JsonObject[]; days: Prisma.JsonObject[];
     }[]>`${postedMarginSql(scope, input)}`;
-    return { ...input, basis: 'POSTED_V1', ...result };
+    const { observedAt, ...values } = result;
+    const page = { ...input, basis: 'POSTED_V1' as const, store, ...values };
+    // An export repeats this exact authorized read. Bind the displayed page,
+    // daily totals and whole-month summary to this reader and store. A later
+    // observation alone is not a data change. The digest confers no access.
+    const pageFingerprint = createHash('sha256').update(JSON.stringify([
+      scope.tenantId, scope.storeId, scope.actorId, page,
+    ])).digest('hex');
+    return { ...page, observedAt, pageFingerprint };
   }, 'RepeatableRead');
 }

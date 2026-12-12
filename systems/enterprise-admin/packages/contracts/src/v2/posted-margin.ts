@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { addExactDecimals } from '../common/exact-decimal';
 
 // Source amounts can exceed JavaScript safe integer/decimal precision. Never
 // coerce an amount on the wire or substitute zero for an unproven observation.
@@ -15,6 +16,12 @@ export const postedMarginResponse = z.object({
   data: z.object({
     basis: z.literal('POSTED_V1'), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
     sort: postedSort, observedAt: z.iso.datetime(), complete: z.boolean(),
+    store: z.object({ code: z.string().min(1), name: z.string().min(1) }),
+    pageFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+    days: z.array(z.object({
+      businessDate: z.iso.date(), paid: amount, paidBack: amount, netCash: amount.nullable(),
+      unresolvedOrders: count, closeStatus: z.enum(['MATCHED', 'CHANGED', 'UNCLOSED']),
+    })).max(31),
     page: count.min(1), limit: count.min(1).max(100), total: count,
     summary: metrics.extend({
       paid: amount, paidBack: amount, netCash: amount.nullable(), missingProducts: count, stockMismatches: count,
@@ -25,7 +32,22 @@ export const postedMarginResponse = z.object({
       id: z.string().min(1), sku: z.string(), name: z.string(), quantity: z.string().max(64).regex(/^(0|[1-9]\d*)$/).nullable(),
       marginPct: amount.nullable(), stockMismatch: z.boolean(),
     })),
-  }),
+  }).refine(({ days, period, summary }) => {
+    if (days.some((day, index) => !day.businessDate.startsWith(period + '-') ||
+      (index > 0 && day.businessDate <= days[index - 1].businessDate) ||
+      (day.unresolvedOrders > 0) !== (day.netCash === null))) return false;
+    try {
+      const netCash = days.some(day => day.netCash === null) ? null
+        : days.reduce((sum, day) => addExactDecimals(sum, day.netCash!), '0');
+      return days.filter(day => day.closeStatus === 'MATCHED').length === summary.matchedDays &&
+        days.filter(day => day.closeStatus === 'CHANGED').length === summary.changedDays &&
+        days.filter(day => day.closeStatus === 'UNCLOSED').length === summary.unclosedDays &&
+        days.reduce((sum, day) => sum + day.unresolvedOrders, 0) === summary.unresolvedOrders &&
+        days.reduce((sum, day) => addExactDecimals(sum, day.paid), '0') === summary.paid &&
+        days.reduce((sum, day) => addExactDecimals(sum, day.paidBack), '0') === summary.paidBack &&
+        netCash === summary.netCash;
+    } catch { return false; }
+  }, 'Daily ledger and month do not agree'),
 });
 export type PostedSort = z.infer<typeof postedSort>;
 export type PostedReport = z.infer<typeof postedMarginResponse>['data'];

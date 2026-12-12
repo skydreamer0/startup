@@ -1,6 +1,8 @@
 import { validate } from '../../middleware/validate.middleware';
 import { postedMarginQuery, readPostedMargin } from './posted-margin.service';
 import { Router } from 'express';
+import { AppError } from '../../lib/errors';
+import { postedPageWorkbook, postedPageMime } from './posted-margin-workbook';
 import { ReportsController } from './reports.controller';
 import { routePolicy } from '../../lib/admin-route-policy';
 
@@ -10,8 +12,25 @@ router.use(...routePolicy({ permission: 'read:reports', plan: 'starter' }));
 
 // Separate wire contract from v1's explicitly labelled current-price estimates.
 router.get('/posted-margin', validate({ query: postedMarginQuery }), async (req, res) => {
-    res.set('Cache-Control', 'private, no-store');
-    res.json({ success: true, data: await readPostedMargin(postedMarginQuery.parse(req.query)) });
+    res.set('Cache-Control', 'private, no-store').vary('Accept');
+    const workbook = req.get('Accept') === postedPageMime;
+    const expected = req.get('X-Posted-Page');
+    if (workbook ? !expected || !/^[0-9a-f]{64}$/.test(expected) : expected !== undefined) {
+        throw new AppError(400, '請從已核對的報表頁面匯出');
+    }
+    const data = await readPostedMargin(postedMarginQuery.parse(req.query));
+    if (!workbook) {
+        res.json({ success: true, data });
+        return;
+    }
+    if (expected !== data.pageFingerprint || data.items.length === 0) {
+        throw new AppError(409, '報表已變動或本頁沒有商品，請重新核對', 'POSTED_PAGE_CHANGED');
+    }
+    const bytes = await postedPageWorkbook(data);
+    res.set('Content-Type', postedPageMime)
+        .set('Content-Disposition', `attachment; filename="posted-margin-${data.period}-${data.sort}-p${data.page}.xlsx"`)
+        .set('X-Posted-Page', data.pageFingerprint)
+        .send(bytes);
 });
 
 // Margin Endpoints

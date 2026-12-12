@@ -1,17 +1,22 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { advanceAuthGeneration } from '../api/authSession';
 import { getPostedMargin } from '../api/postedMargin';
 import { AuthContext, type AuthContextType } from '../hooks/authContext';
 import MarginAnalysisPage from '../pages/Reports/MarginAnalysisPage';
 import SalesRankingPage from '../pages/Reports/SalesRankingPage';
 
 type Params = Parameters<typeof getPostedMargin>[0];
-type Request = { params: Params; signal: AbortSignal };
-const { get } = vi.hoisted(() => ({ get: vi.fn<(path: string, options: Request) => Promise<{ data: unknown }>>() }));
+type Request = { params: Params; signal: AbortSignal; responseType?: 'blob'; headers?: Record<string,string> };
+type Wire = { status: number; data: unknown; headers?: Record<string,string> };
+const { get, save } = vi.hoisted(() => ({
+  get: vi.fn<(path: string, options: Request) => Promise<Wire>>(), save: vi.fn(),
+}));
+vi.mock('../api/requestLifecycle', () => ({ saveBlob: save }));
 vi.mock('../api/client', () => ({ default: { get } }));
 const route = '/reports/posted-margin';
 const metrics = {
@@ -20,7 +25,9 @@ const metrics = {
 };
 function response(params: Params) {
   return { success: true, data: {
-    ...params, basis: 'POSTED_V1', observedAt: '2026-03-02T00:00:00.000Z', complete: true, total: 1,
+    ...params, basis: 'POSTED_V1', store: { code: '0001', name: '合成門店' }, pageFingerprint: 'a'.repeat(64),
+    days: [{ businessDate: params.period + '-01', paid: '20', paidBack: '0', netCash: '20', unresolvedOrders: 0, closeStatus: 'MATCHED' }],
+    observedAt: '2026-03-02T00:00:00.000Z', complete: true, total: 1,
     summary: { ...metrics, paid: '20', paidBack: '0', netCash: '20', missingProducts: 0, stockMismatches: 0,
       unresolvedOrders: 0, pendingUnpaidOrders: 0, matchedDays: 1, changedDays: 0, unclosedDays: 0, reconciled: true },
     items: [{ ...metrics, id: 'id', sku: 'SKU-1', name: '合成商品', quantity: '2', marginPct: '60', stockMismatch: false }],
@@ -57,7 +64,7 @@ describe('posted margin reader', () => {
       if (path !== route) return pending;
       const wire = response(params);
       wire.data.items[0].saleCost = '9007199254740993.0001';
-      return { data: wire };
+      return { status: 200, data: wire };
     });
     setup(page);
     switchReport();
@@ -93,7 +100,7 @@ describe('posted margin reader', () => {
     get.mockImplementation(async (path, { params }) => {
       if (path !== route) return pending;
       const { data } = response(params);
-      return { data: { success: true, data: { ...data,
+      return { status: 200, data: { success: true, data: { ...data,
         summary: { ...data.summary, stockMismatches: 1, capital: null, margin: null, missingProducts: 1 },
         items: [{ ...data.items[0], stockMismatch: true, capital: null, margin: null, marginPct: null }] } } };
     });
@@ -109,7 +116,7 @@ describe('posted margin reader', () => {
     get.mockImplementation(async (path, { params }) => {
       if (path !== route) return pending;
       const { data } = response(params);
-      return { data: { success: true, data: { ...data,
+      return { status: 200, data: { success: true, data: { ...data,
         summary: { ...data.summary, pendingUnpaidOrders: 2, sales: null, revenue: null, margin: null,
           reconciled: false, missingProducts: 1 },
         items: [{ ...data.items[0], sales: null, quantity: null, revenue: null, margin: null, marginPct: null }] } } };
@@ -128,7 +135,7 @@ describe('posted margin reader', () => {
   });
 
   it.each([401,403])('hides current and cached sorts on %s and requires a fresh allowed read', async status => {
-    get.mockImplementation(async (path, { params }) => path === route ? { data: response(params) } : pending);
+    get.mockImplementation(async (path, { params }) => path === route ? { status: 200, data: response(params) } : pending);
     const changeReader = setup(<MarginAnalysisPage />);
     switchReport();
     await screen.findByText('合成商品');
@@ -149,7 +156,7 @@ describe('posted margin reader', () => {
   });
 
   it('warns about stale data on a temporary failure and offers explicit refresh', async () => {
-    get.mockImplementation(async (path, { params }) => path === route ? { data: response(params) } : pending);
+    get.mockImplementation(async (path, { params }) => path === route ? { status: 200, data: response(params) } : pending);
     setup(<MarginAnalysisPage />);
     switchReport();
     await screen.findByText('合成商品');
@@ -164,7 +171,9 @@ describe('posted margin reader', () => {
   it('distinguishes a real empty month from a source failure', async () => {
     get.mockImplementation(async (path, { params }) => {
       if (path !== route) return pending;
-      return { data: { success: true, data: { ...response(params).data, items: [], total: 0 } } };
+      const { data } = response(params);
+      return { status: 200, data: { success: true, data: { ...data, days: [], items: [], total: 0,
+        summary: { ...data.summary, paid: '0', netCash: '0', matchedDays: 0 } } } };
     });
     setup(<SalesRankingPage />);
     switchReport();
@@ -177,6 +186,11 @@ describe('posted wire contract', () => {
   const params: Params = { period: '2024-02', sort: 'margin', page: 1, limit: 25 };
   const { data } = response(params);
   it.each([
+    { ...data, pageFingerprint: 'bad' }, { ...data, store: { name: '缺代號' } },
+    { ...data, days: [] }, { ...data, days: [data.days[0], data.days[0]] },
+    ...[{ businessDate: '2024-03-01' }, { businessDate: '2024-02-30' }, { paid: '20.0001' }, { paidBack: '0.0001' },
+      { netCash: '19.9999' }, { unresolvedOrders: 1 }, { closeStatus: 'CHANGED' }]
+      .map(delta => ({ ...data, days: [{ ...data.days[0], ...delta }] })),
     { ...data, period: '2024-01' }, { ...data, sort: 'capital' }, { ...data, total: 3 },
     { ...data, total: 2, items: [...data.items, ...data.items] },
     { ...data, summary: { ...data.summary, margin: 0.1 } },
@@ -186,7 +200,137 @@ describe('posted wire contract', () => {
     { ...data, summary: { ...data.summary, pendingUnpaidOrders: 1.5 } },
     { ...data, items: [{ ...data.items[0], quantity: '-1' }] },
   ])('rejects a wrong page, duplicate product or lossy number %#', async malformed => {
-    get.mockResolvedValueOnce({ data: { success: true, data: malformed } });
+    get.mockResolvedValueOnce({ status: 200, data: { success: true, data: malformed } });
     await expect(getPostedMargin(params,new AbortController().signal)).rejects.toThrow(/已過帳毛利/);
+  });
+});
+
+const workbook = () => screen.getByRole('button', { name: '匯出本頁 Excel' });
+const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const binary = () => ({
+  status: 200, headers: { 'x-posted-page': 'a'.repeat(64) }, data: new Blob(['stored report'], { type: mime }),
+});
+
+async function readyToExport() {
+  get.mockImplementation(async (path, { params }) => path === route ? { status: 200, data: response(params) } : pending);
+  const changeReader = setup(<MarginAnalysisPage />);
+  switchReport();
+  await screen.findByText('合成商品');
+  return changeReader;
+}
+
+describe('authorized, page-bound workbook', () => {
+  it('shows the real ledger when a historical payment has no corresponding product rows', async () => {
+    get.mockImplementation(async (path, { params }) => {
+      if (path !== route) return pending;
+      const { data } = response(params);
+      return { status: 200, data: { success: true, data: { ...data, items: [], total: 0,
+        summary: { ...data.summary, sales: null, revenue: null, cogs: null, saleCost: null,
+          margin: null, reconciled: false, matchedDays: 0, changedDays: 1 },
+        days: [{ ...data.days[0], closeStatus: 'CHANGED' }] } } };
+    });
+    setup(<SalesRankingPage />);
+    switchReport();
+    await screen.findByText(/沒有可列出的商品明細/);
+    expect(screen.getByText(/收款 20 · 退款 0 · 現金淨額 20/)).toBeVisible();
+    fireEvent.click(screen.getByText(/查看逐日核對/));
+    expect(screen.getByRole('region', { name: /逐日收付款/ })).toHaveTextContent('關帳後有差異');
+    expect(screen.queryByRole('button', { name: '匯出本頁 Excel' })).toBeNull();
+  });
+
+  it('sends precisely the selected Taipei period, sort and page, marking the summary scope', async () => {
+    get.mockImplementation(async (path, { params, responseType }) => {
+      if (path !== route) return pending;
+      if (responseType === 'blob') return binary();
+      const payload = response(params);
+      payload.data.total = 26;
+      if (params.page === 1) payload.data.items = Array.from({ length: 25 }, (_, n) => ({
+        ...payload.data.items[0], id: 'id-' + n, sku: 'SKU-' + n, name: '第一頁-' + n,
+      }));
+      return { status: 200, data: payload };
+    });
+    setup(<SalesRankingPage />);
+    switchReport();
+    await screen.findByText('第一頁-0');
+    fireEvent.change(screen.getByLabelText('核對月份'), { target: { value: '2024-02' } });
+    await screen.findByText('第一頁-0');
+    sort('capital');
+    await screen.findByText('第一頁-0');
+    fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
+    await screen.findByText('合成商品');
+    expect(screen.getByText(/合成門店（0001）/)).toBeVisible();
+    expect(screen.getByText(/第 2 頁，僅含第 26 至 26 項商品/)).toHaveTextContent('全店合計');
+    fireEvent.click(workbook());
+    expect(await screen.findByText(/已送出下載要求/)).toBeVisible();
+    expect(get).toHaveBeenLastCalledWith(route, {
+      params: { period: '2024-02', sort: 'capital', page: 2, limit: 25 },
+      headers: { Accept: mime, 'X-Posted-Page': 'a'.repeat(64) }, responseType: 'blob', signal: expect.any(AbortSignal),
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(expect.any(Blob), 'posted-margin-2024-02-capital-p2.xlsx');
+  });
+
+  it.each([401, 403])('discards cached costs after a live %s on export and requires a fresh read', async status => {
+    await readyToExport();
+    sort('quantity');
+    await screen.findByText('合成商品');
+    get.mockRejectedValueOnce({ response: { status } });
+    workbook().focus();
+    fireEvent.click(workbook());
+    await screen.findByText(/存取被拒絕/);
+    expect(screen.getByRole('button', { name: '更新核對' })).toHaveFocus();
+    expect(screen.queryByText('合成商品')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    sort('margin');
+    expect(screen.queryByText('合成商品')).toBeNull();
+    const requests = get.mock.calls.length;
+    refresh();
+    await screen.findByText('合成商品');
+    expect(get.mock.calls.length).toBe(requests + 1);
+  });
+
+  it('does not download a changed page or retry without user review', async () => {
+    await readyToExport();
+    get.mockRejectedValueOnce({ response: { status: 409 } });
+    fireEvent.click(workbook());
+    expect(await screen.findByText(/報表已變動，未匯出/)).toBeVisible();
+    const calls = get.mock.calls.length;
+    fireEvent.click(workbook());
+    expect(get.mock.calls).toHaveLength(calls);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...binary(), status: 206 },
+    { ...binary(), headers: { 'x-posted-page': 'b'.repeat(64) } },
+    { ...binary(), data: new Blob([], { type: mime }) },
+    { ...binary(), data: new Blob(['{}'], { type: 'application/json' }) },
+    { ...binary(), data: 'not a workbook' },
+  ])('refuses a mismatched or malformed download %#', async reply => {
+    await readyToExport();
+    get.mockResolvedValueOnce(reply);
+    fireEvent.click(workbook());
+    await screen.findByText(/無法匯出本頁/);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each(['reader','session','period','sort','refresh','mode'])('cancels a delayed response on %s change and deduplicates clicks', async change => {
+    const changeReader = await readyToExport();
+    let resolve!: (value: Wire) => void;
+    get.mockReturnValueOnce(new Promise<Wire>(accept => { resolve = accept; }));
+    const calls = get.mock.calls.length;
+    fireEvent.click(workbook());
+    fireEvent.click(workbook());
+    expect(get.mock.calls).toHaveLength(calls + 1);
+    const signal = get.mock.calls[calls][1].signal;
+    if (change === 'reader') changeReader('other');
+    if (change === 'session') act(() => { advanceAuthGeneration(); });
+    if (change === 'period') fireEvent.change(screen.getByLabelText('核對月份'), { target: { value: '2024-02' } });
+    if (change === 'sort') sort('inactive');
+    if (change === 'refresh') { get.mockReturnValueOnce(pending); refresh(); }
+    if (change === 'mode') fireEvent.click(screen.getByRole('button', { name: '返回目前成本估算' }));
+    await waitFor(() => expect(signal.aborted).toBe(true));
+    await act(async () => { resolve(binary()); });
+    expect(save).not.toHaveBeenCalled();
   });
 });

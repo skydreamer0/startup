@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { getPostedMargin, type PostedSort } from '../../api/postedMargin';
+import { currentAuthGeneration } from '../../api/authSession';
+import PostedPageExport from './PostedPageExport';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { currentTaipeiReportMonth } from './report-month';
@@ -27,8 +29,11 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
   const [page, setPage] = useState(1);
   const limit = 25;
   const client = useQueryClient();
-  const { data, isError, error, isFetching, refetch } = useGuardedRead({
-    queryKey: ['reports', 'posted-margin', period, sort, page, limit],
+  const updateButton = useRef<HTMLButtonElement>(null);
+  const [exportDenied, setExportDenied] = useState(false);
+  const read = useGuardedRead({
+    enabled: !exportDenied,
+    queryKey: ['reports', 'posted-margin', currentAuthGeneration(), period, sort, page, limit],
     retry: false,
     queryFn: async ({ signal }) => {
       try {
@@ -42,8 +47,21 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
       }
     },
   });
+  const denyExport = (restoreFocus: boolean) => {
+    // A download also checks live grants. A denial invalidates every page,
+    // including the current one, until a new authorized read succeeds.
+    if (restoreFocus) updateButton.current?.focus();
+    setExportDenied(true);
+    client.removeQueries({ queryKey: ['reports', 'posted-margin'] });
+  };
+  const { data, isFetching } = read;
+  const isError = exportDenied || read.isError;
+  const error = exportDenied ? { status: 403 } : read.error;
   const summary = data?.summary;
-  const retry = () => { if (!isFetching) void refetch({ cancelRefetch: false }); };
+  const retry = () => {
+    if (exportDenied) setExportDenied(false);
+    else if (!isFetching) void read.refetch({ cancelRefetch: false });
+  };
   const lastPage = Math.max(1, Math.ceil((data?.total ?? 0) / limit));
 
   return <section className="posted-margin" aria-label="已過帳毛利與庫存">
@@ -64,13 +82,13 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
         }}>
           {orderings.map(([key, name]) => <option key={key} value={key}>{name}由高至低</option>)}
         </select>
-        <button type="button" className="btn btn-primary" aria-disabled={isFetching} aria-busy={isFetching} onClick={retry}>更新核對</button>
+        <button ref={updateButton} type="button" className="btn btn-primary" aria-disabled={isFetching} aria-busy={isFetching} onClick={retry}>更新核對</button>
       </div>
     </header>
     <ReportReadNotice label="已過帳毛利" isError={isError} error={error} hasData={!!data} isFetching={isFetching} onRetry={retry} />
     {isFetching && !isError && <p role="status">{data ? '更新中，先保留上次核對結果。' : '正在核對原單、日結與庫存…'}</p>}
     {data && summary && <>
-      <p className="posted-margin__source">截至 {observedAt.format(new Date(data.observedAt))}（台北）
+      <p className="posted-margin__source">{data.store.name}（{data.store.code}） · 截至 {observedAt.format(new Date(data.observedAt))}（台北）
         {!data.complete && ' · 當月尚未結束，周轉與整月未售金額暫不計算。'}</p>
       {(!summary.reconciled || summary.missingProducts > 0 || summary.stockMismatches > 0) && <p role="alert" className="posted-margin__attention">
         {summary.pendingUnpaidOrders > 0
@@ -81,20 +99,37 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
         {summary.stockMismatches > 0 && `${summary.stockMismatches} 項庫存數量與流水不符，請到庫存工作台核對。`}
         缺資料不計為零，相關合計暫不顯示。
       </p>}
-      {data.total === 0 ? <p role="status">此期間沒有可列出的銷售或庫存紀錄。</p> : <>
+      {data.total === 0 ? <p role="status">{data.days.length
+        ? '此期間有收付款或關帳紀錄，但沒有可列出的商品明細。'
+        : '此期間沒有可列出的銷售或庫存紀錄。'}</p> :
         <div className="reader-summary-grid">
           {([['銷售淨額',summary.revenue],['銷貨淨成本',summary.cogs],['毛利試算',summary.margin],
              [data.complete ? '期末庫存占用資金' : '目前庫存占用資金',summary.capital]] as const).map(([label,value]) =>
               <div className="stat-card" key={label}><div className="stat-label">{label}</div>
                 <div className="stat-value tabular">{decimal(value)}</div></div>)}
-        </div>
-        <section className="card" aria-label="收付款與日結">
+        </div>}
+      {(data.total > 0 || data.days.length > 0) && <section className="card" aria-label="收付款與日結">
           <h2>收付款與日結</h2>
           <p>收款 {decimal(summary.paid)} · 退款 {decimal(summary.paidBack)} · 現金淨額 {decimal(summary.netCash)}</p>
           <p>日結相符 {summary.matchedDays} 天 · 有交易、尚未關帳 {summary.unclosedDays} 天 · 關帳後有差異 {summary.changedDays} 天</p>
           <p>實物退回沖銷 {decimal(summary.returnCost)} · 期初資金 {decimal(summary.openingCapital)}
             {' · '}月周轉 {data.complete ? decimal(summary.turnover,' 次') : '未結月'}
             {' · '}整月未售資金 {data.complete ? decimal(summary.inactiveCapital) : '未結月'}</p>
+          {data.days.length > 0 && <details>
+            <summary>查看逐日核對（{data.days.length} 天）</summary>
+            <p>依台北營業日列出有收付款、待核對或已關帳的日期。關帳後的差異請到日結核對。</p>
+            <div className="reader-table-scroll" tabIndex={0} role="region" aria-label="逐日收付款與關帳狀態，可左右捲動">
+              <table className="table">
+                <thead><tr>{['營業日','收款','退款','現金淨額','待核對筆數','關帳狀態'].map(label =>
+                  <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>{data.days.map(day => <tr key={day.businessDate}>
+                  <th scope="row">{day.businessDate}</th><td>{decimal(day.paid)}</td><td>{decimal(day.paidBack)}</td>
+                  <td>{decimal(day.netCash)}</td><td>{day.unresolvedOrders}</td>
+                  <td>{day.closeStatus === 'UNCLOSED' ? '尚未關帳' : day.closeStatus === 'MATCHED' ? '相符' : '關帳後有差異'}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </details>}
           <details>
             <summary>核對口徑與資料限制</summary>
             <p>銷售按原單折扣分攤後金額，退款按實際登記日扣回。現金淨額只計現金收付，未驗證外部金流。</p>
@@ -102,9 +137,11 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
             <p>月周轉以銷貨淨成本除以期初、期末平均庫存成本。整月未售資金列出有期初存量且全月沒售出商品的期末成本，供人工評估是否補貨。</p>
             <p>舊單、同批同庫位混合成本或退回來源不明時，相關數值待核對。試算不作正式會計估價或自動補貨依據。</p>
           </details>
-        </section>
-        <section className="card">
+        </section>}
+      {data.total > 0 && <section className="card">
           <h2>商品明細 · {data.total} 項</h2>
+          {!isFetching && !isError && data.items.length > 0 &&
+            <PostedPageExport key={data.pageFingerprint + data.observedAt} report={data} onDenied={denyExport} />}
           <p>選取商品可到庫存工作台查看目前的可售量、保留量和效期，再評估是否補貨。</p>
           <div className="reader-table-scroll" tabIndex={0} role="region" aria-label="商品毛利、退款與庫存明細，可左右捲動">
             <table className="table">
@@ -132,8 +169,7 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
             <span>第 {page} 頁，共 {lastPage} 頁</span>
             <button className="btn" type="button" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>下一頁</button>
           </nav>}
-        </section>
-      </>}
+        </section>}
     </>}
   </section>;
 }
