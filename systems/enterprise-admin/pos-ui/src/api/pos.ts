@@ -1,5 +1,6 @@
 import { checkoutRecoveryPathV2 } from '../../../packages/contracts/src/v2/checkout-recovery';
 import api from './client';
+import type { ReservedPayload } from '../services/reservedCheckout';
 import type {
   PosProduct,
   PosStaff,
@@ -50,11 +51,32 @@ export const posApi = {
       params: { limit },
     }),
 
-  getActiveShift: () =>
-    api.get<ApiSuccess<ActiveShift | null>>('/pos/shift/active'),
+  getActiveShift: (signal?: AbortSignal) =>
+    api.get<ApiSuccess<ActiveShift | null>>('/pos/shift/active',
+      signal ? { signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' } } : undefined),
 
-  checkout: (payload: CheckoutPayload) =>
-    api.post<ApiSuccess<CheckoutResult>>(payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', payload),
+  checkout: (payload: CheckoutPayload) => {
+    if (![undefined, 1, 2].includes(payload.payloadVersion) || 'reservationId' in payload)
+      throw Error('Unsupported cart checkout');
+    return api.post<ApiSuccess<CheckoutResult>>(payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', payload);
+  },
+
+  listPickupReservations: (after: string | undefined, signal: AbortSignal) =>
+    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations', {
+      params: { state: 'open', after }, signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
+    }),
+
+  getPickupReservation: (id: string, signal: AbortSignal) =>
+    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations/' + encodeURIComponent(id), {
+      signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
+    }),
+
+  checkoutReserved: (payload: ReservedPayload) =>
+    api.post<ApiSuccess<unknown>>('/pos/reserved-checkouts', payload, { timeout: 20_000 }),
+
+  getReservedCheckoutCommand: (commandId: string) =>
+    api.get<ApiSuccess<CheckoutCommandResult>>('/pos/reserved-checkouts/' + encodeURIComponent(commandId),
+      { timeout: 10_000, headers: { 'Cache-Control': 'no-store' } }),
 
   getPackageCheckoutCommand: (commandId: string) =>
     api.get<ApiSuccess<CheckoutCommandResult>>('/pos/package-checkouts/' + encodeURIComponent(commandId)),

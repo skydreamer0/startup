@@ -210,6 +210,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     const original = useCheckoutRecoveryStore.getState().pending!;
+    if (original.reserved) throw Error('Expected ordinary cart checkout');
     const replacement = { ...original, payload: { ...original.payload, commandId: 'replacement-command' } };
     act(() => { useCheckoutRecoveryStore.setState({ pending: replacement }); });
     await act(async () => { sale.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>); });

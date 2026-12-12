@@ -1,0 +1,246 @@
+import { webcrypto } from 'node:crypto';
+import { AxiosHeaders } from 'axios';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CheckoutPayload, PosCustomerLookup } from '@pharmasaas/types';
+import { posApi } from '../api/pos';
+import { useCheckout } from '../hooks/useCheckout';
+import { buildReservedIntent } from '../services/checkoutIntent';
+import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
+import {
+  matchesPickupDetail, ownsShift, parsePickupPage, parseReservedReceipt, pickupBlock, quotePickup, readReservedIntent,
+  type ReservationLine, type ReservedIntent,
+} from '../services/reservedCheckout';
+import { useCartStore } from '../store/cartStore';
+import { storageKey, useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
+
+const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const tenantId = id(1), actorId = id(2), shiftId = id(3), customerId = id(4);
+const scope = tenantId + ':' + actorId;
+const key = storageKey(scope);
+const line: ReservationLine = {
+  reservationId: id(5), customerId, productId: id(6), revision: 2,
+  sku: 'SYNTHETIC', name: '合成', stockUnitLabel: '片', unitPrice: '25.0001',
+  batchId: id(7), stockLocationId: id(8), batchNumber: 'B', locationCode: 'A',
+  batchExpiryDate: '2099-10-01T00:00:00.000Z', expiresAt: '2099-04-01T00:00:00.000Z', due: false,
+  remaining: 7, delivered: 0, quantity: 7,
+};
+const quote = quotePickup(line, '4')!;
+const draft = () => buildReservedIntent(quote, scope, shiftId, 'CASH');
+const makeReceipt = (intent: ReservedIntent) => ({
+  id: id(9), orderNumber: 'SYNTHETIC', status: 'completed', tenantId, salesStaffId: actorId, shiftId,
+  customerId, paymentStatus: 'paid', paymentMethod: 'CASH', totalAmount: '100.0004', discountAmount: '0',
+  payments: [{ id: id(10), orderId: id(9), tenantId, method: 'CASH', amount: '100.0004' }],
+  items: [{ id: id(11), productId: line.productId, orderId: id(9), quantity: 4, unitPrice: '25.0001',
+    finalUnitPrice: '25.0001', discountRate: 0 }],
+  reservation: { commandId: intent.payload.commandId, reservationId: line.reservationId, action: 'FULFILL',
+    revision: 3, units: 4, remaining: 3, delivered: 4, expiresAt: line.expiresAt, orderId: id(9) },
+});
+const success = vi.fn();
+const cart = useCartStore;
+const recovery = useCheckoutRecoveryStore;
+const reply = <T,>(data: T, status = 200) => ({
+  status, statusText: 'OK', headers: new AxiosHeaders(), config: { headers: new AxiosHeaders() },
+  data: { success: true as const, data },
+});
+beforeEach(() => {
+  localStorage.clear(); localStorage.setItem('pos_accessToken', 'synthetic');
+  vi.stubGlobal('crypto', webcrypto);
+  recovery.setState({ scope: null, pending: null });
+  cart.setState({ items: [], heldCarts: [], currentSalesStaffId: actorId, selectedCustomer: {
+    id: customerId, name: 'Synthetic member', phone: '5555',
+  } as PosCustomerLookup, customerId, draftScope: scope, orderDiscountAmount: 0, orderDiscountNote: '', paymentMethod: 'CASH' });
+  vi.spyOn(posApi, 'getCheckoutContext').mockResolvedValue(reply({ tenantId, userId: actorId }) as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
+});
+afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+describe('reservation selection and exact quote', () => {
+  it('accepts only an open primary-store page with current rights and a linked last event', () => {
+    const page = { scope: { tenantId, storeId: tenantId, actorId }, policy: { canFulfill: true, canUpdate: true },
+      items: [line, { ...line, reservationId: id(23), customerId: id(24) }], after: null };
+    expect(parsePickupPage(page, scope, customerId).items).toEqual([line]);
+    for (const patch of [{ storeId: id(21) }, { actorId: id(22) }, { tenantId: id(23) }]) {
+      expect(() => parsePickupPage({ ...page, scope: { ...page.scope, ...patch } }, scope, customerId)).toThrow();
+    }
+    expect(() => parsePickupPage({ ...page, policy: { canFulfill: false, canUpdate: true } }, scope, customerId)).toThrow();
+    const detail = { line: { ...line, id: line.reservationId, tenantId, storeId: tenantId, disposition: 'RELEASED' },
+      history: [{ ...line, tenantId, storeId: tenantId }] };
+    expect(matchesPickupDetail(detail, scope, line)).toBe(true);
+    for (const patch of [{ revision: 3 }, { batchId: id(10) }, { stockLocationId: id(11) }, { remaining: 1 }, { customerId: id(20) }]) {
+      expect(matchesPickupDetail(detail, scope, { ...line, ...patch })).toBe(false);
+    }
+    const rows = Array.from({ length: 25 }, (_, i) => ({ ...line, reservationId: id(101 + i), customerId: id(88) }));
+    const empty = parsePickupPage({ ...page, items: rows, after: id(125) }, scope, customerId);
+    expect(empty).toEqual({ items: [], after: id(125) });
+    expect(() => parsePickupPage(page, scope, customerId, id(125))).toThrow();
+  });
+  it('never accepts another employee, a different shift, a closed or a previous business day', () => {
+    const shift = { id: shiftId, openedAt: new Date().toISOString(), status: 'OPEN', staff: { id: actorId, fullName: '合成' } };
+    expect(ownsShift(shift, scope, shiftId)).toBe(true);
+    expect(ownsShift(shift, tenantId + ':' + id(15), shiftId)).toBe(false);
+    expect(ownsShift(shift, scope, id(15))).toBe(false);
+    expect(ownsShift({ ...shift, status: 'CLOSED' }, scope, shiftId)).toBe(false);
+    expect(ownsShift({ ...shift, openedAt: '2022-01-01T00:00:00.000Z' }, scope, shiftId)).toBe(false);
+  });
+  it('blocks ambiguous units, due allocations and expired lots without converting or rounding', () => {
+    for (const patch of [{ stockUnitLabel: null }, { due: true }, { expiresAt: '2021-01-01T00:00:00.000Z' },
+      { batchExpiryDate: '2021-01-01T00:00:00.000Z' }]) expect(pickupBlock({ ...line, ...patch })).toBeTruthy();
+    for (const raw of ['0', '8', '-1', '1e0', '4.0', '', ' 2 ', '1,000']) expect(quotePickup(line, raw)).toBeNull();
+    expect(quotePickup({ ...line, unitPrice: '99999999.9999' }, '2')).toBeNull();
+    expect(quotePickup({ ...line, unitPrice: '0.0001' }, '7')?.total).toBe(7n);
+    expect(quote.total).toBe(1000004n);
+  });
+  it('normalizes v3 as the server does and refuses accidental default checkout routing', async () => {
+    const { payload } = draft();
+    const hash = 'c3be0e696bf25994845f02de38cb55ac0a17292686b24961676c35be70a1fa4e';
+    expect(await checkoutPayloadHash(payload)).toBe(hash);
+    expect(await checkoutPayloadHash({ ...payload, expectedAmount: '100.0000' })).toBe(await checkoutPayloadHash({ ...payload, expectedAmount: '100' }));
+    expect(await checkoutPayloadHash({ ...payload, expectedRevision: 3 })).not.toBe(hash);
+    expect(() => posApi.checkout(payload as unknown as CheckoutPayload)).toThrow();
+  });
+});
+
+describe('v3 frozen record and original monetary receipt', () => {
+  const failures: [string, (r: ReturnType<typeof makeReceipt>) => void][] = [
+    ['payment missing', r => { r.payments = []; }],
+    ['split payment', r => { r.payments.push(r.payments[0]); }],
+    ['wrong tenant', r => { r.tenantId = id(16); }],
+    ['wrong payment store', r => { r.payments[0].tenantId = id(16); }],
+    ['wrong payment order', r => { r.payments[0].orderId = id(16); }],
+    ['payment amount', r => { r.payments[0].amount = '100.0003'; }],
+    ['tender', r => { r.payments[0].method = 'CARD'; }],
+    ['unpaid', r => { r.paymentStatus = 'unpaid'; }],
+    ['wrong shift', r => { r.shiftId = id(14); }],
+    ['wrong customer', r => { r.customerId = id(15); }],
+    ['wrong staff', r => { r.salesStaffId = id(15); }],
+    ['item link', r => { r.items[0].orderId = id(14); }],
+    ['item pricing', r => { r.items[0].unitPrice = '25'; }],
+    ['line quantity', r => { r.items[0].quantity = 3; }],
+    ['line substitution', r => { r.items[0].productId = id(18); }],
+    ['wrong command', r => { r.reservation.commandId = id(11); }],
+    ['wrong order', r => { r.reservation.orderId = id(11); }],
+    ['wrong action', r => { r.reservation.action = 'ACK'; }],
+    ['wrong version', r => { r.reservation.revision++; }],
+    ['wrong reservation', r => { r.reservation.reservationId = id(15); }],
+    ['different quantity', r => { r.reservation.units = 3; }],
+    ['different remainder', r => { r.reservation.remaining = 4; }],
+    ['different delivered', r => { r.reservation.delivered = 3; }],
+    ['different expiry', r => { r.reservation.expiresAt = '2099-04-02T00:00:00.000Z'; }],
+  ];
+  it.each(failures)('refuses %s', (_, corrupt) => {
+    const intent = draft(), receipt = makeReceipt(intent);
+    corrupt(receipt);
+    expect(() => parseReservedReceipt(receipt, intent)).toThrow();
+  });
+  it('does not retain CRM, packaging, credentials or a fabricated normal cart', () => {
+    const intent = draft();
+    const saved = readReservedIntent(intent, scope);
+    expect(parseReservedReceipt(makeReceipt(saved), saved).reservation).toEqual({ units: 4, delivered: 4, remaining: 3 });
+    for (const patch of [{ payloadVersion: 1 }, { payloadVersion: 2 }, { expectedAmount: '1.00001' },
+      { expectedAmount: '100.0003' }, { expectedRevision: 0 }, { payments: [] }, { adminPin: 'forbidden' },
+      { cartItems: [{ ...intent.payload.cartItems[0], packageCount: 1 }] }]) {
+      const raw = JSON.stringify({ ...intent, payload: { ...intent.payload, ...patch } });
+      localStorage.setItem(key, raw);
+      expect(() => recovery.getState().hydrate(scope)).toThrow();
+      expect(localStorage.getItem(key)).toBe(raw);
+    }
+    expect(() => readReservedIntent(intent, tenantId + ':' + id(15))).toThrow();
+  });
+});
+
+async function start() {
+  const h = renderHook(() => useCheckout({ shiftId, onSuccess: success, showToast: vi.fn() }));
+  await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  return h;
+}
+const rejected = (code: string, intent: ReservedIntent) => ({ response: { status: 409,
+  config: { method: 'post', url: '/pos/reserved-checkouts', data: JSON.stringify(intent.payload) },
+  data: { success: false, error: { code, command: { requestId: 'fixture', code: 'CONFLICT',
+    outcomeStatus: 'REJECTED', retryability: 'NONE' } } },
+} });
+describe('query-only recovery', () => {
+  it('saves before POST, cannot retry or clear unknown, and checks the original after re-login', async () => {
+    const checkout = vi.spyOn(posApi, 'checkout');
+    const issue = vi.spyOn(posApi, 'checkoutReserved').mockImplementation(async dto => {
+      expect(JSON.parse(localStorage.getItem(key)!).payload).toEqual(dto);
+      throw Error('lost response');
+    });
+    const h = await start();
+    await act(async () => { await Promise.all([h.result.current.handleReservedCheckout(quote, 'CASH'),
+      h.result.current.handleReservedCheckout(quote, 'CASH')]); });
+    const frozen = h.result.current.pending as ReservedIntent;
+    expect(frozen.status).toBe('unknown');
+    await act(async () => { await h.result.current.handleCheckout(); await h.result.current.handleReservedCheckout(quote, 'CARD'); });
+    expect(issue).toHaveBeenCalledTimes(1);
+    expect(checkout).not.toHaveBeenCalled();
+    const lookup = vi.spyOn(posApi, 'getReservedCheckoutCommand');
+    lookup.mockRejectedValueOnce(rejected('RESERVED_SALE_PRICE_CHANGED', frozen));
+    await act(() => h.result.current.queryCheckout());
+    expect(h.result.current.pending?.status).toBe('conflict');
+    h.unmount();
+    localStorage.setItem('pos_accessToken', 'new login');
+    const restored = await start();
+    lookup.mockResolvedValueOnce(reply({ commandId: frozen.payload.commandId, status: 'SUCCEEDED',
+      payloadHash: await checkoutPayloadHash(frozen.payload), result: makeReceipt(frozen) }) as Awaited<ReturnType<typeof posApi.getReservedCheckoutCommand>>);
+    await act(() => restored.result.current.queryCheckout());
+    expect(restored.result.current.pending?.status).toBe('conflict');
+    expect(success).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(key)!).status).toBe('conflict');
+  });
+  it.each(['wrong hash', 'wrong receipt', 'UNKNOWN', 'denied', 'misbound'])('keeps the original key on %s', async kind => {
+    const frozen = draft();
+    localStorage.setItem(key, JSON.stringify(frozen));
+    const h = await start();
+    const receipt = makeReceipt(frozen);
+    if (kind === 'wrong receipt') receipt.totalAmount = '0';
+    const lookup = vi.spyOn(posApi, 'getReservedCheckoutCommand');
+    if (kind === 'denied') lookup.mockRejectedValueOnce({ response: { status: 403 } });
+    else lookup.mockResolvedValueOnce(reply({ commandId: kind === 'misbound' ? id(22) : frozen.payload.commandId,
+      status: kind === 'UNKNOWN' ? 'UNKNOWN' : 'SUCCEEDED',
+      payloadHash: kind === 'wrong hash' ? 'wrong' : await checkoutPayloadHash(frozen.payload), result: receipt,
+    }) as Awaited<ReturnType<typeof posApi.getReservedCheckoutCommand>>);
+    await act(() => h.result.current.queryCheckout());
+    expect(h.result.current.pending?.status).toBe(['UNKNOWN', 'denied'].includes(kind) ? 'unknown' : 'conflict');
+    expect(success).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(key)!).payload).toEqual(frozen.payload);
+    expect(cart.getState().items).toHaveLength(0);
+  });
+  it.each(['RESERVATION_CONFLICT', 'SHIFT_NOT_OPEN', 'RESERVED_SALE_PRICE_CHANGED', 'COMMAND_PAYLOAD_CONFLICT'])(
+    'only releases a verified first business rejection on %s', async code => {
+      vi.spyOn(posApi, 'checkoutReserved').mockImplementation(async payload => { throw rejected(code, { ...draft(), payload }); });
+      const h = await start();
+      await act(async () => { await h.result.current.handleReservedCheckout(quote, 'CASH'); });
+      expect(!!h.result.current.pending).toBe(code === 'COMMAND_PAYLOAD_CONFLICT');
+      expect(cart.getState().customerId).toBe(customerId);
+      expect(success).not.toHaveBeenCalled();
+    });
+  it('blocks submission if another tab already owns the recovery slot', async () => {
+    const h = await start();
+    const other = JSON.stringify(draft());
+    localStorage.setItem(key, other);
+    const post = vi.spyOn(posApi, 'checkoutReserved');
+    await act(async () => { expect(await h.result.current.handleReservedCheckout(quote, 'CASH')).toBe(false); });
+    expect(localStorage.getItem(key)).toBe(other);
+    expect(post).not.toHaveBeenCalled();
+  });
+  it('does not allow a delayed same-key receipt to clear a newer login after an ABA transition', async () => {
+    const h = await start();
+    let resolve!: () => void;
+    const gate = new Promise<void>(done => { resolve = done; });
+    vi.spyOn(posApi, 'checkoutReserved').mockImplementation(async payload => {
+      await gate;
+      return reply(makeReceipt({ ...draft(), payload }), 201) as Awaited<ReturnType<typeof posApi.checkoutReserved>>;
+    });
+    let work!: Promise<boolean>;
+    act(() => { work = h.result.current.handleReservedCheckout(quote, 'CASH'); });
+    const prior = localStorage.getItem(key);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'pos_accessToken', newValue: 'other' }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'pos_accessToken', newValue: 'synthetic' }));
+    });
+    await act(async () => { resolve(); await work; });
+    expect(success).not.toHaveBeenCalled();
+    expect(h.result.current.contextReady).toBe(false);
+    expect(localStorage.getItem(key)).toBe(prior);
+  });
+});

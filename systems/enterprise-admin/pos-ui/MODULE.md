@@ -77,6 +77,14 @@ limits: `../infrastructure/verification/pos-manufacturer-barcode-contract/README
 5. Update context if workflow meaning, task routing, or API contract assumptions change.
 6. Checkout recovery uses `src/store/checkoutRecoveryStore.ts`, `src/hooks/useCheckout.ts` and `CheckoutRecovery`. Authenticated checkout context scopes the frozen pre-submit intent to tenant/user, independently of modal and token renewal. Pending/unknown/conflict blocks cart mutations. The shared v1 checkout context decoder rejects missing or ambiguous identity keys. Query verifies both the command ID and saved normalized payloadHash before clearing the original authenticated operator’s confirmed intent. Unexpected status freezes the original; late replies may not change the next operator’s intent. Known conflict requires manual investigation and stays frozen through failed/successful lookup, reauthentication and refresh; it cannot be downgraded to unknown or automatically confirmed. See ADR-018 and `e2e/checkout-recovery.spec.ts`. Full offline synchronization remains separate. The older origin-wide IndexedDB records have no provable tenant/cashier. `src/services/offlineQueue.ts` checks only for records needing review. `LegacyCheckoutNotice` directs the original operator to reconcile the shift’s orders and payment records; it leaves every row intact.
 
+### 保留交付與失聯查回
+
+已開本人當日班、普通購物車空白且無折扣與待查回命令時，從「客戶查詢」選會員，再以「保留交付」開啟 `ReservedPickupDialog`。只操作本店、本會員的一行，以明示的基本單位交付。未標單位、到期、失權或資料過時會停止操作。頁面顯示一頁 25 筆店內查詢中符合該會員的行。保留交付無包裝換算、掛單、拆付、折扣、代銷人員、自動簽收或列印。
+
+先讀 `services/reservedCheckout.ts` 的清單、明細、金額與收據驗證，再看 `checkoutIntent.ts` 和 `checkoutPayloadHash.ts`。一次一筆沿用 `PaymentModal`。獨立選取數量及付款方式，不向普通購物車補入可售量。送出前重查當班、清單權限與價格、明細最新事件。核對會員、數量和金額後才用既有 v3 API。當前門市仍是授權中介層提供的唯一主要門市。
+
+`useCheckout` 和 `checkoutRecoveryStore` 沿用原收銀員的凍結鍵。支援 Web Locks 時，同源分頁互斥取得該鍵。保留交易另存原餘量、已交量與期限，不保存會員檔案或批號。失聯、身分不明、查無結果或失權僅能查原鍵。核對訂單、商品、付款、交付回執及查回雜湊後才解除。已知衝突保持鎖定。v1 及 v2 的重送維持原意圖與端點。詳見 [工作流程、負測與未驗範圍](../infrastructure/verification/reserved-pos/README.md)。
+
 ### Split payment and manager PIN keyboard ownership
 
 `SplitPaymentModal` owns its focus, cancellation and function keys while editable;
