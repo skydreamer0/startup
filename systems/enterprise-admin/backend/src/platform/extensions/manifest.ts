@@ -44,7 +44,7 @@ export type ModuleState = {
 export function resolveModule(
   id: string,
   registry: ReadonlyMap<string, Manifest>,
-  settings: ReadonlyMap<string, unknown>,
+  settings: Pick<ReadonlyMap<string, unknown>, 'get'>,
   actor: { storeId: string; permissions: readonly string[] },
 ): ModuleState {
   const visiting = new Set<string>();
