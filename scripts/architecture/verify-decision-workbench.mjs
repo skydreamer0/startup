@@ -20,12 +20,13 @@ export function stamped(html) {
   const subject = digest(html.replace(marker, "const subject = '__DESK_SUBJECT__';"));
   return html.replace(marker, "const subject = '" + subject + "';");
 }
-export function verify(html) {
+export const manifestFile = join(root, planDir, 'manifest.json');
+export function verify(html, manifest = readFileSync(manifestFile, 'utf8')) {
   assert.equal(html === stamped(html), true, 'workbench version no longer matches this content');
   assert(html.includes("default-src 'none'") && html.includes("connect-src 'none'"));
   assert.doesNotMatch(html, /<(?:iframe|object|embed|form|link|img)\b|<script\b[^>]*\bsrc=|\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage|indexedDB|WebSocket|innerHTML|sendBeacon)\b/i);
   const model = sourceData(html);
-  const manifest = readFileSync(join(root, planDir, 'manifest.json'), 'utf8');
+  assert.equal(digest(manifest), model.manifest, 'manifest bytes do not match the decision snapshot');
   const { decisions, tasks } = JSON.parse(manifest);
   assert.equal(model.version, 'pharmacy.decisions/2');
   assert.equal(model.master, '535e64b2703ff50d46bb77bc79241201bcb41ab6');

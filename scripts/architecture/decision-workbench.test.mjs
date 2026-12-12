@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
-import { file, stamped, verify } from './verify-decision-workbench.mjs';
+import { file, stamped, verify, manifestFile } from './verify-decision-workbench.mjs';
 
 const page = readFileSync(file, 'utf8');
 const data = page.match(/<script id="policy-data" type="application\/json">([\s\S]+?)<\/script>/)[1];
@@ -15,6 +15,9 @@ const { simulate, readDraft, makeDraft, emptyDraft } = new Script(
 
 test('source snapshot, all gates, selected AC text and discussion-only settings', () => {
   new Script(logic);
+  // Even an unreferenced byte change must invalidate this fixed discussion snapshot.
+  const original = readFileSync(manifestFile, 'utf8');
+  assert.throws(() => verify(page, original + '\n'), /manifest bytes/);
   assert.equal(verify(page).decisions, 9);
   assert.equal(verify(page).affectedPackages, 17);
   assert.equal(verify(page).referencedChecks, 43);
@@ -37,7 +40,7 @@ test('source snapshot, all gates, selected AC text and discussion-only settings'
   mutate(m => { m.refs['307'] = m.refs['308']; });
 });
 
-test('all 54 fixed previews have distinct outcomes or explicit constraints and no implicit answer', () => {
+test('all 54 fixed previews have explicit outputs and no implicit answer', () => {
   for (const d of JSON.parse(data).decisions) {
     for (let p = 0; p < 3; p++) for (let s = 0; s < 2; s++) {
       const output = simulate(d.id, p, s);
@@ -62,7 +65,7 @@ test('amounts tie, cost unknown stays unknown, stock is conserved and downtime i
     assert.equal(simulate('D05', p, s).shares.reduce((acc, v) => acc + v[1], 0), 3);
     assert.equal(simulate('D04', p, s).shares.reduce((acc, v) => acc + v[1], 0), p === 2 ? 48 : 24);
   }
-  assert.equal(steps('D02', 0, 1)[2], '待主管說明');
+  assert.equal(steps('D02', 0, 1)[2], '待負責人說明');
   assert.equal(steps('D02', 1, 1)[2], '暫停登記');
   assert.equal(steps('D03', 0, 1)[2], '待核對');
   assert.equal(steps('D03', 1, 1)[2], '72 元');
