@@ -510,8 +510,12 @@ claims; do not delete or replay it as a business command.
 
 The consumer accepts the original `receipt.posted.v1` event backed by a
 succeeded scoped `RECEIPT_DELIVERY` v2 command. It checks the canonical
-payload, approval, exact result and physical movement (or explicit full
-rejection) against that delivery. It never compares to the latest purchase
+payload, approval, exact result and historical posting against that delivery.
+Full rejection requires no receipt movement for the source. Acceptance
+requires one matching movement, one entry per nonzero disposition (pending
+is included in quarantine) and one original cost layer. The check uses the
+recorded stock location, lot, quantities and unit cost after acquiring the
+source command lock. It never compares to the current lot price, balance, purchase
 line revision or the original actor's current grants. A later delivery on
 the same line can finish first. Missing or unknown versions leave the lease
 to expire under the same five-attempt policy. No original or user content
@@ -520,7 +524,9 @@ is included in diagnostics. An expired claim cannot complete after a wait.
 Use `node scripts/receipt-outbox-native.mjs --index-order` with the same
 isolated setup below to exercise a killed publisher, out-of-order delivery,
 two consumers, the actual worker CLI, revoked grants during waits, unsupported
-command evidence and a healthy sibling alongside exhausted work. Run
+command evidence and a healthy sibling alongside exhausted work. Its separate
+synthetic tenant exercises an extra receipt during a lock wait, full rejection,
+mixed disposition, a later price change and incomplete restored facts. Run
 `--local-jobs` separately for the OCR and print guards.
 
 Run `node scripts/receipt-outbox-native.mjs` from backend with `PG_BINDIR` for

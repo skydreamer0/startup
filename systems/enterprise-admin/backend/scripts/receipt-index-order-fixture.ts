@@ -11,6 +11,7 @@ import { createPurchaseLine, approveReceipt, postDelivery } from '../src/modules
 import type { RequestScope } from '../src/platform/access/request-context';
 import { scopedCommandIdentity } from '../src/platform/commands/unit-of-work';
 import { claimReceipt, indexReceipt, renewReceiptLease } from '../src/platform/jobs/receipt-index';
+import { verifyReceiptPostings } from './receipt-posting-evidence-fixture';
 
 const runtime = new URL(process.env.DATABASE_URL!);
 assert.equal(runtime.hostname, '127.0.0.1');
@@ -296,6 +297,7 @@ async function main(db: PrismaClient) {
   assert.equal((await db.product.findUniqueOrThrow({ where: { id: productId } })).stockQuantity, 5);
   assert.equal(await business(), before);
   console.log('PASS CLI five leases DEAD, independent healthy projection, four unique indices, no private log or business change', before);
+  await verifyReceiptPostings(db, observe, business);
 }
 
 if (process.argv[2] === 'publish') {
