@@ -9,8 +9,10 @@ const binding:Binding={schema:'receipt-original-binding/v1',assetId:'15485186-df
   draftId:'15485186-dfc1-466c-a45b-f98001323796',revision:2,sha256:'1'.repeat(64)};
 const base='/receiving-drafts/'+binding.draftId+'/history/2/originals/'+binding.assetId+'/ocr';
 const id='11111111-1111-4111-8111-111111111111';
-const wrap=(data:unknown)=>({data:{success:true,data}});
-const state=(state:string)=>wrap({enabled:true,job:{id,state,fence:1}});
+const nextId='22222222-2222-4222-8222-222222222222';
+const wrap=(data:unknown)=>({status:200,data:{success:true,data}});
+const job=(state:string,key=id)=>({id:key,state,fence:1,lastError:null});
+const state=(value:string,key=id)=>wrap({enabled:true,job:job(value,key)});
 const lot={literal:'00O1',page:1,confidence:1,bbox:{x:0.1,y:0.1,width:0.1,height:0.1}};
 const proposal={schema:'receipt-ocr-review/v1',binding,engine:'apple-vision',engineRevision:3,reviewRequired:true,
   coordinates:'oriented-top-left-normalized',fields:{productCode:[],productName:[],lot:[lot],expiry:[],quantity:[],unit:[]}};
@@ -45,9 +47,9 @@ it('never schedules on open or query and keeps disabled, unknown and empty state
 
 it('rechecks before retry after a lost response, cancels the exact job and sends its predecessor only on manual redrive',async()=>{
   api.get.mockResolvedValueOnce(wrap({enabled:true,job:null})).mockResolvedValueOnce(state('RUNNING'))
-    .mockResolvedValueOnce(state('CANCELLING')).mockResolvedValueOnce(state('CANCELLED')).mockResolvedValueOnce(state('READY'));
-  api.post.mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce(state('READY'));
-  api.delete.mockResolvedValueOnce(state('CANCELLING'));
+    .mockResolvedValueOnce(state('CANCELLING')).mockResolvedValueOnce(state('CANCELLED')).mockResolvedValueOnce(state('READY',nextId));
+  api.post.mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce(wrap(job('READY',nextId)));
+  api.delete.mockResolvedValueOnce(wrap(job('CANCELLING')));
   mount();
   await click('查詢主機辨識進度');
   await click('送出離線辨識');
@@ -103,4 +105,33 @@ it('aborts a delayed read when the review closes and does not open a second prop
   expect(signal.aborted).toBe(true);
   await act(async()=>done());
   expect(authorize).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { ...state('READY'), status:202 },
+  { status:200,data:{...state('READY').data,error:{code:'STALE'}} },
+  wrap({enabled:true,job:{...job('DONE'),lastError:'LEASE_EXPIRED'}}),
+  wrap({enabled:true,job:{...job('RUNNING'),fence:0}}),
+  wrap({enabled:true,job:{...job('READY'),ownerId:'unexpected'}}),
+])('treats incomplete, contradictory and private job data as unknown', async response=>{
+  api.get.mockResolvedValueOnce(response);
+  mount();
+  await click('查詢主機辨識進度');
+  await screen.findByRole('alert');
+  expect(screen.queryByText('送出離線辨識')).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+  expect(api.delete).not.toHaveBeenCalled();
+});
+
+it('does not confirm a cancellation for another job or retry the write',async()=>{
+  api.get.mockResolvedValueOnce(state('RUNNING'));
+  api.delete.mockResolvedValueOnce(wrap(job('CANCELLED',nextId)));
+  mount();
+  await click('查詢主機辨識進度');
+  await click('取消這次辨識');
+  await screen.findByRole('alert');
+  expect(api.delete).toHaveBeenCalledTimes(1);
+  expect(api.delete.mock.calls[0][1]._retry).toBe(true);
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('重新排入辨識')).toBeNull();
 });

@@ -1,5 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import api from '../../api/client';
+import {
+  ocrStatusResponse, ocrJobResponse, ocrCancelResponse, ocrProposalResponse,
+  ocrScheduleBody, readOcrReply, type OcrStatus,
+} from '../../../../packages/contracts/src/v2/receipt-ocr';
 import { readProposal, type Binding, type Proposal } from '../../domain/receiptOcrReview';
 
 const states = {
@@ -11,8 +15,6 @@ const states = {
   STALE: '草稿版本已變更。請重新開啟目前版本。',
   DONE: '辨識建議已備妥。尚未帶入草稿或入庫。',
 };
-type Job = {id:string; state:keyof typeof states; fence:number};
-type Status = {enabled:boolean; job:Job|null};
 type Props = {
   binding:Binding;
   busy:boolean;
@@ -20,20 +22,8 @@ type Props = {
   open:(proposal:Proposal)=>void;
 };
 
-function status(raw: unknown):Status {
-  const data = raw as Partial<Status>|null;
-  if (typeof data?.enabled==='boolean') {
-    const job = data.job;
-    if (job===null || (job && typeof job.id==='string' &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(job.id) &&
-        typeof job.state==='string' && Object.prototype.hasOwnProperty.call(states,job.state) &&
-        Number.isInteger(job.fence) && job.fence>=0 && job.fence<=3)) return {enabled:data.enabled,job};
-  }
-  throw new Error('Unexpected OCR status');
-}
-
 export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
-  const [current,setCurrent] = useState<Status|null>(null);
+  const [current,setCurrent] = useState<OcrStatus|null>(null);
   const [error,setError] = useState('');
   const [pending,setPending] = useState(false);
   const active = useRef(false);
@@ -51,20 +41,28 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
     try {
       await verify(async signal=>{
         try {
-          const config = {signal,timeout:8_000};
+          const config = { signal, timeout: 8_000 };
+          const mutation = { ...config, _retry: true };
           if (action==='view' && job?.state==='DONE') {
-            const {data}=await api.get(base+'/'+job.id+'/proposal',config);
-            if (data?.success!==true) throw new Error();
-            const proposal=readProposal(JSON.stringify(data.data),binding);
+            const reply = await api.get<unknown>(base + '/' + job.id + '/proposal', config);
+            const { data } = readOcrReply(ocrProposalResponse, reply);
+            const proposal = readProposal(JSON.stringify(data), binding);
             return ()=>open(proposal);
           }
-          if (action==='start' && canStart) {
-            await api.post(base,{sha256:binding.sha256,predecessor:job?.id??null},config);
+          let expected: string | undefined;
+          if (action === 'start' && canStart) {
+            const request = ocrScheduleBody.parse({ sha256: binding.sha256, predecessor: job?.id ?? null });
+            const receipt = readOcrReply(ocrJobResponse, await api.post<unknown>(base, request, mutation));
+            if (receipt.data.id === request.predecessor) throw new Error();
+            expected = receipt.data.id;
           }
-          if (action==='cancel' && job) await api.delete(base+'/'+job.id,config);
-          const {data}=await api.get(base,config);
-          if (data?.success!==true) throw new Error();
-          const next=status(data.data);
+          if (action === 'cancel' && job) {
+            const receipt = readOcrReply(ocrCancelResponse, await api.delete<unknown>(base + '/' + job.id, mutation));
+            if (receipt.data.id !== job.id) throw new Error();
+            expected = job.id;
+          }
+          const next = readOcrReply(ocrStatusResponse, await api.get<unknown>(base, config)).data;
+          if (expected && next.job?.id !== expected) throw new Error();
           return ()=>setCurrent(next);
         } catch {
           return ()=>{

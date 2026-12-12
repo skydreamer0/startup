@@ -87,6 +87,7 @@ const artifacts = [
   ['backend/src/platform/extensions/replenishment-preview.generated.ts', '// Generated from packages/contracts/src/v2/replenishment-preview.ts.\n' + await read('packages/contracts/src/v2/replenishment-preview.ts')],
   ['backend/src/modules/reports/posted-margin.generated.ts', '// Generated from packages/contracts/src/v2/posted-margin.ts.\n' +
     (await read('packages/contracts/src/v2/posted-margin.ts')).replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'")],
+  ['backend/src/platform/jobs/receipt-ocr.generated.ts', '// Generated from packages/contracts/src/v2/receipt-ocr.ts.\n' + await read('packages/contracts/src/v2/receipt-ocr.ts')],
   ['backend/src/application/refund/refund.schema.generated.ts', '// Generated from packages/contracts/src/v2/refund.ts.\n' + refund],
   ['backend/src/platform/commands/command-metadata.generated.ts', "// Generated compatibility export.\nexport { parseUtcInstant, parseBusinessDate, parseRevision, parseCommandId } from '../../kernel/common/command-metadata.generated';\n"],
   ['backend/src/kernel/common/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],
