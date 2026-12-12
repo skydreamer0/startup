@@ -217,4 +217,7 @@ The owned browser runner is `../pos-ui/e2e/batch-entry-native/run.mjs`, with the
 選定商品後，「比對此商品流水」以本店庫位、批次與處置逐組顯示帳存、流水重建及其差額。無資料標示 UNKNOWN。舊差異頁收到 RECONCILIATION_SCOPE_UNKNOWN 時會隱藏前次快照，提供本店流水比對入口。
 
 ### Receiving original OCR review (local pilot)
+
+[本機工作候選](../infrastructure/api/receipt-ocr-jobs.md)在 `ReceiptOcrQueue.tsx` 沿用同一個核對面板。先查詢，再由人員送出或取消。回應失聯先查回，重排須指定已取消或達上限的前序。重載後可重新查詢。開啟建議先核對來源與權限，逐欄手動核對開始後隱藏佇列操作以保留筆記。既有手動建議檔與純人工收貨可獨立使用。
+
 On a current saved draft, staff with original-read authority may compare a bounded, unsigned proposal against the exact READY PNG. Opening a proposal, confirming a field, and exporting the binding all verify original-read access and the current draft revision again. On restored page visibility, revalidate before redisplaying original pixels or proposal notes; this is not real-time revocation in an already visible, idle tab. Historical originals remain view/download only. Per-field notes and checkmarks are transient and are never saved as stock or receipts. Since #277, a human may explicitly carry confirmed values into an unsaved draft; a separate Save is still required and neither step posts stock. See [local Vision workflow and acceptance limits](../../../scripts/ocr-evaluation/vision/README.md).

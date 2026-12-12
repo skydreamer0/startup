@@ -6,6 +6,8 @@ import { ReceivingDraftService } from './receiving-drafts.service';
 import { readReceivingOriginal } from './receiving-draft-original.service';
 import { AppError } from '../../lib/errors';
 import {uploadReceivingOriginal,listReceivingOriginals} from './original-upload.service';
+import { requireRequestScope } from '../../platform/access/request-context';
+import { cancelOcr, readOcrProposal, readOcrStatus, scheduleOcr } from '../../platform/jobs/ocr-jobs';
 const router = Router();
 router.use(authMiddleware);
 router.use(requirePermission('read:products'));
@@ -55,6 +57,31 @@ router.get('/:id/history/:revision/originals/:assetId', requirePermission('read:
     res.set('Content-Disposition', 'attachment; filename="receipt-original.bin"')
       .set('X-Content-Type-Options', 'nosniff').type('application/octet-stream').send(bytes);
   } catch (error) { next(error); }
+});
+const ocrPath = '/:id/history/:revision/originals/:assetId/ocr';
+const originalKey = (p: {id:unknown;revision:unknown;assetId:unknown}) => ({
+  draftId:id(p.id).toLowerCase(),revision:page(p.revision),assetId:id(p.assetId).toLowerCase(),
+});
+router.use(ocrPath, (_req,res,next) => { res.set('Cache-Control','no-store'); next(); }, requirePermission('read:receipt_originals'));
+router.get(ocrPath, async (req,res,next) => {
+  try { res.json({success:true,data:await readOcrStatus(requireRequestScope(),originalKey(req.params))}); }
+  catch (error) { next(error); }
+});
+router.post(ocrPath, async (req,res,next) => {
+  try {
+    const input = z.strictObject({sha256:z.string().length(64).regex(/^[0-9a-f]+$/),predecessor:z.uuidv4().nullable()}).safeParse(req.body);
+    if (!input.success) throw new AppError(400,'Expected original digest and prior OCR job');
+    const job = await scheduleOcr(requireRequestScope(),{...originalKey(req.params),sha256:input.data.sha256},input.data.predecessor);
+    res.json({success:true,data:job});
+  } catch (error) { next(error); }
+});
+router.delete(`${ocrPath}/:jobId`, async (req,res,next) => {
+  try { res.json({success:true,data:await cancelOcr(requireRequestScope(),originalKey(req.params),id(req.params.jobId))}); }
+  catch (error) { next(error); }
+});
+router.get(`${ocrPath}/:jobId/proposal`, async (req,res,next) => {
+  try { res.json({success:true,data:await readOcrProposal(requireRequestScope(),originalKey(req.params),id(req.params.jobId))}); }
+  catch (error) { next(error); }
 });
 router.put('/:id', requirePermission('create:products'), async (req, res, next) => {
   try { res.set('Cache-Control', 'no-store').json({ success: true, data: await ReceivingDraftService.save(id(req.params.id), req.user!.userId, req.body) }); }

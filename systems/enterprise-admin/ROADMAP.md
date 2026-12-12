@@ -48,6 +48,10 @@ one transaction. The domain graph and compatibility callers are listed in
 
 The [single-store milestone record](https://github.com/skydreamer0/startup/issues/37#issuecomment-7316885806) tracks the merged PRs, the synthetic day and the remaining finance and physical-return steps.
 
+### 2026-12-12｜本機背景工作候選
+
+#193 延續 #266、#269，補上報表寫入等待後的授權與租約重驗。#194、#195 沿用 #270、#272、#275、#277，加入可取消及回收的原圖辨識工作與手動查閱。#198 只先隔離列印意圖的未知結果。見 [ADR-032 與驗收界線](infrastructure/adr/adr_032_scoped_receipt_jobs.md)。此候選預設關閉。#291、真引擎與目標機、實體設備、人工對帳和正式啟用仍各自待驗。
+
 ### Architecture v2 execution entry (2026-11-07)
 
 The [approved redesign direction in #37](https://github.com/skydreamer0/startup/issues/37#issuecomment-6700557196)

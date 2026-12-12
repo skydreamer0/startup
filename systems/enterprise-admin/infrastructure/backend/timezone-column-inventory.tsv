@@ -45,6 +45,12 @@ receipt_approvals	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
 receipt_approvals	expiry_date	timestamp without time zone	3	NO	-
 receipt_cost_layers	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
 receipt_deliveries	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
+receipt_device_intents	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
+receipt_ocr_jobs	available_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
+receipt_ocr_jobs	claimed_at	timestamp with time zone	3	YES	-
+receipt_ocr_jobs	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
+receipt_ocr_jobs	lease_until	timestamp with time zone	3	YES	-
+receipt_ocr_proposals	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
 receipt_original_revisions	created_at	timestamp with time zone	3	NO	CURRENT_TIMESTAMP
 receipt_original_revisions	ready_at	timestamp with time zone	3	YES	-
 receipt_posted_events	lease_until	timestamp with time zone	3	YES	-
