@@ -11,6 +11,7 @@ import { requireRequestScope, type RequestScope } from '../../platform/access/re
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { taipeiReportPeriod } from './taipei-period';
 
+import { verifyMarginSources } from './posted-margin-evidence';
 import { postedMarginQuery } from './posted-margin.generated';
 export { postedMarginQuery } from './posted-margin.generated';
 type Input = z.infer<typeof postedMarginQuery>;
@@ -172,7 +173,8 @@ function financialFacts({ tenantId, storeId }: RequestScope) {
       SELECT id,bool_or(this_month) AS this_month FROM order_scope GROUP BY id
     ), line_totals AS (
       SELECT i.order_id, sum(i.net_amount) AS amount,
-        bool_and(i.net_amount IS NOT NULL AND i.net_amount>=0 AND i.quantity>0) AS valid
+        bool_and(i.net_amount IS NOT NULL AND i.net_amount>=0 AND i.quantity>0
+          AND i.final_unit_price IS NOT NULL AND i.discount_rate_exact IS NOT NULL) AS valid
       FROM order_items i JOIN relevant o ON o.id=i.order_id
       WHERE i.tenant_id=${tenantId} AND i.store_id=${storeId} GROUP BY i.order_id
     ), tender AS (
@@ -300,6 +302,7 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
       SELECT * FROM metrics ORDER BY ${order} LIMIT ${input.limit} OFFSET ${(input.page - 1) * input.limit}
     )
     SELECT total,statement_timestamp() AS "observedAt",complete,daily AS days,
+      ARRAY(SELECT id FROM verified WHERE valid ORDER BY id) AS "proofIds",
       jsonb_build_object('sales',trim_scale(sales)::text,'refunded',trim_scale(refunded)::text,
         'revenue',trim_scale(revenue)::text,'saleCost',trim_scale(cost)::text,
         'returnCost',trim_scale(reversal)::text,'cogs',trim_scale(cogs)::text,
@@ -353,10 +356,11 @@ export async function readPostedMargin(input: Input) {
     });
     if (!store) throw new AppError(403, 'Store access denied');
     const [result] = await tx.$queryRaw<{
-      observedAt: Date; complete: boolean; total: number; summary: Prisma.JsonObject;
+      proofIds: string[]; observedAt: Date; complete: boolean; total: number; summary: Prisma.JsonObject;
       items: Prisma.JsonObject[]; days: Prisma.JsonObject[];
     }[]>`${postedMarginSql(scope, input)}`;
-    const { observedAt, ...values } = result;
+    const { proofIds, observedAt, ...values } = result;
+    await verifyMarginSources(tx, scope, proofIds);
     const page = { ...input, basis: 'POSTED_V1' as const, store, ...values };
     // An export repeats this exact authorized read. Bind the displayed page,
     // daily totals and whole-month summary to this reader and store. A later

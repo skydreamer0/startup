@@ -37,7 +37,7 @@ async function history(owner: PrismaClient, tenantId: string, actorId: string, s
       const sale = await tx.order.create({data:{...store,customerId:customer.id,shiftId,status:'completed',
         financePolicyVersion:version,businessDate:new Date(missing?'2024-04-01':'2024-02-29'),createdAt:end,totalAmount:amount,
         paymentStatus:missing?'paid':'partially_refunded',payments:{create:{...store,method:'CASH',amount}},
-        items:{create:{...store,productId,netAmount:amount,unitPrice:10,quantity:sold}}},
+        items:{create:{...store,productId,netAmount:amount,unitPrice:10,finalUnitPrice:10,discountRateExact:0,quantity:sold}}},
         include:{items:true,payments:true}});
       const line = sale.items[0];
       const stockAt = missing ? new Date('2024-03-31T15:59:59.999Z') : end;
