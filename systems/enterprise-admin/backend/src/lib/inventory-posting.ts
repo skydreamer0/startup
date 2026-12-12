@@ -188,6 +188,50 @@ export class InventoryPostingService {
     return writeMovement(tx,source,'RETURN_DISPOSITION',-quantity,[entry]);
   }
 
+  /** Same store and released lot, one pair of opposite entries. No receipt,
+   * sale, reclassification or modification of either physical projection. */
+  static async moveReleasedStock(tx: StockTransaction, scope: { tenantId: string; storeId: string; actorId: string },
+    move: { commandId: string; productId: string; batchId: string; fromLocationId: string;
+      toLocationId: string; quantity: number; reason: string }, payloadHash: string, beforeCommit: (check: () => void) => void) {
+    const { tenantId, storeId, actorId } = scope;
+    const { commandId, productId, batchId, fromLocationId, toLocationId, quantity, reason } = move;
+    if (!fromLocationId || !toLocationId || fromLocationId === toLocationId ||
+        !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 2_147_483_647 || !reason.trim()) {
+      throw new AppError(400, '移位庫位、數量或原因無效');
+    }
+    await markLedgerWriter(tx);
+    await lockProduct(tx, tenantId, productId);
+    const locations = await activeLocationIds(tx, scope, [fromLocationId, toLocationId]);
+    if (locations.size !== 2) throw new AppError(404, '找不到此門店的有效庫位');
+    const [lot] = await tx.$queryRaw<{ quantity: number; expiryDate: Date }[]>`
+      SELECT quantity, expiry_date AS "expiryDate" FROM product_batches
+      WHERE tenant_id=${tenantId} AND store_id=${storeId} AND product_id=${productId}
+        AND id=${batchId} AND status='RELEASED' AND isfinite(expiry_date) FOR SHARE`;
+    if (!lot || lot.quantity < quantity) throw new AppError(409, '批次未放行或可移數量不足');
+    const checkExpiry = () => {
+      if (lot.expiryDate < saleExpiryCutoff()) throw new AppError(409, '到期當日或過期批次不可移入可售庫位');
+    };
+    checkExpiry();
+    await checkLotProjection(tx, scope, productId, batchId, lot.quantity);
+    const key = { tenantId, storeId, productId, batchId, disposition: 'RELEASED' as const };
+    // changeBalance keeps the source's entire reservation in place. The
+    // location triggers lock both bins, including a newly created balance.
+    await changeBalance(tx, { ...key, stockLocationId: fromLocationId }, -quantity);
+    await changeBalance(tx, { ...key, stockLocationId: toLocationId }, quantity);
+    const movementId = await writeMovement(tx, {
+      tenantId, storeId, actorId, productId, batchId, commandId, stockLocationId: fromLocationId,
+      sourceType: 'STOCK_MOVE', sourceId: commandId, sourceRevision: payloadHash, reason,
+    }, 'LOCATION_TRANSFER', quantity, [
+      { batchId, stockLocationId: fromLocationId, disposition: 'RELEASED', delta: -quantity },
+      { batchId, stockLocationId: toLocationId, disposition: 'RELEASED', delta: quantity },
+    ], undefined, toLocationId);
+    await checkLotProjection(tx, scope, productId, batchId, lot.quantity);
+    // A wait on either bin or the final authorization can cross midnight.
+    checkExpiry();
+    beforeCommit(checkExpiry);
+    return movementId;
+  }
+
   static async transferDisposition(tx: StockTransaction, source: MovementSource,
     from: BatchStockStatus, to: BatchStockStatus, quantity: number) {
     await markLedgerWriter(tx);
