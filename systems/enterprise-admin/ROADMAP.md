@@ -19,6 +19,10 @@
 
 以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。[#287](https://github.com/skydreamer0/startup/issues/287) 的報表鍵盤焦點已依 #283 同版 macOS／Linux 證據結案；[#289](https://github.com/skydreamer0/startup/issues/289) 冷快取可靠性仍開放。
 
+### 2026-12-12 財務與經營分析開發線
+
+[#185](https://github.com/skydreamer0/startup/issues/185)、[#188](https://github.com/skydreamer0/startup/issues/188)、[#192](https://github.com/skydreamer0/startup/issues/192) 沿用原交易、退款及日結。候選新增可追溯出庫成本與已過帳月報，從毛利或排行切換，商品可連回庫存工作台。請按[驗收矩陣](infrastructure/verification/posted-margin/README.md)核對候選提交。混價估值、舊資料缺口、跨模組整合、匯出、負載與裝置驗收仍開放。RC.2 交付另由 #303 追蹤。
+
 ### Store-scoped integration（歷史背景）
 
 The scope and migration slice preserves v1 identities and receipts, validates primary-store mapping, and checks membership and isolation with a restricted PostgreSQL login. Unknown historical bins and costs remain explicit. The integration order and same-version verification are tracked on [Roadmap #37](https://github.com/skydreamer0/startup/issues/37) and [PR #258](https://github.com/skydreamer0/startup/pull/258). This earlier checkpoint predates #276's bounded trial policy; do not infer formal store activation.

@@ -1,3 +1,5 @@
+import PostedMargin from './PostedMargin';
+import { usePostedMode } from './usePostedMode';
 import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
@@ -12,16 +14,24 @@ export default function MarginAnalysisPage() {
     const readerFocus = useReaderFocusReveal();
     const [period, setPeriod] = useState(currentTaipeiReportMonth);
     const queryClient = useQueryClient();
+    const posted = usePostedMode();
 
     const { data, isLoading, isError, error, isFetching, refetch } = useGuardedRead<MarginAnalysis>({
+        enabled: !posted.active,
         queryKey: ['reports', 'margin', period],
         queryFn: ({ signal }) => reportsApi.getMarginAnalysis(period, signal),
     });
 
     const { data: trend, isError: trendIsError, error: trendError, isLoading: trendIsLoading, isFetching: trendIsFetching, refetch: refetchTrend } = useGuardedRead({
+        enabled: !posted.active,
         queryKey: ['reports', 'margin-trend', period],
         queryFn: ({ signal }) => reportsApi.getMarginTrend(period, signal),
     });
+
+    if (posted.active) return <div {...readerFocus} className="admin-page report-page admin-reader-page margin-report-page">
+        {posted.switcher}
+        <PostedMargin period={period} onPeriod={setPeriod} initialSort={'margin'} />
+    </div>;
 
     const estimateNotice = (
         <section role="note" aria-label="目前成本估算，非歷史實際毛利" className="card" style={{ padding: '16px', marginBottom: '24px' }}>
@@ -45,6 +55,7 @@ export default function MarginAnalysisPage() {
 
     if (reportHasError && (data == null || isReportAccessDenied(error))) {
         return <div {...readerFocus} className="admin-page report-page admin-reader-page margin-report-page">
+            {posted.switcher}
             {estimateNotice}
             {reportNotice}
         </div>;
@@ -52,6 +63,7 @@ export default function MarginAnalysisPage() {
 
     if (isLoading && !data) {
         return <div {...readerFocus} className="admin-page report-page admin-reader-page margin-report-page">
+            {posted.switcher}
             {estimateNotice}
             <div style={{ padding: '80px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading margin data...</div>
         </div>;
@@ -63,6 +75,7 @@ export default function MarginAnalysisPage() {
 
     return (
         <div {...readerFocus} className="admin-page report-page admin-reader-page margin-report-page">
+            {posted.switcher}
             <header className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                     <h1 className="page-title">Gross Margin Analysis（目前成本估算）</h1>

@@ -114,6 +114,16 @@ Estimate disclosures and existing amounts/ranking formulas remain unchanged.
 Actual-entry/real-API/owned-PG scope and unverified operational limits are in
 `../infrastructure/verification/admin-readers-native/README.md`.
 
+### Check monthly posted margin
+
+`pages/Reports/PostedMargin.tsx` is shared by the existing margin and ranking
+pages. The reader requires reports, products and shifts read grants. A basis
+switch suspends the estimate queries. Validate decimal strings and the requested
+page in `api/postedMargin.ts`. Unknown amounts stay visible as 待核對. A denied
+refresh drops inactive posted pages and sorts. Follow a product to the existing
+inventory workbench to check current availability, reservations and expiry.
+See [the browser checks](../infrastructure/verification/posted-margin/README.md).
+
 ### Change supplier list consumption
 
 1. `inventoryApi.getSuppliers()` unwraps the existing `ApiSuccess<Supplier[]>` wire envelope once and returns `Promise<Supplier[]>`. `ProductListPage` options and `SupplierListPage` rows consume that array directly.
