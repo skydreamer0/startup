@@ -128,7 +128,7 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
         const config = { signal, timeout: 15000, _retry: true };
         const response = await api.post<unknown>(reservationsPath, request, config);
         if (signal.aborted || !active()) return { kind: 'denied' };
-        const data = payload(response.data);
+        const data = payload(response);
         if (!supportedTransport(data, 2)) return { kind: 'unknown' };
         if (data.commandId !== saved.body.commandId) return conflict(scope, saved);
         return settle(scope, saved, reservationPosted.parse(data));
@@ -176,7 +176,7 @@ export async function recoverReservation(scope: Scope, saved: Saved, signal: Abo
         const response = await api.get<unknown>(operations + 'reservation-commands/' + commandId,
             { params: { action: receipt.action }, signal, timeout: 15000 });
         if (signal.aborted || !active()) return { kind: 'denied' };
-        const data = payload(response.data);
+        const data = payload(response);
         if (data.status !== 'SUCCEEDED') return { kind: 'unknown' };
         if (data.commandId !== commandId || data.resultVersion !== 2 || data.payloadHash !== digest) return conflict(scope, saved);
         if (!supportedTransport(data, 2) || !supportedTransport(object(data.result), 2)) return { kind: 'unknown' };

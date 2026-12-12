@@ -4,6 +4,7 @@ import {
 } from '../../api/reservations';
 import type { Draft } from '../../api/reservationIntent';
 import { CustomerPicker, ProductPicker, ReadState } from './ReservationChoices';
+import ReservationReplay from './ReservationReplay';
 import { useReservationRead, type Reader } from './useReservationRead';
 
 type Review = { draft: Draft; description: string };
@@ -108,7 +109,7 @@ function Change({ line, review }: { line: Line; review: Editor['review'] }) {
     </div>;
 }
 
-function Detail({ reader, line, review, update }: Editor & { line: Line; update: boolean }) {
+function Detail({ reader, line, review, update, active }: Editor & { line: Line; update: boolean; active: boolean }) {
     const [newer, setNewer] = useState<Revision[]>([]);
     const before = newer[newer.length - 1]?.revision;
     const result = useReservationRead(reader, ['history', line.reservationId, line.revision, before],
@@ -121,6 +122,9 @@ function Detail({ reader, line, review, update }: Editor & { line: Line; update:
     const acknowledged = new Set(events.filter(event => event.action === 'ACK').map(event => event.orderId));
     return <>
         {update && line.remaining > 0 && <Change line={line} review={review} />}
+        {active && <ReservationReplay reader={reader} line={line}
+            key={JSON.stringify([reader.actor, reader.generation, reader.instance, reader.scope,
+                line.reservationId, line.productId, line.batchId, line.stockLocationId, line.revision])} />}
         <div className="rv-group">
             <h3>操作紀錄 <span className="rv-muted">最新在前 · 台北時間</span></h3>
             <ol className="rv-history">
@@ -223,7 +227,7 @@ export default function ReservationDialog({ line, reader, close, busy, submit, u
             {line && <button type="button" onClick={refresh}>關閉並重新整理</button>}
         </div>}
         <div hidden={!!review}>
-            {line ? <Detail line={line} reader={reader} review={show} update={update && !error} /> :
+            {line ? <Detail line={line} reader={reader} review={show} update={update && !error} active={!review && !busy && !error} /> :
                 <Create reader={reader} review={value => { setError(''); show(value); }} />}
         </div>
         {review && <div className="rv-group">

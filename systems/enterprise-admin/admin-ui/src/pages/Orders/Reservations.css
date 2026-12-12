@@ -77,6 +77,9 @@
 .rv-history li { padding: 14px 0; }
 .rv-history li > * + * { margin-top: 6px; }
 .rv .rv-subject { font-size: .92rem; }
+.rv-replay .rv-numbers div { flex-wrap: wrap; row-gap: 2px; }
+.rv .rv-replay .rv-numbers dd { margin-inline-start: auto; }
+.rv .rv-replay button[aria-disabled="true"] { cursor: progress; color: var(--ws-muted); background: var(--ws-soft); }
 @media (max-width: 1120px) {
     .rv-list li { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(0,.9fr); }
     .rv .rv-status { grid-column: 1 / 3; }

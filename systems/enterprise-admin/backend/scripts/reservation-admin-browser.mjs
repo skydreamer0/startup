@@ -19,7 +19,7 @@ const button = (root, name) => root.getByRole('button', { name, exact: typeof na
 const pendingKeys = page => page.evaluate(() => Object.keys(globalThis.sessionStorage).filter(k => k.startsWith('admin.reservation.')));
 const settle = page => page.evaluate(() => new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => resolve()))));
 
-async function geometry(page, zoom, widths, dialog, evidence) {
+async function geometry(page, zoom, widths, dialog, evidence, capture) {
   const area = page.locator(dialog ? '.rv-dialog' : '.rv');
   await expect(area).toBeVisible();
   if (!dialog) await area.getByLabel('顯示範圍').focus();
@@ -40,8 +40,14 @@ async function geometry(page, zoom, widths, dialog, evidence) {
     assert.ok(size.doc <= size.viewport + 1 && size.root <= 1, JSON.stringify(size));
     assert.ok(size.focused, 'focused control clipped at ' + width + ' ' + JSON.stringify(size));
     assert.ok(size.width >= 44 && size.height >= 44, JSON.stringify(size));
-    if ([320, 1366].includes(width)) await page.screenshot({
-      path: join(evidence, (dialog ? 'dialog-' : 'queue-') + width + '-zoom' + zoom + '.png'),
+    if (capture) {
+      // Measure the actual focused position first. Scroll only to frame the
+      // subsequent screenshot of the figures in the short, zoomed dialog.
+      await button(area, '核對保留量').evaluate(node => node.scrollIntoView({ block: 'start' }));
+      await settle(page);
+    }
+    if (capture || [320, 1366].includes(width)) await page.screenshot({
+      path: join(evidence, (capture ? capture + '-' : dialog ? 'dialog-' : 'queue-') + width + '-zoom' + zoom + '.png'),
     });
     console.log('PASS geometry', dialog ? 'dialog' : 'queue', width, zoom * 100, JSON.stringify(size));
   }
@@ -74,6 +80,108 @@ async function exercise(page, origin, seed, evidence, zoom) {
     await expect(root.locator('.rv-success')).toContainText('已完成' + label);
   };
   const widths = zoom === 1 ? [1366, 1024, 768, 390, 320] : [1366];
+  const endpoint = base + 'reservation-replay/' + seed.product.id;
+  const replayCalls = () => requests.filter(row => row.path.startsWith(base + 'reservation-replay/'));
+  const replayEvidence = [];
+  const pendingImage = () => page.evaluate(() => Object.keys(globalThis.sessionStorage)
+    .filter(key => key.startsWith('admin.reservation.')).sort().map(key => [key, globalThis.sessionStorage.getItem(key)]));
+  const revoke = async (resource, action) => {
+    const removed = await seed.changeRead(false, resource);
+    try {
+      await action();
+    } finally {
+      const restored = await seed.changeRead(true, resource);
+      assert.equal(restored.permission, 'read:' + resource);
+      assert.deepEqual(removed, { ...restored, enabled: false, restored: false, operatorGrants: restored.operatorGrants - 1 });
+      assert.equal(restored.restored, true);
+      assert.equal(restored.viewerGrants, 2);
+      await writeFile(join(evidence, 'revoke-' + resource + '.json'), JSON.stringify({ removed, restored }, null, 2) + '\n',
+        { flag: 'wx', mode: 0o600 });
+    }
+  };
+  const readReplay = async (label, input, held, status = 200) => {
+    const panel = dialog.getByRole('region', { name: '商品保留量核對' });
+    const trigger = button(panel, '核對保留量');
+    const success = '各筆保留量與操作軌跡相符。';
+    const width = 320 * zoom;
+    await expect(trigger).toBeVisible();
+    await page.setViewportSize({ width, height: 820 });
+    await settle(page);
+    const cssWidth = await page.evaluate(() => globalThis.innerWidth);
+    assert.ok(Math.abs(cssWidth - 320) <= 2);
+    if (status === 200) await expect(panel.locator('dl')).toHaveCount(0);
+    else await expect(panel).toContainText(success);
+    if (label === 'viewer') {
+      await page.keyboard.press('Tab');
+      await expect(button(dialog, '關閉')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(trigger).toBeFocused();
+    }
+    if (input === 'keyboard') {
+      await trigger.focus();
+      await expect(trigger).toBeFocused();
+    }
+    await settle(page);
+    assert.equal(replayCalls().length, replayEvidence.length, 'replay must require a user action');
+    const pending = await pendingImage();
+    const start = requests.length;
+    const [response] = await Promise.all([
+      page.waitForResponse(row => row.url() === origin + endpoint),
+      input === 'keyboard' ? page.keyboard.press('Enter') : trigger.tap(),
+    ]);
+    assert.equal(response.request().method(), 'GET');
+    assert.equal(response.request().postData(), null);
+    assert.equal(response.status(), status);
+    const body = await response.json();
+    if (status === 200) {
+      assert.equal(response.headers()['cache-control'], 'private, no-store');
+      assert.equal(body.success, true);
+      assert.equal(body.data.productId, seed.product.id);
+      assert.equal(body.data.matches, true);
+      assert.equal(body.data.rows.length, 1);
+      const [{ balanceId, batchId, stockLocationId }] = body.data.rows;
+      assert.ok(balanceId && batchId && stockLocationId);
+      assert.deepEqual(body.data, { productId: seed.product.id, matches: true, rows: [{
+        balanceId, batchId, stockLocationId, stored: String(held), rebuilt: String(held), difference: '0', trailMatches: true,
+      }] });
+      await expect(panel.getByRole('status')).toHaveText(success);
+      await expect(panel.getByRole('heading')).toContainText('本店同商品合計 · 1 筆餘額');
+      await expect(panel.locator('dt')).toHaveText(['帳上保留', '依紀錄重算', '差額']);
+      await expect(panel.locator('dd')).toHaveText([held + ' 顆', held + ' 顆', '0 顆']);
+      for (const value of [balanceId, batchId, stockLocationId, seed.product.id, seed.customer.id, seed.customer.name,
+        seed.customer.phone, seed.operator.id, seed.viewer.id]) await expect(panel).not.toContainText(value);
+      await expect(trigger).toBeFocused();
+      await geometry(page, zoom, [width], true, evidence, 'replay-' + label);
+    } else {
+      assert.equal(status, 403);
+      assert.equal(body.success, false);
+      assert.equal(body.error.code, 'FORBIDDEN');
+      assert.ok(!Object.hasOwn(body, 'data'));
+      await expect(root).toContainText('已隱藏資料');
+      await expect(root).not.toContainText(match);
+      await expect(root).not.toContainText(success);
+      await expect(dialog).toHaveCount(0);
+      await page.setViewportSize({ width: 1366, height: 768 });
+    }
+    await settle(page);
+    const windowRequests = requests.slice(start);
+    const browserWrites = windowRequests.filter(row => row.method !== 'GET').length;
+    assert.equal(browserWrites, 0);
+    assert.deepEqual(windowRequests.filter(row => row.path.startsWith(base)), [{ method: 'GET', path: endpoint }]);
+    assert.ok(JSON.stringify(await pendingImage()) === JSON.stringify(pending), 'pending reservation changed');
+    replayEvidence.push({ label, input, zoom, cssWidth, status: response.status(), held, pendingBefore: pending.length, browserWrites });
+    assert.equal(replayCalls().length, replayEvidence.length);
+  };
+  const saveReplay = async (before, after, order) => {
+    assert.deepEqual(after, before);
+    assert.deepEqual(replayEvidence.map(item => item.label), order);
+    assert.equal(replayCalls().length, order.length);
+    await writeFile(join(evidence, 'replay-zoom' + zoom + '.json'), JSON.stringify({
+      checks: replayEvidence, unchangedEvents: before.length, unchangedPaymentsAndDebits:
+        before.filter(event => event.action === 'FULFILL').length,
+    }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    console.log('PASS manual replay at 320 CSS px, no writes, unchanged reservation history', zoom, order);
+  };
   await page.goto(origin + '/login');
   await login(seed.operator);
   await page.goto(origin + entry);
@@ -135,6 +243,16 @@ async function exercise(page, origin, seed, evidence, zoom) {
     await geometry(page, zoom, widths, false, evidence);
     await open();
     await expect(dialog).toContainText('操作紀錄');
+    // The first pass closed all reservations. Its retained event trail still
+    // returns a concrete zero balance; an empty result cannot satisfy this.
+    const history = 'RESERVE RENEW RELEASE CANCEL RESERVE EXPIRE RESERVE FULFILL FULFILL ACK ACK RESERVE CANCEL';
+    const before = await seed.check(7, 0, history);
+    await readReplay('closed', 'keyboard', 0);
+    await page.keyboard.press('Escape');
+    await expect(button(root, /^明細/).first()).toBeFocused();
+    await open();
+    await readReplay('closed-touch', 'touch', 0);
+    await saveReplay(before, await seed.check(7, 0, history), ['closed', 'closed-touch']);
     await page.keyboard.press('Escape');
     await expect(button(root, /^明細/).first()).toBeFocused();
     assert.deepEqual(errors, []);
@@ -164,7 +282,7 @@ async function exercise(page, origin, seed, evidence, zoom) {
   for (const forbidden of [seed.customer.name, seed.customer.phone, seed.customer.id, seed.product.id, posts[0].reason])
     assert.equal(persisted.includes(forbidden), false);
   assert.ok(persisted.includes(posts[0].commandId));
-  await seed.check(14, 7, 'RESERVE');
+  const heldEvents = await seed.check(14, 7, 'RESERVE');
   await page.reload();
   await expect(create).toBeDisabled();
   await expect(recover).toBeEnabled();
@@ -181,18 +299,20 @@ async function exercise(page, origin, seed, evidence, zoom) {
   await open();
   await expect(dialog).toContainText('操作紀錄');
   await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  await readReplay('viewer', 'touch', 7);
+  assert.deepEqual(await seed.check(14, 7, 'RESERVE'), heldEvents);
   await page.keyboard.press('Escape');
   assert.deepEqual(await pendingKeys(page), browserKey);
   await button(page, '登出').tap();
   await login(seed.operator);
   await page.goto(origin + queue);
   await expect(recover).toBeEnabled();
-  await seed.changeRead(false);
-  await recover.tap();
-  await expect(root).toContainText('已隱藏資料');
-  await expect(root).not.toContainText(match);
-  assert.deepEqual(await pendingKeys(page), browserKey);
-  await seed.changeRead(true);
+  await revoke('orders', async () => {
+    await recover.tap();
+    await expect(root).toContainText('已隱藏資料');
+    await expect(root).not.toContainText(match);
+    assert.deepEqual(await pendingKeys(page), browserKey);
+  });
   await page.reload();
   await recover.tap();
   await expect(root.locator('.rv-success')).toContainText('已查回建立保留');
@@ -206,6 +326,20 @@ async function exercise(page, origin, seed, evidence, zoom) {
   await open();
   await expect(dialog).toContainText('效期 2099-01-01');
   console.log('PASS 2098-12-31 16:00 UTC is 2099-01-01 Taipei in picker, queue and detail');
+  await readReplay('operator', 'keyboard', 7);
+  assert.deepEqual(await seed.check(14, 7, 'RESERVE'), heldEvents);
+  // The replay route checks products, not the orders permission used above.
+  // Keep the original authenticated page and the displayed result until
+  // the very same reader requests a fresh check after losing that grant.
+  await revoke('products', () => readReplay('revoked', 'touch', null, 403));
+  assert.deepEqual(await seed.check(14, 7, 'RESERVE'), heldEvents);
+  await page.reload();
+  await expect(root.locator('.rv-list')).toContainText(match);
+  await open();
+  await readReplay('restored', 'touch', 7);
+  await saveReplay(heldEvents, await seed.check(14, 7, 'RESERVE'), ['viewer', 'operator', 'revoked', 'restored']);
+  assert.equal(posts.length, 1);
+  assert.deepEqual(await pendingKeys(page), []);
   await dialog.getByLabel('保留至（台北時間）').fill(deadline);
   await expect(button(dialog, '核對延長期限')).toBeDisabled();
   await dialog.getByLabel('保留至（台北時間）').fill(renewed);
@@ -299,6 +433,7 @@ async function exercise(page, origin, seed, evidence, zoom) {
   await expect(create).toBeDisabled();
   await expect(recover).toHaveCount(0);
   await seed.check(7, 0, trail + ' RESERVE CANCEL');
+  assert.equal(replayCalls().length, 4, 'further detail openings may not trigger product checks');
   assert.deepEqual(errors, []);
   console.log('PASS real command conflict stays frozen across reload, no second change');
 }

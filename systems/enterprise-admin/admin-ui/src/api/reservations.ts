@@ -1,4 +1,4 @@
-import { readReservationPage, reservationDetail } from '../../../packages/contracts/src/v2/reservations';
+import { readReservationPage, reservationDetail, reservationReplay } from '../../../packages/contracts/src/v2/reservations';
 import { isAxiosError } from 'axios';
 import api from './client';
 
@@ -31,14 +31,18 @@ export function object(value: unknown) {
 }
 // A v2 receipt inside the v1 envelope keeps its own resultVersion.
 export function supportedTransport(value: Record<string, unknown>, resultVersion = 1) {
-    return (value.version === undefined || value.version === 1)
+    return value.payloadVersion === undefined
+        && (value.version === undefined || value.version === 1)
         && (value.schemaVersion === undefined || value.schemaVersion === 1)
         && (value.resultVersion === undefined || value.resultVersion === resultVersion);
 }
-export function payload(value: unknown) {
-    const response = object(value);
-    ensure(response.success === true && supportedTransport(response));
-    return object(response.data);
+export function payload(reply: { status: number; data: unknown }) {
+    ensure(reply.status === 200);
+    const response = object(reply.data);
+    ensure(response.success === true && response.error == null && supportedTransport(response));
+    const data = object(response.data);
+    ensure(data.error == null && data.payloadVersion === undefined);
+    return data;
 }
 function text(value: unknown) {
     ensure(typeof value === 'string' && value.trim());
@@ -88,7 +92,7 @@ function readLine(row: Record<string, unknown>) {
 export type Line = ReturnType<typeof readLine>;
 async function get(path: string, params: Record<string, unknown>, signal: AbortSignal) {
     const response = await api.get<unknown>(path, { params, signal, timeout: 15000 });
-    return payload(response.data);
+    return payload(response);
 }
 export async function readQueue(actorId: string, filter: Filter, signal: AbortSignal) {
     const data = readReservationPage(await get(reservationsPath, filter, signal), filter);
@@ -99,6 +103,67 @@ export async function readQueue(actorId: string, filter: Filter, signal: AbortSi
         canCreate: policy.canCreate, canUpdate: policy.canUpdate };
 }
 export type Queue = Awaited<ReturnType<typeof readQueue>>;
+
+async function fetchReservationReplay(productId: string, signal: AbortSignal) {
+    const response = await api.get<unknown>(operations + 'reservation-replay/' + productId, { signal, timeout: 15000 });
+    return payload(response);
+}
+
+// The authenticated endpoint covers this product across the store. A balance
+// may include other reservations. Never compare a store total to one customer.
+export async function readReservationReplay(scope: Scope, line: Line, signal: AbortSignal) {
+    scopeId(scope);
+    const productId = uuid(line.productId);
+    const raw = await fetchReservationReplay(productId, signal);
+    // Current responses do not echo scope. Reject a contradictory explicit
+    // identity before the shared contract strips optional transport metadata.
+    function checkIdentity(value: Record<string, unknown>) {
+        ensure(supportedTransport(value));
+        if (value.scope !== undefined) checkScope(object(value.scope), scope, true);
+        if ((value.tenantId !== undefined && value.tenantId !== scope.tenantId)
+            || (value.storeId !== undefined && value.storeId !== scope.storeId)
+            || (value.actorId !== undefined && value.actorId !== scope.actorId)) throw new AccessChanged();
+        ensure(value.productId === undefined || value.productId === productId);
+    }
+    checkIdentity(raw);
+    const data = reservationReplay.parse(raw);
+    ensure(data.productId === productId);
+    if (Array.isArray(raw.rows)) raw.rows.forEach(value => checkIdentity(object(value)));
+    if (!data.rows.length) return { kind: 'empty' } as const;
+
+    let stored = 0n, rebuilt = 0n, located = 0n, found = false;
+    const issues = data.rows.flatMap((row, index) => {
+        ensure(row.balanceId === row.balanceId.trim());
+        const batch = row.batchId === line.batchId;
+        const location = row.stockLocationId === line.stockLocationId;
+        const held = BigInt(row.stored), replayed = BigInt(row.rebuilt);
+        stored += held;
+        rebuilt += replayed;
+        if (batch && location) {
+            found = true;
+            located += replayed;
+        }
+        const unidentified = !row.batchId || !row.stockLocationId;
+        const negative = held < 0n || replayed < 0n;
+        if (row.difference === '0' && row.trailMatches && !unidentified && !negative) return [];
+        return [{
+            number: index + 1, stored: row.stored, rebuilt: row.rebuilt, difference: row.difference,
+            trailMatches: row.trailMatches, negative,
+            batch: !row.batchId ? '批次未明' : batch ? '本批次' : '其他批次',
+            location: !row.stockLocationId ? '庫位未明' : location ? '本庫位' : '其他庫位',
+        }];
+    });
+    // The selected balance must still exist even on a closed reservation.
+    // A lower reconstructed amount cannot confirm the displayed revision.
+    ensure(found);
+    const outdated = located < BigInt(line.remaining);
+    return {
+        kind: 'observed' as const, count: data.rows.length, issues, outdated,
+        matches: data.matches && !issues.length && !outdated,
+        stored: String(stored), rebuilt: String(rebuilt), difference: String(stored - rebuilt),
+    };
+}
+export type ReservationReplayResult = Awaited<ReturnType<typeof readReservationReplay>>;
 
 export type Revision = {
     action: Action | 'FULFILL'; revision: number; units: number; remaining: number;

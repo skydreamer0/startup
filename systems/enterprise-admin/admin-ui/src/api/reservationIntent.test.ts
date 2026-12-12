@@ -16,7 +16,7 @@ const line: Line = { ...lot, productId, customerId, reservationId, expiresAt, sk
 const ack: Draft = { action: 'ACK', line, orderId: id(10) };
 const signal = new AbortController().signal;
 const current = () => true;
-const ok = (data: unknown) => ({ data: { success: true, data } });
+const ok = (data: unknown) => ({ status: 200, data: { success: true, data } });
 const reject = (status: number, code: string) => ({ isAxiosError: true, response: { status, data: { success: false, error: { code } } } });
 const key = 'admin.reservation.v2:' + [scope.tenantId, scope.storeId, scope.actorId].join(':');
 
@@ -57,15 +57,15 @@ async function lost() {
 }
 it.each(['version', 'schemaVersion', 'resultVersion'])('retains an unresolved ACK on unknown outer %s', async field => {
     post.mockImplementationOnce(async (_url, body) => ({
-        data: { success: true, [field]: 99, data: { ...command(ack).expected, commandId: body.commandId } },
+        status: 200, data: { success: true, [field]: 99, data: { ...command(ack).expected, commandId: body.commandId } },
     }));
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
     const saved = readIntent(scope);
     if (!saved || saved === 'invalid') throw new Error('lost pending intent');
     const receipt = { commandId: saved.body.commandId, status: 'SUCCEEDED', resultVersion: 2,
         payloadHash: saved.body.digest, result: saved.body.receipt };
-    get.mockResolvedValueOnce({ data: { success: true, [field]: 99, data: receipt } })
-        .mockResolvedValueOnce({ data: { success: true, [field]: 1, data: receipt } });
+    get.mockResolvedValueOnce({ status: 200, data: { success: true, [field]: 99, data: receipt } })
+        .mockResolvedValueOnce({ status: 200, data: { success: true, [field]: 1, data: receipt } });
     expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('unknown');
     expect(readIntent(scope)).toEqual(saved);
     expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('done');
@@ -74,7 +74,7 @@ it.each(['version', 'schemaVersion', 'resultVersion'])('retains an unresolved AC
 });
 it('rejects a new transport version even when the legacy queue would otherwise be readable', async () => {
     const data = { scope, items: [], after: null, policy: { canCreate: true, canUpdate: true, canFulfill: false } };
-    get.mockResolvedValueOnce({ data: { success: true, schemaVersion: 99, data } }).mockResolvedValueOnce(ok(data));
+    get.mockResolvedValueOnce({ status: 200, data: { success: true, schemaVersion: 99, data } }).mockResolvedValueOnce(ok(data));
     await expect(readQueue(scope.actorId, { state: 'open' }, signal)).rejects.toThrow();
     expect((await readQueue(scope.actorId, { state: 'open' }, signal)).items).toEqual([]);
 });
@@ -242,3 +242,26 @@ it('never falls back from a mismatched workspace clock, Taipei expiry day, page 
         await expect(readLots(scope, productId, signal)).rejects.toThrow();
     }
 });
+
+it.each(['status', 'error', 'payloadVersion', 'nested error'])(
+    'requires a verified 200 and one unambiguous result on %s', async kind => {
+        const rejectedReply = (data: object) => ({
+            status: kind === 'status' ? 202 : 200,
+            data: { success: true, ...(kind === 'error' && { error: { code: 'STALE' } }),
+                ...(kind === 'payloadVersion' && { payloadVersion: 3 }),
+                data: { ...data, ...(kind === 'nested error' && { error: { code: 'STALE' } }) } },
+        });
+        post.mockImplementationOnce(async (_url, body) =>
+            rejectedReply({ ...command(ack).expected, commandId: body.commandId }));
+        expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
+        const saved = readIntent(scope);
+        if (!saved || saved === 'invalid') throw new Error('lost pending intent');
+        const receipt = { commandId: saved.body.commandId, status: 'SUCCEEDED', resultVersion: 2,
+            payloadHash: saved.body.digest, result: saved.body.receipt };
+        get.mockResolvedValueOnce(rejectedReply(receipt)).mockResolvedValueOnce(ok(receipt));
+        expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('unknown');
+        expect(readIntent(scope)).toEqual(saved);
+        expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('done');
+        expect(readIntent(scope)).toBeNull();
+        expect(post).toHaveBeenCalledTimes(1);
+    });
