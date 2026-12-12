@@ -62,7 +62,7 @@ export const packageCheckoutSchema = {
     cartItems: z.array(packageLine).min(1).refine(lines => lines.some(line => line.packageRevisionId), '須至少指定一個包裝版本'),
   }).strict(),
 };
-export { reservedCheckoutSchema } from './reserved-checkout.generated';
+export { reservedCheckoutSchema, reservedLookupSchema } from './reserved-checkout.generated';
 type BaseSale = z.infer<typeof checkoutSchema.body>;
 export type CheckoutDto = Omit<BaseSale,'payloadVersion'|'cartItems'> & {
   payloadVersion?: 1 | 2 | 3;
