@@ -16,6 +16,7 @@ import { setTenantContext } from '../src/middleware/tenant.middleware';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { approveReceipt, createPurchaseLine, postDelivery } from '../src/modules/inventory/operations.service';
 import { ReceivingDraftService } from '../src/modules/receiving-drafts/receiving-drafts.service';
+import { markLedgerWriter } from '../src/platform/access/ledger-cutover';
 import { LocalOriginalStore } from '../src/platform/storage/local-original-store';
 import { claimReceipt, indexReceipt, renewReceiptLease } from '../src/platform/jobs/receipt-index';
 import { inspectDeadReceiptIndex, lookupReceiptIndexRecovery, recoverDeadReceiptIndex } from '../src/platform/jobs/receipt-index-recovery';
@@ -474,6 +475,69 @@ async function exercise(db: PrismaClient) {
   assert.equal(await db.stockEntry.count(), facts.stockEntries);
   assert.equal(await snapshot(), rejectedBefore);
   console.log('PASS all-rejected delivery with null movement, one projection, no new stock or changed source data');
+
+  // The owner appends only synthetic extra facts, never disables a trigger
+  // or alters an original row. Keep prior proof intact even if a later
+  // incomplete restore casts doubt on the delivery behind that proof.
+  const sample = await db.inventoryTransaction.findFirstOrThrow({ where: { ...scope,
+    sourceType: 'RECEIPT_DELIVERY', sourceId: good.eventId } });
+  async function proofState() {
+    return {
+      baseline: await snapshot(),
+      receipts: await db.receiptPostedIndex.findMany({ orderBy: { eventId: 'asc' } }),
+      commands: await db.checkoutCommand.findMany({ where: { kind }, orderBy: { id: 'asc' } }),
+      audits: await db.auditLog.findMany({ where: { action }, orderBy: { id: 'asc' } }),
+    };
+  }
+  const anomalies = ['rejection-movement', 'duplicate-movement', 'offset-entries', 'duplicate-layer'] as const;
+  for (const phase of ['before', 'after'] as const) {
+    for (const anomaly of anomalies) {
+      const request = await add(phase + '-' + anomaly, anomaly === 'rejection-movement' ? 1 : 0);
+      await exhaust(request);
+      assert.equal((await inspect(request)).status, 'AWAITING_RECOVERY');
+      const indexed = phase === 'after';
+      if (indexed) {
+        const successful = await run(a, request);
+        assert.equal(successful.status, 'SUCCEEDED');
+        assert.deepEqual(await lookup(a, request), successful);
+      }
+      const delivery = await db.receiptDelivery.findUniqueOrThrow({ where: { id: request.eventId } });
+      const { movementId } = delivery;
+      assert.equal(movementId === null, anomaly === 'rejection-movement');
+      if (anomaly === 'rejection-movement' || anomaly === 'duplicate-movement') {
+        const row = movementId ? await db.inventoryTransaction.findUniqueOrThrow({ where: { id: movementId } }) : sample;
+        await db.$transaction(async tx => {
+          await markLedgerWriter(tx);
+          await tx.inventoryTransaction.create({ data: { ...row, id: randomUUID(), sourceId: request.eventId,
+            referenceId: request.eventId, commandId: request.sourceCommandId, sourceRevision: delivery.approvalId } });
+        });
+        assert.equal(await db.inventoryTransaction.count({ where: { ...scope, sourceType: 'RECEIPT_DELIVERY',
+          sourceId: request.eventId } }), movementId ? 2 : 1);
+      } else {
+        assert(movementId);
+        if (anomaly === 'offset-entries') {
+          const row = await db.stockEntry.findFirstOrThrow({ where: { ...scope, movementId } });
+          await db.stockEntry.createMany({ data: [-1, 1].map(delta => ({ ...row, id: randomUUID(), delta })) });
+          assert.equal(await db.stockEntry.count({ where: { ...scope, movementId } }), 3);
+        } else {
+          const row = await db.receiptCostLayer.findFirstOrThrow({ where: { ...scope, movementId } });
+          await db.receiptCostLayer.create({ data: { ...row, id: randomUUID() } });
+          assert.equal(await db.receiptCostLayer.count({ where: { ...scope, movementId } }), 2);
+        }
+      }
+      const partial = await proofState();
+      await assert.rejects(inspect(request), ineligible);
+      if (indexed) await assert.rejects(lookup(a, request), ineligible);
+      else assert.deepEqual(await lookup(a, request), { commandId: request.commandId, status: 'UNKNOWN' });
+      await assert.rejects(run(a, request), ineligible);
+      await assert.rejects(run(b, { ...request, commandId: randomUUID() }), ineligible);
+      assert.equal(await db.receiptPostedIndex.count({ where: { eventId: request.eventId } }), Number(indexed));
+      assert.equal(await db.auditLog.count({ where: { action, resourceId: request.eventId } }), Number(indexed));
+      assert.equal(await db.checkoutCommand.count({ where: { kind, commandId: request.commandId } }), Number(indexed));
+      assert.deepEqual(await proofState(), partial);
+    }
+    console.log('PASS receipt posting contradictions refused', phase, 'recovery', anomalies.join(','));
+  }
 
   // The line advances and its newer delivery finishes first. A former
   // receiver's access is unrelated to either current operator's authority.
