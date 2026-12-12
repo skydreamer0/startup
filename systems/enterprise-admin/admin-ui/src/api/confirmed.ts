@@ -13,7 +13,7 @@ export function confirmed<T extends { status: number; data: unknown }>(response:
 export function confirmedRead<T extends { status: number; data: unknown }>(response: T, version: 1 | 2): T {
     const { data } = confirmed(response);
     for (const value of [data, (data as { data?: unknown } | null)?.data]) {
-        if (!value || typeof value !== 'object' || Array.isArray(value)
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Reflect.get(value, 'error') != null
             || ['version', 'schemaVersion', 'payloadVersion', 'resultVersion'].some(key =>
                 Reflect.has(value, key) && Reflect.get(value, key) !== version)) {
             throw new Error('庫存回應版本不相容');

@@ -103,6 +103,7 @@ describe('門市工作台：唯讀數量與查詢安全',()=>{
                 params: { ...filter, q: undefined, categoryId: undefined }, signal,
             });
             for (const invalid of [{ ...body, version: 99 }, { ...body, error: { code: 'NOT_FOUND' } },
+                { ...body, data: { ...observation, error: { code: 'STALE' } } },
                 { ...body, data: { ...observation, resultVersion: 99 } }, { ...body, data: { ...observation, schemaVersion: 3 } }]) {
                 get.mockResolvedValueOnce({ status: 200, data: invalid });
                 await expect(getInventoryOverview(filter, signal)).rejects.toThrow();

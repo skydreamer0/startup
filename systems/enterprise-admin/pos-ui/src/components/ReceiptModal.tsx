@@ -17,10 +17,10 @@ interface Props {
 export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: Props) {
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState(false);
-  const [document, setDocument] = useState<ReceiptPreview>();
+  const [previewDocument, setPreviewDocument] = useState<ReceiptPreview>();
   const [outcome, setOutcome] = useState<ReceiptOutcome>();
   const busy = useRef(false);
-  const preview = document?.orderId === order.id ? document : undefined;
+  const preview = previewDocument?.orderId === order.id ? previewDocument : undefined;
 
   async function requestPrint() {
     if (busy.current || outcome) return;
@@ -33,7 +33,7 @@ export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: P
       } else {
         const next = await onPrint();
         if (!next || next.orderId !== order.id) throw new Error('不同訂單');
-        setDocument(next);
+        setPreviewDocument(next);
       }
     } catch {
       setPrintError(true);
