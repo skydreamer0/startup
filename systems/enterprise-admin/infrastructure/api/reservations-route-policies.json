@@ -1,0 +1,9 @@
+{
+  "GET /api/v1/admin/inventory/operations/reservation-commands/:commandId": {"auth":true,"guards":["permission:read:products","permission:read:orders"],"validation":true},
+  "GET /api/v1/admin/inventory/operations/reservation-replay/:productId": {"auth":true,"guards":["permission:read:products"],"validation":true},
+  "GET /api/v1/admin/inventory/operations/reservations": {"auth":true,"guards":["permission:read:products","permission:read:orders"],"validation":true},
+  "GET /api/v1/admin/inventory/operations/reservations/:reservationId": {"auth":true,"guards":["permission:read:products","permission:read:orders"],"validation":true},
+  "GET /api/v1/admin/pos/reserved-checkouts/:commandId": {"auth":true,"guards":["permission:manage:pos"],"validation":true},
+  "POST /api/v1/admin/inventory/operations/reservations": {"auth":true,"guards":["permission:read:products","permission:read:orders"],"validation":true},
+  "POST /api/v1/admin/pos/reserved-checkouts": {"auth":true,"guards":["permission:manage:pos"],"validation":true}
+}

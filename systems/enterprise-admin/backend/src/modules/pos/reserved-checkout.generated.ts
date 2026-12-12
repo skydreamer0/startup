@@ -5,7 +5,13 @@ const uuid = z.string().uuid().transform(value => value.toLowerCase());
 const method = z.enum(['CASH', 'CARD', 'LINE_PAY', 'TRANSFER', 'OTHER']);
 
 // Separate strict wire version. No guessed customer, package conversion, discount or tender.
+export const reservedLookupSchema = {
+  params: z.strictObject({ commandId: uuid }),
+  query: z.strictObject({}),
+};
+
 export const reservedCheckoutSchema = {
+  query: z.strictObject({}),
   body: z.strictObject({
     payloadVersion: z.literal(3), commandId: uuid,
     reservationId: uuid,

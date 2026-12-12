@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { checkoutSchema, packageCheckoutSchema, reservedCheckoutSchema } from '../modules/pos/pos.schema';
-import { reservedReceipt, reservedCommand } from '../modules/pos/reserved-checkout.generated';
+import { reservationEmptyQuery, reservationReplayParams, reservationCommandQuery, reservationFilter,
+  reservationHistory } from '../modules/inventory/reservations.schema';
+import { reservedReceipt, reservedCommand, reservedLookupSchema } from '../modules/pos/reserved-checkout.generated';
 import { checkoutPayloadHash, storedReservationSale } from '../modules/pos/checkout-command.service';
 
 const intent = { payloadVersion: 3, commandId: randomUUID(), reservationId: randomUUID(), shiftId: randomUUID(),
@@ -11,6 +13,20 @@ const parse = (data: object) => reservedCheckoutSchema.body.parse(data);
 const hash = (data: object) => checkoutPayloadHash(parse(data));
 
 describe('reserved checkout has a separate, strict wire contract', () => {
+  it('does not silently accept a second action, scope, version or cursor', () => {
+    for (const schema of [reservedCheckoutSchema.query, reservedLookupSchema.query, reservationEmptyQuery]) {
+      expect(schema.parse({})).toEqual({});
+      for (const query of [{ commandId: intent.commandId }, { tenantId: randomUUID() }, { version: ['1', '3'] }]) {
+        expect(schema.safeParse(query).success).toBe(false);
+      }
+    }
+    const id = randomUUID();
+    expect(reservedLookupSchema.params.parse({ commandId: id.toUpperCase() })).toEqual({ commandId: id });
+    expect(reservationReplayParams.parse({ productId: id.toUpperCase() })).toEqual({ productId: id });
+    expect(reservationCommandQuery.safeParse({ action: ['ACK', 'CANCEL'] }).success).toBe(false);
+    expect(reservationFilter.safeParse({ after: [id, id] }).success).toBe(false);
+    expect(reservationHistory.safeParse({ beforeRevision: ['2', '3'] }).success).toBe(false);
+  });
   it('canonicalizes decimal money and IDs before hashing', () => {
     const first = hash(intent);
     expect(hash({ ...intent, commandId: randomUUID(), reservationId: intent.reservationId.toUpperCase(), expectedAmount: '100.0000' })).toBe(first);

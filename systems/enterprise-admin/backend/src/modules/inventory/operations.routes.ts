@@ -10,7 +10,7 @@ import { createPurchaseLine, approveReceipt, postDelivery, postPhysicalReturn, r
 import { inventoryOverview, overviewQuery } from './operations.overview';
 import { stockWorkspace } from './operations.workspace';
 import { AppError } from '../../lib/errors';
-import { reservationCommand, reservationCommandParams, reservationCommandQuery, reservationFilter, reservationHistory,
+import { reservationEmptyQuery, reservationReplayParams, reservationCommand, reservationCommandParams, reservationCommandQuery, reservationFilter, reservationHistory,
   reservationParams, currentReservationPage, reservationDetail, reservationPosted, reservationRecovered, reservationReplay } from './reservations.schema';
 import { applyReservation, getReservation, getReservationCommand } from './reservations.service';
 import { listReservations } from './reservations.query';
@@ -34,7 +34,7 @@ router.get('/reservations', requirePermission('read:products'), requirePermissio
     res.set('Cache-Control', 'private, no-store').json(projected(currentReservationPage, await listReservations(reservationFilter.parse(req.query), req.user!.permissions)));
   });
 router.post('/reservations', requirePermission('read:products'), requirePermission('read:orders'),
-  validate({ body: reservationCommand }), async (req, res) => {
+  validate({ body: reservationCommand, query: reservationEmptyQuery }), async (req, res) => {
     res.set('Cache-Control', 'private, no-store').json(projected(reservationPosted, await applyReservation(req.body)));
   });
 router.get('/reservations/:reservationId', requirePermission('read:products'), requirePermission('read:orders'),
@@ -47,7 +47,7 @@ router.get('/overview', requirePermission('read:products'), validate({query:over
   res.set('Cache-Control', 'private, no-store').json({success:true,data:await inventoryOverview(overviewQuery.parse(req.query))});
 });
 router.get('/reservation-replay/:productId', requirePermission('read:products'),
-  validate({ params: stockLedgerParams }), async (req, res) => {
+  validate({ params: reservationReplayParams, query: reservationEmptyQuery }), async (req, res) => {
     res.set('Cache-Control', 'private, no-store').json(projected(reservationReplay, await replayReservations(String(req.params.productId).toLowerCase())));
   });
 router.get('/ledger-replay/:productId', requirePermission('read:products'), validate({ params: stockLedgerParams }), async (req, res) => {
