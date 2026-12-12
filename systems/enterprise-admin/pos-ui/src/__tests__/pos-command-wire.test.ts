@@ -173,6 +173,45 @@ it('loads checkout context through the generated GET and projects only the scope
   }
 });
 
+describe('recovered v1 split payment decimal residues', () => {
+  const cash = 'CASH' as const;
+  const card = 'CARD' as const;
+  const payload = { paymentMethod: cash, cartItems: [{ productId, quantity: 2, discountRate: 0 }] };
+  const sale = (amount: string, totalAmount = amount) => parseCheckoutReceiptV1({
+    ...receipt, totalAmount, payments: [{ method: cash, amount }],
+  }, 1);
+  it('compares both old split paths in posted units without changing the pending payload', () => {
+    const result = parseCheckoutReceiptV1({ ...receipt, totalAmount: '0.3',
+      payments: [{ method: card, amount: '0.2' }, { method: cash, amount: '0.1000' }] }, 1);
+    const original = { ...payload, payments: [{ method: cash, amount: 0.1 }, { method: card, amount: 0.3 - 0.1 }] };
+    const frozen = JSON.stringify(original);
+    verifyCheckoutLines(result, original);
+    verifyCheckoutLines(result, { ...original, payloadVersion: 1 });
+    expect(JSON.stringify(original)).toBe(frozen);
+    const single = { ...payload, payments: [{ method: cash, amount: 0.1 + 0.2 }] };
+    verifyCheckoutLines(sale('0.3'), single);
+    expect(() => verifyCheckoutLines(sale('0.3001'), single)).toThrow(CheckoutResultConflict);
+    expect(() => verifyCheckoutLines(sale('0.3'), { ...single, payloadVersion: 2 })).toThrow(CheckoutResultConflict);
+    expect(() => verifyCheckoutLines(result, { ...original, payments: original.payments.map(p => ({ ...p, method: cash })) }))
+      .toThrow(CheckoutResultConflict);
+  });
+  it.each([
+    [0.0000001, '0'], [0.000049999, '0'], [0.00005, '0.0001'], [1.23445, '1.2345'], [99_999_999.9999, '99999999.9999'],
+  ] as const)('matches decimal HALF_UP at four places for %s', (amount, posted) => {
+    verifyCheckoutLines(sale(posted), { ...payload, payments: [{ method: cash, amount }] });
+  });
+  it('keeps the legacy total boundary and never rounds a receipt or an invalid request', () => {
+    const original = { ...payload, payments: [{ method: cash, amount: 0.1 + 0.2 }] };
+    verifyCheckoutLines(sale('0.3', '0.29'), original);
+    expect(() => verifyCheckoutLines(sale('0.3', '0.2899'), original)).toThrow(CheckoutResultConflict);
+    expect(() => sale('0.30000000000000004', '0.3')).toThrow();
+    for (const amount of [-0.00000001, Number.NaN, Infinity, 100_000_000, 99_999_999.99999]) {
+      expect(() => verifyCheckoutLines(sale('0'), { ...payload, payments: [{ method: cash, amount }] }))
+        .toThrow(CheckoutResultConflict);
+    }
+  });
+});
+
 describe.each([1, 2] as const)('preserved tender details on v%i recovery', version => {
   const lookup = version === 1 ? posApi.getCheckoutCommand : posApi.getPackageCheckoutCommand;
   const cash = { id: paymentId, orderId, tenantId: 't', method: 'CASH', amount: '4.0000' };
