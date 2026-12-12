@@ -1,3 +1,4 @@
+import { coherentEnvelope, coherentRecord, reservationSelection, supportedTransport } from '../../../packages/contracts/src/v2/reservation-wire';
 import { readReservationPage, reservationDetail, reservationReplay } from '../../../packages/contracts/src/v2/reservations';
 import { isAxiosError } from 'axios';
 import {
@@ -32,17 +33,11 @@ export function object(value: unknown) {
     ensure(value !== null && typeof value === 'object' && !Array.isArray(value));
     return value as Record<string, unknown>;
 }
-// A v2 receipt inside the v1 envelope keeps its own resultVersion.
-export function supportedTransport(value: Record<string, unknown>, resultVersion = 1) {
-    return value.payloadVersion === undefined
-        && (value.version === undefined || value.version === 1)
-        && (value.schemaVersion === undefined || value.schemaVersion === 1)
-        && (value.resultVersion === undefined || value.resultVersion === resultVersion);
-}
+export { supportedTransport };
 export function payload(reply: { status: number; data: unknown }) {
     ensure(reply.status === 200);
     const response = object(reply.data);
-    ensure(response.success === true && response.error == null && supportedTransport(response));
+    ensure(coherentEnvelope(response));
     const data = object(response.data);
     ensure(data.error == null && data.payloadVersion === undefined && (data.success === undefined || data.success === true));
     return data;
@@ -99,7 +94,7 @@ async function get(reader: Reader, params: Record<string, unknown>, signal: Abor
     return payload(response);
 }
 export async function readQueue(actorId: string, filter: Filter, signal: AbortSignal) {
-    const data = readReservationPage(await get(listReservationsV2, filter, signal), filter);
+    const data = readReservationPage(reservationSelection(await get(listReservationsV2, filter, signal)), filter);
     const { scope, policy, after } = data;
     if (scope.actorId !== actorId) throw new AccessChanged();
     // This page needs neither the retail price nor the POS permission hint.
@@ -125,14 +120,11 @@ export async function readReservationReplay(scope: Scope, line: Line, signal: Ab
     // Current responses do not echo scope. Reject a contradictory explicit
     // identity before the shared contract strips optional transport metadata.
     function checkIdentity(value: Record<string, unknown>) {
-        ensure(supportedTransport(value) && value.error == null
-            && (value.success === undefined || value.success === true)
-            && value.result === undefined && value.data === undefined);
+        ensure(coherentRecord(value) && value.result === undefined && value.data === undefined && value.status === undefined);
         if (value.scope !== undefined) {
             const identity = object(value.scope);
             checkScope(identity, scope, true);
-            ensure(supportedTransport(identity) && identity.error == null
-                && (identity.success === undefined || identity.success === true));
+            ensure(coherentRecord(identity));
         }
         if ((value.tenantId !== undefined && value.tenantId !== scope.tenantId)
             || (value.storeId !== undefined && value.storeId !== scope.storeId)
@@ -185,8 +177,7 @@ export type Revision = {
 };
 export async function readHistory(scope: Scope, line: Line, beforeRevision: number | undefined, signal: AbortSignal) {
     const raw = await get(options => readReservationV2({ reservationId: line.reservationId }, options), { beforeRevision }, signal);
-    ensure(supportedTransport(raw));
-    const data = reservationDetail.parse(raw);
+    const data = reservationDetail.parse(reservationSelection(raw));
     const header = data.line;
     checkScope(header, scope);
     ensure(header.id === line.reservationId && header.productId === line.productId && header.customerId === line.customerId
