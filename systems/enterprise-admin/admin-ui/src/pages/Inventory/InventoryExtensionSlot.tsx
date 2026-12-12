@@ -45,6 +45,7 @@ export function InventoryExtensionSlot({ snapshot, select, filter, recheckAccess
         try {
             const response = await api.get<unknown>('/extensions/near-expiry-assistant', { signal: request.signal });
             if (request.signal.aborted) return;
+            if (response.status !== 200) throw new Error('無法核對擴充設定');
             const { data } = expiryAssistantResponse.parse(response.data);
             if (data.storeId !== snapshot.storeId) {
                 setState('failed');

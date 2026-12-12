@@ -15,7 +15,7 @@ vi.mock('../../api/client',()=>({default:{get}}));
 const row:InventoryOverviewItem={id:'p',sku:'SYNTH',name:'隔離測試',categoryName:null,categoryId:null,strength:null,stockUnitLabel:null,bookQuantity:90,sellableQuantity:null,quarantineQuantity:0,blockedQuantity:0,reservedQuantity:0,expiredQuantity:null,nearExpiryQuantity:null,safetyStock:null,nextExpiryDate:null,bookStockoutState:'nonzero',sellableStockoutState:'unknown',dataQuality:'incomplete',reasonCodes:['COVERAGE_UNPROVEN'],locations:[{id:'l',code:'A01',name:'前架'}],locationCount:1};
 const data:InventoryOverview={observedAt:'2026-12-09T00:01:00Z',storeId:'store',page:1,limit:25,total:41,summary:{matchedProducts:41,reorder:null,sellableZero:13,bookZero:1,nearExpiry:2,expired:4,restricted:5,review:7},items:[row],categories:[{id:'c',name:'合成分類'}]};
 const clients:QueryClient[]=[];
-const ok=(part:Partial<InventoryOverview>={})=>({data:{success:true,data:{...data,...part}}});
+const ok=(part:Partial<InventoryOverview>={})=>({status:200,data:{success:true,data:{...data,...part}}});
 function setup(path='/inventory?view=workbench'){
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});clients.push(client);
     function Harness(){
@@ -78,7 +78,7 @@ describe('門市工作台：唯讀數量與查詢安全',()=>{
     });
 });
 
-const extension = (overrides: Record<string, unknown> = {}) => ({ data: { success: true, data: {
+const extension = (overrides: Record<string, unknown> = {}) => ({ status: 200, data: { success: true, data: {
     id: 'near-expiry-assistant', slot: 'inventory.workbench', version: 1, storeId: 'store',
     config: { previewLimit: 2 }, ...overrides,
 } } });
@@ -116,6 +116,26 @@ describe('效期助理的唯讀工作台插槽', () => {
         })));
         expect(screen.queryByRole('region', { name: '效期助理' })).not.toBeInTheDocument();
         expect(screen.getByLabelText('狀態')).toHaveFocus();
+    });
+
+    it.each([202, 204, 206])('rejects an unconfirmed overview or descriptor even with a valid body, HTTP %i', async status => {
+        get.mockResolvedValueOnce({ ...ok(), status });
+        await expect(getInventoryOverview({ q: '', categoryId: '', page: 1, limit: 25, risk: 'all' },
+            new AbortController().signal)).rejects.toThrow();
+        get.mockResolvedValueOnce(ok({ items: expiryRows })).mockResolvedValueOnce({ ...extension(), status });
+        setup();
+        fireEvent.click(await screen.findByRole('button', { name: '效期助理' }));
+        await slot().findByRole('alert');
+        expect(slot().queryByRole('list')).not.toBeInTheDocument();
+        expect(screen.getByText('有到期庫存')).toBeInTheDocument();
+    });
+
+    it('rejects explicit non-v2 overview metadata without interpreting it as stock', async () => {
+        for (const bad of [{ schemaVersion: 3 }, { version: null }, { error: { code: 'NOT_READY' } }]) {
+            get.mockResolvedValueOnce({ ...ok(), data: { ...ok().data, ...bad } });
+            await expect(getInventoryOverview({ q: '', categoryId: '', page: 1, limit: 25, risk: 'all' },
+                new AbortController().signal)).rejects.toThrow();
+        }
     });
 
     it('rechecks disabled, unsupported and re-enabled contracts on each explicit open or retry', async () => {
