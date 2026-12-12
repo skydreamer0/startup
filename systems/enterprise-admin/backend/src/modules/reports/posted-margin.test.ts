@@ -21,6 +21,14 @@ describe('posted margin read contract', () => {
     ]));
   });
 
+  it('requires paired equal and opposite bin effects before treating a transfer as zero capital flow', () => {
+    const sql = postedMarginSql(scope, postedMarginQuery.parse(input)).text;
+    expect(sql).toContain("m.type='LOCATION_TRANSFER' AND m.source_type='STOCK_MOVE' AND e.bin_pair AND e.qty=0");
+    expect(sql).toContain("bool_and(disposition='RELEASED') AND count(DISTINCT stock_location_id)=2");
+    expect(sql).toContain('m.stock_location_id=e.from_bin AND m.reference_id=e.to_bin THEN 0');
+    expect(sql).not.toContain('transfer_cost_evidence');
+  });
+
   it.each([
     { period: '2024-13' }, { period: '2024-2' }, { period: '2024-02-01' }, { period: ['2024-02'] },
     { storeId: 'other' }, { tenantId: 'other' }, { sort: 'price' }, { sort: ['margin','revenue'] },

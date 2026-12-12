@@ -27,7 +27,12 @@ function stockFacts({ tenantId, storeId }: RequestScope) {
     ), entries AS (
       SELECT movement_id,product_id,sum(delta) AS qty,min(created_at) AS posted_at,
         min(batch_id) AS batch_id,min(stock_location_id) AS bin,
-        count(DISTINCT (batch_id,stock_location_id))=1 AS same_position
+        count(DISTINCT (batch_id,stock_location_id))=1 AS same_position,
+        count(*)=2 AND count(batch_id)=2 AND count(DISTINCT batch_id)=1
+          AND bool_and(disposition='RELEASED') AND count(DISTINCT stock_location_id)=2 AS bin_pair,
+        min(stock_location_id) FILTER (WHERE delta<0) AS from_bin,
+        min(stock_location_id) FILTER (WHERE delta>0) AS to_bin,
+        max(delta) AS credit
       FROM entry_rows GROUP BY movement_id,product_id
     ), layers AS (
       SELECT movement_id,product_id,min(quantity) AS qty,min(unit_cost) AS price,min(batch_id) AS batch_id,
@@ -56,6 +61,11 @@ function stockFacts({ tenantId, storeId }: RequestScope) {
           WHEN m.type='OUT' AND m.source_type='SALE' AND -e.qty=a.qty AND m.quantity=a.qty
             THEN -a.amount
           WHEN m.type='DISPOSITION_TRANSFER' AND e.qty=0 THEN 0
+          -- An internal move changes position only. Require both actual legs
+          -- in the same lot. A missing leg must leave the amount unconfirmed.
+          WHEN m.type='LOCATION_TRANSFER' AND m.source_type='STOCK_MOVE' AND e.bin_pair AND e.qty=0
+            AND m.quantity>0 AND m.quantity=e.credit AND m.batch_id=e.batch_id
+            AND m.stock_location_id=e.from_bin AND m.reference_id=e.to_bin THEN 0
           WHEN ((m.type='PHYSICAL_RETURN' AND m.source_type='PHYSICAL_RETURN' AND r.movement_id=m.id
                    AND r.quantity=e.qty AND m.quantity=e.qty AND m.source_revision=original.id)
                  OR (m.type='RETURN_DISPOSITION' AND m.source_type='RETURN_DISPOSITION'

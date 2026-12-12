@@ -531,6 +531,8 @@ model OrderPayment {
 }
 
 model InventoryTransaction {
+  // Immutable, internal valuation support. Never included in Prisma's default reads.
+  transferCostEvidence Json? @map("transfer_cost_evidence") @ignore
   writerGeneration Int @default(1) @map("writer_generation")
   stockLocationId String? @map("stock_location_id")
   sourceType String? @map("source_type")
