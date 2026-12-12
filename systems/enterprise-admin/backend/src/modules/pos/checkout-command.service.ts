@@ -9,6 +9,8 @@ import { requireRequestScope } from '../../platform/access/request-context';
 import { requireCapability } from '../../platform/access/capabilities';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { fulfillCapabilities } from '../inventory/public';
+import { scaledInteger } from '../../kernel/common/exact-decimal.generated';
+import { reservedReceipt } from './reserved-checkout.generated';
 import { checkoutSchema, packageCheckoutSchema, reservedCheckoutSchema, type CheckoutDto } from './pos.schema';
 
 export const CHECKOUT_COMMAND_KIND = 'POS_CHECKOUT';
@@ -65,6 +67,20 @@ export class CheckoutCommandService {
         const order = await post(tx, dto);
         return { result: JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject, orderId: order.id };
       });
+      if (scope && dto.payloadVersion === 3) {
+        // A competing claim may have waited until after a role change. Check both
+        // replay and new receipts on the caller's connection before it commits.
+        for (const name of ['manage:pos', ...fulfillCapabilities]) await requireCapability(tx, scope, name);
+        const receipt = reservedReceipt.safeParse(result);
+        if (!receipt.success || receipt.data.tenantId !== scope.tenantId || receipt.data.salesStaffId !== scope.actorId
+          || receipt.data.customerId !== dto.customerId || receipt.data.shiftId !== dto.shiftId
+          || receipt.data.paymentMethod !== dto.paymentMethod || scaledInteger(receipt.data.totalAmount, 4) !== scaledInteger(dto.expectedAmount!, 4)
+          || receipt.data.reservation.reservationId !== dto.reservationId || receipt.data.reservation.commandId !== dto.commandId
+          || receipt.data.reservation.revision !== dto.expectedRevision! + 1
+          || receipt.data.items[0].productId !== dto.cartItems[0].productId || receipt.data.items[0].quantity !== dto.cartItems[0].quantity) {
+          throw new AppError(500, '交付結果待查回', 'COMMAND_UNKNOWN');
+        }
+      }
       return result as JsonResult<T>;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 

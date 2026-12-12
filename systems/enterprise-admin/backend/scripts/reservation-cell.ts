@@ -252,7 +252,12 @@ const run = async () => {
   await post(reservations, mutate(hold.reservationId, 4, 'CANCEL'), token(outsider)).expect(404);
   await get(url).set('x-store-id', randomUUID()).expect(403);
   await get(url, token(user, ['read:products'])).expect(403);
-  assert.equal((await get(url).expect(200)).body.data.history.length, 4);
+  const detail = (await get(url).expect(200)).body.data;
+  assert.equal(detail.history.length, 4);
+  assert(!('balanceId' in detail.line));
+  for (const row of detail.history) {
+    for (const key of ['actorId', 'reason', 'commandId']) assert(!(key in row));
+  }
   assert.equal((await get(url + '?beforeRevision=3').expect(200)).body.data.history.length, 2);
   await get(url + '?beforeRevision=0').expect(400);
   assert.deepEqual((await get(reservations).expect(200)).body.data.items, []);
