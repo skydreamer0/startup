@@ -46,6 +46,8 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
     app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
     app.post('/api/v1/admin/pos/package-checkouts', checkoutErrorContract);
     app.get('/api/v1/admin/pos/package-checkouts/:commandId', checkoutErrorContract);
+    app.post('/api/v1/admin/pos/reserved-checkouts', checkoutErrorContract);
+    app.get('/api/v1/admin/pos/reserved-checkouts/:commandId', checkoutErrorContract);
     // Never let JSON/urlencoded parsers collect a binary upload before auth.
     app.put(receiptOriginalUploadPath, (req,res,next)=>{
         try {validateReceiptOriginalHeaders(req);next();} catch(e){res.set('Connection','close');next(e);}

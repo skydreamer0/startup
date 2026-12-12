@@ -5,3 +5,4 @@ export const lookupReviewedPackage = ProductPackagesController.lookup;
 export const resolveReviewedPackage = ProductPackagesController.resolve;
 
 export { importProductMetadata } from './import-product-metadata';
+export { claimReservedSale, fulfillCapabilities } from './reservations.service';

@@ -8,7 +8,7 @@ import { deductSaleStock } from './sale-stock';
 import { eligibleSaleBatch, saleExpiryCutoff } from './batch-expiry';
 import { systemClock, taipeiBusinessDay, type Clock } from './business-day';
 import {
-  changeBalance, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
+  changeBalance, changeReservation, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
   type MovementSource, type StockKey, type StockTransaction,
 } from './stock-ledger';
 
@@ -97,14 +97,17 @@ export class InventoryPostingService {
     ], receipt.cost);
   }
 
-  static async debitSale(tx: StockTransaction, items: readonly SaleLine[], clock: Clock = systemClock) {
+  static async debitSale(tx: StockTransaction, items: readonly SaleLine[], clock: Clock = systemClock,
+    held?: { batchId: string; balanceId: string }) {
+    if (held && items.length !== 1) throw new AppError(400, '一次只可交付一筆保留明細');
     const { tenantId, storeId } = await applyPostingScope(tx);
     await markLedgerWriter(tx);
     const products = await deductSaleStock(tx, items);
     const lines: DebitedLine[] = [];
     for (const item of items) {
       const product = products.get(item.productId)!;
-      const batches = await tx.productBatch.findMany({ where: { tenantId, storeId, productId: item.productId, ...eligibleSaleBatch(clock()) },
+      const batches = await tx.productBatch.findMany({ where: { tenantId, storeId, productId: item.productId, ...eligibleSaleBatch(clock()),
+        ...(held && { id: held.batchId }) },
         orderBy: [{ expiryDate: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }] });
       const line: DebitedLine = { ...item, id: randomUUID(), allocations: [], entries: [] };
       let remaining = item.quantity;
@@ -112,10 +115,16 @@ export class InventoryPostingService {
         if (!remaining) break;
         await checkLotProjection(tx, { tenantId, storeId }, item.productId, batch.id, batch.quantity);
         const key = { tenantId, storeId, productId: item.productId, batchId: batch.id, disposition: 'RELEASED' as const };
-        const balances = await tx.stockBalance.findMany({ where: { ...key, quantity: { gt: 0 } },
+        const balances = await tx.stockBalance.findMany({ where: { ...key, quantity: { gt: 0 }, ...(held && { id: held.balanceId }) },
           orderBy: [{ stockLocationId: 'asc' }, { id: 'asc' }] });
+        // Legacy unassigned stock keeps the v1 rule. Never issue from a retired bin.
+        const binIds = balances.flatMap(b => b.stockLocationId ? [b.stockLocationId] : []);
+        const openBins = new Set(binIds.length ? (await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM stock_locations WHERE tenant_id=${tenantId} AND store_id=${storeId}
+            AND id IN (${Prisma.join(binIds)}) AND archived_at IS NULL`).map(row => row.id) : []);
         let allocated = 0;
         for (const balance of balances) {
+          if (balance.stockLocationId !== null && !openBins.has(balance.stockLocationId)) continue;
           const take = Math.min(remaining, balance.quantity - balance.reserved);
           if (take <= 0) continue;
           await changeBalance(tx, { ...key, stockLocationId: balance.stockLocationId }, -take);
@@ -210,5 +219,6 @@ export class InventoryPostingService {
     }
   }
 
+  static changeReservation = changeReservation;
   static lockProduct = lockProduct;
 }

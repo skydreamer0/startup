@@ -47,6 +47,11 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
   debits, OUT movements and allocations. FEFO uses eligible released batches and
   Asia/Taipei expiry dates. Physical aggregate stock is not sellable availability.
   Other writers, opening/rebuild, bins and corrections remain #29 work.
+- **Reserved stock (#191).** [ADR-030](infrastructure/adr/adr_030_located_reservations.md)
+  binds a customer demand to one released lot and location. Regular sales use the
+  unreserved remainder. Only a scoped v3 sale can consume the held units. Expiry
+  blocks delivery until an explicit release records the change. Use the separate
+  [reservation and physical replays](infrastructure/verification/stock-reservations/README.md).
 - **Unknown is not failure.** CheckoutCommand keeps the same command identity,
   payload hash and saved result. POS persists frozen intent before POST; pending,
   unknown and conflict cannot be cleared as an ordinary draft. Query/replay uses

@@ -57,6 +57,15 @@ export class PosController {
     } catch (err) { next(err); }
   }
 
+  static async getReservedCheckoutCommand(req: Request, res: Response, next: NextFunction) {
+    try {
+      const recovery: RecoveryRuntime | undefined = res.locals?.recoveryRuntime;
+      if (recovery?.mode === 'RECOVERY_HOLD') requireHeldReceiptScope(recovery, requireRequestScope(), 'POS_CHECKOUT');
+      const data = await CheckoutCommandService.getVersionedResult(String(req.params.commandId).toLowerCase(), 3);
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
+    } catch (err) { next(err); }
+  }
+
   static async getPackageCheckoutCommand(req: Request, res: Response, next: NextFunction) {
     try {
       const recovery: RecoveryRuntime | undefined = res.locals?.recoveryRuntime;
