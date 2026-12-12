@@ -173,7 +173,7 @@ it('loads checkout context through the generated GET and projects only the scope
   }
 });
 
-describe('recovered v1 split payment decimal residues', () => {
+describe('recovered ordinary and package split payment decimal residues', () => {
   const cash = 'CASH' as const;
   const card = 'CARD' as const;
   const payload = { paymentMethod: cash, cartItems: [{ productId, quantity: 2, discountRate: 0 }] };
@@ -191,7 +191,12 @@ describe('recovered v1 split payment decimal residues', () => {
     const single = { ...payload, payments: [{ method: cash, amount: 0.1 + 0.2 }] };
     verifyCheckoutLines(sale('0.3'), single);
     expect(() => verifyCheckoutLines(sale('0.3001'), single)).toThrow(CheckoutResultConflict);
-    expect(() => verifyCheckoutLines(sale('0.3'), { ...single, payloadVersion: 2 })).toThrow(CheckoutResultConflict);
+    const packaged = { ...single, payloadVersion: 2 as const, cartItems: [
+      { ...single.cartItems[0], packageRevisionId: itemId, packageCount: 1 },
+    ] };
+    verifyCheckoutLines(sale('0.3'), packaged);
+    expect(() => verifyCheckoutLines(sale('0.2999'), packaged)).toThrow(CheckoutResultConflict);
+    expect(() => verifyCheckoutLines(sale('0.3'), { ...single, payloadVersion: 3 as 2 })).toThrow(CheckoutResultConflict);
     expect(() => verifyCheckoutLines(result, { ...original, payments: original.payments.map(p => ({ ...p, method: cash })) }))
       .toThrow(CheckoutResultConflict);
   });
