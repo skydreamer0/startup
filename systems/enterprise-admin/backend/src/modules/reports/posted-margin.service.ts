@@ -325,7 +325,7 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
     FROM summary`;
 }
 
-const readerGrants = ['read:reports', 'read:products', 'read:shifts'] as const;
+export const readerGrants = ['read:reports', 'read:products', 'read:shifts'] as const;
 
 // The report query needs a consistent snapshot. Do the final permission
 // check in a new transaction so a revocation during export is visible.
