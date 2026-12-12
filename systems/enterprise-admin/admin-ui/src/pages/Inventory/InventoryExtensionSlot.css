@@ -1,0 +1,39 @@
+.iw .iw-extension {
+    margin-top: 12px;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+}
+.iw .iw-extension button { scroll-margin-block-start: 5rem; }
+.iw .iw-extension > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ws-action);
+    font-weight: 650;
+}
+.iw .iw-extension [role="region"] {
+    margin-top: 8px;
+    padding: 12px 16px;
+    border-inline-start: 3px solid var(--ws-action);
+    background: var(--ws-paper);
+}
+.iw .iw-extension ol { padding-inline-start: 0; margin: 8px 0; }
+.iw .iw-extension li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 4px 16px;
+    border-top: 1px solid var(--ws-line);
+    padding-block: 4px;
+}
+.iw .iw-extension li > button { color: var(--ws-action); text-align: start; border: 0; padding-inline: 0; }
+.iw .iw-extension li > button span { color: var(--ws-muted); }
+.iw .iw-extension li > div { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.iw .iw-extension li > div strong { color: var(--ws-alert); }
+.iw .iw-expiry-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+@media (max-width: 900px) {
+    .iw .iw-extension li { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 4px 8px; }
+}
+@media (max-width: 700px) {
+    .iw .iw-expiry-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+}

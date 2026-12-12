@@ -116,6 +116,12 @@ HTTP Status Code 需精確映射錯誤類別：
 | `POST` | `/inventory/suppliers`          | 新增供應商                                   | `suppliers:create`  |
 | `PUT`  | `/inventory/suppliers/:id`      | 更新供應商評比與狀態                         | `suppliers:update`  |
 
+#### 庫存工作台的效期助理
+
+`GET /api/v1/admin/extensions/near-expiry-assistant` 僅供已認證且具 `read:products` 的使用者讀取目前門市設定。無查詢參數。成功回應的 `data` 包含 `id`（`near-expiry-assistant`）、`slot`（`inventory.workbench`）、`version`（1）、`storeId` 和 `config`。啟用時 `config` 只有整數 `previewLimit`（1–25），未設定、停用或非該門市時為 `null`。回應禁止快取，省略庫存、設定原文及其他門市資訊。
+
+不合法的查詢回 400。驗證及授權錯誤沿用 401／403。設定或相容性驗證失敗回 503 `MODULE_UNAVAILABLE`。前端按[回應契約](../../packages/contracts/src/v2/near-expiry-assistant.ts)及當前門市驗證。清單只讀既有 `/inventory/operations/overview` 的當頁欄位，跨頁統計仍依搜尋及分類範圍。詳細啟停與驗收見 [ADR-033](../adr/adr_033_inventory_extension_slot.md)。
+
 ### 3.7 銷售批次追溯（2026-10-06 / ADR-014）
 
 既有路徑與 RBAC 維持，以下是新增的回應欄位及過帳約束：

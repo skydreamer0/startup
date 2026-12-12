@@ -34,6 +34,7 @@ but do not silently promote them to current requirements or passed gates.
 | Shared types | [packages/types/MODULE.md](packages/types/MODULE.md) | Frontend/shared wire types and local scan evidence; not a second persistence authority. |
 | Infrastructure | `infrastructure/` | ADRs, API contracts, standards and bounded verification records. |
 | Local RC trial | [scripts/recovery/LOCAL-RC.md](scripts/recovery/LOCAL-RC.md) | Guarded source-kit installation, macOS candidate launcher and recovery boundaries; [device gates](scripts/recovery/TRIAL-DEVICES.md) remain unverified. |
+| First-party extensions | [ADR-033](infrastructure/adr/adr_033_inventory_extension_slot.md), `backend/src/composition/module-registry.ts` | The optional read-only expiry assistant receives a bounded view of the existing inventory workbench. Live product permission, store activation and version compatibility are separate gates. |
 | Local print agent | [local-print-agent/README.md](local-print-agent/README.md) | Separately installed Windows Python/Bleak loopback label service; separate from POS receipts and cloud backend. |
 
 `tenant` is the isolated customer workspace; single-store scope never removes
