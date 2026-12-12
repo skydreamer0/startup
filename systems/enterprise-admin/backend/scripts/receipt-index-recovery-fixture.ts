@@ -109,8 +109,8 @@ async function exercise(db: PrismaClient) {
     totalAmount: '3.3001', payments: { create: { ...scope, method: 'CASH', amount: '3.3001' } },
     items: { create: { ...scope, productId: product.id, quantity: 1, unitPrice: '3.3001', netAmount: '3.3001' } } } });
   const location = await db.stockLocation.create({ data: { ...scope, code: 'QA', name: 'Synthetic' } });
-  const add = async (batchNumber: string, rejected = 0): Promise<Input> => {
-    const line = await write(() => createPurchaseLine({ commandId: randomUUID(), productId: product.id,
+  const add = async (batchNumber: string, rejected = 0, existing?: {id: string; revision: number}): Promise<Input> => {
+    const line = existing ?? await write(() => createPurchaseLine({ commandId: randomUUID(), productId: product.id,
       stockLocationId: location.id, orderedQuantity: 1 }));
     const approval = await write(() => approveReceipt({ commandId: randomUUID(), purchaseLineId: line.id,
       lineRevision: line.revision, batchNumber, expiryDate: '2099-01-01T00:00:00Z', sourceRevision: 'synthetic',
@@ -193,11 +193,16 @@ async function exercise(db: PrismaClient) {
   const result = source.result as Prisma.InputJsonObject;
   assert.equal(source.actorId, writer.actorId);
   assert.notEqual(source.payloadHash, otherSource.payloadHash);
+  const forgedHash = createHash('sha256').update(JSON.stringify({ actorId: second.actorId, commandId: lost.sourceCommandId,
+    expectedRevision: 0, kind: 'RECEIPT_DELIVERY', payload: { approvalId: result.approvalId },
+    payloadVersion: 2, resultVersion: 2, storeId: tenantId, tenantId })).digest('hex');
   const drift = async (recovered: boolean) => {
     const variants: Prisma.CheckoutCommandUncheckedUpdateInput[] = [
       { payloadHash: otherSource.payloadHash }, { expectedRevision: 999 }, { orderId: sale.id },
       { actorId: second.actorId }, { result: { ...result, revision: 999 } },
       { result: { ...result, revision: String(result.revision) } }, { result: { ...result, extra: true } },
+      { payloadVersion: 1 }, { payloadVersion: 3 }, { resultVersion: 1 }, { resultVersion: 3 },
+      { expectedRevision: null }, { actorId: second.actorId, payloadHash: forgedHash },
     ];
     const where = { id: source.id };
     for (const data of variants) {
@@ -210,11 +215,11 @@ async function exercise(db: PrismaClient) {
       assert.deepEqual(await originalCommand(lost), changed);
       const restored = await db.checkoutCommand.update({ where, data: {
         payloadHash: source.payloadHash, expectedRevision: source.expectedRevision, orderId: source.orderId,
-        actorId: source.actorId, result } });
+        actorId: source.actorId, payloadVersion: source.payloadVersion, resultVersion: source.resultVersion, result } });
       assert.deepEqual(restored, source);
       await totals(recovered ? 1 : 0);
     }
-    console.log('PASS seven delivery mismatches (hash, revision, order, actor, result revision/type/shape)',
+    console.log('PASS', variants.length, 'delivery mismatches including unsupported versions and rehashed actor vs movement',
       recovered ? 'after recovery, no successful lookup or replay' : 'before recovery, no projection or receipt');
   };
   await drift(false);
@@ -225,8 +230,12 @@ async function exercise(db: PrismaClient) {
   await assert.rejects(run(reader, lost), denied);
   await assert.rejects(lookup(reader, lost), denied);
   await assert.rejects(tenantContext.run(reader, () => inspectDeadReceiptIndex(lost.eventId)), denied);
-  await assert.rejects(run({ ...a, requestPermissions: ['read:reports'] }, lost), denied);
-  await assert.rejects(run({ ...a, requestPermissions: ['manage:reports'] }, lost), denied);
+  for (const restricted of [{ ...a, requestPermissions: ['read:reports'] }, { ...a, requestPermissions: ['manage:reports'] },
+    { ...a, passwordAuthenticated: false }, { ...a, requestPermissions: undefined }]) {
+    await assert.rejects(run(restricted, lost), denied);
+    await assert.rejects(lookup(restricted, lost), denied);
+    await assert.rejects(tenantContext.run(restricted, () => inspectDeadReceiptIndex(lost.eventId)), denied);
+  }
   await assert.rejects(run(a, { ...lost, sourceCommandId: race.sourceCommandId }), { errorCode: 'RECEIPT_INDEX_INCONSISTENT' });
   await totals(0);
   console.log('PASS password session, report reader alone, worker, narrowed request, cross-store, cross-tenant and source mismatch');
@@ -245,8 +254,8 @@ async function exercise(db: PrismaClient) {
       action.catch(() => {}); // joined after releasing the lock
       await until(async () => (await tx.$queryRaw<{ waiting: boolean }[]>`
         SELECT EXISTS(SELECT FROM pg_locks l JOIN pg_stat_activity s ON l.pid=s.pid
-          WHERE s.usename='index_runtime' AND NOT l.granted AND
-            (CASE WHEN ${waiting}='event-row' THEN l.locktype='transactionid'
+          WHERE s.usename='index_runtime' AND NOT l.granted AND pg_backend_pid()=ANY(pg_blocking_pids(l.pid)) AND
+            (CASE WHEN ${waiting} IN ('event-row','source-row') THEN l.locktype='transactionid'
               ELSE l.relation::regclass::text=${waiting} END)) AS waiting`)[0].waiting);
       await after(tx);
     });
@@ -268,13 +277,17 @@ async function exercise(db: PrismaClient) {
     'event-row', tx => revoke(tx, manage), denied);
   await assert.rejects(run(a, lost), denied);
   await restore(manage);
+  await block(tx => tx.$queryRaw`SELECT id FROM checkout_commands WHERE id=${source.id} FOR UPDATE`,
+    'source-row', tx => revoke(tx, read), denied);
+  await assert.rejects(inspect(lost), denied);
+  await restore(read);
   await block(tx => tx.$executeRaw`LOCK TABLE receipt_posted_index IN SHARE MODE`, 'receipt_posted_index',
     tx => revoke(tx, read), denied);
   await restore(read);
   await block(tx => tx.$executeRaw`LOCK TABLE audit_logs IN SHARE MODE`, 'audit_logs', tx => revoke(tx, manage), denied);
   await restore(manage);
   await totals(0);
-  console.log('PASS revocation at event row, projection write and audit write each rolls back everything');
+  console.log('PASS revocation at event row, original command, projection write and audit write each rolls back everything');
   async function rollback(inject: () => Promise<number>, clear: () => Promise<number>) {
     await inject();
     try { await assert.rejects(run(a, lost), /qa_index_fault/); }
@@ -377,20 +390,71 @@ async function exercise(db: PrismaClient) {
   // Simulate incomplete restore on the disposable DB after the clean snapshot.
   // Runtime has no DELETE permission. Missing history must not be "repaired".
   const inconsistent = { errorCode: 'RECEIPT_INDEX_INCONSISTENT' };
+  const saved = await db.checkoutCommand.findFirstOrThrow({ where: { ...scope, kind, commandId: lost.commandId } });
+  const savedResult = saved.result as Prisma.InputJsonObject;
+  const contradictory = async () => {
+    // All three rows are still present. A count-only inspector would report
+    // success, and a fresh command would hide the mismatch as ALREADY_PRESENT.
+    await assert.rejects(inspect(lost), inconsistent);
+    await assert.rejects(run(b, { ...lost, commandId: randomUUID() }), inconsistent);
+    assert.equal(await db.receiptPostedIndex.count({ where: { eventId } }), 1);
+    assert.equal(await db.checkoutCommand.count({ where: { kind, commandId: lost.commandId } }), 1);
+    assert.equal(await db.auditLog.count({ where: { resourceId: eventId, action } }), 1);
+  };
+  const auditChanges: Prisma.AuditLogUncheckedUpdateInput[] = [
+    { userId: second.actorId }, { commandId: randomUUID() }, { reason: 'INDEX_WRITE_RESTORED' },
+    { oldValue: audit.newValue }, { newValue: audit.oldValue },
+  ];
+  for (const data of auditChanges) {
+    const where = { id: audit.id };
+    assert.notDeepEqual(await db.auditLog.update({ where, data }), audit);
+    await contradictory();
+    await assert.rejects(lookup(a, lost), inconsistent);
+    await assert.rejects(run(a, lost), inconsistent);
+    assert.deepEqual(await db.auditLog.update({ where, data: {
+      userId: audit.userId, commandId: audit.commandId, reason: audit.reason,
+      oldValue: audit.oldValue, newValue: audit.newValue,
+    } }), audit);
+  }
+  const receiptChanges: Prisma.CheckoutCommandUncheckedUpdateInput[] = [
+    { payloadHash: otherSource.payloadHash }, { payloadVersion: 3 }, { resultVersion: 1 },
+    { expectedRevision: 4 }, { orderId: sale.id }, { result: { ...savedResult, auditId: randomUUID() } },
+    { result: { ...savedResult, indexedAt: '2000-01-01T00:00:00.000Z' } },
+    { result: { ...savedResult, sourceCommandId: race.sourceCommandId } }, { result: { ...savedResult, extra: true } },
+  ];
+  for (const data of receiptChanges) {
+    const where = { id: saved.id };
+    assert.notDeepEqual(await db.checkoutCommand.update({ where, data }), saved);
+    await contradictory();
+    await assert.rejects(lookup(a, lost), data.payloadHash ? conflict : inconsistent);
+    await assert.rejects(run(a, lost), data.payloadHash ? conflict
+      : data.resultVersion ? { errorCode: 'COMMAND_UNKNOWN' } : inconsistent);
+    assert.deepEqual(await db.checkoutCommand.update({ where, data: {
+      payloadHash: saved.payloadHash, payloadVersion: saved.payloadVersion, resultVersion: saved.resultVersion,
+      expectedRevision: saved.expectedRevision, orderId: saved.orderId, result: savedResult,
+    } }), saved);
+  }
+  assert.deepEqual(await lookup(a, lost), confirmed);
+  await totals(2);
+  console.log('PASS audit and command content drift with all rows present', auditChanges.length, receiptChanges.length);
   await db.auditLog.update({ where: { id: audit.id }, data: { reason: 'WRONG_REASON' } });
+  await assert.rejects(inspect(lost), inconsistent);
   await assert.rejects(lookup(a, lost), inconsistent);
   await assert.rejects(run(a, lost), inconsistent);
   await db.auditLog.delete({ where: { id: audit.id } });
+  await assert.rejects(inspect(lost), inconsistent);
   await assert.rejects(lookup(a, lost), inconsistent);
   await assert.rejects(run(a, lost), inconsistent);
   await assert.rejects(run(a, { ...lost, commandId: randomUUID() }), inconsistent);
   await db.receiptPostedIndex.delete({ where: { eventId: race.eventId } });
+  await assert.rejects(inspect(race), inconsistent);
   await assert.rejects(run(b, { ...other, commandId: randomUUID() }), inconsistent);
   assert.equal(await db.receiptPostedIndex.count(), 2);
   assert.equal(await db.auditLog.count({ where: { action } }), 1);
   assert.equal(await db.checkoutCommand.count({ where: { kind } }), 2);
   assert.equal(await snapshot(), before);
   await db.receiptPostedIndex.delete({ where: { eventId } });
+  await assert.rejects(inspect(lost), inconsistent);
   await assert.rejects(run(a, { ...lost, commandId: randomUUID() }), inconsistent);
   assert.equal(await db.receiptPostedIndex.count(), 1);
   assert.equal(await db.checkoutCommand.count({ where: { kind } }), 2);
@@ -410,6 +474,54 @@ async function exercise(db: PrismaClient) {
   assert.equal(await db.stockEntry.count(), facts.stockEntries);
   assert.equal(await snapshot(), rejectedBefore);
   console.log('PASS all-rejected delivery with null movement, one projection, no new stock or changed source data');
+
+  // The line advances and its newer delivery finishes first. A former
+  // receiver's access is unrelated to either current operator's authority.
+  const line = await write(() => createPurchaseLine({ commandId: randomUUID(), productId: product.id,
+    stockLocationId: location.id, orderedQuantity: 2 }));
+  const older = await add('first-on-line', 0, line);
+  await exhaust(older);
+  const newer = await add('second-on-line', 0, { id: line.id, revision: line.revision + 1 });
+  const current = await claimReceipt(worker);
+  assert(current.status === 'CLAIMED' && current.lease.eventId === newer.eventId);
+  assert.equal(await indexReceipt(worker, current.lease), true);
+  assert.equal((await db.purchaseLine.findUniqueOrThrow({ where: { id: line.id } })).revision, line.revision + 2);
+  const receiver = await db.storeMembership.findFirstOrThrow({ where: { ...scope, userId: writer.actorId } });
+  await db.storeMembership.update({ where: { id: receiver.id }, data: { revokedAt: new Date() } });
+  await assert.rejects(claimReceipt(worker), denied);
+  const olderBefore = await snapshot();
+  assert.equal((await inspect(older)).status, 'AWAITING_RECOVERY');
+  let simultaneous!: typeof concurrent;
+  await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT event_id FROM receipt_posted_events WHERE event_id=${older.eventId} FOR UPDATE`;
+    simultaneous = Promise.allSettled([run(a, older), run(again, older)]);
+    // One operation waits on the event, the duplicate waits for the same
+    // command identity. Neither uncommitted result can be returned early.
+    await until(async () => {
+      const [pressure] = await tx.$queryRaw<{ sessions: number; direct: number }[]>`
+        SELECT count(DISTINCT l.pid)::int AS sessions,
+          (count(DISTINCT l.pid) FILTER (WHERE pg_backend_pid()=ANY(pg_blocking_pids(l.pid))))::int AS direct
+        FROM pg_locks l JOIN pg_stat_activity s ON l.pid=s.pid
+        WHERE s.usename='index_runtime' AND NOT l.granted AND l.locktype='transactionid'`;
+      return pressure.sessions === 2 && pressure.direct === 1;
+    });
+    assert.deepEqual(await lookup(a, older), { commandId: older.commandId, status: 'UNKNOWN' });
+    assert.equal(await tx.receiptPostedIndex.count({ where: { eventId: older.eventId } }), 0);
+    assert.equal(await tx.auditLog.count({ where: { action, resourceId: older.eventId } }), 0);
+  });
+  const answers = await simultaneous;
+  const proof = await lookup(a, older);
+  assert.equal(proof.status, 'SUCCEEDED');
+  assert.deepEqual(answers, [{ status: 'fulfilled', value: proof }, { status: 'fulfilled', value: proof }]);
+  assert.deepEqual(await lookup(b, older), { commandId: older.commandId, status: 'UNKNOWN' });
+  assert.equal((await inspect(older)).status, 'INDEX_PRESENT');
+  assert.equal(await db.checkoutCommand.count({ where: { kind, commandId: older.commandId } }), 1);
+  assert.equal(await db.receiptPostedIndex.count({ where: { eventId: older.eventId } }), 1);
+  assert.equal(await db.auditLog.count({ where: { action, resourceId: older.eventId } }), 1);
+  assert.equal((await event(older.eventId)).state, 'DEAD');
+  assert.equal((await event(newer.eventId)).state, 'DONE');
+  assert.equal(await snapshot(), olderBefore);
+  console.log('PASS later delivery first, former receiver, two first submissions with one key, in-flight UNKNOWN and one audited receipt');
 }
 
 async function main() {

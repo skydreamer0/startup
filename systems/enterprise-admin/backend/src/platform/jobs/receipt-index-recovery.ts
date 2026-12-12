@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
 import { tenantContext } from '../../lib/tenant.context';
 import { requireRequestScope, type RequestScope } from '../access/request-context';
 import { assertRuntimeRole } from '../access/runtime-role';
 import { claimAndPost } from '../commands/result-repository';
+import { scopedCommandIdentity } from '../commands/unit-of-work';
+import { verifiedReceiptCommand } from './receipt-source';
 import { assertRecoveryWritesAllowed, prepareRecoveryRuntime } from '../recovery/runtime-hold';
 import { withWorkerScope } from './worker-scope';
 
@@ -37,70 +38,80 @@ async function operator<T>(work: (ctx: Context) => Promise<T>) {
   return withWorkerScope(scope, ['read:reports', 'manage:reports'], async (tx, recheck) => {
     await assertRuntimeRole(tx);
     assertRecoveryWritesAllowed(await prepareRecoveryRuntime(tx));
-    const result = await work({ tx, scope, recheck });
-    // Includes replay and lookup. The command claim, index or audit may have waited.
-    await recheck();
-    return result;
+    // The shared scope rechecks after the final read or write, including replay.
+    return work({ tx, scope, recheck });
   });
 }
 
-// Both closed payloads below have flat, lexicographically ordered keys. Keep
-// the exact scoped v2 canonical JSON without opening a second transaction.
-function identity(scope: RequestScope, kind: string, commandId: string, expectedRevision: number,
-  payload: Record<string, string | number>) {
-  const { actorId, storeId, tenantId } = scope;
-  const canonical = { actorId, commandId, expectedRevision, kind, payload,
-    payloadVersion: 2, resultVersion: 2, storeId, tenantId };
-  const { payload: _payload, ...key } = canonical;
-  void _payload;
-  return { ...key, payloadHash: createHash('sha256').update(JSON.stringify(canonical)).digest('hex') };
+function identity(scope: RequestScope, input: Command) {
+  const { commandId, action, eventId, expectedFence, reason, sourceCommandId } = input;
+  return scopedCommandIdentity({ scope, commandId, kind, expectedRevision: expectedFence,
+    payloadVersion: 2, resultVersion: 2, payload: { action, eventId, expectedFence, reason, sourceCommandId } });
 }
 
-// Use the existing delivery and its committed command as the source. Never
-// synthesise a missing event or infer a payload from a historical movement.
-async function source({ tx, scope }: Context, eventId: string) {
-  const [row] = await tx.$queryRaw<{
-    sourceCommandId: string; actorId: string; approvalId: string; payloadHash: string;
-    indexedAt: Date | null; audits: number; receipts: number;
-  }[]>`
-    SELECT e.command_id AS "sourceCommandId", i.indexed_at AS "indexedAt",
-      c.actor_id AS "actorId", c.payload_hash AS "payloadHash", d.approval_id AS "approvalId",
-      (SELECT count(*)::int FROM audit_logs a
-        WHERE (a.tenant_id,a.store_id,a.resource_id)=(e.tenant_id,e.store_id,e.event_id)
-          AND a.resource_type=${resourceType} AND a.action='RECOVER_RECEIPT_INDEX') AS audits,
-      (SELECT count(*)::int FROM checkout_commands r
-        WHERE (r.tenant_id,r.store_id)=(e.tenant_id,e.store_id)
-          AND r.kind=${kind} AND r.result->>'eventId'=e.event_id) AS receipts
-    FROM receipt_posted_events e
-    JOIN receipt_deliveries d ON (d.id,d.tenant_id,d.store_id)=(e.event_id,e.tenant_id,e.store_id)
-    JOIN receipt_approvals p ON (p.id,p.purchase_line_id,p.stock_location_id,p.tenant_id,p.store_id)
-      =(d.approval_id,d.purchase_line_id,d.stock_location_id,d.tenant_id,d.store_id)
-      AND (d.movement_id IS NULL)=(p.delivered=p.rejected)
-    JOIN checkout_commands c ON (c.command_id,c.tenant_id,c.store_id)=(e.command_id,e.tenant_id,e.store_id)
-      AND c.kind='RECEIPT_DELIVERY' AND c.status='SUCCEEDED' AND c.completed_at IS NOT NULL
-      AND c.payload_version=2 AND c.result_version=2 AND c.expected_revision=0 AND c.order_id IS NULL
-      AND nullif(btrim(c.actor_id),'') IS NOT NULL
-      AND c.result=jsonb_build_object('id',d.id,'approvalId',d.approval_id,'purchaseLineId',d.purchase_line_id,
-        'movementId',d.movement_id,'revision',p.line_revision::bigint+1)
-    LEFT JOIN receipt_posted_index i ON (i.event_id,i.tenant_id,i.store_id)=(e.event_id,e.tenant_id,e.store_id)
-    WHERE e.tenant_id=${scope.tenantId} AND e.store_id=${scope.storeId} AND e.event_id=${eventId}
-      AND e.state='DEAD' AND e.fence=5 AND e.lease_owner IS NULL AND e.lease_until IS NULL`;
-  if (!row || !id.safeParse(row.sourceCommandId).success || !id.safeParse(row.approvalId).success
-      || row.payloadHash !== identity({ ...scope, actorId: row.actorId }, 'RECEIPT_DELIVERY',
-        row.sourceCommandId, 0, { approvalId: row.approvalId }).payloadHash) {
+const receipt = z.strictObject({ eventId: id, sourceCommandId: id, expectedFence: z.literal(5),
+  indexedAt: z.iso.datetime({ precision: 3 }), auditId: id });
+
+async function source({ tx, scope, recheck }: Context, eventId: string, mode: 'inspect' | 'project' = 'inspect') {
+  // Only a confirmed DEAD event can be an operator target. An inspection
+  // may wait for a winner, so read the three facts in a fresh statement.
+  const lock = mode === 'project' ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`;
+  const [event] = await tx.$queryRaw<{ command_id: string }[]>`
+    SELECT command_id FROM receipt_posted_events
+    WHERE tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND event_id=${eventId}
+      AND state='DEAD' AND fence=5 AND lease_owner IS NULL AND lease_until IS NULL ${lock}`;
+  await recheck();
+  if (!event || !await verifiedReceiptCommand(tx, scope, eventId, event.command_id)) {
     throw new AppError(409, '請重新核對本店收貨事件及停止原因。', 'RECEIPT_INDEX_NOT_RECOVERABLE');
   }
-  // Check all three facts in one snapshot. An incomplete restore may
-  // leave just the saved command, without either projection or audit.
-  if (row.audits !== row.receipts || row.receipts !== (row.indexedAt ? 1 : 0)) throw inconsistent();
-  return row;
+  await recheck();
+  const sourceCommandId = event.command_id;
+  // Match the independent facts by scope and event first. Joining on their
+  // purported command or actor would hide exactly the drift we must detect.
+  const rows = await tx.$queryRaw<{
+    indexedAt: Date | null; auditId: string | null; reason: string | null;
+    oldValue: string | null; newValue: string | null; actorId: string | null;
+    commandId: string | null; payloadHash: string | null; result: Prisma.JsonValue; matched: boolean | null;
+  }[]>`
+    SELECT i.indexed_at AS "indexedAt", a.id AS "auditId", a.reason, a.old_value AS "oldValue", a.new_value AS "newValue",
+      r.actor_id AS "actorId", r.command_id AS "commandId", r.payload_hash AS "payloadHash", r.result,
+      (r.actor_id=a.user_id AND r.command_id=a.command_id AND r.status='SUCCEEDED'
+        AND r.payload_version=2 AND r.result_version=2 AND r.completed_at IS NOT NULL
+        AND r.expected_revision=e.fence AND r.order_id IS NULL) AS matched
+    FROM receipt_posted_events e
+    LEFT JOIN receipt_posted_index i ON (i.tenant_id,i.store_id,i.event_id)=(e.tenant_id,e.store_id,e.event_id)
+    LEFT JOIN audit_logs a ON (a.tenant_id,a.store_id,a.resource_id)=(e.tenant_id,e.store_id,e.event_id)
+      AND a.resource_type=${resourceType} AND a.action='RECOVER_RECEIPT_INDEX'
+    LEFT JOIN checkout_commands r ON (r.tenant_id,r.store_id)=(e.tenant_id,e.store_id)
+      AND r.kind=${kind} AND r.result->>'eventId'=e.event_id
+    WHERE e.tenant_id=${scope.tenantId} AND e.store_id=${scope.storeId} AND e.event_id=${eventId}
+    LIMIT 2`;
+  if (rows.length !== 1) throw inconsistent();
+  const [row] = rows;
+  if (!row.indexedAt) {
+    if (row.auditId !== null || row.commandId !== null) throw inconsistent();
+    return { sourceCommandId, proof: null };
+  }
+  const request = command.safeParse({ action: 'RECOVER_RECEIPT_INDEX', commandId: row.commandId,
+    eventId, sourceCommandId, expectedFence: 5, reason: row.reason });
+  const saved = receipt.safeParse(row.result);
+  if (!row.matched || !row.actorId || !row.actorId.trim() || !request.success || !saved.success
+      || saved.data.eventId !== eventId || saved.data.sourceCommandId !== sourceCommandId
+      || saved.data.indexedAt !== row.indexedAt.toISOString() || saved.data.auditId !== row.auditId) throw inconsistent();
+  const author = { ...scope, actorId: row.actorId };
+  const key = identity(author, request.data);
+  const expected = trail(author, request.data, saved.data.indexedAt);
+  if (row.payloadHash !== key.payloadHash || row.oldValue !== expected.oldValue || row.newValue !== expected.newValue) {
+    throw inconsistent();
+  }
+  return { sourceCommandId, proof: { key, result: saved.data } };
 }
 
 export function inspectDeadReceiptIndex(eventId: string) {
   return operator(async ctx => {
     const row = await source(ctx, id.parse(eventId));
     return { eventId, sourceCommandId: row.sourceCommandId, expectedFence: 5 as const,
-      status: row.indexedAt ? 'INDEX_PRESENT' as const : 'AWAITING_RECOVERY' as const };
+      status: row.proof ? 'INDEX_PRESENT' as const : 'AWAITING_RECOVERY' as const };
   });
 }
 
@@ -115,12 +126,9 @@ function trail(scope: RequestScope, input: Command, indexedAt: string) {
 async function project(ctx: Context, input: Command) {
   const { tx, scope: { tenantId, storeId }, recheck } = ctx;
   const { eventId, sourceCommandId, expectedFence } = input;
-  await tx.$queryRaw`SELECT event_id FROM receipt_posted_events
-    WHERE tenant_id=${tenantId} AND store_id=${storeId} AND event_id=${eventId} FOR UPDATE`;
-  await recheck();
-  const original = await source(ctx, eventId);
+  const original = await source(ctx, eventId, 'project');
   if (original.sourceCommandId !== sourceCommandId) throw inconsistent();
-  if (original.indexedAt) throw new AppError(409, '索引已存在，請查回原操作。', 'RECEIPT_INDEX_ALREADY_PRESENT');
+  if (original.proof) throw new AppError(409, '索引已存在，請查回原操作。', 'RECEIPT_INDEX_ALREADY_PRESENT');
 
   // Keep DEAD and fence 5 as durable history. The projection's existing PK
   // remains the sole consumer receipt. Never reset a lease or re-post delivery.
@@ -134,35 +142,24 @@ async function project(ctx: Context, input: Command) {
   return { result: { eventId, sourceCommandId, expectedFence, indexedAt, auditId: audit.id } };
 }
 
-const receipt = z.strictObject({ eventId: id, sourceCommandId: id, expectedFence: z.literal(5),
-  indexedAt: z.iso.datetime({ precision: 3 }), auditId: id });
-
 async function execute(raw: unknown, submit: boolean) {
   const input = command.parse(raw);
   return operator(async ctx => {
     const { tx, scope } = ctx;
-    const { commandId, action, eventId, expectedFence, reason, sourceCommandId } = input;
-    const key = identity(scope, kind, commandId, expectedFence, { action, eventId, expectedFence, reason, sourceCommandId });
+    const { commandId, eventId } = input;
+    const key = identity(scope, input);
     if (submit) await claimAndPost(tx, key, () => project(ctx, input));
-    const saved = await tx.checkoutCommand.findFirst({ where: { ...scope, kind, commandId } });
+    const saved = await tx.checkoutCommand.findFirst({ where: { ...scope, kind, commandId },
+      select: { status: true, payloadHash: true } });
     if (!saved || saved.status !== 'SUCCEEDED') {
       if (submit) throw inconsistent();
       return { commandId, status: 'UNKNOWN' as const };
     }
     if (saved.payloadHash !== key.payloadHash) throw new AppError(409, '原命令內容不符。', 'COMMAND_PAYLOAD_CONFLICT');
-    const parsed = receipt.safeParse(saved.result);
-    if (saved.payloadVersion !== key.payloadVersion || saved.resultVersion !== key.resultVersion
-        || saved.expectedRevision !== input.expectedFence || !saved.completedAt || saved.orderId !== null
-        || !parsed.success || parsed.data.eventId !== eventId || parsed.data.sourceCommandId !== input.sourceCommandId) {
-      throw inconsistent();
-    }
-    const original = await source(ctx, eventId);
-    const result = parsed.data;
-    const audit = await tx.auditLog.findFirst({ where: { id: result.auditId, ...trail(scope, input, result.indexedAt) },
-      select: { id: true } });
-    if (!audit || original.sourceCommandId !== input.sourceCommandId
-        || original.indexedAt?.toISOString() !== result.indexedAt) throw inconsistent();
-    return { commandId, status: 'SUCCEEDED' as const, payloadHash: key.payloadHash, resultVersion: 2 as const, result };
+    const { proof } = await source(ctx, eventId);
+    if (!proof || proof.key.actorId !== scope.actorId || proof.key.commandId !== commandId
+        || proof.key.payloadHash !== key.payloadHash) throw inconsistent();
+    return { commandId, status: 'SUCCEEDED' as const, payloadHash: key.payloadHash, resultVersion: 2 as const, result: proof.result };
   });
 }
 

@@ -550,6 +550,11 @@ its audit entry and the scoped command result commit together. Missing evidence
 requires manual investigation. Leave all held databases untouched until the
 existing recovery process permits access.
 
+`INDEX_PRESENT` also requires matching contents of the single recovery
+receipt and audit entry. Inspection, lookup, replay and a new key all use the
+same checks. An uncommitted first submission is still `UNKNOWN` to lookup.
+The operator path never resets an exhausted event or sends an external job.
+
 With an isolated native PG15 toolchain, set `PG_BINDIR` and run
 `node scripts/receipt-index-recovery-native.mjs` from backend. Run the original
 Outbox fixture separately. See [verification and boundaries](../infrastructure/verification/receipt-index-recovery/README.md).

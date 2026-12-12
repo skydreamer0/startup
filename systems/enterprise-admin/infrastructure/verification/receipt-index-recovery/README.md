@@ -26,6 +26,7 @@ node node_modules/eslint/bin/eslint.js --max-warnings=0 src/platform/jobs/receip
 node node_modules/vitest/vitest.mjs run --maxWorkers=1 --no-file-parallelism --reporter=verbose src/platform/jobs/receipt-index-recovery.test.ts src/__tests__/checkout-command-retry.test.ts
 node scripts/receipt-index-recovery-native.mjs
 node scripts/receipt-outbox-native.mjs
+node scripts/receipt-outbox-native.mjs --index-order
 ```
 
 [原生啟動器](../../../backend/scripts/receipt-index-recovery-native.mjs) 只透過既有 `isolated` 建立 Unix socket 私有叢集、套用 migration 與既有受限 runtime。合成原圖使用叢集旁的私有暫存目錄。測試後停機並移除測具持有的資料。[專屬測具](../../../backend/scripts/receipt-index-recovery-fixture.ts) 以合成資料執行既有租戶解析、密碼登入服務、身分中介層與內部操作。測具擁有者只在新庫設置測試資料、變動合成角色、注入故障和觀測。無 HTTP listener。原 Outbox 回歸另建獨立密碼保護的 loopback PG。
@@ -35,11 +36,16 @@ node scripts/receipt-outbox-native.mjs
 | 輸入和權限 | 嚴格驗證 action、reason、commandId、eventId、sourceCommandId、expectedFence。未登入、員工碼、缺權限上限、個別缺權、跨店、其他租戶、來源錯配都無法操作。 |
 | 真實事件 | 採購行、核准、入庫與事件使用原業務交易，兩筆各實際逾時五次後由原領取機制轉 DEAD。READY、到期但仍 RUNNING、已 DONE 均不受理。健康事件仍由原 Worker 索引。 |
 | 原命令對版 | 在首次復原前及成功提交後，各自模擬另一張收貨命令的雜湊、預期版本錯誤、錯掛已付款訂單、操作者錯置、結果版本錯值、結果版本變成字串與結果多餘欄位。每種都拒絕核對及提交。未提交的鍵查回維持 UNKNOWN，已提交的鍵不得回覆成功。測具恢復該筆合成原命令後逐項重驗資料摘要。 |
-| 等待與撤權 | 實際觀察 PG 鎖等待。暫停標記於交易等待時提交即停止。事件列、索引、稽核、同鍵命令鎖各自等待時撤銷報表許可，回應不得成功。取消成員資格後禁止查寫。 |
+| 舊命令與版本 | 支援原 `receipt.posted.v1` 事件及已提交的 v2 入庫命令。另驗命令或結果改為 1、3，預期版本缺失，以及重算成另一合法操作者雜湊但原入庫流水未變。合併前一列共 13 種前後各驗一次。 |
+| 等待與撤權 | 實際觀察 PG 鎖等待。暫停標記於交易等待時提交即停止。事件列、原交貨命令、索引、稽核、同鍵命令鎖各自等待時撤銷報表許可，回應不得成功。取消成員資格後禁止查寫。 |
 | 原子性 | 依次讓索引、稽核及命令成功狀態寫入違反測試限制，三次都無殘留。兩個已登入操作者確實同時等候同一個事件，釋放後只有一位成功。 |
 | 失聯與去重 | 子程序提交後、收到回執前由測具終止。重新登入用原命令查回，驗證雜湊、原事件、稽核、索引時間與回執。重複到達、變更原因、另一身分、改鍵與過期持有人均無第二次效果。 |
 | 原資料 | 兩筆人工復原各一筆成功命令及稽核，加一筆健康事件共三筆索引。比對 17 組資料的前後 SHA-256 及合成原圖位元組。包含原事件、非復原命令、交貨、採購、核准、庫存、批次、成本層、訂單、付款、私人草稿和原圖版本。 |
 | 片段遺失 | 完成完整核對後，測具擁有者只在該合成庫模擬稽核內容不合、缺稽核、缺索引、只剩命令。查回或換鍵均不得誤判為可以重新執行。 |
 | 全數拒收 | 另建一筆全數拒收，原收貨命令和交貨單的流水均為空值。仍能人工復原一次並查回，不新增庫存流水，原資料保持不變。 |
+| 完整列數但內容錯置 | 分別改動五種稽核欄位、九種復原命令證據。每次保持索引、稽核及命令各一筆，驗查核、查回、原鍵和換鍵均不能認定成功或重建。 |
+| 亂序與交易中查回 | 同採購行較晚交貨先完成，原收貨人已撤銷資格。核對較早交貨時兩個相同命令首次到達，觀察事件及唯一鍵等待，未提交時查回 UNKNOWN。完成後兩份回應一致、只有一次投影與稽核，原業務摘要不變。 |
+
+以上為重現步驟和通過條件。新增案例的結果須綁定本次候選 SHA，原版通過紀錄只代表原版。
 
 這些測試未涵蓋正式還原切換、門市操作、前端和設備、目標機資源、其他佇列或外部服務。既有原圖只讀取一張庫內合成 PNG 作比對，未執行 OCR。
