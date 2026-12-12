@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BatchStockStatus, Prisma, Product, ProductBatch, StockBalance } from '@prisma/client';
 import { AppError } from './errors';
+import { rethrowStockPostingError } from './stock-posting-error';
 
 // Concrete operations used by posting. Both the v1 tenant extension and the
 // scoped command transaction implement these methods on the same live connection.
@@ -67,9 +68,11 @@ export async function writeMovement(tx: StockTransaction, source: MovementSource
   await tx.inventoryTransaction.create({ data: {
     ...source, id, type, quantity, referenceId, notes: source.reason, costPriceAtReceipt: cost,
   } });
-  await tx.stockEntry.createMany({ data: entries.map(entry => ({
-    tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, movementId: id, ...entry,
-  })) });
+  try {
+    await tx.stockEntry.createMany({ data: entries.map(entry => ({
+      tenantId: source.tenantId, storeId: source.storeId, productId: source.productId, movementId: id, ...entry,
+    })) });
+  } catch (error) { rethrowStockPostingError(error); }
   return id;
 }
 
