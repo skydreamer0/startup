@@ -1,0 +1,145 @@
+// Opt-in built Admin fixture. Its only database is a disposable private socket.
+import assert from 'node:assert/strict';
+import process from 'node:process';
+import console from 'node:console';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import express from 'express';
+import rateLimit from 'express-rate-limit';
+import request from 'supertest';
+import { PrismaClient } from '@prisma/client';
+import { isolated } from '../../scripts/recovery/owned-postgres-test.mjs';
+import { browserChecks } from './reservation-admin-browser.mjs';
+
+const [bin, chrome, evidence] = process.argv.slice(2);
+const require = createRequire(import.meta.url);
+const prefix = '/api/v1/admin';
+const inventory = '/inventory/operations/';
+const reason = 'SYNTHETIC pickup';
+const access = ['read:orders', 'read:products'];
+const grants = [...access, 'read:crm', 'create:orders', 'update:orders', 'create:products', 'update:products',
+  'release:product_batches', 'manage:pos', 'read:shifts', 'manage:shifts'];
+
+async function prepare(db, server) {
+  const { grantFixtureRole } = require('../src/__tests__/helpers/live-role-fixture.ts');
+  const { hashPassword } = require('../src/lib/password.ts');
+  const { proposalDefaults } = require('../src/modules/store-policy/rules.ts');
+  const tenant = await db.tenant.create({ data: { name: 'Synthetic', slug: 'default', plan: 'pro' } });
+  const tenantId = tenant.id, storeId = tenantId;
+  const password = randomUUID(), passwordHash = await hashPassword(password);
+  async function account(email, permissions) {
+    const actor = await db.user.create({ data: { email, fullName: 'Synthetic', tenantId, passwordHash } });
+    await grantFixtureRole(db, tenantId, actor.id, permissions);
+    return { id: actor.id, email, password };
+  }
+  const operator = await account('orders@example.invalid', grants);
+  const viewer = await account('reader@example.invalid', access);
+  const session = await request(server).post(prefix + '/auth/login')
+    .send({ email: operator.email, password }).expect(200);
+  const auth = 'Bearer ' + session.body.data.accessToken;
+  async function post(path, body, status = 200) {
+    const res = await request(server).post(prefix + path).set('Authorization', auth).send(body);
+    assert.equal(res.status, status, path + ' ' + res.body.error?.code);
+    return res.body.data;
+  }
+  const operate = (path, data) => post(inventory + path, { commandId: randomUUID(), ...data });
+  const customer = await db.customer.create({ data: { tenantId, name: '測試顧客甲', phone: '0000002387' } });
+  await db.customer.create({ data: { tenantId, name: '匿名散客', phone: 'WALK_IN' } });
+  const product = await db.product.create({ data: { tenantId, name: '合成預訂品項 · 只有驗收資料的長品名及基本單位',
+    sku: 'ORDER-007', stockUnitLabel: '顆', retailPrice: 25, costPrice: 10 } });
+  const productId = product.id, customerId = customer.id;
+  const bin = await db.stockLocation.create({ data: { tenantId, storeId, name: 'Test bin', code: 'A-07' } });
+  const lot = 'EXAMPLE-LOT-WITH-LONG-IDENTIFIER-000314159';
+  const line = await operate('purchase-lines', { productId, stockLocationId: bin.id, orderedQuantity: 16 });
+  const approval = await operate('receipt-approvals', {
+    purchaseLineId: line.id, lineRevision: 1, batchNumber: lot, expiryDate: '2099-01-01T00:00:00.000Z',
+    delivered: 16, released: 14, quarantined: 2, pending: 0, rejected: 0, unitCost: '10.0001', sourceRevision: 'SYNTHETIC-1',
+  });
+  await operate('deliveries', { approvalId: approval.id });
+  const balance = () => db.stockBalance.findFirstOrThrow({ where: { tenantId, storeId, productId, disposition: 'RELEASED' } });
+  const batchId = (await balance()).batchId;
+  const shift = await db.shift.create({ data: { tenantId, staffId: operator.id, openedAt: new Date() } });
+  const policy = '/organization/operating-policy';
+  await db.$executeRaw`INSERT INTO store_policy_officers(tenant_id,store_id,actor_id,office,source)
+    VALUES(${tenantId},${storeId},${operator.id},'OWNER','isolated browser fixture')`;
+  const proposalId = randomUUID();
+  await post(policy, { id: proposalId, kind: 'PROPOSE', expectedRevision: 0, reason, rules: proposalDefaults });
+  await post(policy, { id: randomUUID(), kind: 'ACTIVATE', proposalId, expectedRevision: 1, reason });
+  const reserve = (duration = 600000) => operate('reservations', { action: 'RESERVE', reservationId: randomUUID(),
+    customerId, productId, batchId, stockLocationId: bin.id, quantity: 1, expiresAt: new Date(Date.now() + duration).toISOString(), reason });
+  const deliver = (reservationId, expectedRevision, quantity) => post('/pos/reserved-checkouts', {
+    commandId: randomUUID(), payloadVersion: 3, reservationId, expectedRevision, shiftId: shift.id, customerId,
+    paymentMethod: 'CASH', expectedAmount: (25 * quantity).toFixed(4), cartItems: [{ productId, quantity }],
+  }, 201);
+  const check = async (physical, reserved, actions) => {
+    const current = await balance();
+    assert.deepEqual([current.quantity, current.reserved], [physical, reserved]);
+    const events = await db.stockReservationEvent.findMany({ orderBy: { occurredAt: 'asc' } });
+    assert.deepEqual(events.map(event => event.action), actions.split(' '));
+    const outbound = events.filter(event => event.action === 'FULFILL').length;
+    assert.equal(await db.inventoryTransaction.count({ where: { type: 'OUT' } }), outbound);
+    assert.equal(await db.saleBatchAllocation.count(), outbound);
+    assert.equal(await db.orderPayment.count(), outbound);
+    assert.equal(await db.order.count(), outbound);
+    for (const path of ['reservation-replay/', 'ledger-replay/']) {
+      const replay = await request(server).get(prefix + inventory + path + productId).set('Authorization', auth).expect(200);
+      assert.equal(replay.body.data.matches, true);
+    }
+    return events;
+  };
+  const changeRead = async enabled => {
+    const roleId = 'qa-live-role-' + operator.id;
+    const { id: permissionId } = await db.permission.findFirstOrThrow({ where: { action: 'read', resource: 'orders' } });
+    if (enabled) await db.rolePermission.create({ data: { roleId, permissionId } });
+    else assert.equal((await db.rolePermission.deleteMany({ where: { roleId, permissionId } })).count, 1);
+  };
+  return { operator, viewer, product, customer, lot, reserve, deliver, check, changeRead,
+    post: data => operate('reservations', data) };
+}
+
+await isolated(bin, async ({ cluster, backend }) => {
+  assert.equal(resolve(backend), process.cwd());
+  assert.ok(chrome && evidence && !existsSync('.env') && !process.env.DATABASE_URL && !process.env.PHARMACY_FINANCE_PROFILE);
+  const dist = resolve('../admin-ui/dist');
+  assert.ok(existsSync(join(dist, 'index.html')));
+  await mkdir(evidence, { recursive: false, mode: 0o700 });
+  const pg = await cluster('admin'), db = 'ar11_admin';
+  await pg.create(db);
+  await pg.migrate(db);
+  await pg.sql(db, 'CREATE ROLE admin_orders_runtime LOGIN');
+  for (const file of ['runtime-grants.sql', 'activate-inventory-ledger.sql']) {
+    await pg.run('psql', [...pg.args, '-Xq', '-d', db, '-v', 'ON_ERROR_STOP=1',
+      '-v', 'runtime_role=admin_orders_runtime', '-f', join(backend, 'prisma/roles', file)]);
+  }
+  await pg.sql('postgres', "ALTER DATABASE ar11_admin SET timezone TO 'Asia/Taipei'");
+  const url = role => 'postgresql://' + role + '@localhost/' + db + '?host=' + encodeURIComponent(pg.s);
+  Object.assign(process.env, { NODE_ENV: 'production', TZ: 'America/Los_Angeles', DATABASE_URL: url('admin_orders_runtime'),
+    JWT_ACCESS_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID() });
+  const app = require('../src/app.ts').default;
+  const { basePrisma } = require('../src/lib/prisma.ts');
+  const owner = new PrismaClient({ datasourceUrl: url('fixture_owner') });
+  const web = express();
+  web.use('/api', (req, res) => { req.url = '/api' + req.url; app(req, res); });
+  web.use(express.static(dist));
+  web.get(/.*/u, rateLimit({ windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false }),
+    (_req, res) => res.sendFile('index.html', { root: dist }));
+  const server = web.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    await request(server).get('/login').expect(200).expect('RateLimit-Limit', '30').expect('RateLimit-Remaining', '29');
+    const [runtime] = await basePrisma.$queryRaw`SELECT current_user::text AS role, inet_client_addr() IS NULL AS local`;
+    assert.deepEqual(runtime, { role: 'admin_orders_runtime', local: true });
+    console.log('PASS private socket, scoped runtime, loopback SPA limit 30 with 29 remaining');
+    const seed = await prepare(owner, server);
+    await browserChecks({ seed, origin, chrome, evidence });
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await Promise.all([owner.$disconnect(), basePrisma.$disconnect()]);
+  }
+});
+console.log('PASS private cluster removed');

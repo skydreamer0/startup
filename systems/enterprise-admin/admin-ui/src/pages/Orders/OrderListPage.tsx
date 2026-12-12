@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../hooks/authContext';
+import './Reservations.css';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ordersApi, Order } from '../../api/orders';
 import { crmApi, Customer } from '../../api/crm';
 import { inventoryApi, Product } from '../../api/inventory';
 import { excelApi } from '../../api/excel';
 import PlanGate from '../../components/PlanGate';
+
+const ReservationPage = lazy(() => import('./ReservationPage'));
 
 type OrderForm = {
     customerId: string;
@@ -31,6 +36,20 @@ const emptyOrderForm: OrderForm = {
 };
 
 export default function OrderListPage() {
+    const [params] = useSearchParams();
+    const { hasPermission } = useAuth();
+    const reservations = params.get('view') === 'reservations';
+    return <>
+        {hasPermission('read:orders') && hasPermission('read:products') && <nav className="rv-nav" aria-label="訂單作業">
+            <Link aria-current={!reservations ? 'page' : undefined} to="/orders">銷售訂單</Link>
+            <Link aria-current={reservations ? 'page' : undefined} to="/orders?view=reservations">預訂保留</Link>
+        </nav>}
+        {reservations ? <Suspense fallback={<p role="status">正在開啟預訂保留…</p>}><ReservationPage /></Suspense> : <SalesOrders />}
+    </>;
+}
+
+function SalesOrders() {
+    const { hasPermission } = useAuth();
     const [statusFilter, setStatusFilter] = useState('');
     const [showCreate, setShowCreate] = useState(false);
     const [orderForm, setOrderForm] = useState<OrderForm>(emptyOrderForm);
@@ -52,11 +71,13 @@ export default function OrderListPage() {
     const { data: customersData } = useQuery({
         queryKey: ['crm', 'customers', 'orders'],
         queryFn: () => crmApi.getCustomers(),
+        enabled: showCreate && hasPermission('read:crm'),
     });
 
     const { data: productsData } = useQuery({
         queryKey: ['inventory', 'products', 'orders'],
         queryFn: () => inventoryApi.getProducts(),
+        enabled: showCreate && hasPermission('read:products'),
     });
 
     const orders: Order[] = ordersData?.data || [];
@@ -109,12 +130,12 @@ export default function OrderListPage() {
 
     return (
         <div className="orders-page">
-            <header className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+            <header className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
                     <h1 className="page-title">Sales Orders</h1>
                     <p className="page-subtitle" style={{ color: 'var(--text-muted)' }}>Track customer purchases and fulfillment status</p>
                 </div>
-                <div className="flex gap-12">
+                <div className="flex gap-12" style={{ flexWrap: 'wrap', minWidth: 0 }}>
                     <select
                         className="input-control"
                         style={{ width: '180px' }}

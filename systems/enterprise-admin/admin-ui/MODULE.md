@@ -61,6 +61,25 @@ refreshed history and explicit reselection. No stock/price writes occur here.
 Auth identity changes discard old reads/drafts. Real API/PG browser evidence is
 tracked in `../infrastructure/verification/pos-manufacturer-barcode-contract/README.md`.
 
+### Manage a single located reservation in Orders
+
+Open **訂單 → 預訂保留** at `/orders?view=reservations`. The existing sales
+form still creates an order and debits stock. Reservation entry uses the
+separate `pages/Orders/ReservationPage.tsx` and the existing #308 inventory
+commands. It never collects payment. See [Admin acceptance](../infrastructure/verification/reservation-admin/README.md)
+and [ADR-030](../infrastructure/adr/adr_030_located_reservations.md).
+
+- `api/reservations.ts` projects authorized lists, live scopes, narrow CRM
+  choices, product and lot candidates, and immutable history. The queue includes
+  overdue holds until explicitly released. ACK always refers to an actual
+  delivery order and may follow closure of the remaining quantity.
+- `api/reservationIntent.ts` uses the scoped v2 command hash and keeps a
+  receipt expectation in the original tab. Query uncertain results by the
+  original key. Never clear a conflict on a new login or replay a POST.
+- Session changes and denied reads hide earlier data. A newly opened form
+  can issue CRM reads only with its original permission. Keep transient
+  customer labels and API payloads out of navigation and persisted state.
+
 ### Change an admin page
 
 1. Open the nearest file under `src/pages/<area>/`.
