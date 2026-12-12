@@ -192,7 +192,8 @@ export class InventoryPostingService {
    * sale, reclassification or modification of either physical projection. */
   static async moveReleasedStock(tx: StockTransaction, scope: { tenantId: string; storeId: string; actorId: string },
     move: { commandId: string; productId: string; batchId: string; fromLocationId: string;
-      toLocationId: string; quantity: number; reason: string }, payloadHash: string, beforeCommit: (check: () => void) => void) {
+      toLocationId: string; quantity: number; reason: string }, payloadHash: string,
+    afterLock: () => Promise<void>, beforeCommit: (check: () => void) => void) {
     const { tenantId, storeId, actorId } = scope;
     const { commandId, productId, batchId, fromLocationId, toLocationId, quantity, reason } = move;
     if (!fromLocationId || !toLocationId || fromLocationId === toLocationId ||
@@ -201,6 +202,8 @@ export class InventoryPostingService {
     }
     await markLedgerWriter(tx);
     await lockProduct(tx, tenantId, productId);
+    // A revoked membership after a wait must not look like a missing bin.
+    await afterLock();
     const locations = await activeLocationIds(tx, scope, [fromLocationId, toLocationId]);
     if (locations.size !== 2) throw new AppError(404, '找不到此門店的有效庫位');
     const [lot] = await tx.$queryRaw<{ quantity: number; expiryDate: Date }[]>`
