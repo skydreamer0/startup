@@ -33,11 +33,12 @@ describe('reserved POS command failures', () => {
   });
   it.each([[400, 'VALIDATION'], [401, 'DENIED'], [403, 'DENIED'], [409, 'CONFLICT'], [503, 'UNKNOWN']] as const)(
     'keeps the domain error and attaches the outcome for HTTP %i', (statusCode, expected) => {
-      const send = vi.fn(), next = vi.fn();
-      const response = { statusCode, json: send } as unknown as Response;
+      const send = vi.fn(), next = vi.fn(), set = vi.fn().mockReturnThis();
+      const response = { statusCode, json: send, set } as unknown as Response;
       checkoutErrorContract({} as Parameters<typeof checkoutErrorContract>[0], response, next);
       response.json({ success: false, error: { code: 'SYNTHETIC', message: 'fixture' } });
       expect(next).toHaveBeenCalledOnce();
+      expect(set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
       expect(send).toHaveBeenCalledOnce();
       const envelope = send.mock.calls[0][0];
       expect(envelope).toMatchObject({ success: false, error: { code: 'SYNTHETIC', message: 'fixture' } });
