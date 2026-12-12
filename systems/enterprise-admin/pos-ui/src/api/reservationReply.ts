@@ -1,3 +1,4 @@
+import { CheckoutResultConflict } from '../../../packages/contracts/src/v1/checkout-result';
 import type { AxiosResponse } from 'axios';
 import type { ApiSuccess, CheckoutCommandResult } from '@pharmasaas/types';
 import { readReservationPage, reservationDetail } from '../../../packages/contracts/src/v2/reservations';
@@ -25,7 +26,18 @@ export const pickupReplies = {
   page: (response: AxiosResponse<unknown>, after?: string) =>
     verified<unknown>(response, 200, raw => readReservationPage(raw, { state: 'open', after })),
   detail: (response: AxiosResponse<unknown>) => verified<unknown>(response, 200, raw => reservationDetail.parse(raw)),
-  sale: (response: AxiosResponse<unknown>) => verified<unknown>(response, 201, raw => reservedReceipt.parse(raw)),
+  sale: (response: AxiosResponse<unknown>) => verified<unknown>(response, 201, raw => {
+    const result = reservedReceipt.safeParse(raw);
+    if (!result.success) throw new CheckoutResultConflict('Inconsistent delivery receipt');
+    return result.data;
+  }),
   command: (response: AxiosResponse<unknown>) =>
-    verified<CheckoutCommandResult>(response, 200, raw => reservedCommand.parse(raw)),
+    verified<CheckoutCommandResult>(response, 200, raw => {
+      const result = reservedCommand.safeParse(raw);
+      if (result.success) return result.data;
+      if (object(raw) && (raw.status === 'SUCCEEDED' || 'result' in raw || 'payloadHash' in raw)) {
+        throw new CheckoutResultConflict('Inconsistent delivery command');
+      }
+      throw new Error('無法確認交付狀態，請使用原命令查回');
+    }),
 };

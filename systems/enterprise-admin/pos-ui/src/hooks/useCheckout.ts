@@ -8,7 +8,7 @@ import { buildCheckoutPayload, buildReservedIntent } from '../services/checkoutI
 import { reservedCommand } from '../../../packages/contracts/src/v2/reserved-checkout';
 import { parseReservedReceipt, type PickupQuote, type PosReceipt } from '../services/reservedCheckout';
 import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
-import { checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
+import { CheckoutResultConflict, checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
 import { checkoutScopeKeyV1 } from '../../../packages/contracts/src/v1/checkout-context';
 import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
 
@@ -229,7 +229,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
         showToast({ type: 'error', message: rejected });
         return;
       }
-      useCheckoutRecoveryStore.getState().mark(classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');
+      useCheckoutRecoveryStore.getState().mark(err instanceof CheckoutResultConflict || classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');
       setRecoveryError(useCheckoutRecoveryStore.getState().pending?.status === 'conflict'
         ? CONFLICT_RECOVERY_MESSAGE
         : intent.reserved ? '尚未確認保留交付。請由原收銀員查回原訂單，勿再次收款。'

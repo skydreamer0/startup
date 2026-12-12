@@ -37,3 +37,6 @@ export function parseCheckoutReceiptV1(raw: unknown): CheckoutResult {
   });
   return { id: raw.id, orderNumber: raw.orderNumber, totalAmount: raw.totalAmount, paymentMethod: raw.paymentMethod, items };
 }
+
+// Command mismatch must never downgrade a known conflict to a retryable miss.
+export class CheckoutResultConflict extends Error {}
