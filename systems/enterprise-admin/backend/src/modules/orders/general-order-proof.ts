@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { CommandResultAssertion, CommandScope, CommandTransaction } from '../../platform/commands/unit-of-work';
 import { AppError } from '../../lib/errors';
-import { generalOrderKind, generalOrderReceipt } from './general-order.generated';
+import { generalOrderKind, generalOrderReceipt, type GeneralOrderIntent } from './general-order.generated';
 
 type PostedLine = { id: string; productId: string; quantity: number; unitPrice: Prisma.Decimal };
+type Delivery = { customerId: string; shippingAddress: string | null };
+type PostedOrder = Delivery & { items: PostedLine[] };
 
 type Outbound = { batchId: string; stockLocationId: string | null; delta: number };
 type PostedDebit = Outbound & { lineId: string; productId: string };
@@ -14,23 +16,38 @@ function auditKey(scope: CommandScope, commandId: string, orderId: string) {
         action: generalOrderKind, resourceType: 'Order', resourceId: orderId };
 }
 
-// A versioned digest of the posted numeric rows is separate from the request
-// hash. Decimal padding and PG result order cannot change it. It contains
-// neither address nor contact details. No sale or payment is derived from it.
-export function originalLineEvidence(scope: CommandScope, commandId: string, orderId: string,
-    items: PostedLine[], debits: PostedDebit[]) {
+// The old audit bound only prices and physical debits. A new audit also binds
+// the posted delivery fields, without writing them to the audit or receipt.
+// A null delivery argument is solely for verifying a legacy proof on replay.
+function originalLineEvidence(scope: CommandScope, commandId: string, orderId: string,
+    items: PostedLine[], debits: PostedDebit[], delivery: Delivery | null) {
     const rows = [...items].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
         .map(item => [item.id, item.productId, item.quantity, item.unitPrice.toFixed(4)]);
     // A batch can span locations. Preserve each debit, including its sign
     // and multiplicity, even if compensating changes leave a lot total intact.
     const entries = debits.map(d => JSON.stringify([d.lineId, d.productId, d.batchId, d.stockLocationId, d.delta])).sort();
-    const raw = JSON.stringify([1, scope.tenantId, scope.storeId, scope.actorId, commandId, orderId, rows, entries]);
+    const version = delivery === null ? 1 : 2;
+    const raw = JSON.stringify([version, scope.tenantId, scope.storeId, scope.actorId, commandId, orderId,
+        ...(delivery === null ? [] : [delivery.customerId, delivery.shippingAddress]), rows, entries]);
     const lineDigest = createHash('sha256').update(raw).digest('hex');
-    return JSON.stringify({ version: 1, lineDigest });
+    return JSON.stringify({ version, lineDigest });
+}
+
+// The command layer has already checked the hash of the complete submitted
+// intent. Compare the actual rows too. SQL row order is not input order, and
+// repeated product lines must retain the price and quantity of each occurrence.
+function matchesIntent(order: PostedOrder, payload: GeneralOrderIntent) {
+    if (order.customerId !== payload.customerId || order.shippingAddress !== (payload.shippingAddress ?? null)
+        || order.items.length !== payload.items.length) return false;
+    const key = (line: { productId: string; quantity: number }, price: Prisma.Decimal) =>
+        JSON.stringify([line.productId, line.quantity, price.toFixed(4)]);
+    const posted = order.items.map(item => key(item, item.unitPrice)).sort();
+    const requested = payload.items.map(item => key(item, new Prisma.Decimal(item.expectedUnitPrice))).sort();
+    return posted.every((line, i) => line === requested[i]);
 }
 
 export async function recordGeneralOrder(tx: CommandTransaction, scope: CommandScope, commandId: string,
-    order: { id: string; items: PostedLine[] },
+    order: PostedOrder & { id: string },
     lines: { id: string; productId: string; entries: Outbound[] }[]) {
     const debits = lines.flatMap(line => line.entries.map(entry => ({
         lineId: line.id, productId: line.productId, ...entry,
@@ -38,18 +55,18 @@ export async function recordGeneralOrder(tx: CommandTransaction, scope: CommandS
     await tx.auditLog.create({ data: {
         ...auditKey(scope, commandId, order.id),
         reason: '一般訂單建立與出庫',
-        newValue: originalLineEvidence(scope, commandId, order.id, order.items, debits),
+        newValue: originalLineEvidence(scope, commandId, order.id, order.items, debits, order),
     } });
 }
 
 function incomplete(): never {
-    throw new AppError(503, '請核對原訂單、出庫與命令紀錄', 'COMMAND_UNKNOWN');
+    throw new AppError(503, '請核對原訂單、收件資料、出庫與命令紀錄', 'COMMAND_UNKNOWN');
 }
 
 // Replays and reads must agree with the original rows, even if the current
-// order has progressed from pending. Never select the customer's contact
-// details or consult the current catalog price, lot status or stock balance.
-export function confirmGeneralOrder(commandId: string): CommandResultAssertion {
+// order has progressed from pending. Read only the two original order fields
+// needed for delivery verification, never the customer's current profile.
+export function confirmGeneralOrder(commandId: string, payload?: GeneralOrderIntent): CommandResultAssertion {
     return async (tx, scope, result, orderId) => {
         const receipt = generalOrderReceipt.safeParse(result);
         if (!receipt.success || !orderId || receipt.data.id !== orderId) return incomplete();
@@ -57,7 +74,7 @@ export function confirmGeneralOrder(commandId: string): CommandResultAssertion {
         const order = await tx.order.findFirst({
             where: { ...store, id: orderId, orderNumber: null, shiftId: null, financePolicyVersion: null, discountAmount: 0 },
             select: {
-                totalAmount: true,
+                customerId: true, shippingAddress: true, totalAmount: true,
                 items: { select: {
                     tenantId: true, storeId: true, id: true, productId: true, quantity: true, unitPrice: true,
                     batchAllocations: { select: {
@@ -66,8 +83,9 @@ export function confirmGeneralOrder(commandId: string): CommandResultAssertion {
                 } },
             },
         });
-        if (!order || !order.totalAmount.equals(receipt.data.totalAmount)
-            || order.items.length !== receipt.data.lineCount) return incomplete();
+        if (!order || !order.customerId || (order.shippingAddress !== null && typeof order.shippingAddress !== 'string')
+            || !order.totalAmount.equals(receipt.data.totalAmount) || order.items.length !== receipt.data.lineCount
+            || (payload && !matchesIntent(order, payload))) return incomplete();
         const audit = await tx.auditLog.findMany({
             where: auditKey(scope, commandId, orderId), select: { newValue: true }, take: 2,
         });
@@ -98,7 +116,15 @@ export function confirmGeneralOrder(commandId: string): CommandResultAssertion {
             const k = key(entry.movementId, entry.productId, entry.batchId);
             lots.set(k, (lots.get(k) ?? 0n) - BigInt(entry.delta));
         }
-        if (audit[0].newValue !== originalLineEvidence(scope, commandId, orderId, order.items, debits)) return incomplete();
+        if (audit[0].newValue !== originalLineEvidence(scope, commandId, orderId, order.items, debits, order)) {
+            // A GET has no original intent. The v1 line digest alone cannot
+            // prove the customer or shipping address. Keep the result UNKNOWN.
+            // Only a hash-matched POST may compare these fields directly above.
+            // Never upgrade old audit records or post a second order.
+            if (!payload || audit[0].newValue !== originalLineEvidence(scope, commandId, orderId, order.items, debits, null)) {
+                return incomplete();
+            }
+        }
         const outside = (row: typeof store) => row.tenantId !== store.tenantId || row.storeId !== store.storeId;
         let total = 0n;
         for (const line of order.items) {

@@ -116,11 +116,14 @@ export class CheckoutCommandService {
       // This closure belongs to one transaction attempt. An aborted attempt
       // cannot revalidate the day of a saved receipt on a later retry.
       const checks: (() => void)[] = [];
+      let fresh = false;
       const result = await claimAndPost(tx, { ...key, ...version, payloadHash }, async () => {
         const order = await post(tx, dto, check => { checks.push(check); });
+        fresh = true;
         return { result: JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject, orderId: order.id };
       }, authorize, dto.payloadVersion === 3 ? undefined : (receipt, orderId) => confirmPostedSale(tx, receipt, {
         orderId, tenantId: tenant.tenantId, storeId: version.storeId ?? tenant.tenantId, payloadHash,
+        packageCommand: dto.payloadVersion === 2 && scope ? { scope, commandId: dto.commandId, fresh } : undefined,
       }, dto));
       if (scope && dto.payloadVersion === 3) {
         const saved = await readDelivery(tx, scope, dto.commandId, dto);
@@ -176,6 +179,7 @@ export class CheckoutCommandService {
       });
       if (row) await confirmPostedSale(tx, row.result, {
         orderId: row.orderId, tenantId, storeId: identity.storeId, payloadHash: row.payloadHash,
+        packageCommand: requestVersion === 2 && scope ? { scope, commandId, fresh: false } : undefined,
       });
       if (scope) await requireCapability(tx, scope, 'manage:pos');
       if (!row) return { commandId, status: 'UNKNOWN' as const };

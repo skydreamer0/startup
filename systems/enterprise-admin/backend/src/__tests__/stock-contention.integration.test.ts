@@ -188,7 +188,7 @@ describe('scoped general-order creation and recovery (real PostgreSQL)', () => {
       action: 'GENERAL_ORDER_CREATE', resourceType: 'Order',
     } });
     expect(evidence).toHaveLength(1);
-    expect(JSON.parse(evidence[0].newValue!)).toEqual({ version: 1, lineDigest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.parse(evidence[0].newValue!)).toEqual({ version: 2, lineDigest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(JSON.stringify(evidence)).not.toMatch(/PRIVATE-ADDRESS|customerId|unitPrice|retailPrice|costPrice/);
     expect(await basePrisma.saleBatchAllocation.count({ where: { ...where, orderId: id } })).toBe(1);
     expect(await basePrisma.inventoryTransaction.count({ where: { ...where, commandId: command.commandId } })).toBe(1);

@@ -250,12 +250,65 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
       {packageRevisionId:null,packageCount:null,unitsPerPackage:null,quantity:1}]);
     const record = await db.checkoutCommand.findFirstOrThrow({where:{commandId:command.commandId}});
     expect(record).toMatchObject({tenantId,storeId:tenantId,actorId:staffId,payloadVersion:2,resultVersion:1,orderId:sale.id});
+    // A restore that swaps line net amounts still balances the entire order.
+    // The fixture owner may perturb only this disposable database. The HTTP
+    // application keeps its usual runtime role and must not repair any row.
+    const [box, loose] = rows;
+    expect(box.netAmount!.equals(loose.netAmount!)).toBe(false);
+    const changeNet = (swap: boolean) => db.$transaction([
+      db.orderItem.update({ where: { id: box.id }, data: { netAmount: swap ? loose.netAmount : box.netAmount } }),
+      db.orderItem.update({ where: { id: loose.id }, data: { netAmount: swap ? box.netAmount : loose.netAmount } }),
+    ]);
+    const beforeFacts = await db.refundFact.count();
+    const beforePayments = await db.orderPayment.count();
+    const optionsPath = '/orders/' + sale.id + '/refund-options';
+    // The preceding refund scenario revoked the runtime grant. Confirm the
+    // authorized control first so this case cannot pass on a role denial.
+    const restoredGrant = await db.rolePermission.createMany({ data: [grant], skipDuplicates: true });
+    await get(optionsPath).expect(200);
+    await changeNet(true);
+    try {
+      await get(endpoint + '/' + command.commandId).expect(503);
+      await post(endpoint, command).expect(503);
+      const blocked = await get(optionsPath).expect(409);
+      expect(blocked.body.error.code).toBe('REFUND_SOURCE_UNSUPPORTED');
+      const refundId = randomUUID();
+      const attempted = await post('/refund-commands', {
+        payloadVersion: 2, expectedRevision: 0, policyVersion: 'TEST_ONLY_V1', commandId: refundId,
+        orderId: sale.id, orderItemId: loose.id, paymentId: sale.payments[0].id, amount: box.netAmount!.toFixed(), quantity: '1',
+        reason: '合成明細錯置',
+      }).expect(409);
+      expect(attempted.body.error.code).toBe('REFUND_SOURCE_UNSUPPORTED');
+      expect(await db.checkoutCommand.count({ where: { commandId: refundId } })).toBe(0);
+      expect(await db.refundFact.count()).toBe(beforeFacts);
+      expect(await db.orderPayment.count()).toBe(beforePayments);
+      expect(await gross()).toBe(before - 3);
+    } finally {
+      await changeNet(false);
+      if (restoredGrant.count) await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
+    }
+    const auditKey = { tenantId, storeId: tenantId, commandId: command.commandId, action: 'POS_PACKAGE_POST' };
+    const checks = await db.auditLog.findMany({ where: auditKey });
+    expect(checks).toHaveLength(1);
+    expect(JSON.parse(checks[0].newValue!)).toEqual({ version: 1, packageDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const snapshot = { packageRevisionId: revision.id, packageCount: 1, unitsPerPackage: 2, stockUnitAtSale: '片' };
+    const lost = { packageRevisionId: null, packageCount: null, unitsPerPackage: null, stockUnitAtSale: null };
+    for (const changed of [lost, { ...snapshot, packageCount: 2, unitsPerPackage: 1 }, { ...snapshot, stockUnitAtSale: '瓶' }]) {
+      await db.orderItem.update({ where: { id: box.id }, data: changed });
+      try {
+        await get(endpoint + '/' + command.commandId).expect(503);
+        await post(endpoint, command).expect(503);
+        expect(await db.checkoutCommand.findFirstOrThrow({ where: { commandId: command.commandId } })).toEqual(record);
+        expect(await gross()).toBe(before - 3);
+      } finally { await db.orderItem.update({ where: { id: box.id }, data: snapshot }); }
+    }
     await db.productPackageRevision.update({where:{id:revision.id},data:{retiredAt:new Date(),retiredById:staffId,retirementReason:'TEST_ONLY'}});
     expect((await post(endpoint,command).expect(201)).body.data).toEqual(sale);
     expect((await get(endpoint+'/'+command.commandId).expect(200)).body.data).toMatchObject({status:'SUCCEEDED',result:sale,payloadHash:record.payloadHash});
     expect((await get('/checkout-commands/'+command.commandId).expect(200)).body.data.status).toBe('UNKNOWN');
     expect((await get(endpoint+'/'+command.commandId,peer).expect(200)).body.data.status).toBe('UNKNOWN');
     await post(endpoint,{...command,cartItems:[{...command.cartItems[0],packageCount:2}]}).expect(409);
+    expect(await db.auditLog.findMany({ where: auditKey })).toEqual(checks);
     const retired = await post(endpoint,{...command,commandId:randomUUID()}).expect(409);
     expect(retired.body.error).toMatchObject({code:'PACKAGE_REVISION_UNAVAILABLE',command:{outcomeStatus:'REJECTED'}});
     expect(await gross()).toBe(before-3);

@@ -97,7 +97,8 @@ function original() {
     financePolicyVersion: null as string | null,
     totalAmount: new D('0.30'), discountAmount: new D(0),
     items: [{ ...item, tenantId: 'tenant', storeId: 'store', unitPrice: new D('0.10'), finalUnitPrice: new D('0.1'),
-      netAmount: new D('0.300') }],
+      netAmount: new D('0.300'), discountRateExact: new D('0'),
+      packageRevisionId: null, packageCount: null, unitsPerPackage: null, stockUnitAtSale: null }],
     payments: legacy.payments.map(row => ({ ...row, storeId: 'store', amount: new D(row.amount) })).reverse(),
   };
 }
@@ -115,6 +116,9 @@ describe('check sale facts before returning a saved success', () => {
     expect(JSON.stringify(tx.order.findFirst.mock.calls)).not.toMatch(/costPrice|retailPrice|discountNote|paymentStatus|shippingAddress/);
     row.financePolicyVersion = 'TEST';
     await read();
+    row.items[0].discountRateExact = new Prisma.Decimal('99');
+    await expect(read()).rejects.toMatchObject(unknown);
+    row.items[0].discountRateExact = new Prisma.Decimal('0');
     row.items[0].netAmount = new Prisma.Decimal('0.2999');
     await expect(read()).rejects.toMatchObject(unknown);
   });
