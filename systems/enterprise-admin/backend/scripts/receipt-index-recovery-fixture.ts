@@ -105,16 +105,16 @@ async function exercise(db: PrismaClient) {
     draftRevision: 1, ownerId: writer.actorId, mediaType: 'image/png', state: 'READY', readyAt: new Date(), ...digest } });
   const customer = await db.customer.create({ data: { tenantId } });
   const product = await db.product.create({ data: { tenantId, name: 'Synthetic', sku: 'QA', retailPrice: '3.3001', costPrice: 1 } });
-  await db.order.create({ data: { ...scope, customerId: customer.id, paymentStatus: 'paid', status: 'completed',
+  const sale = await db.order.create({ data: { ...scope, customerId: customer.id, paymentStatus: 'paid', status: 'completed',
     totalAmount: '3.3001', payments: { create: { ...scope, method: 'CASH', amount: '3.3001' } },
     items: { create: { ...scope, productId: product.id, quantity: 1, unitPrice: '3.3001', netAmount: '3.3001' } } } });
   const location = await db.stockLocation.create({ data: { ...scope, code: 'QA', name: 'Synthetic' } });
-  const add = async (batchNumber: string): Promise<Input> => {
+  const add = async (batchNumber: string, rejected = 0): Promise<Input> => {
     const line = await write(() => createPurchaseLine({ commandId: randomUUID(), productId: product.id,
       stockLocationId: location.id, orderedQuantity: 1 }));
     const approval = await write(() => approveReceipt({ commandId: randomUUID(), purchaseLineId: line.id,
       lineRevision: line.revision, batchNumber, expiryDate: '2099-01-01T00:00:00Z', sourceRevision: 'synthetic',
-      unitCost: '1', delivered: 1, released: 0, quarantined: 1, pending: 0, rejected: 0 }));
+      unitCost: '1', delivered: 1, released: 0, quarantined: 1 - rejected, pending: 0, rejected }));
     const sourceCommandId = randomUUID();
     const delivery = await write(() => postDelivery({ commandId: sourceCommandId, approvalId: approval.id }));
     return { commandId: randomUUID(), eventId: delivery.id, expectedFence: 5, sourceCommandId,
@@ -185,6 +185,39 @@ async function exercise(db: PrismaClient) {
     assert.equal(await snapshot(), before);
   };
   const unknown = { commandId: lost.commandId, status: 'UNKNOWN' };
+  // The owner models a partially restored delivery in this isolated DB. Each
+  // variant changes one fact. The application may neither repair nor trust it.
+  const originalCommand = (input: Input) => db.checkoutCommand.findFirstOrThrow({
+    where: { ...scope, kind: 'RECEIPT_DELIVERY', commandId: input.sourceCommandId } });
+  const source = await originalCommand(lost), otherSource = await originalCommand(race);
+  const result = source.result as Prisma.InputJsonObject;
+  assert.equal(source.actorId, writer.actorId);
+  assert.notEqual(source.payloadHash, otherSource.payloadHash);
+  const drift = async (recovered: boolean) => {
+    const variants: Prisma.CheckoutCommandUncheckedUpdateInput[] = [
+      { payloadHash: otherSource.payloadHash }, { expectedRevision: 999 }, { orderId: sale.id },
+      { actorId: second.actorId }, { result: { ...result, revision: 999 } },
+      { result: { ...result, revision: String(result.revision) } }, { result: { ...result, extra: true } },
+    ];
+    const where = { id: source.id };
+    for (const data of variants) {
+      const changed = await db.checkoutCommand.update({ where, data });
+      assert.notDeepEqual(changed, source);
+      await assert.rejects(inspect(lost), ineligible);
+      await assert.rejects(run(a, lost), ineligible);
+      if (recovered) await assert.rejects(lookup(a, lost), ineligible);
+      else assert.deepEqual(await lookup(a, lost), unknown);
+      assert.deepEqual(await originalCommand(lost), changed);
+      const restored = await db.checkoutCommand.update({ where, data: {
+        payloadHash: source.payloadHash, expectedRevision: source.expectedRevision, orderId: source.orderId,
+        actorId: source.actorId, result } });
+      assert.deepEqual(restored, source);
+      await totals(recovered ? 1 : 0);
+    }
+    console.log('PASS seven delivery mismatches (hash, revision, order, actor, result revision/type/shape)',
+      recovered ? 'after recovery, no successful lookup or replay' : 'before recovery, no projection or receipt');
+  };
+  await drift(false);
   assert.deepEqual(await lookup(a, lost), unknown);
   await assert.rejects(run(foreign, lost), ineligible);
   await assert.rejects(run({ ...a, storeId: randomUUID() }, lost), denied);
@@ -278,6 +311,8 @@ async function exercise(db: PrismaClient) {
   assert.deepEqual(JSON.parse(audit.oldValue!), { state: 'DEAD', fence: 5, sourceCommandId, indexed: false });
   assert.deepEqual(JSON.parse(audit.newValue!), { state: 'DEAD', fence: 5, sourceCommandId, indexed: true, indexedAt });
   assert.equal((await inspect(lost)).status, 'INDEX_PRESENT');
+  await drift(true);
+  assert.deepEqual(await lookup(again, lost), confirmed);
   assert.deepEqual(await Promise.all([run(a, lost), run(again, lost)]), [confirmed, confirmed]);
   assert.deepEqual(await lookup(b, lost), unknown);
   assert.deepEqual(await lookup(foreign, lost), unknown);
@@ -360,6 +395,21 @@ async function exercise(db: PrismaClient) {
   assert.equal(await db.receiptPostedIndex.count(), 1);
   assert.equal(await db.checkoutCommand.count({ where: { kind } }), 2);
   console.log('PASS missing audit, missing index or only the command after partial restore never recreates work');
+
+  // A legitimate all-rejected receipt has an explicit JSON null movement.
+  const rejected = await add('entirely-rejected', 1);
+  await exhaust(rejected);
+  assert.equal((await db.receiptDelivery.findUniqueOrThrow({ where: { id: rejected.eventId } })).movementId, null);
+  const rejectedBefore = await snapshot();
+  assert.equal((await inspect(rejected)).status, 'AWAITING_RECOVERY');
+  const rejection = await run(b, rejected);
+  assert.equal(rejection.status, 'SUCCEEDED');
+  assert.deepEqual(await lookup(b, rejected), rejection);
+  assert.equal(await db.receiptPostedIndex.count({ where: { eventId: rejected.eventId } }), 1);
+  assert.equal(await db.auditLog.count({ where: { action, resourceId: rejected.eventId } }), 1);
+  assert.equal(await db.stockEntry.count(), facts.stockEntries);
+  assert.equal(await snapshot(), rejectedBefore);
+  console.log('PASS all-rejected delivery with null movement, one projection, no new stock or changed source data');
 }
 
 async function main() {

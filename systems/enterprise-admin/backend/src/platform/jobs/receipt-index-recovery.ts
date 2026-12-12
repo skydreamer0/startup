@@ -44,11 +44,27 @@ async function operator<T>(work: (ctx: Context) => Promise<T>) {
   });
 }
 
+// Both closed payloads below have flat, lexicographically ordered keys. Keep
+// the exact scoped v2 canonical JSON without opening a second transaction.
+function identity(scope: RequestScope, kind: string, commandId: string, expectedRevision: number,
+  payload: Record<string, string | number>) {
+  const { actorId, storeId, tenantId } = scope;
+  const canonical = { actorId, commandId, expectedRevision, kind, payload,
+    payloadVersion: 2, resultVersion: 2, storeId, tenantId };
+  const { payload: _payload, ...key } = canonical;
+  void _payload;
+  return { ...key, payloadHash: createHash('sha256').update(JSON.stringify(canonical)).digest('hex') };
+}
+
 // Use the existing delivery and its committed command as the source. Never
 // synthesise a missing event or infer a payload from a historical movement.
 async function source({ tx, scope }: Context, eventId: string) {
-  const [row] = await tx.$queryRaw<{ sourceCommandId: string; indexedAt: Date | null; audits: number; receipts: number }[]>`
+  const [row] = await tx.$queryRaw<{
+    sourceCommandId: string; actorId: string; approvalId: string; payloadHash: string;
+    indexedAt: Date | null; audits: number; receipts: number;
+  }[]>`
     SELECT e.command_id AS "sourceCommandId", i.indexed_at AS "indexedAt",
+      c.actor_id AS "actorId", c.payload_hash AS "payloadHash", d.approval_id AS "approvalId",
       (SELECT count(*)::int FROM audit_logs a
         WHERE (a.tenant_id,a.store_id,a.resource_id)=(e.tenant_id,e.store_id,e.event_id)
           AND a.resource_type=${resourceType} AND a.action='RECOVER_RECEIPT_INDEX') AS audits,
@@ -57,15 +73,21 @@ async function source({ tx, scope }: Context, eventId: string) {
           AND r.kind=${kind} AND r.result->>'eventId'=e.event_id) AS receipts
     FROM receipt_posted_events e
     JOIN receipt_deliveries d ON (d.id,d.tenant_id,d.store_id)=(e.event_id,e.tenant_id,e.store_id)
+    JOIN receipt_approvals p ON (p.id,p.purchase_line_id,p.stock_location_id,p.tenant_id,p.store_id)
+      =(d.approval_id,d.purchase_line_id,d.stock_location_id,d.tenant_id,d.store_id)
+      AND (d.movement_id IS NULL)=(p.delivered=p.rejected)
     JOIN checkout_commands c ON (c.command_id,c.tenant_id,c.store_id)=(e.command_id,e.tenant_id,e.store_id)
       AND c.kind='RECEIPT_DELIVERY' AND c.status='SUCCEEDED' AND c.completed_at IS NOT NULL
-      AND c.payload_version=2 AND c.result_version=2 AND c.result->>'id'=d.id
-      AND c.result->>'approvalId'=d.approval_id AND c.result->>'purchaseLineId'=d.purchase_line_id
-      AND c.result ? 'movementId' AND c.result->>'movementId' IS NOT DISTINCT FROM d.movement_id
+      AND c.payload_version=2 AND c.result_version=2 AND c.expected_revision=0 AND c.order_id IS NULL
+      AND nullif(btrim(c.actor_id),'') IS NOT NULL
+      AND c.result=jsonb_build_object('id',d.id,'approvalId',d.approval_id,'purchaseLineId',d.purchase_line_id,
+        'movementId',d.movement_id,'revision',p.line_revision::bigint+1)
     LEFT JOIN receipt_posted_index i ON (i.event_id,i.tenant_id,i.store_id)=(e.event_id,e.tenant_id,e.store_id)
     WHERE e.tenant_id=${scope.tenantId} AND e.store_id=${scope.storeId} AND e.event_id=${eventId}
       AND e.state='DEAD' AND e.fence=5 AND e.lease_owner IS NULL AND e.lease_until IS NULL`;
-  if (!row || !id.safeParse(row.sourceCommandId).success) {
+  if (!row || !id.safeParse(row.sourceCommandId).success || !id.safeParse(row.approvalId).success
+      || row.payloadHash !== identity({ ...scope, actorId: row.actorId }, 'RECEIPT_DELIVERY',
+        row.sourceCommandId, 0, { approvalId: row.approvalId }).payloadHash) {
     throw new AppError(409, '請重新核對本店收貨事件及停止原因。', 'RECEIPT_INDEX_NOT_RECOVERABLE');
   }
   // Check all three facts in one snapshot. An incomplete restore may
@@ -80,20 +102,6 @@ export function inspectDeadReceiptIndex(eventId: string) {
     return { eventId, sourceCommandId: row.sourceCommandId, expectedFence: 5 as const,
       status: row.indexedAt ? 'INDEX_PRESENT' as const : 'AWAITING_RECOVERY' as const };
   });
-}
-
-function identity(scope: RequestScope, input: Command) {
-  const { commandId, action, eventId, expectedFence, reason, sourceCommandId } = input;
-  const { actorId, storeId, tenantId } = scope;
-  // The same sorted, closed JSON shape as scoped v2 commands, bound to the
-  // observed fence. Use claimAndPost in the worker transaction, not a nested UoW.
-  const canonical = { actorId, commandId, expectedRevision: expectedFence, kind,
-    payload: { action, eventId, expectedFence, reason, sourceCommandId },
-    payloadVersion: 2, resultVersion: 2, storeId, tenantId };
-  const payloadHash = createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
-  const { payload: _payload, ...key } = canonical;
-  void _payload;
-  return { ...key, payloadHash };
 }
 
 function trail(scope: RequestScope, input: Command, indexedAt: string) {
@@ -133,8 +141,8 @@ async function execute(raw: unknown, submit: boolean) {
   const input = command.parse(raw);
   return operator(async ctx => {
     const { tx, scope } = ctx;
-    const { commandId, eventId } = input;
-    const key = identity(scope, input);
+    const { commandId, action, eventId, expectedFence, reason, sourceCommandId } = input;
+    const key = identity(scope, kind, commandId, expectedFence, { action, eventId, expectedFence, reason, sourceCommandId });
     if (submit) await claimAndPost(tx, key, () => project(ctx, input));
     const saved = await tx.checkoutCommand.findFirst({ where: { ...scope, kind, commandId } });
     if (!saved || saved.status !== 'SUCCEEDED') {
