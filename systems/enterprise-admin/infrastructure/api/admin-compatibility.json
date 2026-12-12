@@ -1,6 +1,6 @@
 {
   "format": "operations/1",
-  "components": "1d15ba5eaa29b39e08e8783c4e99c865632af445dc79494bf67be8eb85a47d5d",
+  "components": "cc6b81aaf4df6fe22bc08a6ff324cc4cd7f1f5ec6a0cbcaa70307f68fb8c073d",
   "operations": {
     "GET /api/v1/admin/accounting/provider": "563930d9a7cb16a8643a503b21aa5dd0b2b7902eaecd16e17081754e82636685",
     "POST /api/v1/admin/accounting/sync/expenses/{expenseId}": "9372a8fada627cee7f4f622df2ea0888f173742d2e412107abb7195a58913a33",
@@ -110,7 +110,7 @@
     "GET /api/v1/admin/roles": "2cac5f39ecf6e1d6572b4af0b11237bb9d1d75f9b37aa74b0efcebbc7177df2d",
     "POST /api/v1/admin/roles": "57e51b83b6864a572bfa085af3a48c0661a1c901e31d159f4fab1a401abbb035",
     "GET /api/v1/admin/roles/permissions": "72c0c35503abaacfaf14b723e3c3e6700f089277ef5fa352c9bcc1361830de48",
-    "PUT /api/v1/admin/roles/{id}/permissions": "4aecddf88b228e5b071972a09c299afd16bf80a7ab092492e9c766feefade910",
+    "PUT /api/v1/admin/roles/{id}/permissions": "c9a424dbab9ec835904e787fd664d97735e6af609f26de90e6bab506efcbb866",
     "GET /api/v1/admin/shifts": "46dfd818d3779a94af724dc891c41f9dcbb08936f9159bb7ffb4eacf24d1442a",
     "POST /api/v1/admin/shifts": "4be43f06c6831038b0ebaf1657799d2fa7837d5061777b892362795afd54d026",
     "DELETE /api/v1/admin/shifts/{id}": "77f00aea347d44da2a2f523bc2f31335202816bb7a4e82b128dd70aee1bafd5d",

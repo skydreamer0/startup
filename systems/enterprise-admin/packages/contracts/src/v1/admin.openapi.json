@@ -11998,35 +11998,89 @@
         ]
       },
       "replaceRolePermissionsV1Body": {
-        "type": "object",
-        "properties": {
-          "schemaVersion": {
-            "type": "number",
-            "const": 1
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "version": {
+                "type": "number",
+                "const": 1
+              },
+              "resultVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "payloadVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "permissionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "roleSet": {
+                "not": {}
+              }
+            },
+            "required": [
+              "permissionIds"
+            ]
           },
-          "version": {
-            "type": "number",
-            "const": 1
-          },
-          "resultVersion": {
-            "type": "number",
-            "const": 1
-          },
-          "payloadVersion": {
-            "type": "number",
-            "const": 1
-          },
-          "permissionIds": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
+          {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "version": {
+                "type": "number",
+                "const": 1
+              },
+              "resultVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "payloadVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "roleSet": {
+                "type": "object",
+                "properties": {
+                  "permissionIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "version": {
+                    "type": "string",
+                    "pattern": "^\"sha256-[a-f0-9]{64}\"$"
+                  }
+                },
+                "required": [
+                  "permissionIds",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "roleSet"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "permissionIds"
         ]
       },
       "replaceRolePermissionsV1Reply": {
@@ -19384,7 +19438,7 @@
     "/api/v1/admin/roles/{id}/permissions": {
       "put": {
         "operationId": "replaceRolePermissionsV1",
-        "description": "替換角色權限。新版依讀取時的角色與權限集合送出強 If-Match，成功時回傳原標記。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。",
+        "description": "替換角色權限。新版須將原強標記同時放入 roleSet.version 及 If-Match，成功時回傳原標記。舊版必須在寫入前拒絕新格式。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。",
         "security": [
           {
             "bearerAuth": []

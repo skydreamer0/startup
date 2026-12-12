@@ -34,6 +34,9 @@ const matched = (row: ReturnType<typeof role>, permissions = [first]) => ({
 const conditional = (permissions: typeof options) => ({
     _retry: true, timeout: 15000, headers: { 'If-Match': original(permissions) },
 });
+const edit = (before: typeof options, after: typeof options) => ({
+    roleSet: { permissionIds: after.map(p => p.id).sort(), version: original(before) },
+});
 function deferred() {
     let resolve!: (value: unknown) => void;
     const promise = new Promise<unknown>(done => { resolve = done; });
@@ -80,7 +83,8 @@ describe('role replacement reads the current set before another edit', () => {
         fireEvent.click(chip(1));
         expect(chip(2)).toBeDisabled();
         fireEvent.click(chip(2));
-        expect(http.put.mock.calls).toEqual([[putUrl, { permissionIds: [first.id, second.id] }, conditional([first])]]);
+        expect(http.put.mock.calls).toEqual([[putUrl, edit([first], [first, second]), conditional([first])]]);
+        expect(http.put.mock.calls[0][1]).not.toHaveProperty('permissionIds');
         await act(async () => { write.resolve(matched(role([second, first]))); });
         await waitFor(() => expect(reread).toHaveBeenCalledTimes(1));
         expect(chip(2)).toBeDisabled();
@@ -93,7 +97,7 @@ describe('role replacement reads the current set before another edit', () => {
         http.put.mockResolvedValueOnce(matched(role(options), [first, second]));
         fireEvent.click(chip(2));
         await waitFor(() => expect(chip(2)).toHaveAttribute('aria-pressed', 'true'));
-        expect(http.put).toHaveBeenLastCalledWith(putUrl, { permissionIds: [first.id, second.id, third.id] },
+        expect(http.put).toHaveBeenLastCalledWith(putUrl, edit([first, second], options),
             conditional([first, second]));
         expect(http.put).toHaveBeenCalledTimes(2);
     });
@@ -108,7 +112,7 @@ describe('role replacement reads the current set before another edit', () => {
         expect(chip(1)).toBeDisabled();
         expect(chip(1)).toHaveAttribute('aria-pressed', 'false');
         expect(chip(2)).toHaveAttribute('aria-pressed', 'true');
-        expect(http.put.mock.calls).toEqual([[putUrl, { permissionIds: [first.id, second.id] }, conditional([first])]]);
+        expect(http.put.mock.calls).toEqual([[putUrl, edit([first], [first, second]), conditional([first])]]);
         expect(http.get.mock.calls.filter(([url]) => url === '/roles')).toHaveLength(2);
         fireEvent.click(screen.getByRole('button', { name: /已核對，以目前權限繼續/ }));
         expect(http.put).toHaveBeenCalledTimes(1);
@@ -116,7 +120,7 @@ describe('role replacement reads the current set before another edit', () => {
         http.put.mockResolvedValueOnce(matched(role(options), [first, third]));
         fireEvent.click(chip(1));
         expect(await screen.findByText(/已核對原版本/)).toHaveAttribute('role', 'status');
-        expect(http.put).toHaveBeenLastCalledWith(putUrl, { permissionIds: [first.id, second.id, third.id] },
+        expect(http.put).toHaveBeenLastCalledWith(putUrl, edit([first, third], options),
             conditional([first, third]));
         expect(http.put).toHaveBeenCalledTimes(2);
     });
@@ -164,6 +168,25 @@ describe('role replacement reads the current set before another edit', () => {
         fireEvent.click(reviewed);
         expect(chip(2)).toBeDisabled();
         fireEvent.click(chip(2));
+        expect(http.put).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends even an explicit clear in a shape rejected before a legacy writer can run', async () => {
+        http.put.mockImplementationOnce(async (_url, body) => {
+            if (Array.isArray(body.permissionIds)) return ok(role([]));
+            throw { response: { status: 400, data: { success: false, error: { code: 'VALIDATION_FAILED' } } } };
+        });
+        render(view());
+        await select();
+        fireEvent.click(chip(0));
+        const reread = await screen.findByRole('button', { name: '重新查詢權限' });
+        expect(http.put.mock.calls).toEqual([[putUrl, edit([first], []), conditional([first])]]);
+        expect(http.put.mock.calls[0][1]).not.toHaveProperty('permissionIds');
+        list = async () => ok([role()]);
+        fireEvent.click(reread);
+        fireEvent.click(await screen.findByRole('button', { name: /已核對，以目前權限繼續/ }));
+        expect(chip(0)).toHaveAttribute('aria-pressed', 'true');
+        expect(chip(0)).toBeDisabled();
         expect(http.put).toHaveBeenCalledTimes(1);
     });
 

@@ -141,7 +141,7 @@ const adminPin = readFileSync(new URL('../../systems/enterprise-admin/infrastruc
 const adminSurface = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', import.meta.url), 'utf8'));
 
 test('freezes the 121 additional contracts independently of the generator outputs', () => {
-  assert.equal(createHash('sha256').update(adminPin).digest('hex'), '55924d98c8850495d266fcec25c4e8611f4cb70387b45aaf64e3bd74a47ec5c6');
+  assert.equal(createHash('sha256').update(adminPin).digest('hex'), '4c942d4625c6f45bf10123c29ce995a1f7d6ce5a5c06c69359acc1714faf464a');
   const policy = JSON.parse(adminPin);
   compareOperations(policy, adminSurface, 121);
   // Change a single registration at a time without copying the whole document 121 times.
@@ -164,7 +164,7 @@ test('freezes the 121 additional contracts independently of the generator output
 // Review the exact transition from c9a48ebc30da1aabaa75e8f7a8ae9c4b1f171bbd.
 // Restoring only these descriptions and removing only the negotiated headers
 // and named error statuses must reproduce the entire previous pin file.
-test('limits the draft amendment to twelve descriptions and three negotiated operations', () => {
+test('limits the draft amendments to twelve descriptions and three negotiated operations', () => {
   const previous = {
     readAccountingProviderV1: "Read the configured provider name and availability.",
     syncAccountingExpenseV1: "Submit an expense or return its previous successful sync.",
@@ -183,10 +183,33 @@ test('limits the draft amendment to twelve descriptions and three negotiated ope
     replaceRolePermissionsV1: "替換角色的權限集合。",
   };
   const policy = JSON.parse(adminPin);
+  // Reconstruct 187708b8 before reversing its header-only amendment.
+  const surface = structuredClone(adminSurface);
+  const schemas = surface.components.schemas;
+  const [legacy, conditional] = schemas.replaceRolePermissionsV1Body.anyOf;
+  const put = surface.paths['/api/v1/admin/roles/{id}/permissions'].put;
+  assert.deepEqual(legacy.properties.roleSet, { not: {} });
+  assert.deepEqual(legacy.required, ['permissionIds']);
+  assert.deepEqual(conditional.required, ['roleSet']);
+  const { roleSet } = conditional.properties;
+  assert.equal(conditional.additionalProperties, false);
+  assert(!Object.hasOwn(conditional.properties, 'permissionIds'));
+  assert.equal(roleSet.additionalProperties, false);
+  assert.deepEqual(roleSet.required, ['permissionIds', 'version']);
+  assert.deepEqual(roleSet.properties.permissionIds, legacy.properties.permissionIds);
+  assert.deepEqual(roleSet.properties.version, put.parameters.find(p => p.name === 'If-Match').schema);
+  delete legacy.properties.roleSet;
+  schemas.replaceRolePermissionsV1Body = legacy;
+  put.description = '替換角色權限。新版依讀取時的角色與權限集合送出強 If-Match，成功時回傳原標記。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。';
+  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  policy.components = digest(surface.components);
+  policy.operations['PUT /api/v1/admin/roles/{id}/permissions'] = digest(put);
+  assert.equal(createHash('sha256').update(JSON.stringify(policy, null, 2) + '\n').digest('hex'),
+    '55924d98c8850495d266fcec25c4e8611f4cb70387b45aaf64e3bd74a47ec5c6');
   const touched = new Set();
   for (const [key, value] of Object.entries(policy.operations)) {
     const [method, path] = key.split(' ');
-    const row = structuredClone(adminSurface.paths[path][method.toLowerCase()]);
+    const row = structuredClone(surface.paths[path][method.toLowerCase()]);
     const id = row.operationId;
     if (!Object.hasOwn(previous, id)) continue;
     assert(!touched.has(id));

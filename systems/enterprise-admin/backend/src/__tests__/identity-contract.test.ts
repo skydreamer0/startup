@@ -143,6 +143,31 @@ describe('Admin identity v1 transport', () => {
         }
     });
 
+
+    it('rejects a partial store journal or an active proposal not proved by the same history', () => {
+        const activated = { ...proposal, id: other, kind: 'ACTIVATE', revision: 2, rules: null, proposal_id: proposal.id };
+        const active = { id: proposal.id, rules: proposal.rules };
+        const valid = { ...history, active, events: [activated, proposal] };
+        const revoked = { ...activated, id: '00000000-2222-4444-8666-000000000003', kind: 'REVOKE', revision: 3 };
+        const read = (value: unknown) => identityWire(policyHistoryResponse, value);
+        expect(read(valid).data.active).toEqual(active);
+        expect(read({ ...history, events: [revoked, ...valid.events] }).data.active).toBeNull();
+        for (const data of [
+            { ...valid, active: null }, { ...history, active }, { ...valid, events: [activated] },
+            { ...history, events: [{ ...revoked, revision: 2 }, proposal] },
+            { ...valid, events: [{ ...activated, revision: 3 }, proposal] },
+            { ...valid, events: [{ ...activated, id: proposal.id }, proposal] },
+            { ...valid, events: [{ ...activated, tenant_id: 'other' }, proposal] },
+            { ...valid, events: [{ ...activated, store_id: 'other' }, proposal] },
+            { ...valid, events: [{ ...activated, proposal_id: other }, proposal] },
+            { ...valid, events: [revoked, ...valid.events] },
+            { ...valid, active: { ...active, id: other } },
+            { ...valid, active: { ...active, rules: { ...active.rules, refund: {
+                ...active.rules.refund, partial: !active.rules.refund.partial,
+            } } } },
+        ]) expect(() => read(data)).toThrow();
+    });
+
     it('mirrors the existing policy request grammar without changing defaults or authorization', () => {
         const fields = { id, expectedRevision: 0, reason: '  Fixture  ' };
         const proposals = [{ ...fields, kind: 'PROPOSE', rules: proposalDefaults },

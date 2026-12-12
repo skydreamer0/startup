@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tenantContext } from '../lib/tenant.context';
 import { RolesController } from '../modules/roles/roles.controller';
+import { updateRolePermissionsRequest, updateRolePermissionsSchema } from '../modules/roles/roles.schema';
 import { RolesService } from '../modules/roles/roles.service';
 
 const db = vi.hoisted(() => ({
@@ -31,9 +32,9 @@ function version(sorted: string[], id = roleId) {
     const hex = createHash('sha256').update(JSON.stringify([id, sorted]), 'utf8').digest('hex');
     return '"sha256-' + hex + '"';
 }
-async function controllerPut(ifMatch?: string) {
+async function controllerPut(ifMatch?: string, body: unknown = { permissionIds: [permission.id] }) {
     const req = { get: vi.fn((name: string) => name === 'If-Match' ? ifMatch : undefined),
-        params: { id: roleId }, body: { permissionIds: [permission.id] } };
+        params: { id: roleId }, body };
     const res = { json: vi.fn(), setHeader: vi.fn() };
     const next = vi.fn();
     await tenantContext.run({ ...scope, plan: 'pro' }, () => new RolesController()
@@ -172,6 +173,54 @@ describe('role permission replacement at the target lock', () => {
         expect(response.json).toHaveBeenCalledWith({ success: true, data: {
             id: roleId, name: 'Fixture', description: null, permissions: [permission],
         } });
+    });
+
+    it('requires disjoint legacy and versioned bodies, including an empty set', () => {
+        const permissionIds = ['00000000-0000-4000-8000-000000000001'];
+        const roleSet = { permissionIds, version: version(['update']) };
+        expect(updateRolePermissionsRequest.parse({ permissionIds })).toEqual({ permissionIds });
+        expect(updateRolePermissionsRequest.parse({ roleSet })).toEqual({ roleSet });
+        expect(updateRolePermissionsRequest.parse({ roleSet: { ...roleSet, permissionIds: [] } }))
+            .toEqual({ roleSet: { ...roleSet, permissionIds: [] } });
+        expect(updateRolePermissionsSchema.safeParse({ roleSet }).success).toBe(false);
+        for (const bad of [
+            { roleSet, permissionIds }, { roleSet, permissionIds: [] }, { roleSet: null, permissionIds },
+            { roleSet: { permissionIds } }, { roleSet: { ...roleSet, version: '*' } },
+            { roleSet: { ...roleSet, permissionIds: ['bad'] } }, { roleSet, resultVersion: 2 },
+            { roleSet: { ...roleSet, permissionId: permissionIds[0] } },
+        ]) expect(updateRolePermissionsRequest.safeParse(bad).success).toBe(false);
+        expectUnchanged();
+    });
+
+    it.each([undefined, version([]), 'W/' + version(['update'])])('rejects a lost or changed header (%s) before a write', async header => {
+        const body = updateRolePermissionsRequest.parse({ roleSet: { permissionIds: [], version: version(['update']) } });
+        const response = await controllerPut(header, body);
+        expect(response.next).toHaveBeenCalledWith(expect.objectContaining({
+            statusCode: 400, errorCode: 'INVALID_ROLE_SET_VERSION',
+        }));
+        expect(db.transaction).not.toHaveBeenCalled();
+        expect(response.setHeader).not.toHaveBeenCalled();
+        expect(response.json).not.toHaveBeenCalled();
+        expectUnchanged();
+    });
+
+    it('requires a current version after a transport match and projects only permission IDs to the writer', async () => {
+        const stale = version([]);
+        const request = (tag: string) => updateRolePermissionsRequest.parse({ roleSet: { permissionIds: [], version: tag } });
+        const rejected = await controllerPut(stale, request(stale));
+        expect(rejected.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 412, errorCode: 'ROLE_SET_CHANGED' }));
+        expect(tx.rolePermission.deleteMany).not.toHaveBeenCalled();
+        expect(tx.auditLog.create).not.toHaveBeenCalled();
+        const current = version(['update']);
+        tx.role.findUniqueOrThrow.mockResolvedValue({ id: roleId, name: 'Fixture', description: null, rolePermissions: [] });
+        const result = await controllerPut(current, request(current));
+        expect(result.next).not.toHaveBeenCalled();
+        expect(result.setHeader).toHaveBeenCalledWith('Role-Set-Matched', current);
+        expect(tx.rolePermission.createMany).toHaveBeenCalledWith({ data: [] });
+        expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+        expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+            oldValue: '["update"]', newValue: '[]',
+        }) });
     });
 
     it('keeps legacy requests headerless, and accepts the exact empty original set', async () => {

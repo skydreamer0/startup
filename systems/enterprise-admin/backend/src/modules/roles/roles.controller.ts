@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
+import type { output } from 'zod';
+import type { updateRolePermissionsRequest } from './roles.schema';
 import { RolesService } from './roles.service';
 import { ServiceError } from '../users/users.service';
+import { AppError } from '../../lib/errors';
 import { roleSetHeaders } from '../../kernel/v1/role-set.generated';
 import {
     identityWire, permissionsResponse, rolesResponse, roleCreatedResponse, roleUpdatedResponse,
@@ -48,7 +51,14 @@ export class RolesController {
     async updatePermissions(req: Request, res: Response, next: NextFunction) {
         try {
             const ifMatch = req.get(roleSetHeaders.condition);
-            const role = await rolesService.updatePermissions(req.params.id as string, req.body, ifMatch);
+            const body: output<typeof updateRolePermissionsRequest> = req.body;
+            // The router has already rejected mixed bodies. A missing or changed
+            // transport header must never turn the new shape into a legacy write.
+            if (body.roleSet !== undefined && (ifMatch === undefined || ifMatch !== body.roleSet.version)) {
+                throw new AppError(400, 'Invalid role permission version', 'INVALID_ROLE_SET_VERSION');
+            }
+            const data = 'permissionIds' in body ? body : { permissionIds: body.roleSet.permissionIds };
+            const role = await rolesService.updatePermissions(req.params.id as string, data, ifMatch);
             const result = identityWire(roleUpdatedResponse, role);
             if (ifMatch !== undefined) {
                 res.setHeader(roleSetHeaders.matched, ifMatch);

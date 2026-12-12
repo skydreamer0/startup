@@ -12,7 +12,7 @@ import {
     IdentityContractError, auditLogsResponse, createRoleSchema, createUserSchema, decodeIdentity, identityPayloadV1,
     listAuditLogsQuerySchema, listUsersQuerySchema, loginSchema, logoutResponse, permissionsResponse, readAdminLoginV1,
     policyChangedResponse, policyChangeV1, policyHistoryResponse, profileResponse, roleCreatedResponse, roleIdParamSchema,
-    rolesResponse, roleUpdatedResponse, stockLocationsResponse, tenantPlanResponse, updateRolePermissionsSchema,
+    rolesResponse, roleUpdatedResponse, stockLocationsResponse, tenantPlanResponse, updateRolePermissionsRequest, updateRolePermissionsSchema,
     updateUserSchema, userCreatedResponse, userDeletedResponse, userIdParamSchema, userResponse, usersResponse,
     userUpdatedResponse,
 } from '../../../packages/contracts/src/v1/identity';
@@ -137,7 +137,12 @@ export const identityApi = {
         const params = decodeIdentity(roleIdParamSchema, { id });
         const body = decodeIdentity(updateRolePermissionsSchema, { permissionIds });
         if (ifMatch !== undefined && !isRoleSetTag(ifMatch)) throw new IdentityContractError();
-        const response = await replaceRolePermissionsV1(params, body, ifMatch === undefined
+        // Legacy servers require a top-level permissionIds. A conditional edit
+        // omits it so even a lost header cannot silently replace the whole set.
+        const request = ifMatch === undefined ? body : decodeIdentity(updateRolePermissionsRequest, {
+            roleSet: { permissionIds: body.permissionIds, version: ifMatch },
+        });
+        const response = await replaceRolePermissionsV1(params, request, ifMatch === undefined
             ? once : { ...once, headers: { [roleSetHeaders.condition]: ifMatch } });
         const { data } = decodeIdentity(roleUpdatedResponse, identityPayloadV1(response));
         if (ifMatch !== undefined && roleHeader(response.headers, roleSetHeaders.matched) !== ifMatch) {

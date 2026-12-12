@@ -3,7 +3,7 @@ import { RolesController } from './roles.controller';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { noQuery, validate } from '../../middleware/validate.middleware';
-import { createRoleSchema, updateRolePermissionsSchema, roleIdParamSchema } from './roles.schema';
+import { createRoleSchema, updateRolePermissionsRequest, roleIdParamSchema } from './roles.schema';
 
 const router = Router();
 const controller = new RolesController();
@@ -23,7 +23,7 @@ router.post(
 router.put(
     '/:id/permissions',
     requirePermission('update:roles'),
-    validate({ params: roleIdParamSchema, body: updateRolePermissionsSchema }),
+    validate({ params: roleIdParamSchema, body: updateRolePermissionsRequest }),
     controller.updatePermissions.bind(controller),
 );
 

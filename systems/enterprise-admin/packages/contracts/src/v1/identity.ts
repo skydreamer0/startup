@@ -69,6 +69,16 @@ export const createRoleSchema = z.object({
 });
 export const roleIdParamSchema = z.object({ id: z.string().uuid('Invalid role ID format') });
 export const updateRolePermissionsSchema = z.object({ ...v1, permissionIds: z.array(z.string().uuid()) });
+
+// New editors must send a shape an older validator rejects before a write.
+// Legacy clients still use the original required permissionIds array.
+export const updateRolePermissionsRequest = z.union([
+    updateRolePermissionsSchema.extend({ roleSet: z.never().optional() }),
+    z.strictObject({
+        ...v1,
+        roleSet: z.strictObject({ permissionIds: updateRolePermissionsSchema.shape.permissionIds, version: roleSetVersion }),
+    }),
+]);
 export const listAuditLogsQuerySchema = z.object({
     ...queryV1, page, limit, userId: z.string().uuid().optional(), action: z.string().optional(), resourceType: z.string().optional(),
 }).refine(safeOffset);
@@ -139,7 +149,29 @@ const policyEvent = z.discriminatedUnion('kind', [
 export const policyHistoryResponse = success(z.object({
     ...v1, office: z.enum(['OWNER', 'SUPERVISOR']), defaults: policyRulesV1,
     active: z.object({ ...v1, id: z.uuid(), rules: policyRulesV1 }).nullable(),
-    events: z.array(policyEvent).refine(events => events.every((e, i) => !i || events[i-1].revision > e.revision)),
+    events: z.array(policyEvent),
+}).refine(({ active, events }) => {
+    // The existing endpoint is an unpaged append-only journal. A valid
+    // prefix starts at 1. Only the immediately preceding proposal can be
+    // activated and only the active proposal can subsequently be revoked.
+    let proposal: (typeof events)[number] | undefined;
+    const ids = new Set<string>();
+    for (let i = events.length - 1; i >= 0; i--) {
+        const row = events[i];
+        if (row.revision !== events.length - i || ids.has(row.id)
+            || row.tenant_id !== events[0].tenant_id || row.store_id !== events[0].store_id) return false;
+        ids.add(row.id);
+        if (row.kind === 'ACTIVATE') {
+            const source = events[i + 1];
+            if (source?.kind !== 'PROPOSE' || source.id !== row.proposal_id) return false;
+            proposal = source;
+        } else if (row.kind === 'REVOKE') {
+            if (proposal?.id !== row.proposal_id) return false;
+            proposal = undefined;
+        }
+    }
+    return proposal === undefined ? active === null : active?.id === proposal.id
+        && JSON.stringify(active.rules) === JSON.stringify(proposal.rules);
 }));
 export const policyChangedResponse = success(z.object({ ...v1, id: z.uuid(), revision: z.int().positive() }));
 
@@ -212,10 +244,10 @@ export const identityOperations = [
     { method: 'get', path: '/roles/permissions', operationId: 'listRolePermissionsV1',
         description: '依資源與動作列出權限定義。', result: permissionsResponse },
     { method: 'put', path: '/roles/{id}/permissions', operationId: 'replaceRolePermissionsV1',
-        description: '替換角色權限。新版依讀取時的角色與權限集合送出強 If-Match，成功時回傳原標記。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。',
+        description: '替換角色權限。新版須將原強標記同時放入 roleSet.version 及 If-Match，成功時回傳原標記。舊版必須在寫入前拒絕新格式。格式錯誤回 400，集合已變更回 412，皆不得自動重送。保留無條件的舊呼叫。',
         headers: z.object({ [roleSetHeaders.condition]: roleSetVersion.optional() }),
         responseHeaders: z.object({ [roleSetHeaders.matched]: roleSetVersion.optional() }), errorStatuses: [400, 412],
-        params: roleIdParamSchema, body: updateRolePermissionsSchema, result: roleUpdatedResponse },
+        params: roleIdParamSchema, body: updateRolePermissionsRequest, result: roleUpdatedResponse },
     { method: 'get', path: '/audit-logs', operationId: 'listAuditLogsV1',
         description: '依建立時間降序、識別碼升序查詢稽核摘要，不含異動原文。', query: listAuditLogsQuerySchema, result: auditLogsResponse },
     { method: 'get', path: '/tenants/me/plan', operationId: 'readCurrentTenantPlanV1',
