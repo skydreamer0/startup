@@ -1,0 +1,31 @@
+PTR E · AR-11 · Draft #309 · 既有訂單頁管理保留及逐單簽收
+Base   447e5f775fdccc7af1fd306e8bd0c1e44b151690
+Head   1f4531efeb7d714ff0e1dba1a2efb0e3097a3a3e
+Tree   21e185f6997c8bb7584b2f1fa8ec57f337fe15b1
+執行　後台　　獨立代理　財務審查　　紀錄　2026-12-12T14:18:30Z
+
+範圍　後台查詢、選批、保留、延長、部分釋放、取消、到期及人工簽收。雙擊和遺失成功回應後保留原命令，驗證換人撤權。
+結果　Admin 51、讀取控制 19、版面檢查 12。獨審兩輪 PG＋Chrome，核對簽收前後 10 表內容未變。
+限制　本分支用 v3 API 模擬領貨端。復原限定原瀏覽器分頁及身分。工作區上限 200 筆餘額。 未簽收不會自動再次出貨。跨裝置與實體操作未驗。
+歷程　7cdf32c 在台北 UTC 16:00 判斷錯一天。修正後另驗 15:59:59.999Z 與 16:00:00Z。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+node --import tsx scripts/reservation-admin-native.mjs "$PG_BIN" "$CHROME" "$OUT"
+
+native.log  SHA-256 244c0144a5e6201cc82ea59e16e68cea03c7a732ad266652428d9f3bc49c9cae
+PASS private socket, scoped runtime, loopback SPA limit 30 with 29 remaining
+PASS Orders entry, focus in, Tab wrap, Escape, immediate touch, no eager CRM 1
+PASS real lost response and double click, reload, failed read, peer login, revoked role, original digest, one command
+PASS 2098-12-31 16:00 UTC is 2099-01-01 Taipei in picker, queue and detail
+PASS selected product, filter reset
+PASS Taipei deadline, renew, release one, cancel six, due-only release, both replays match
+PASS stale revision rejected, authenticated v3 API delivery 4+3, two manual ACKs, only two payments and OUT
+PASS real command conflict stays frozen across reload, no second change
+PASS Orders entry, focus in, Tab wrap, Escape, immediate touch, no eager CRM 2
+PASS isolated Chrome profiles removed
+PASS private cluster removed
+
+私有檔案 SHA-256
+作者清單（直接比對 23 項）  41ed5748140b3cf65dc111a6b9f35b17a8cb2413919fc0043417535a56ed19bb
+作者驗收  0cf52ce5f7b77d60688c9c16a3708490ecfeee2e102f5c0594c52f214e789ea2
+獨立複審  4803ec50204bbfeb0c9299365bda0999586a86d428e8c9c241d1849a9e983bd8

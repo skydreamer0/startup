@@ -1,0 +1,25 @@
+PTR D · AR-16 · Draft #305 · 預設停用的效期助理
+Base   535e64b2703ff50d46bb77bc79241201bcb41ab6
+Head   9cad3e61070ff240e7d7d82970276163b4f6f885
+Tree   248e31cda510f79f69ba8e16576fd5639d24a668
+執行　擴充　　獨立代理　總控審查　　紀錄　2026-12-12T13:31:41Z
+
+範圍　第一方編譯清單檢查版本、設定、依賴與門店。效期助理只讀原工作台當頁。驗證故障、撤權和關閉時的既有結帳。
+結果　作者 15 項及 62 個測試，7 種寬度與原生 200% 縮放。總控重查 39 項雜湊，另跑 22 例及兩輪 PG 與 Chrome。
+限制　不載入第三方程式。當頁資料不可替代全店清單，沒有自動補貨。 明細開啟時直接篩選會失焦，額外對照 6/6 失敗。此版本保留缺陷。跨版升降、歷史工作、iPad、輔具未驗。
+歷程　首次原生 200% 焦點等待逾時，原因未定。修測具限流後同版作者及複審各兩輪通過，另 18 次診斷未重現焦點逾時。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+node --import tsx scripts/expiry-assistant-native.mjs "$PG_BIN" "$CHROME" "$OUT"
+
+confirm.log  SHA-256 6ea9632ffdfd86b431c9ecfecafceeb129520cab841e9d1e132465eade3ac154
+PASS SPA rate limit 20 per minute, 19 remaining after first navigation
+PASS scoped activation, secondary store denial and unchanged stock, allocations and orders
+PASS checkout on disabled and malformed settings; live membership revocation
+PASS disposable PostgreSQL removed
+PASS 9cad3e61070ff240e7d7d82970276163b4f6f885
+
+私有檔案 SHA-256
+作者清單（直接比對 10 項）  d40a2ae84721cf26077b2cda6f49b6817d0a64048f1705a3ee38997e3c7ff1ff
+作者驗收  06d2afbaf5e911d81332b3a0967a99a1f55eedeebc6f84ae32b1deb5bc2cddaf
+獨立複審  c8027653427edd5c857b4aabab9d8e9e568442a76b89adef8333a95fd9f3294d

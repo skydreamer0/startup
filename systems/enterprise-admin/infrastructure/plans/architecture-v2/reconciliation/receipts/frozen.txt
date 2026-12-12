@@ -1,0 +1,70 @@
+AR-00 / 01 / 02    Node 22.23.4    CPython 3.12.13    2026-12-12 UTC
+Source   535e64b2703ff50d46bb77bc79241201bcb41ab6
+
+AR-00    bash scripts/architecture/verify-ar00-frozen.sh 3aaaec779e21783230b1448d626298d718da49e3
+
+frozen.log  SHA-256 0574fb2e5330a9d3b7c7c0ae4b2ccdb164e57b028cd0ccd8188ffbcd52f318d6
+ok 86 - checked baseline is valid and inventory source matches
+ok 152 - frozen source has 13 scripts, one separate Prisma hook and literal Docker argv
+# tests 233
+# pass 233
+# fail 0
+# skipped 0
+# tests 17
+# pass 17
+# fail 0
+# skipped 0
+Ran 53 tests in 1.601s
+OK
+Verified AR-00 publication tree be5f84412e0f879ba2d51148983696047d8ead27 using product 21be453606b8c0a4583bd8f6f2709ad970877f60 and master publication df0b2a2203ea1d4c9e2cd1c2f525df8dda6ff628
+AR-01 backend control    EXPECTED_DRIFT (14)
+
+AR-01 / AR-02    node scripts/architecture/verify-product-delta.mjs [--ar02] --subject <head>
+
+ar01-4e2c6b99.log  SHA-256 75eb6d0ef2f2e23f8890f8b80ae0ff28badfeb08965dd8e723dee5159d57db3d
+{"result":"PASS","productBase":"21be453606b8c0a4583bd8f6f2709ad970877f60","head":"3aaaec779e21783230b1448d626298d718da49e3","ledgerHead":"4e2c6b99b448dd0469d6268adce62da5ca41686a","files":49,"groups":12,"runtimeTests":"NOT_RUN"}
+
+ar01-94d9f0ae.log  SHA-256 7f9bc430ebd9c46fdfb4e6af3a5262e35a0f7831184726d8afe8bf9db89d3e7d
+{"result":"PASS","productBase":"21be453606b8c0a4583bd8f6f2709ad970877f60","head":"94d9f0aecd80d91fbd684d6dd8c275831be84d49","ledgerHead":"94d9f0aecd80d91fbd684d6dd8c275831be84d49","files":60,"groups":15,"runtimeTests":"NOT_RUN"}
+
+ar02.log  SHA-256 849d94ab5d5f1da05f203547aae2ab06d312afda6f79200af779d7b7ba3feb89
+{"result":"PASS","productBase":"94d9f0aecd80d91fbd684d6dd8c275831be84d49","head":"03a639b8f8e61ad44f9b81f52c8f646653363cb1","ledgerHead":"535e64b2703ff50d46bb77bc79241201bcb41ab6","files":33,"groups":2,"runtimeTests":"NOT_RUN"}
+
+delta-4e2c6b99.log  SHA-256 e965f3c69aa739e2c61333adc894af9315a77f894aba999cefb1910079c4d8c0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+
+delta-94d9f0ae.log  SHA-256 9ca266622018e3837851c97a1686bb4479c5131de7ee46621bac267a90d4815f
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+
+delta.log  SHA-256 472f2ac5c985a57d995b14dd735bfb80bc1c13dbbb17b75dc2263f4b36eca11c
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+
+舊版核對器另以今日固定主線與本輪範圍各跑一次，保留原失敗。
+node --test scripts/architecture/plan.test.mjs
+node scripts/architecture/verify-plan.mjs --check-source
+
+reference.summary  SHA-256 70a18d0f7984f6103eef10013f1cb02c7eb0e8557fc455f5631bf868ca51a3c7
+not ok 6 - checked baseline is valid and inventory source matches
+not ok 72 - frozen source has 13 scripts, one separate Prisma hook and literal Docker argv
+# tests 85
+# pass 83
+# fail 2
+# skipped 0
+identical mismatches    54
+CLI configured entry coverage mismatch
+mounted endpoint coverage mismatch
+schema model coverage mismatch
+runtime source coverage mismatch
+reference.drift  SHA-256 c10e0e9dce3a054ef559091c6d5a8fc5f195d0b2a7e003b9cad77e744ec38c23
+working.drift  SHA-256 5f5410b47d235e45957630975449f492925f0ddf4c69fdc88a313387b7ac3a49
+reference.tests  SHA-256 bba9a1b60c05a1b75a15c589a96eedf72bc5aa40e79504b2137630c459e82c52
+working.tests  SHA-256 29f9cc461a6cce4b711477bc4989436dfacd8ddc7959ba9be964c66d49d5907e

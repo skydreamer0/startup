@@ -1,0 +1,306 @@
+{
+  "localOnly": true,
+  "assembly": {
+    "baseline": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+    "sources": [
+      {
+        "lane": "A",
+        "head": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+        "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+        "tree": "44321e4a8bbcda5d7068dbecc2a126cbf6ef6844",
+        "conflicts": []
+      },
+      {
+        "lane": "B",
+        "head": "cf00e347824f4fc18c5a2fcd9e8b76a201241071",
+        "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+        "tree": "74ce25965066c04e003fe0aca16fa08c74ae244e",
+        "conflicts": []
+      },
+      {
+        "lane": "C",
+        "head": "c9dc1199052ae806d973b37b8c52f347389754db",
+        "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+        "tree": "e970e747eb2b069ba23f9c6e2f138f22be7eb453",
+        "conflicts": []
+      },
+      {
+        "lane": "D",
+        "head": "9cad3e61070ff240e7d7d82970276163b4f6f885",
+        "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+        "tree": "a7f81565deac12af9b1f03e1d859122b8def0929",
+        "conflicts": []
+      },
+      {
+        "lane": "E",
+        "head": "1f4531efeb7d714ff0e1dba1a2efb0e3097a3a3e",
+        "base": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+        "tree": "515daeeb92599bc3c1c7e9fe1646cac08edfc377",
+        "conflicts": []
+      },
+      {
+        "lane": "F",
+        "head": "e045f2c7586a51e2699985c6896e19e971498192",
+        "base": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+        "tree": "d08f03b80677c9ceba3d83a49fce41daddf82967",
+        "conflicts": []
+      },
+      {
+        "lane": "G",
+        "head": "255d0f44513902006011727807edd4d5d63fda16",
+        "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+        "tree": "6704b8218c97db07cfceddb9739cd94daf647382",
+        "conflicts": []
+      },
+      {
+        "lane": "I",
+        "head": "003eed1c90663d102673888925618a6fa2c78626",
+        "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+        "tree": "ef1f717877a7daff412973f315099d064218223f",
+        "conflicts": []
+      },
+      {
+        "lane": "H",
+        "head": "e320174a8006b058d6831fd5f84b2050e41a27a9",
+        "base": "c9dc1199052ae806d973b37b8c52f347389754db",
+        "tree": "4db1316232ac4a0a804bd11410f1af3df9186632",
+        "conflicts": [
+          "systems/enterprise-admin/ROADMAP.md"
+        ]
+      },
+      {
+        "lane": "J",
+        "head": "a45e044bab9dcddaa99ef1ea9e0c9db37eed93d4",
+        "base": "9cad3e61070ff240e7d7d82970276163b4f6f885",
+        "tree": "60c9e360b92ed1923559915b93c28e00681e032e",
+        "conflicts": []
+      }
+    ],
+    "assembledTree": "60c9e360b92ed1923559915b93c28e00681e032e",
+    "testChanges": [
+      "systems/enterprise-admin/backend/scripts/reservation-admin-native.mjs",
+      "systems/enterprise-admin/backend/scripts/reservation-cell.ts",
+      "systems/enterprise-admin/backend/scripts/reservation-native.mjs",
+      "systems/enterprise-admin/backend/scripts/reservation-two-desks.mjs"
+    ],
+    "sha256": "73b28eee74ad03249dc4c690246c65b5e686de2fc1861d8014ec69e75502aa44",
+    "verifiedCommit": "4094d2eef077e49def2b51ef09b5f1cf1c9eb982",
+    "verifiedTree": "8fc6de4492357c85a6e407605a8816ddb9beebed",
+    "changedPaths": 174
+  },
+  "runs": [
+    {
+      "group": "admin-ui-build",
+      "started": "2026-12-12T15:21:06Z",
+      "finished": "2026-12-12T15:24:15Z",
+      "sha256": "5a5f91c29ad9e8f73076f6b13c50842b6e5030ec2b52eab51de9a2722b73d096"
+    },
+    {
+      "group": "pos-ui-build",
+      "started": "2026-12-12T15:24:15Z",
+      "finished": "2026-12-12T15:24:18Z",
+      "sha256": "af56e24d341868e91a8583637e338ed5c455c00430897455977989e8fda96da0"
+    },
+    {
+      "group": "two-desks",
+      "started": "2026-12-12T15:24:18Z",
+      "finished": "2026-12-12T15:24:43Z",
+      "sha256": "ae07c93a39afce88a3f3c8ee2e2bd48ed29bb53f7ba947430b615b6cf0056d49"
+    },
+    {
+      "group": "settled",
+      "started": "2026-12-12T15:24:43Z",
+      "finished": "2026-12-12T15:25:03Z",
+      "sha256": "30c04ff98205f8d2e94d3e6e325b9f5adfaf36cbff5410b246099c036344a995"
+    },
+    {
+      "group": "mixed",
+      "started": "2026-12-12T15:25:03Z",
+      "finished": "2026-12-12T15:25:22Z",
+      "sha256": "6096215d03bc5d6df9a210b09d69c7e21f672ef30f67b517d747aecddb737cae"
+    },
+    {
+      "group": "split",
+      "started": "2026-12-12T15:25:22Z",
+      "finished": "2026-12-12T15:25:26Z",
+      "sha256": "01c3f5defc81e6a51b0a7309a4612c6a8cb7a3b58ae75367756435a54c1c4bb9"
+    },
+    {
+      "group": "contested",
+      "started": "2026-12-12T15:25:26Z",
+      "finished": "2026-12-12T15:25:30Z",
+      "sha256": "846c8356c9fe7d85d7f15a4f0d2de6b7a0cfa5993a2ad4901e690f3fd260df9e"
+    },
+    {
+      "group": "wave2",
+      "started": "2026-12-12T15:25:30Z",
+      "finished": "2026-12-12T15:25:33Z",
+      "sha256": "15d62bffd4644b78b61795dbddecb0aeca12d8284d9a3d1e72f5e154873b78ac"
+    },
+    {
+      "group": "policy",
+      "started": "2026-12-12T15:25:33Z",
+      "finished": "2026-12-12T15:25:40Z",
+      "sha256": "556d5305fc0ac0b550c384f884f804bcf14fdc32ccdc1989459d93571b3304be"
+    },
+    {
+      "group": "workspace",
+      "started": "2026-12-12T15:25:40Z",
+      "finished": "2026-12-12T15:25:45Z",
+      "sha256": "cf2d892a23abd3b391fb940f639e8c3b840798d8baf4b03bfd69c5cff62862b9"
+    },
+    {
+      "group": "modules",
+      "started": "2026-12-12T15:25:45Z",
+      "finished": "2026-12-12T15:25:58Z",
+      "sha256": "316d5b26d1000baa12aaf4fbcf0e7bed57c86d268a906c4d9296cdff4933a38c"
+    },
+    {
+      "group": "recover-index",
+      "started": "2026-12-12T15:25:58Z",
+      "finished": "2026-12-12T15:26:00Z",
+      "sha256": "11d2d4e5285a6ffbc356bd8f47c3ae0b5db1849bbf85d49bb9f4a29a01af1f7a"
+    },
+    {
+      "group": "originals",
+      "started": "2026-12-12T15:26:00Z",
+      "finished": "2026-12-12T15:26:04Z",
+      "sha256": "a06d83a5c49b1cb3735c6f62017cf168887f4f4c09f7297431e8c25cabc44485"
+    },
+    {
+      "group": "fixture-types",
+      "started": "2026-12-12T15:26:04Z",
+      "finished": "2026-12-12T15:26:07Z",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "group": "fixture-lint",
+      "started": "2026-12-12T15:26:07Z",
+      "finished": "2026-12-12T15:26:07Z",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "group": "api-types",
+      "started": "2026-12-12T15:26:07Z",
+      "finished": "2026-12-12T15:26:10Z",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "group": "migration-reader",
+      "started": "2026-12-12T15:26:10Z",
+      "finished": "2026-12-12T15:26:21Z",
+      "sha256": "0018d1c5f7fb32d78efd8bf54e1abfe6fafa777d86b8af50fcb310d83905201b"
+    },
+    {
+      "group": "admin-ui-types",
+      "started": "2026-12-12T15:26:21Z",
+      "finished": "2026-12-12T15:26:24Z",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "group": "pos-ui-types",
+      "started": "2026-12-12T15:26:24Z",
+      "finished": "2026-12-12T15:26:26Z",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "group": "pos-readonly",
+      "started": "2026-12-12T15:26:27Z",
+      "finished": "2026-12-12T15:26:31Z",
+      "sha256": "73d88d570329fafa66343bcb7209d26ad88b4a67f898ef2be78f2e9555e5fac0"
+    },
+    {
+      "group": "boundaries",
+      "started": "2026-12-12T15:26:31Z",
+      "finished": "2026-12-12T15:26:32Z",
+      "sha256": "7db40f262563fefa31eba10febd41f0a4685705ca1f2755d71c473d501a05d7e"
+    },
+    {
+      "group": "boundary-tests",
+      "started": "2026-12-12T15:26:32Z",
+      "finished": "2026-12-12T15:26:32Z",
+      "sha256": "257df1e836d88a6dba900d26b0e9d0a622b00331f1e15e351ff41f7f3bdea151"
+    },
+    {
+      "group": "compatible",
+      "started": "2026-12-12T15:26:32Z",
+      "finished": "2026-12-12T15:26:32Z",
+      "sha256": "cb1a648ed3cbcaf8049843c86b512f99d2d349680db3f26e9e7e95edef936300"
+    },
+    {
+      "group": "context",
+      "started": "2026-12-12T15:26:33Z",
+      "finished": "2026-12-12T15:26:33Z",
+      "sha256": "d4e9038bbe375d7c3102809484b136a408a13dd095ba1fd673f71c6a76c6e695"
+    }
+  ],
+  "manifests": [
+    {
+      "name": "assembly",
+      "count": 2,
+      "sha256": "603562d2ee7b4b8773b078a3bf599139f63bb258268d5ed80804daa39203d41c"
+    },
+    {
+      "name": "native",
+      "count": 72,
+      "sha256": "e04c2da965f0084635628e3bfa166c66db1197be8b60409b9949384862c19335"
+    },
+    {
+      "name": "mixed-refund",
+      "count": 14,
+      "sha256": "c3be14db2fd32fb498ad692d830d7e40fcde258432cf821a894e98fabebb47ed"
+    },
+    {
+      "name": "upgrade",
+      "count": 231,
+      "sha256": "2bacfef15bea17c9de2b8df6a0299f2eed95834357b48ad14360e16feeaca8ff"
+    },
+    {
+      "name": "sql-proof",
+      "count": 82,
+      "sha256": "a693c8ad70a8bfc32120e999a38c4cb5943a9d6ec8db5b6fbbc17cb49e19244b"
+    }
+  ],
+  "review": {
+    "combined": "841447bf45d1a69657ac88ddacbf96c2ccce453338bf408566788a09f0705865",
+    "upgrade": "59516f16eb9d61d69e8b1c6235d63e9e8e43b74678f460bd1ce6efdf96c7773d"
+  },
+  "checkIds": [
+    "AR-02-AC03",
+    "AR-06-AC01",
+    "AR-06-AC02",
+    "AR-06-AC04",
+    "AR-06-AC05",
+    "AR-07-AC01",
+    "AR-07-AC02",
+    "AR-07-AC03",
+    "AR-08-AC01",
+    "AR-08-AC02",
+    "AR-08-AC03",
+    "AR-08-AC05",
+    "AR-09-AC01",
+    "AR-09-AC03",
+    "AR-10-AC01",
+    "AR-11-AC01",
+    "AR-11-AC02",
+    "AR-11-AC03",
+    "AR-12-AC01",
+    "AR-12-AC02",
+    "AR-13-AC03",
+    "AR-13-AC04",
+    "AR-13-AC05",
+    "AR-14-AC04",
+    "AR-16-AC01",
+    "AR-16-AC02",
+    "AR-16-AC03",
+    "AR-16-AC04",
+    "AR-19-AC01",
+    "AR-19-AC02",
+    "AR-19-AC03",
+    "AR-19-AC04"
+  ],
+  "receipt": {
+    "uri": "receipts/integrated.txt",
+    "sha256": "81a219f6760b470f529447d11887049f33b9b599b0254f64c9d74306358a7a2d"
+  }
+}
