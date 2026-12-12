@@ -515,10 +515,29 @@ receipts and an explicitly restricted role. It never targets an existing DB.
 Tests include rollback, replay, duplicate claim, process death, renewal, revoked
 membership, stale owners, bounded attempts, isolation, worker execution and stop.
 
-This slice does not implement operator-authorized redrive, generic OCR/report
+The original worker does not implement operator-authorized redrive, generic
 queues, external delivery, report UI, or hardware. External success followed by
 a lost acknowledgement must be held for reconciliation, never retried under this
 local-effect-only protocol.
+
+### Internal recovery of an exhausted receipt index (#193 AC03)
+
+[ADR-034](../infrastructure/adr/adr_034_receipt_index_recovery.md) documents
+`src/platform/jobs/receipt-index-recovery.ts`. A password-authenticated primary
+store operator needs both `read:reports` and `manage:reports` at request time and
+in the live database. The seed does not supply the second grant. This candidate
+introduces no route, permission, role, migration, or automatic recovery.
+
+Inspect a known delivery ID, explicitly confirm the source command, fence and
+reviewed reason, then submit one local index command. Keep its identity and
+payload for lookup. The event remains `DEAD` at fence 5. A successful projection,
+its audit entry and the scoped command result commit together. Missing evidence
+requires manual investigation. Leave all held databases untouched until the
+existing recovery process permits access.
+
+With an isolated native PG15 toolchain, set `PG_BINDIR` and run
+`node scripts/receipt-index-recovery-native.mjs` from backend. Run the original
+Outbox fixture separately. See [verification and boundaries](../infrastructure/verification/receipt-index-recovery/README.md).
 
 ### Scoped local jobs candidate (#193, #194, #195, #198)
 
