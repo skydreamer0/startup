@@ -90,6 +90,26 @@ async function main() {
   await db.storeMembership.update({where:{id:membership.id},data:{revokedAt:new Date()}});
   await assert.rejects(indexReceipt(scope,current.lease),{statusCode:403});
   await db.storeMembership.update({where:{id:membership.id},data:{revokedAt:null}});
+  const reports=await db.rolePermission.findFirstOrThrow({
+   where:{roleId:'qa-live-role-'+scope.actorId,permission:{action:'read',resource:'reports'}},select:{roleId:true,permissionId:true}});
+  let blocked!:Promise<void>;
+  await db.$transaction(async tx=>{
+   await tx.$executeRaw`LOCK TABLE receipt_posted_index IN ACCESS EXCLUSIVE MODE NOWAIT`;
+   blocked=assert.rejects(indexReceipt(scope,current.lease),{statusCode:403});
+   for(let i=0;;i++) {
+    const waiting=await tx.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks
+      WHERE relation='receipt_posted_index'::regclass AND NOT granted AND mode='RowExclusiveLock'`;
+    if(waiting.length===1)break;
+    assert.ok(i<60,'worker did not reach the blocked projection');
+    await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.025)`;
+   }
+   await tx.rolePermission.delete({where:{roleId_permissionId:reports}});
+  });
+  await blocked;
+  assert.deepEqual(await db.$queryRaw`SELECT state FROM receipt_posted_events`,[{state:'RUNNING'}]);
+  assert.deepEqual(await db.$queryRaw`SELECT event_id FROM receipt_posted_index`,[]);
+  await db.rolePermission.create({data:reports});
+  console.log('PASS report grant revoked during blocked projection rolls back index and acknowledgement');
   await db.$executeRawUnsafe('ALTER TABLE receipt_posted_index ADD CONSTRAINT test_fail CHECK(false) NOT VALID');
   await assert.rejects(indexReceipt(scope,current.lease));
   await db.$executeRawUnsafe('ALTER TABLE receipt_posted_index DROP CONSTRAINT test_fail');

@@ -1,0 +1,106 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Binding } from '../../domain/receiptOcrReview';
+import ReceiptOcrReview from './ReceiptOcrReview';
+
+const api=vi.hoisted(()=>({get:vi.fn(),post:vi.fn(),delete:vi.fn()}));
+vi.mock('../../api/client',()=>({default:api}));
+const binding:Binding={schema:'receipt-original-binding/v1',assetId:'15485186-dfc1-466c-a45b-f98001323795',
+  draftId:'15485186-dfc1-466c-a45b-f98001323796',revision:2,sha256:'1'.repeat(64)};
+const base='/receiving-drafts/'+binding.draftId+'/history/2/originals/'+binding.assetId+'/ocr';
+const id='11111111-1111-4111-8111-111111111111';
+const wrap=(data:unknown)=>({data:{success:true,data}});
+const state=(state:string)=>wrap({enabled:true,job:{id,state,fence:1}});
+const lot={literal:'00O1',page:1,confidence:1,bbox:{x:0.1,y:0.1,width:0.1,height:0.1}};
+const proposal={schema:'receipt-ocr-review/v1',binding,engine:'apple-vision',engineRevision:3,reviewRequired:true,
+  coordinates:'oriented-top-left-normalized',fields:{productCode:[],productName:[],lot:[lot],expiry:[],quantity:[],unit:[]}};
+const click=async (name:string)=>fireEvent.click(await screen.findByRole('button',{name}));
+function mount(reauthorize=vi.fn(async (_signal:AbortSignal)=>{})) {
+  return render(<ReceiptOcrReview binding={binding} blob={new Blob(['synthetic'])} onClose={()=>{}} reauthorize={reauthorize}/>);
+}
+beforeEach(()=>{
+  vi.resetAllMocks();
+  vi.stubGlobal('URL',class extends URL {
+    static createObjectURL=()=> 'blob:synthetic';
+    static revokeObjectURL=()=>{};
+  });
+});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+
+it('never schedules on open or query and keeps disabled, unknown and empty states separate',async()=>{
+  api.get.mockResolvedValueOnce(wrap({enabled:false,job:null})).mockResolvedValueOnce(state('BAD'))
+    .mockResolvedValueOnce(wrap({enabled:true,job:null}));
+  mount();
+  expect(api.get).not.toHaveBeenCalled();
+  await click('查詢主機辨識進度');
+  await screen.findByText(/主機尚未開放/);
+  expect(screen.queryByText('送出離線辨識')).toBeNull();
+  await click('查詢主機辨識進度');
+  await screen.findByRole('alert');
+  expect(screen.queryByText('送出離線辨識')).toBeNull();
+  await click('查詢主機辨識進度');
+  await screen.findByText('送出離線辨識');
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('rechecks before retry after a lost response, cancels the exact job and sends its predecessor only on manual redrive',async()=>{
+  api.get.mockResolvedValueOnce(wrap({enabled:true,job:null})).mockResolvedValueOnce(state('RUNNING'))
+    .mockResolvedValueOnce(state('CANCELLING')).mockResolvedValueOnce(state('CANCELLED')).mockResolvedValueOnce(state('READY'));
+  api.post.mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce(state('READY'));
+  api.delete.mockResolvedValueOnce(state('CANCELLING'));
+  mount();
+  await click('查詢主機辨識進度');
+  await click('送出離線辨識');
+  await screen.findByRole('alert');
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post.mock.calls[0].slice(0,2)).toEqual([base,{sha256:binding.sha256,predecessor:null}]);
+  expect(screen.queryByText('送出離線辨識')).toBeNull();
+  await click('查詢主機辨識進度');
+  await click('取消這次辨識');
+  await screen.findByText(/正在停止/);
+  expect(api.delete.mock.calls[0][0]).toBe(base+'/'+id);
+  expect(screen.queryByText('重新排入辨識')).toBeNull();
+  await click('查詢主機辨識進度');
+  await click('重新排入辨識');
+  await screen.findByText(/已排隊/);
+  expect(api.post.mock.calls[1].slice(0,2)).toEqual([base,{sha256:binding.sha256,predecessor:id}]);
+});
+
+it('requires an explicit open, same-source validation and reauthorization before rendering unsigned suggestions',async()=>{
+  const authorize=vi.fn(async (_signal:AbortSignal)=>{});
+  api.get.mockResolvedValueOnce(state('DONE')).mockResolvedValueOnce(wrap({...proposal,binding:{...binding,revision:1}}))
+    .mockResolvedValueOnce(state('DONE')).mockResolvedValueOnce(wrap(proposal));
+  mount(authorize);
+  await click('查詢主機辨識進度');
+  await screen.findByText(/建議已備妥/);
+  expect(screen.queryByLabelText('批號人工核對值')).toBeNull();
+  await click('開啟建議並人工核對');
+  await screen.findByRole('alert');
+  expect(screen.queryByLabelText('批號人工核對值')).toBeNull();
+  await click('查詢主機辨識進度');
+  await click('開啟建議並人工核對');
+  const field=await screen.findByLabelText('批號人工核對值') as HTMLInputElement;
+  expect(field.value).toBe('');
+  expect(screen.getByText(/已逐欄核對 0\/6/)).toBeDefined();
+  expect(authorize).toHaveBeenCalledTimes(4);
+  fireEvent.change(field,{target:{value:'Manual-O01'}});
+  expect(screen.queryByText('查詢主機辨識進度')).toBeNull();
+  expect(field.value).toBe('Manual-O01');
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('aborts a delayed read when the review closes and does not open a second proposal after repeated input',async()=>{
+  let done!:()=>void;
+  api.get.mockResolvedValueOnce(state('DONE')).mockImplementationOnce(()=>new Promise(resolve=>{done=()=>resolve(wrap(proposal));}));
+  const authorize=vi.fn(async (_signal:AbortSignal)=>{});
+  const view=mount(authorize);
+  await click('查詢主機辨識進度');
+  const button=await screen.findByRole('button',{name:'開啟建議並人工核對'});
+  fireEvent.click(button);fireEvent.click(button);
+  await waitFor(()=>expect(api.get).toHaveBeenCalledTimes(2));
+  const signal=api.get.mock.calls[1][1].signal;
+  view.unmount();
+  expect(signal.aborted).toBe(true);
+  await act(async()=>done());
+  expect(authorize).toHaveBeenCalledTimes(1);
+});

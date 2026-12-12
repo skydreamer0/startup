@@ -5,6 +5,8 @@ import { validate } from '../../middleware/validate.middleware';
 import { ReceivingDraftService } from './receiving-drafts.service';
 import { readReceivingOriginal } from './receiving-draft-original.service';
 import { AppError } from '../../lib/errors';
+import { z } from 'zod';
+import { cancelOcr, readOcrProposal, readOcrStatus, scheduleOcr } from '../../platform/jobs/ocr-jobs';
 import { uploadReceivingOriginal, listReceivingOriginals } from './original-upload.service';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { catalogRights } from '../../kernel/v1/catalog.generated';
@@ -42,6 +44,37 @@ router.get('/', validate({ query: draftListQuery }), async (req, res, next) => {
     res.json({ success: true, data: owned(readDraftPage(wire(result), page)) });
   } catch (error) { next(error); }
 });
+const ocrJobParams = assetParams.extend({ jobId: z.uuid() });
+const scheduleBody = z.strictObject({
+  sha256: z.string().length(64).regex(/^[0-9a-f]+$/),
+  predecessor: z.uuidv4().nullable(),
+});
+function originalKey(p: z.infer<typeof assetParams>) {
+  return { draftId: p.id.toLowerCase(), revision: Number(p.revision), assetId: p.assetId.toLowerCase() };
+}
+router.get('/:id/history/:revision/originals/:assetId/ocr', requirePermission('read:receipt_originals'),
+  validate({ params: assetParams, query: emptyQuery }), async (req, res) => {
+    const key = originalKey(assetParams.parse(req.params));
+    res.json({ success: true, data: await readOcrStatus(requireRequestScope(), key) });
+  });
+router.post('/:id/history/:revision/originals/:assetId/ocr', requirePermission('read:receipt_originals'),
+  validate({ params: assetParams, query: emptyQuery, body: scheduleBody }), async (req, res) => {
+    const key = originalKey(assetParams.parse(req.params));
+    const { sha256, predecessor } = scheduleBody.parse(req.body);
+    const job = await scheduleOcr(requireRequestScope(), { ...key, sha256 }, predecessor);
+    res.json({ success: true, data: job });
+  });
+router.delete('/:id/history/:revision/originals/:assetId/ocr/:jobId', requirePermission('read:receipt_originals'),
+  validate({ params: ocrJobParams, query: emptyQuery }), async (req, res) => {
+    const p = ocrJobParams.parse(req.params);
+    res.json({ success: true, data: await cancelOcr(requireRequestScope(), originalKey(p), p.jobId) });
+  });
+router.get('/:id/history/:revision/originals/:assetId/ocr/:jobId/proposal', requirePermission('read:receipt_originals'),
+  validate({ params: ocrJobParams, query: emptyQuery }), async (req, res) => {
+    const p = ocrJobParams.parse(req.params);
+    res.json({ success: true, data: await readOcrProposal(requireRequestScope(), originalKey(p), p.jobId) });
+  });
+
 router.get('/:id', validate({ params: draftParams, query: emptyQuery }), async (req, res, next) => {
   try {
     const { id } = draftParams.parse(req.params);
