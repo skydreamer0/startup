@@ -2,13 +2,13 @@ import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
-import { CheckoutResult } from '../api/pos';
+import type { PosReceipt } from '../services/reservedCheckout';
 import { printReceipt, type ReceiptOutcome, type ReceiptPreview } from '../services/receiptService';
 import { PAYMENT_LABELS } from '../constants';
 import { useScannerSafeButtons } from '../hooks/useScannerSafeButtons';
 
 interface Props {
-  order: CheckoutResult;
+  order: PosReceipt;
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
   onPrint: () => Promise<ReceiptPreview | void>;
@@ -53,9 +53,12 @@ export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: P
       keys.abandonKeys();
       dialog.onPointerDown(event);
     }} data-testid="receipt-modal" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 400, maxWidth: 'calc(100vw - 24px)', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box', boxShadow: 'var(--shadow-lg)', textAlign: 'center' }}>
+      <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 24, width: 'min(400px, calc(100vw - 32px))', overflowWrap: 'anywhere', boxSizing: 'border-box', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', boxShadow: 'var(--shadow-lg)', textAlign: 'center' }}>
         <div style={{ fontSize: 32, marginBottom: 8 }}>完成</div>
-        <h3 id={titleId} style={{ margin: '0 0 4px' }}>結帳完成</h3>
+        <h3 id={titleId} style={{ margin: '0 0 4px' }}>{order.reservation ? '保留交付完成' : '結帳完成'}</h3>
+        {order.reservation && <p style={{ marginBottom: 8, color: 'var(--text-secondary)' }}>
+          本次交付 {order.reservation.units}，累計 {order.reservation.delivered}，尚餘 {order.reservation.remaining} 基本單位
+        </p>}
         <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 16 }}>{order.orderNumber}</div>
         <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--accent)', marginBottom: 8 }}>
           ${checkoutDisplayAmount(order.totalAmount)} 元
@@ -75,23 +78,23 @@ export default function ReceiptModal({ order, onClose, onPrint, returnFocus }: P
             background: 'var(--bg-page)', maxHeight: '28vh', overflowY: 'auto', padding: 8 }}>{preview.text}</pre>
           <small>文件指紋 {preview.sha256.slice(0, 12)} · 僅限核對本次預覽</small>
         </section>}
-        {!outcome && <p style={{ fontSize: 12, marginBottom: 12 }}>
+        {!order.reservation && !outcome && <p style={{ fontSize: 12, marginBottom: 12 }}>
           {preview ? '確認後開啟瀏覽器列印視窗，請自行核對是否出紙。' : '先預覽收據。預覽不會列印或開啟錢櫃。'}
         </p>}
         <div style={{ display: 'flex', gap: 12 }}>
-          <button
+          {!order.reservation && <button
             type="button"
             onClick={requestPrint}
             disabled={printing || Boolean(outcome)}
             style={{ flex: 1, padding: '10px', border: printError ? '1px solid #dc2626' : '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: printError ? '#fef2f2' : 'var(--bg-card)', color: printError ? '#b91c1c' : 'inherit', cursor: printing ? 'not-allowed' : 'pointer', fontSize: 14 }}
           >
             {printing ? '核對中…' : outcome ? '待核對出紙' : preview ? '開啟瀏覽器列印' : '列印收據'}
-          </button>
+          </button>}
           <button
             type="button"
             data-testid="receipt-next-button"
             onClick={onClose}
-            style={{ flex: 1, padding: '14px', background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: 15, fontWeight: 700 }}
+            style={{ flex: 1, minHeight: 44, padding: '14px', background: order.reservation ? 'var(--accent-hover)' : 'var(--accent)', color: '#fff', border: 'none', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: 15, fontWeight: 700 }}
           >
             下一筆交易
           </button>

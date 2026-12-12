@@ -19,6 +19,8 @@ import { readCatalog, requireV1Reply } from '../../../packages/contracts/src/v1/
 import { posOrderResponse, readTodayOrders, readSameOrder, verifyOrderJoins } from '../../../packages/contracts/src/v1/orders';
 import { checkoutCommandQuerySchema, checkoutIntent, checkoutSchema, packageCheckoutSchema, readRefundOrder, refundOrderSchema } from '../../../packages/contracts/src/v1/checkout-command';
 import { checkoutResponseDataV1, readCheckoutCommandV1, readCheckoutSaleV1 } from '../../../packages/contracts/src/v1/checkout-result';
+import api from './client';
+import type { ReservedPayload } from '../services/reservedCheckout';
 import type {
   PosProduct,
   PosStaff,
@@ -134,13 +136,30 @@ export const posApi = {
     return { ...response, data };
   },
 
-  getActiveShift: async () => {
-    const response = await readActivePosShiftV1({ timeout: 15000 });
+  getActiveShift: async (signal?: AbortSignal) => {
+    const response = await readActivePosShiftV1({ signal, timeout: signal ? 10_000 : 15_000, headers: { 'Cache-Control': 'no-store' } });
     const data: ApiSuccess<ActiveShift | null> = readTill(tillResponses.active, response);
     return { ...response, data };
   },
 
   checkout: checkoutCart,
+
+  listPickupReservations: (after: string | undefined, signal: AbortSignal) =>
+    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations', {
+      params: { state: 'open', after }, signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
+    }),
+
+  getPickupReservation: (id: string, signal: AbortSignal) =>
+    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations/' + encodeURIComponent(id), {
+      signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
+    }),
+
+  checkoutReserved: (payload: ReservedPayload) =>
+    api.post<ApiSuccess<unknown>>('/pos/reserved-checkouts', payload, { timeout: 20_000 }),
+
+  getReservedCheckoutCommand: (commandId: string) =>
+    api.get<ApiSuccess<CheckoutCommandResult>>('/pos/reserved-checkouts/' + encodeURIComponent(commandId),
+      { timeout: 10_000, headers: { 'Cache-Control': 'no-store' } }),
 
   getPackageCheckoutCommand: (commandId: string) => readCheckout(commandId, 2),
 

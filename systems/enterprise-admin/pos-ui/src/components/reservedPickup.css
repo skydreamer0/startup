@@ -1,0 +1,129 @@
+.pos-topbar-action.pickup-entry {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+}
+.pickup-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(32 22 16 / 48%);
+  z-index: 1000;
+}
+.pickup-dialog,
+.pickup-payment {
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.pickup-dialog {
+  width: min(36rem, 100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
+}
+.pickup-dialog header, .pickup-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  flex-shrink: 0;
+}
+.pickup-dialog header { border-bottom: 1px solid var(--border); }
+.pickup-dialog h2, .pickup-payment h3 { font-size: 1.25rem; font-weight: 700; }
+.pickup-dialog footer { border-top: 1px solid var(--border); }
+.pickup-scroll {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  min-height: 4rem;
+  overscroll-behavior: contain;
+}
+.pickup-dialog article {
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+.pickup-dialog p, .pickup-payment p { font-size: 0.9375rem; color: var(--text-secondary); }
+.pickup-dialog .pickup-block, .pickup-dialog [role="alert"], .pickup-dialog input[aria-invalid="true"] + p {
+  color: var(--danger);
+  font-weight: 700;
+}
+.pickup-dialog strong, .pickup-dialog label { font-size: 1rem; color: var(--text-primary); font-weight: 700; }
+.pickup-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 8px 12px;
+}
+.pickup-facts dt { color: var(--text-secondary); font-size: 0.875rem; }
+.pickup-facts dd { font-weight: 600; }
+.pickup-total { flex-basis: 100%; text-align: right; }
+.pickup-total strong { font-size: 1.5rem; color: var(--accent-hover); }
+.pickup-dialog input {
+  min-height: 48px;
+  min-width: 0;
+  width: 100%;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--text-secondary);
+  font-size: 1.25rem;
+  padding: 8px 12px;
+  text-align: right;
+}
+.pickup-dialog button, .pickup-payment button {
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.pickup-dialog button {
+  padding: 8px 12px;
+  background: var(--bg-card);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.pickup-dialog .pickup-primary {
+  color: var(--text-inverse);
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+.pickup-dialog button:disabled, .pickup-entry:disabled { opacity: 0.6; cursor: not-allowed; }
+.pickup-verify {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: var(--accent-subtle);
+  border-radius: var(--radius-sm);
+}
+.pickup-verify input {
+  flex: 0 0 44px;
+  height: 44px;
+  width: 44px;
+  accent-color: var(--accent-hover);
+}
+.pickup-dialog :focus-visible, .pickup-payment :focus-visible, .pos-topbar .pickup-entry:focus-visible {
+  outline: 3px solid var(--text-primary);
+  outline-offset: 2px;
+  scroll-margin: 8px;
+}
+.pickup-payment > div:first-child { padding: 6px; }
+@media (max-height: 390px) {
+  .pickup-scroll { overflow: visible; flex-shrink: 0; }
+}
