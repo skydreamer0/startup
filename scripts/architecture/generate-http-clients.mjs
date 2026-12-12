@@ -35,11 +35,12 @@ export async function routes() {
   return rows.sort((a, b) => a.id < b.id ? -1 : 1);
 }
 
-export function targets(path) {
+export function targets(path, method) {
   if (path === '/line/webhook') return [];
   if (path.startsWith('/pos/')) return ['pos-ui'];
   if (/^\/(?:auth|shifts)(?:\/|$)/.test(path) || path === '/tenants/me/plan'
-      || /^\/inventory\/operations\/reservation/.test(path)) return ['admin-ui', 'pos-ui'];
+      || (method === 'get' && (path === '/inventory/operations/reservations'
+        || path === '/inventory/operations/reservations/{reservationId}'))) return ['admin-ui', 'pos-ui'];
   return ['admin-ui'];
 }
 
@@ -57,7 +58,7 @@ export function render(rows, target) {
     '    return encodeURIComponent(value);',
     '}',
   ];
-  for (const { id, path, names, method } of rows.filter(r => targets(r.path).includes(target))) {
+  for (const { id, path, names, method } of rows.filter(r => targets(r.path, r.method).includes(target))) {
     const args = names.length ? ['params: { ' + names.map(n => n + ': string').join('; ') + ' }'] : [];
     // Body is deliberately opaque, including binary uploads. Only the caller
     // may select a version, validate a wire object or supply an existing key.
@@ -83,6 +84,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const data = render(rows, target);
     if (mode === '--write') await writeFile(file, data);
     else assert(await readFile(file, 'utf8').then(original => original === data), 'Regenerate HTTP client for ' + target);
-    console.log(target, rows.filter(r => targets(r.path).includes(target)).length, 'operations');
+    console.log(target, rows.filter(r => targets(r.path, r.method).includes(target)).length, 'operations');
   }
 }

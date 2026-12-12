@@ -2,7 +2,7 @@
 // optional properties or operations without weakening the established contract.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const contracts = ['v1/checkout-context', 'v1/checkout-command', 'v1/stock-reconciliation', 'v2/command'];
@@ -67,6 +67,27 @@ export function compareOperations(frozen, document, expectedCount = 20) {
   }
 }
 
+// These sources live on the five feature branches. A partial checkout need
+// not install them. Any installed source must retain its published operations.
+// The integrated acceptance command additionally requires all five sources.
+export const features = {
+  'near-expiry-assistant': 1, 'posted-margin': 1, 'receipt-ocr': 4,
+  'replenishment-preview': 1, reservations: 7,
+};
+export function compareFeatures(frozen, complete = false, root = 'systems/enterprise-admin/packages/contracts/src/v2/') {
+  assert.deepEqual(Object.keys(frozen).sort(), Object.keys(features).sort(), 'Incomplete feature baselines');
+  let checked = 0;
+  for (const [name, count] of Object.entries(features)) {
+    const source = root + name + '.ts';
+    const path = root + name + '.openapi.json';
+    if (!complete && !existsSync(source) && !existsSync(path)) continue;
+    assert(existsSync(source) && existsSync(path), 'Missing feature contract ' + name);
+    compareOperations(frozen[name], JSON.parse(readFileSync(path, 'utf8')), count);
+    checked += count;
+  }
+  return checked;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const baseline = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/checkout-read-compatibility-baseline.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(baseline.contracts).sort(), [...contracts].sort());
@@ -95,6 +116,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const routes = new URL('../../systems/enterprise-admin/infrastructure/api/admin-compatibility.json', import.meta.url);
   compareOperations(JSON.parse(readFileSync(routes, 'utf8')),
     JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', 'utf8')), 122);
+  const featurePin = new URL('../../systems/enterprise-admin/infrastructure/api/feature-compatibility.json', import.meta.url);
+  console.log('Checked feature operations', compareFeatures(JSON.parse(readFileSync(featurePin, 'utf8')),
+    process.argv.includes('--all-features')));
   console.log('Administrative, checkout support, receiving and probe fingerprints passed.');
   console.log('Published checkout, reconciliation, stock workspace and package checkout contract compatibility passed.');
   console.log('Inventory, order and refund operation fingerprints passed.');

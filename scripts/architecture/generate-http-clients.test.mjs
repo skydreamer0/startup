@@ -12,7 +12,7 @@ const rows = await routes();
 
 for (const target of ['admin-ui', 'pos-ui']) {
   test(target + ' sends each published method exactly once with relative encoded paths and untouched arguments', async () => {
-    const expected = rows.filter(row => targets(row.path).includes(target));
+    const expected = rows.filter(row => targets(row.path, row.method).includes(target));
     const code = readFileSync(new URL(target + '/src/api/contract-client.generated.ts', system), 'utf8');
     assert.equal(code, render(rows, target));
     const wire = [];
@@ -59,6 +59,13 @@ for (const target of ['admin-ui', 'pos-ui']) {
 }
 
 test('the kiosk never receives the marketing callback or role editor and the admin client cannot submit POS sales', () => {
+  const collection = '/inventory/operations/reservations';
+  assert.deepEqual(targets(collection, 'get'), ['admin-ui', 'pos-ui']);
+  assert.deepEqual(targets(collection + '/{reservationId}', 'get'), ['admin-ui', 'pos-ui']);
+  assert.deepEqual(targets(collection, 'post'), ['admin-ui']);
+  assert.deepEqual(targets('/inventory/operations/reservation-commands/{commandId}', 'get'), ['admin-ui']);
+  assert.deepEqual(targets('/inventory/operations/reservation-replay/{productId}', 'get'), ['admin-ui']);
+  assert.deepEqual(targets('/pos/reserved-checkouts', 'post'), ['pos-ui']);
   assert.deepEqual(targets('/line/webhook'), []);
   assert.deepEqual(targets('/users/{id}'), ['admin-ui']);
   assert.deepEqual(targets('/pos/package-checkouts'), ['pos-ui']);
