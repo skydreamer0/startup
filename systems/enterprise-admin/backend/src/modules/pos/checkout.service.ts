@@ -17,6 +17,7 @@ import { InventoryPostingService } from '../../lib/inventory-posting';
 import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
 import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { CheckoutDto } from './pos.schema';
+import { recordPackageProof } from './package-proof';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
 import { assertSaleWindow } from '../../lib/batch-expiry';
@@ -161,6 +162,10 @@ export class CheckoutService {
         },
         select: { ...v1OrderReceiptSelect, payments: { select: v1PaymentReceiptSelect } },
       });
+
+      if (dto.payloadVersion === 2) {
+        await recordPackageProof(tx, requireRequestScope(), dto.commandId, order.id, postedItems);
+      }
 
       // 8. Log the already-debited stock in the same transaction as the order.
       await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);

@@ -287,12 +287,28 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
       await changeNet(false);
       if (restoredGrant.count) await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
     }
+    const auditKey = { tenantId, storeId: tenantId, commandId: command.commandId, action: 'POS_PACKAGE_POST' };
+    const checks = await db.auditLog.findMany({ where: auditKey });
+    expect(checks).toHaveLength(1);
+    expect(JSON.parse(checks[0].newValue!)).toEqual({ version: 1, packageDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const snapshot = { packageRevisionId: revision.id, packageCount: 1, unitsPerPackage: 2, stockUnitAtSale: '片' };
+    const lost = { packageRevisionId: null, packageCount: null, unitsPerPackage: null, stockUnitAtSale: null };
+    for (const changed of [lost, { ...snapshot, packageCount: 2, unitsPerPackage: 1 }, { ...snapshot, stockUnitAtSale: '瓶' }]) {
+      await db.orderItem.update({ where: { id: box.id }, data: changed });
+      try {
+        await get(endpoint + '/' + command.commandId).expect(503);
+        await post(endpoint, command).expect(503);
+        expect(await db.checkoutCommand.findFirstOrThrow({ where: { commandId: command.commandId } })).toEqual(record);
+        expect(await gross()).toBe(before - 3);
+      } finally { await db.orderItem.update({ where: { id: box.id }, data: snapshot }); }
+    }
     await db.productPackageRevision.update({where:{id:revision.id},data:{retiredAt:new Date(),retiredById:staffId,retirementReason:'TEST_ONLY'}});
     expect((await post(endpoint,command).expect(201)).body.data).toEqual(sale);
     expect((await get(endpoint+'/'+command.commandId).expect(200)).body.data).toMatchObject({status:'SUCCEEDED',result:sale,payloadHash:record.payloadHash});
     expect((await get('/checkout-commands/'+command.commandId).expect(200)).body.data.status).toBe('UNKNOWN');
     expect((await get(endpoint+'/'+command.commandId,peer).expect(200)).body.data.status).toBe('UNKNOWN');
     await post(endpoint,{...command,cartItems:[{...command.cartItems[0],packageCount:2}]}).expect(409);
+    expect(await db.auditLog.findMany({ where: auditKey })).toEqual(checks);
     const retired = await post(endpoint,{...command,commandId:randomUUID()}).expect(409);
     expect(retired.body.error).toMatchObject({code:'PACKAGE_REVISION_UNAVAILABLE',command:{outcomeStatus:'REJECTED'}});
     expect(await gross()).toBe(before-3);

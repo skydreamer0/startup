@@ -4,6 +4,9 @@ import { matchesPostedAmounts } from '../../kernel/money/posted-sale';
 import type { prisma } from '../../lib/prisma';
 import { v1OrderReceiptSelect, v1PaymentReceiptSelect } from './v1-order-receipt';
 import { AppError } from '../../lib/errors';
+import type { RequestScope } from '../../platform/access/request-context';
+import { matchesPostedPackages } from '../catalog/public';
+import { matchesPackageProof } from './package-proof';
 import type { CheckoutDto } from './pos.schema';
 
 // Frozen JSON from the first persisted POS command. The business-date
@@ -73,8 +76,9 @@ function posted(value: string | number) {
 // Check only original facts. Refunds can change current order status,
 // payment status, notes and update time. Current products, package rules,
 // price lists and mutable balances are not receipt evidence.
-export async function confirmPostedSale(tx: Pick<typeof prisma, 'order'>, raw: unknown,
-  link: Link & { storeId: string }, input?: CheckoutDto) {
+type PackageCommand = { scope: RequestScope; commandId: string; fresh: boolean };
+export async function confirmPostedSale(tx: Pick<typeof prisma, 'order' | 'productPackageRevision' | 'auditLog'>,
+  raw: unknown, link: Link & { storeId: string; packageCommand?: PackageCommand }, input?: CheckoutDto) {
   verifyStoredSale(raw, link, input);
   const { tenantId, storeId } = link;
   const order = await tx.order.findFirst({
@@ -83,7 +87,8 @@ export async function confirmPostedSale(tx: Pick<typeof prisma, 'order'>, raw: u
       id: true, tenantId: true, storeId: true, customerId: true, orderNumber: true, businessDate: true,
       createdAt: true, orderType: true, paymentMethod: true, shiftId: true, salesStaffId: true,
       totalAmount: true, discountAmount: true, financePolicyVersion: true,
-      items: { select: { ...v1OrderReceiptSelect.items.select, tenantId: true, storeId: true, netAmount: true, discountRateExact: true } },
+      items: { select: { ...v1OrderReceiptSelect.items.select, tenantId: true, storeId: true, netAmount: true, discountRateExact: true,
+        packageRevisionId: true, packageCount: true, unitsPerPackage: true, stockUnitAtSale: true } },
       payments: { select: { ...v1PaymentReceiptSelect, storeId: true } },
     },
   });
@@ -112,4 +117,10 @@ export async function confirmPostedSale(tx: Pick<typeof prisma, 'order'>, raw: u
     payments.delete(payment.id);
   }
   if (items.size || payments.size || (order.financePolicyVersion && !matchesPostedAmounts(order))) unverified();
+  const pack = link.packageCommand;
+  if ((input && (input.payloadVersion === 2) !== Boolean(pack))
+      || !await matchesPostedPackages(tx, tenantId, order.items, Boolean(pack))) unverified();
+  if (pack && (pack.scope.tenantId !== tenantId || pack.scope.storeId !== storeId
+      || (input && pack.commandId !== input.commandId)
+      || !await matchesPackageProof(tx, pack.scope, pack.commandId, order.id, order.items, input, pack.fresh))) unverified();
 }
