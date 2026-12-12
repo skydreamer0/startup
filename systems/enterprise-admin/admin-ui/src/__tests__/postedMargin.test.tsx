@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -112,6 +112,30 @@ describe('posted margin reader', () => {
     expect(screen.getAllByText('0').length).toBeGreaterThan(1);
   });
 
+  it('keeps proven turnover and capital, withholding inactivity after unassigned tender', async () => {
+    get.mockImplementation(async (path, { params }) => {
+      if (path !== route) return pending;
+      const { data } = response(params);
+      return { status: 200, data: { success: true, data: { ...data, total: 2,
+        summary: { ...data.summary, paid: '33.0001', netCash: '33.0001', sales: null, revenue: null,
+          saleCost: null, cogs: null, margin: null, openingCapital: '90', capital: '82',
+          turnover: null, inactiveCapital: null, reconciled: false },
+        days: [{ ...data.days[0], paid: '33.0001', netCash: '33.0001' }],
+        items: [{ ...data.items[0], name: 'TURN', sku: 'TURN' },
+          { ...data.items[0], id: 'idle', name: 'IDLE', sku: 'IDLE', quantity: '0', sales: '0',
+            revenue: '0', saleCost: '0', cogs: '0', margin: '0', marginPct: null, openingCapital: '50',
+            capital: '50', turnover: '0', inactiveCapital: null }] } } };
+    });
+    setup(<MarginAnalysisPage />);
+    switchReport();
+    const turn = within(await screen.findByRole('row', { name: /TURN/ })).getAllByRole('cell');
+    const idle = within(screen.getByRole('row', { name: /IDLE/ })).getAllByRole('cell');
+    expect(screen.getByText(/收款 33.0001/)).toBeVisible();
+    expect(screen.getByText(/整月未售資金 待核對/)).toBeVisible();
+    expect(turn.slice(-3).map(el => el.textContent)).toEqual(['32','0.2222','0']);
+    expect(idle.slice(-3).map(el => el.textContent)).toEqual(['50','0','待核對']);
+  });
+
   it('explains a matched day with unpaid issues without requesting or linking to orders', async () => {
     get.mockImplementation(async (path, { params }) => {
       if (path !== route) return pending;
@@ -185,6 +209,26 @@ describe('posted margin reader', () => {
 describe('posted wire contract', () => {
   const params: Params = { period: '2024-02', sort: 'margin', page: 1, limit: 25 };
   const { data } = response(params);
+  it('accepts POSTED_V1 without extra markers and strips unrelated fields', async () => {
+    get.mockResolvedValueOnce({ status: 200, data: { success: true, data: { ...data,
+      events: ['internal'], items: [{ ...data.items[0], costEvidence: 'internal' }] } } });
+    await expect(getPostedMargin(params,new AbortController().signal)).resolves.toEqual(data);
+  });
+  it.each([
+    { success: true, error: { code: 'BAD_REQUEST' }, data },
+    { success: true, data: { ...data, error: { code: 'BAD_REQUEST' } } },
+    { success: true, version: 1, data }, { success: true, schemaVersion: 2, data },
+    { success: true, resultVersion: 3, data }, { success: true, payloadVersion: '1', data },
+    { success: true, version: 1, data: { ...data, schemaVersion: 2 } },
+    ...[{ basis: 'POSTED_V2' }, { version: 99 }, { resultVersion: '1' }, { schemaVersion: null },
+      { payloadVersion: 2 }, { store: { ...data.store, version: 1 } },
+      { summary: { ...data.summary, schemaVersion: 1 } }, { days: [{ ...data.days[0], resultVersion: 3 }] },
+      { items: [{ ...data.items[0], version: 1, payloadVersion: 2 }] }]
+      .map(delta => ({ success: true, data: { ...data, ...delta } })),
+  ])('rejects conflicting or unnegotiated wire markers before projection %#', async wire => {
+    get.mockResolvedValueOnce({ status: 200, data: wire });
+    await expect(getPostedMargin(params,new AbortController().signal)).rejects.toThrow(/已過帳毛利/);
+  });
   it.each([
     { ...data, pageFingerprint: 'bad' }, { ...data, store: { name: '缺代號' } },
     { ...data, days: [] }, { ...data, days: [data.days[0], data.days[0]] },
@@ -220,6 +264,29 @@ async function readyToExport() {
 }
 
 describe('authorized, page-bound workbook', () => {
+  it('cannot export when an explicit future schema or incomplete older response is rejected', async () => {
+    let future = true;
+    get.mockImplementation(async (path, { params }) => {
+      if (path !== route) return pending;
+      const { data } = response(params);
+      return { status: 200, data: { success: true, data: future
+        ? { ...data, schemaVersion: 99 }
+        : { ...data, days: undefined, store: undefined, pageFingerprint: undefined } } };
+    });
+    setup(<SalesRankingPage />);
+    switchReport();
+    expect(await screen.findByRole('alert')).toHaveTextContent('讀取失敗');
+    expect(screen.queryByRole('button', { name: '匯出本頁 Excel' })).toBeNull();
+    future = false;
+    refresh();
+    await waitFor(() => expect(get.mock.calls.filter(([path]) => path === route)).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: '更新核對' })).toHaveAttribute('aria-busy','false'));
+    expect(screen.getByRole('alert')).toHaveTextContent('讀取失敗');
+    expect(screen.queryByText('合成商品')).toBeNull();
+    expect(screen.queryByRole('button', { name: '匯出本頁 Excel' })).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('shows the real ledger when a historical payment has no corresponding product rows', async () => {
     get.mockImplementation(async (path, { params }) => {
       if (path !== route) return pending;

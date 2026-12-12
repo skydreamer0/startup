@@ -331,7 +331,9 @@ The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://git
 
 沿用 starter 方案與伺服器已驗證的門市身分。需同時具備 `read:reports`、`read:products`、`read:shifts`。必填台北營業月 `period=YYYY-MM`，不得晚於當月。排序可用 `margin`、`revenue`、`quantity`、`capital` 或 `inactive`，預設毛利遞減，同值按 SKU 和商品 ID，缺值排最後。頁碼 1 至 1,000,000，每頁 1 至 100 項。重複參數、額外門市識別碼和不合法範圍回 400。缺授權回 401 或 403。回應標示 `private, no-store`。
 
-[回應契約](../../packages/contracts/src/v2/posted-margin.ts) 包含 `basis=POSTED_V1`、選取條件、`observedAt`、曆月是否已結束的 `complete`、商品總數、全選取範圍的 `summary` 及本頁 `items`。每次請求讀取一個交易快照。金額、數量、周轉及百分比使用十進位字串。金額精度至四位，毛利率至兩位，周轉至四位。缺證據、未結月指標或分母無效時相關欄位為 `null`。商品欄位只有合計，不回傳成本來源 ID 或外店資料。
+[回應契約](../../packages/contracts/src/v2/posted-margin.ts) 包含 `basis=POSTED_V1`、選取條件、`observedAt`、曆月是否已結束的 `complete`、商品總數、全選取範圍的 `summary` 及本頁 `items`。每次請求讀取一個交易快照。金額、數量、周轉及百分比使用十進位字串。金額精度至四位，毛利率至兩位，周轉至四位。缺證據、未結月指標或分母無效時相關欄位為 `null`。商品欄位只有合計，不回傳成本來源 ID 或外店資料。現行回應只標示 `basis=POSTED_V1`。消費端拒絕混入未約定的 `version`、`schemaVersion`、`resultVersion` 和 `payloadVersion`，也拒絕同時含有成功結果與錯誤的回應。
+
+`quantity` 僅計可連回商品的售出量。同店當月有原單缺少商品行時，無法從零筆可連結銷售判斷有期初期末存量的商品是否整月未售。這類商品及全店的 `inactiveCapital` 為 `null`，保留可確認的庫存資金。已知售出的商品仍可列未售資金 `"0"`。
 
 `store` 提供當前門市的 `name`、`code`。`days` 依台北日期遞增，至多 31 日，只列有交易、未核對原單或關帳的日期。各日提供 `businessDate`、`paid`、`paidBack`、`netCash`、`unresolvedOrders`、`closeStatus`。狀態為 `MATCHED`、`CHANGED` 或 `UNCLOSED`，收付款未解時現金淨額為 `null`。逐日合計和月摘要來自同一筆查詢，不傳日結原始事件。
 

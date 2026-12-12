@@ -60,6 +60,33 @@ describe('posted margin workbook', () => {
     }
   });
 
+  it('keeps a known inactive zero distinct from an unassigned February sale', async () => {
+    const source = page();
+    const zero = { sales: '0', refunded: '0', revenue: '0', saleCost: '0', returnCost: '0', cogs: '0',
+      margin: '0', marginPct: null, stockMismatch: false, turnover: '0' };
+    source.page = 1;
+    source.total = 2;
+    source.items = [
+      { ...zero, sku: 'TURN', name: 'TURN', quantity: '2', sales: '20', revenue: '20', saleCost: '8',
+        cogs: '8', margin: '12', marginPct: '60', openingCapital: '40', capital: '32', turnover: '0.2222', inactiveCapital: '0' },
+      { ...zero, sku: 'IDLE', name: 'IDLE', quantity: '0', openingCapital: '50', capital: '50', inactiveCapital: null },
+    ];
+    source.summary = { ...source.summary, paid: '33.0001', paidBack: '0', netCash: '33.0001',
+      sales: null, refunded: '0', revenue: null, openingCapital: '90', capital: '82', unresolvedOrders: 0,
+      changedDays: 0, unclosedDays: 1, missingProducts: 0 };
+    source.days = [{ businessDate: '2024-02-29', paid: '33.0001', paidBack: '0', netCash: '33.0001',
+      unresolvedOrders: 0, closeStatus: 'UNCLOSED' }];
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Uint8Array.from(await postedPageWorkbook(source)).buffer);
+    const [all, day, rows] = book.worksheets;
+    expect(day.getCell('B2').value).toBe('33.0001');
+    expect(all.getCell('A21').value).toBe('整月未售資金');
+    expect(all.getCell('B21').value).toBeNull();
+    expect(['B2','K2','M2','N2','O2'].map(cell => rows.getCell(cell).value))
+      .toEqual(['TURN','12','32','0.2222','0']);
+    expect(['B3','M3','O3'].map(cell => rows.getCell(cell).value)).toEqual(['IDLE','50',null]);
+  });
+
   it.each([
     { name: '字'.repeat(32768) }, { name: String.fromCharCode(7) }, { sku: { formula: '1+1' } },
     { saleCost: 10 }, { quantity: undefined },

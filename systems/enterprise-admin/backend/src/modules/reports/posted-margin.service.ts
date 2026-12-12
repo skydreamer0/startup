@@ -273,8 +273,13 @@ export function postedMarginSql(scope: RequestScope, input: Input) {
       SELECT *,sales-refunded AS revenue,cost-reversal AS cogs,
         sales-refunded-cost+reversal AS margin,
         CASE WHEN complete AND opening+closing>0 THEN round(2*(cost-reversal)/(opening+closing),4) END AS turnover,
-        CASE WHEN complete AND qty IS NOT NULL AND opening IS NOT NULL AND closing IS NOT NULL
-          THEN CASE WHEN qty=0 AND opening_units>0 AND units>0 THEN closing ELSE 0 END END AS inactive
+        -- Zero linked sales do not establish inactivity when an original
+        -- receipt in this month has no product rows. A proven sale, or no
+        -- stock at either boundary, still rules out whole-month inactivity.
+        CASE WHEN complete AND qty IS NOT NULL AND opening IS NOT NULL AND closing IS NOT NULL THEN
+          CASE WHEN qty>0 OR opening_units=0 OR units=0 THEN 0
+               WHEN NOT EXISTS (SELECT FROM verified WHERE this_month AND missing_lines) THEN closing END
+        END AS inactive
       FROM rows
     ), totals AS (
       SELECT count(*)::int AS total,

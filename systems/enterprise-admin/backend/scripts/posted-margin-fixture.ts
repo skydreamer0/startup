@@ -373,9 +373,11 @@ async function fixture() {
     assert.deepEqual([legacy.quantity,legacy.revenue,legacy.saleCost,legacy.margin],[null,null,null,null]);
     // Imported tender with no matching item rows must remain visible. Nothing
     // in the empty product list can prove a zero cost for that sale.
-    await owner.order.create({data:{tenantId,customerId:customer.id,shiftId:shift.id,totalAmount:'13.0001',status:'completed',
-      paymentStatus:'paid',businessDate:new Date('2023-12-31'),createdAt:new Date('2023-12-31T15:59:59.999Z'),
+    const paidWithoutLines = (date: string) => owner.order.create({data:{tenantId,storeId:tenantId,
+      customerId:customer.id,shiftId:shift.id,totalAmount:'13.0001',status:'completed',paymentStatus:'paid',
+      businessDate:new Date(date),createdAt:new Date(date+'T15:59:59.999Z'),
       payments:{create:{tenantId,storeId:tenantId,method:'CASH',amount:'13.0001'}}}});
+    await paidWithoutLines('2023-12-31');
     const noLines = await get('/reports/posted-margin?period=2023-12');
     assert.deepEqual([noLines.total,noLines.summary.paid,noLines.summary.sales,noLines.summary.saleCost,noLines.summary.cogs,
       noLines.summary.margin,noLines.summary.reconciled],[0,'13.0001',null,null,null,null,false]);
@@ -450,12 +452,45 @@ async function fixture() {
     await download(route,limitedReport,limited);
     console.log('POSTED_WORKBOOK', 'verified literal text, exact amount, real zero, unknown, page 2 and scoped monthly totals');
     console.log('POSTED_SCOPE', 'three revoked grants, actor and scope mismatches, changed results, aggregate-only reader');
+    // Inject the historical order only after the clean leap-month control
+    // (including its UI download when enabled). The API leg runs in both modes.
+    const verifyMissingLines = async () => {
+      const path = '/reports/posted-margin?period=2024-02&sort=inactive';
+      const read = async (url: string) => (await request(app).get(prefix+url)
+        .set('Authorization','Bearer '+limited).expect(200)).body.data;
+      const before = await read(path);
+      assert.equal(before.pageFingerprint,feb.pageFingerprint);
+      await paidWithoutLines('2024-02-29');
+      const mixed = await read(path);
+      assert.notEqual(mixed.pageFingerprint,before.pageFingerprint);
+      await exportRequest(path,before.pageFingerprint,limited).expect(409);
+      assert.deepEqual(mixed.days,[{businessDate:'2024-02-29',paid:'33.0001',paidBack:'0',netCash:'33.0001',
+        unresolvedOrders:0,closeStatus:'UNCLOSED'}]);
+      const s = mixed.summary;
+      assert.deepEqual([s.paid,s.netCash,s.openingCapital,s.capital,s.sales,s.saleCost,s.margin,s.turnover,
+        s.inactiveCapital,s.reconciled],['33.0001','33.0001','90','82',null,null,null,null,null,false]);
+      // ORDER BY inactive DESC NULLS LAST puts the known zero before unknown.
+      assert.deepEqual(mixed.items,[feb.items[1],{...feb.items[0],inactiveCapital:null}]);
+      assert.deepEqual([mixed.items[0].sku,mixed.items[0].quantity,mixed.items[0].margin,
+        mixed.items[0].inactiveCapital,mixed.items[1].sku,mixed.items[1].capital],
+        ['TURN','2','12','0','IDLE','50']);
+      await download(path,mixed,limited);
+      const second = await read(path+'&limit=1&page=2');
+      assert.deepEqual(second.items,[mixed.items[1]]);
+      assert.deepEqual(second.summary,s);
+      assert.equal((await read('/reports/posted-margin?period=2024-03')).pageFingerprint,afterReturn.pageFingerprint);
+      console.log('POSTED_MIXED_NO_LINES',JSON.stringify({summary:s,days:mixed.days,
+        turnover:mixed.items[0].turnover,turn:mixed.items[0].inactiveCapital,idle:mixed.items[1].inactiveCapital}));
+    };
     if (process.env.POSTED_BROWSER) {
       const browserScript = './posted-margin-browser.mjs';
       const { verifyPostedMargin } = await import(browserScript);
       await verifyPostedMargin(app,email,password,() => owner.rolePermission.deleteMany({
         where:{ roleId:role.id, permissionId:grants.get('read:products')! },
-      }), () => owner.product.update({where:{id:product.id},data:{name:'合成歷史成本商品（改名）'}}), compareWorkbook);
+      }), () => owner.product.update({where:{id:product.id},data:{name:'合成歷史成本商品（改名）'}}),
+        compareWorkbook, verifyMissingLines);
+    } else {
+      await verifyMissingLines();
     }
     console.log('POSTED_MARGIN_PASS');
   } finally {

@@ -14,7 +14,7 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 const { chromium, expect } = createRequire(new URL('../../pos-ui/package.json',import.meta.url))('@playwright/test');
 
-export async function verifyPostedMargin(api, email, password, revoke, rename, compareWorkbook) {
+export async function verifyPostedMargin(api, email, password, revoke, rename, compareWorkbook, verifyMissingLines) {
   assert.match(email, /@fixture\.invalid$/);
   const out = process.env.POSTED_EVIDENCE;
   assert(out && isAbsolute(out), 'Use an unused absolute evidence directory');
@@ -229,6 +229,21 @@ export async function verifyPostedMargin(api, email, password, revoke, rename, c
     await byDay.click();
     await expect(days).toContainText('2023-12-31');
     await capture('tender-no-items');
+    await verifyMissingLines();
+    const [mixed] = await Promise.all([read('revenue'),page.getByLabel('核對月份').fill('2024-02')]);
+    await expect(reportBody).toContainText('收款 33.0001');
+    await expect(reportBody).toContainText('整月未售資金 待核對');
+    const idle = grid.getByRole('row',{name:/IDLE/}).getByRole('cell');
+    const turn = grid.getByRole('row',{name:/TURN/}).getByRole('cell');
+    await expect(idle.nth(7)).toHaveText('50');
+    await expect(idle.last()).toHaveText('待核對');
+    await expect(turn.nth(5)).toHaveText('12');
+    await expect(turn.last()).toHaveText('0');
+    await checkDownload(mixed);
+    await idle.last().scrollIntoViewIfNeeded();
+    await expect(idle.last()).toBeInViewport({ratio:1});
+    await capture('tender-with-unassigned-sale');
+    report.checks.push('unassigned sale with TURN and IDLE, genuine zero versus unknown');
     const [march] = await Promise.all([read('revenue'),page.getByLabel('核對月份').fill('2024-03')]);
     await expect(reportBody).toContainText('毛利試算-6');
     await expect(reportBody).toContainText('現金淨額 -10');
@@ -242,7 +257,7 @@ export async function verifyPostedMargin(api, email, password, revoke, rename, c
     await expect(grid).toHaveCount(0);
     await expect(exportButton).toHaveCount(0);
     await expect(reportBody).not.toContainText('毛利試算-6');
-    assert.equal(downloads.length,3);
+    assert.equal(downloads.length,4);
     await Promise.all([page.waitForResponse(r=>isRequest(r)&&r.status()===403),button('更新核對').click()]);
     await expect(reportBody.getByRole('alert')).toContainText('存取被拒絕');
     await expect(grid).toHaveCount(0);

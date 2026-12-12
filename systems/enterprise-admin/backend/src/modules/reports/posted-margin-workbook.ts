@@ -89,6 +89,8 @@ export async function postedPageWorkbook(report: Report) {
     add(all, [title, amount ? value(summary[key]) : count(summary[key]), summary[key] === null ? '待核對' : '']);
   }
 
+  add(all, ['整月未售判斷', '售出量只計可連回商品的明細', '當月有舊單缺少商品明細時，售出量為零仍不足以判定整月未售']);
+
   const daily = tab('全店日結', [20, 22, 22, 22, 22, 22],
     ['台北營業日', '收款', '退款', '現金淨額', '收付款待核對（筆）', '日結狀態']);
   for (const day of days) {
