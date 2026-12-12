@@ -65,7 +65,7 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "schemaVersion": {
+                        "availabilityVersion": {
                           "type": "number",
                           "const": 2
                         },
@@ -361,7 +361,7 @@
                         }
                       },
                       "required": [
-                        "schemaVersion",
+                        "availabilityVersion",
                         "observedAt",
                         "filter",
                         "scope",

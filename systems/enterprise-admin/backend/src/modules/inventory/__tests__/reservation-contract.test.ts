@@ -13,7 +13,7 @@ const row = { reservationId: randomUUID(), productId: randomUUID(), batchId: ran
 const observedAt = '2026-12-12T18:00:00.000Z';
 const filter = { productId: null, state: 'open', after: null };
 const policy = { canCreate: true, canUpdate: true, canFulfill: true };
-const page = { schemaVersion: 2, scope, observedAt, filter, policy, items: [row], after: null };
+const page = { availabilityVersion: 2, scope, observedAt, filter, policy, items: [row], after: null };
 
 describe('bounded reservation page shared by Admin, POS and the inventory reader', () => {
   it('separates legacy visibility from eligibility and strips unrelated data', () => {
@@ -23,7 +23,16 @@ describe('bounded reservation page shared by Admin, POS and the inventory reader
     expect(readReservationPage(old, { state: 'open' }).items[0].stockEligible).toBeUndefined();
     const extra = { ...row, patient: 'private', unitCost: 7, token: 'private' };
     expect(readReservationPage({ ...page, items: [extra] }, { state: 'open' })).toEqual(page);
-    expect(() => readReservationPage({ ...old, items: [row] }, { state: 'open' })).toThrow();
+    const read = (value: unknown) => readReservationPage(JSON.parse(JSON.stringify(value)), { state: 'open' });
+    expect(read({ ...old, items: [] })).toEqual({ ...old, items: [] });
+    for (const patch of [{ items: [row] }, { filter }, { observedAt }, { availabilityVersion: 2 },
+      { schemaVersion: 2 }, { version: 3 }, { resultVersion: null }]) expect(() => read({ ...old, ...patch })).toThrow();
+    const complete = Array.from({ length: 25 }, (_, i) => ({
+      ...before, reservationId: '00000000-0000-4000-8000-' + String(i + 1).padStart(12, '0'),
+    }));
+    const full = { ...old, items: complete, after: complete[24].reservationId };
+    expect(read(full)).toEqual(full);
+    expect(() => readReservationPage({ ...page, availabilityVersion: 3 }, { state: 'open' })).toThrow();
     expect(() => readReservationPage({ ...page, schemaVersion: 3 }, { state: 'open' })).toThrow();
     expect(() => readReservationPage(page, { state: 'all' })).toThrow();
     expect(() => readReservationPage(page, { productId: row.productId, state: 'open' })).toThrow();
@@ -61,6 +70,31 @@ describe('bounded reservation page shared by Admin, POS and the inventory reader
     }
     expect(reservationDetail.safeParse({ ...data, history: [...history].reverse() }).success).toBe(false);
     expect(reservationDetail.safeParse({ ...data, line: { ...line, storeId: randomUUID() } }).success).toBe(false);
+    const [fulfilled, start] = history;
+    const ack = { ...fulfilled, action: 'ACK', units: 0, revision: 3 };
+    const valid = (...events: typeof history) => reservationDetail.safeParse({ ...data, history: events }).success;
+    expect(valid(ack, fulfilled, start)).toBe(true);
+    expect(valid({ ...ack, orderId: randomUUID() }, fulfilled, start)).toBe(false);
+    expect(valid({ ...ack, revision: 4 }, ack, fulfilled, start)).toBe(false);
+    expect(valid({ ...ack, revision: 2, delivered: 0, remaining: 7 }, start)).toBe(false);
+    const more = { ...fulfilled, revision: 3, units: 2, delivered: 6, remaining: 1 };
+    expect(valid(more, fulfilled, start)).toBe(false);
+    expect(valid({ ...more, orderId: randomUUID() }, fulfilled, start)).toBe(true);
+    for (const patch of [{ remaining: 2 }, { delivered: 3 }, { units: 3 }, { expiresAt: observedAt }]) {
+      expect(valid({ ...fulfilled, ...patch }, start)).toBe(false);
+    }
+    const renew = { ...ack, action: 'RENEW', orderId: null };
+    expect(valid(renew, fulfilled, start)).toBe(false);
+    expect(valid({ ...renew, expiresAt: '2098-01-01T00:00:00.000Z' }, fulfilled, start)).toBe(true);
+    const close = { ...renew, action: 'CANCEL', units: 3, remaining: 0 };
+    expect(valid(close, fulfilled, start)).toBe(true);
+    expect(valid({ ...close, units: 2 }, fulfilled, start)).toBe(false);
+    expect(valid({ ...ack, revision: 4, remaining: 0 }, close, fulfilled, start)).toBe(true);
+    const truncated = Array.from({ length: 100 }, (_, index) => ({
+      ...(index === 0 ? ack : renew), revision: 102 - index,
+      expiresAt: new Date(Date.parse(expiresAt) + (100 - Math.max(index, 1)) * 60000).toISOString(),
+    }));
+    expect(reservationDetail.safeParse({ line, history: truncated, hasEarlier: true, beforeRevision: 3 }).success).toBe(true);
     expect(reservationPosted.safeParse({ ...sent, commandId }).success).toBe(false);
     const saved = { commandId, status: 'SUCCEEDED', payloadHash: 'e'.repeat(64), resultVersion: 2, result: created };
     expect(reservationRecovered.parse(saved)).toEqual(saved);

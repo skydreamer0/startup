@@ -182,7 +182,7 @@ async function run() {
     const gross = (await get('/inventory/stock-reconciliation')).data.find((p: { id: string }) => p.id === productId);
     const page = await get(reservations + '?state=all&productId=' + productId);
     const row = page.items.find((r: { reservationId: string }) => r.reservationId === hold.reservationId);
-    assert.equal(page.schemaVersion, 2);
+    assert.equal(page.availabilityVersion, 2);
     assert.deepEqual(page.filter, { state: 'all', productId, after: null });
     assert.equal(row.stockEligible, !archived && row.remaining > 0);
     const pos = (await get('/pos/products/lookup?code=' + sku))[0];

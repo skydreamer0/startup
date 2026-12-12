@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { checkoutSchema, packageCheckoutSchema, reservedCheckoutSchema } from '../modules/pos/pos.schema';
 import { reservedReceipt, reservedCommand } from '../modules/pos/reserved-checkout.generated';
-import { checkoutPayloadHash } from '../modules/pos/checkout-command.service';
+import { checkoutPayloadHash, storedReservationSale } from '../modules/pos/checkout-command.service';
 
 const intent = { payloadVersion: 3, commandId: randomUUID(), reservationId: randomUUID(), shiftId: randomUUID(),
   customerId: randomUUID(), expectedAmount: '100', expectedRevision: 1, paymentMethod: 'CASH',
@@ -49,6 +49,21 @@ describe('v3 result and lookup keep the original sale identity', () => {
     reservation: { commandId: intent.commandId, reservationId: intent.reservationId, revision: 2, action: 'FULFILL',
       units: 3, delivered: 3, remaining: 4, orderId: id, expiresAt: at },
   };
+  it('binds the stored order, actor, revision and command hash without reformatting the receipt', () => {
+    const commandId = intent.commandId;
+    const scope = { tenantId, storeId: tenantId, actorId: result.salesStaffId };
+    const original = { ...intent, expectedAmount: '0.3000', cartItems: [{ ...intent.cartItems[0], quantity: 3 }] };
+    const row = { orderId: result.id, expectedRevision: 1, payloadHash: hash(original),
+      result: { ...result, totalAmount: '0.3000' } };
+    expect(storedReservationSale(row, scope, commandId)).toEqual(row.result);
+    expect(storedReservationSale({ ...row, orderId: randomUUID() }, scope, commandId)).toBeNull();
+    expect(storedReservationSale({ ...row, expectedRevision: 2 }, scope, commandId)).toBeNull();
+    expect(storedReservationSale(row, { ...scope, actorId: randomUUID() }, commandId)).toBeNull();
+    for (const patch of [{ customerId: randomUUID() }, { shiftId: randomUUID() },
+      { items: [{ ...result.items[0], productId: randomUUID() }] }]) {
+      expect(storedReservationSale({ ...row, result: { ...result, ...patch } }, scope, commandId)).toBeNull();
+    }
+  });
   it('preserves original decimal spellings, declines unknown versions and unrelated fields', () => {
     expect(reservedReceipt.parse(result)).toEqual(result);
     for (const patch of [
