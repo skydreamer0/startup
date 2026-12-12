@@ -55,6 +55,11 @@ export function listPosStaffV1(options?: Options) {
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
+export function listReservationsV2(options?: Options) {
+    const url = '/inventory/operations/reservations';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
 export function listShiftsV1(options?: Options) {
     const url = '/shifts';
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
@@ -102,6 +107,11 @@ export function postCheckoutV1(body: unknown, options?: Options) {
 
 export function postPackageCheckoutV2(body: unknown, options?: Options) {
     const url = '/pos/package-checkouts';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
+export function postReservedSaleV3(body: unknown, options?: Options) {
+    const url = '/pos/reserved-checkouts';
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
 }
 
@@ -160,6 +170,11 @@ export function readRefundOriginalV2(options?: Options) {
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
+export function readReservationV2(params: { reservationId: string }, options?: Options) {
+    const url = '/inventory/operations/reservations/' + segment(params.reservationId);
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
 export function readShiftReportV1(params: { id: string }, options?: Options) {
     const url = '/shifts/' + segment(params.id) + '/report';
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
@@ -172,6 +187,11 @@ export function readShiftV1(params: { id: string }, options?: Options) {
 
 export function readTodayOrdersV1(options?: Options) {
     const url = '/pos/orders/today';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function recoverReservedSaleV3(params: { commandId: string }, options?: Options) {
+    const url = '/pos/reserved-checkouts/' + segment(params.commandId);
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 

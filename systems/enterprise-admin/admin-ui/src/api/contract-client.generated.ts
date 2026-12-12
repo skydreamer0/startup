@@ -30,6 +30,11 @@ export function calculateSettlementV1(body: unknown, options?: Options) {
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
 }
 
+export function cancelReceiptOcrV1(params: { id: string; revision: string; assetId: string; jobId: string }, options?: Options) {
+    const url = '/receiving-drafts/' + segment(params.id) + '/history/' + segment(params.revision) + '/originals/' + segment(params.assetId) + '/ocr/' + segment(params.jobId);
+    return options ? api.delete<unknown>(url, options) : api.delete<unknown>(url);
+}
+
 export function changeBatchDispositionV1(params: { id: string }, body: unknown, options?: Options) {
     const url = '/product-batches/' + segment(params.id) + '/status';
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
@@ -58,6 +63,11 @@ export function closeShiftV1(params: { id: string }, body: unknown, options?: Op
 export function closeStoreDayV2(params: { day: string }, body: unknown, options?: Options) {
     const url = '/daily-settlements/v2/store-days/' + segment(params.day) + '/close';
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
+export function compareReservationsV2(params: { productId: string }, options?: Options) {
+    const url = '/inventory/operations/reservation-replay/' + segment(params.productId);
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
 export function confirmProductImportV1(body: unknown, options?: Options) {
@@ -265,6 +275,11 @@ export function listReceivingVersionsV1(params: { id: string }, options?: Option
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
+export function listReservationsV2(options?: Options) {
+    const url = '/inventory/operations/reservations';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
 export function listRolePermissionsV1(options?: Options) {
     const url = '/roles/permissions';
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
@@ -322,6 +337,11 @@ export function postDeliveryV2(body: unknown, options?: Options) {
 
 export function postGeneralOrderV2(body: unknown, options?: Options) {
     const url = '/orders/v2/commands';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
+export function postReservationV2(body: unknown, options?: Options) {
+    const url = '/inventory/operations/reservations';
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
 }
 
@@ -420,6 +440,11 @@ export function readDashboardKpisV1(options?: Options) {
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
+export function readExpiryAssistantV1(options?: Options) {
+    const url = '/extensions/near-expiry-assistant';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
 export function readGeneralOrderV2(params: { commandId: string }, options?: Options) {
     const url = '/orders/v2/commands/' + segment(params.commandId);
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
@@ -450,6 +475,11 @@ export function readOrderV1(params: { id: string }, options?: Options) {
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
+export function readPostedMarginV1(options?: Options) {
+    const url = '/reports/posted-margin';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
 export function readProductAbcV1(options?: Options) {
     const url = '/analytics/product-abc';
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
@@ -457,6 +487,16 @@ export function readProductAbcV1(options?: Options) {
 
 export function readProductV1(params: { id: string }, options?: Options) {
     const url = '/inventory/products/' + segment(params.id);
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function readReceiptOcrProposalV1(params: { id: string; revision: string; assetId: string; jobId: string }, options?: Options) {
+    const url = '/receiving-drafts/' + segment(params.id) + '/history/' + segment(params.revision) + '/originals/' + segment(params.assetId) + '/ocr/' + segment(params.jobId) + '/proposal';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function readReceiptOcrStatusV1(params: { id: string; revision: string; assetId: string }, options?: Options) {
+    const url = '/receiving-drafts/' + segment(params.id) + '/history/' + segment(params.revision) + '/originals/' + segment(params.assetId) + '/ocr';
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
@@ -477,6 +517,16 @@ export function readReceivingVersionV1(params: { id: string; revision: string },
 
 export function readReorderForecastV1(options?: Options) {
     const url = '/analytics/reorder-forecast';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function readReplenishmentPreviewV1(options?: Options) {
+    const url = '/extensions/replenishment-preview';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function readReservationV2(params: { reservationId: string }, options?: Options) {
+    const url = '/inventory/operations/reservations/' + segment(params.reservationId);
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
@@ -545,6 +595,11 @@ export function receivePhysicalReturnV2(body: unknown, options?: Options) {
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
 }
 
+export function recoverReservationV2(params: { commandId: string }, options?: Options) {
+    const url = '/inventory/operations/reservation-commands/' + segment(params.commandId);
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
 export function refreshAdminAccessV1(body: unknown, options?: Options) {
     const url = '/auth/refresh';
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
@@ -578,6 +633,11 @@ export function reviseProductPackageV1(params: { productId: string; packageId: s
 export function saveReceivingDraftV1(params: { id: string }, body: unknown, options?: Options) {
     const url = '/receiving-drafts/' + segment(params.id);
     return options ? api.put<unknown>(url, body, options) : api.put<unknown>(url, body);
+}
+
+export function scheduleReceiptOcrV1(params: { id: string; revision: string; assetId: string }, body: unknown, options?: Options) {
+    const url = '/receiving-drafts/' + segment(params.id) + '/history/' + segment(params.revision) + '/originals/' + segment(params.assetId) + '/ocr';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
 }
 
 export function setOrderStatusV1(params: { id: string }, body: unknown, options?: Options) {
