@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutPayload, PosCustomerLookup } from '@pharmasaas/types';
 import { checkoutResponseDataV1 } from '../../../packages/contracts/src/v1/checkout-result';
+import { pickupReplies } from '../api/reservationReply';
 import { posApi } from '../api/pos';
 import { useCheckout } from '../hooks/useCheckout';
 import { buildReservedIntent } from '../services/checkoutIntent';
@@ -56,6 +57,25 @@ beforeEach(() => {
   vi.spyOn(posApi, 'getCheckoutContext').mockResolvedValue(reply({ tenantId, userId: actorId }) as Awaited<ReturnType<typeof posApi.getCheckoutContext>>);
 });
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+describe('pickup transport and original reply', () => {
+  it('requires the exact status, version and command format before display', () => {
+    const intent = draft();
+    const sale = makeReceipt(intent);
+    expect(pickupReplies.sale(reply(sale, 201)).data.data).toEqual(sale);
+    expect(() => pickupReplies.sale(reply(sale))).toThrow();
+    const unknown = { status: 'UNKNOWN', commandId: intent.payload.commandId };
+    expect(pickupReplies.command(reply(unknown)).data.data).toEqual(unknown);
+    expect(() => pickupReplies.command(reply(unknown, 202))).toThrow();
+    for (const extra of [{ success: false }, { error: {} }, { schemaVersion: 2 }, { payloadVersion: 1 }]) {
+      const result = reply(unknown);
+      expect(() => pickupReplies.command({ ...result, data: { ...result.data, ...extra } })).toThrow();
+    }
+    for (const extra of [{ resultVersion: 2 }, { status: 'WAIT' }, { result: sale }, { commandId: 'x' }]) {
+      expect(() => pickupReplies.command(reply({ ...unknown, ...extra }))).toThrow();
+    }
+  });
+});
 
 describe('reservation selection and exact quote', () => {
   it('accepts only an open primary-store page with current rights and a linked last event', () => {

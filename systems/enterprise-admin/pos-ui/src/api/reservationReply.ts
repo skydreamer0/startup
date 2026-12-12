@@ -1,0 +1,31 @@
+import type { AxiosResponse } from 'axios';
+import type { ApiSuccess, CheckoutCommandResult } from '@pharmasaas/types';
+import { readReservationPage, reservationDetail } from '../../../packages/contracts/src/v2/reservations';
+import { reservedCommand, reservedReceipt } from '../../../packages/contracts/src/v2/reserved-checkout';
+
+function object(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Transport status and wire version must agree before the selection, intent
+// and original step can be matched to the current cashier by the caller.
+function verified<T>(response: AxiosResponse<unknown>, status: 200 | 201, read: (data: unknown) => T) {
+  const wire = response.data;
+  if (response.status !== status || !object(wire) || wire.success !== true || !object(wire.data)
+      || wire.error != null || wire.data.error != null
+      || [wire, wire.data].some(row => ['version', 'resultVersion', 'schemaVersion']
+        .some(key => row[key] !== undefined && row[key] !== 1) || row.payloadVersion !== undefined)) {
+    throw new Error('無法核對保留交易回覆，請先查回原單');
+  }
+  const data: ApiSuccess<T> = { success: true, data: read(wire.data) };
+  return { ...response, data };
+}
+
+export const pickupReplies = {
+  page: (response: AxiosResponse<unknown>, after?: string) =>
+    verified<unknown>(response, 200, raw => readReservationPage(raw, { state: 'open', after })),
+  detail: (response: AxiosResponse<unknown>) => verified<unknown>(response, 200, raw => reservationDetail.parse(raw)),
+  sale: (response: AxiosResponse<unknown>) => verified<unknown>(response, 201, raw => reservedReceipt.parse(raw)),
+  command: (response: AxiosResponse<unknown>) =>
+    verified<CheckoutCommandResult>(response, 200, raw => reservedCommand.parse(raw)),
+};

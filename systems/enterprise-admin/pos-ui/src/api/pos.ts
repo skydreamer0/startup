@@ -1,5 +1,7 @@
 import { checkoutRecoveryPathV2 } from '../../../packages/contracts/src/v2/checkout-recovery';
 import api from './client';
+import { pickupReplies } from './reservationReply';
+import { reservedCheckoutSchema, reservedLookupSchema } from '../../../packages/contracts/src/v2/reserved-checkout';
 import type { ReservedPayload } from '../services/reservedCheckout';
 import type {
   PosProduct,
@@ -61,22 +63,27 @@ export const posApi = {
     return api.post<ApiSuccess<CheckoutResult>>(payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', payload);
   },
 
-  listPickupReservations: (after: string | undefined, signal: AbortSignal) =>
-    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations', {
+  listPickupReservations: async (after: string | undefined, signal: AbortSignal) =>
+    pickupReplies.page(await api.get<unknown>('/inventory/operations/reservations', {
       params: { state: 'open', after }, signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
-    }),
+    }), after),
 
-  getPickupReservation: (id: string, signal: AbortSignal) =>
-    api.get<ApiSuccess<unknown>>('/inventory/operations/reservations/' + encodeURIComponent(id), {
+  getPickupReservation: async (id: string, signal: AbortSignal) =>
+    pickupReplies.detail(await api.get<unknown>('/inventory/operations/reservations/' + encodeURIComponent(id), {
       signal, timeout: 10_000, headers: { 'Cache-Control': 'no-store' },
-    }),
+    })),
 
-  checkoutReserved: (payload: ReservedPayload) =>
-    api.post<ApiSuccess<unknown>>('/pos/reserved-checkouts', payload, { timeout: 20_000 }),
+  checkoutReserved: async (payload: ReservedPayload) => {
+    // Reject a misrouted body without rewriting a stored command.
+    reservedCheckoutSchema.body.parse(payload);
+    return pickupReplies.sale(await api.post<unknown>('/pos/reserved-checkouts', payload, { timeout: 20_000 }));
+  },
 
-  getReservedCheckoutCommand: (commandId: string) =>
-    api.get<ApiSuccess<CheckoutCommandResult>>('/pos/reserved-checkouts/' + encodeURIComponent(commandId),
-      { timeout: 10_000, headers: { 'Cache-Control': 'no-store' } }),
+  getReservedCheckoutCommand: async (commandId: string) => {
+    const id = reservedLookupSchema.params.parse({ commandId }).commandId;
+    return pickupReplies.command(await api.get<unknown>('/pos/reserved-checkouts/' + encodeURIComponent(id),
+      { timeout: 10_000, headers: { 'Cache-Control': 'no-store' } }));
+  },
 
   getPackageCheckoutCommand: (commandId: string) =>
     api.get<ApiSuccess<CheckoutCommandResult>>('/pos/package-checkouts/' + encodeURIComponent(commandId)),
