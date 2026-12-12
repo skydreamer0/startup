@@ -15,7 +15,7 @@ let beyondBalanceWindow = false;
 let emptyLocations = false;
 const fullPolicy = { canInspectRelease: true, canReceive: true, canApprove: true, canRelease: true, canSeeCost: true, canSeeOrders: true };
 let policy = { ...fullPolicy };
-const scope = { tenantId: 'tenant', storeId: 'store', actorId: 'actor' };
+const scope = { tenantId: 'tenant', storeId: 'tenant', actorId: 'actor' };
 const key = JSON.stringify(['store-stock-command', scope.tenantId, scope.storeId, scope.actorId]);
 vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: scope.actorId }, hasPermission: () => false }) }));
 vi.mock('../api/inventory', () => ({ inventoryApi: {
@@ -26,7 +26,7 @@ vi.mock('../api/client', () => ({ default: {
   get: async (path: string) => path.endsWith('/packages')
     ? { data: { success: true, data: { product: { id: productId, stockUnitLabel: '件' },
       packages: [{ revisions: [{ id: packageId, label: '盒', revision: 1, unitsPerPackage: '3' }] }] } } }
-    : ({ data: { data: {
+    : ({ data: { success: true, data: {
     scope, locations: emptyLocations ? [] : [{ id: locationId, name: '庫位 A' }], purchaseLines: [{ id: lineId, productId, stockLocationId: locationId, orderedQuantity: 12, deliveredQuantity: 0, revision: 1 }], approvals: [],
     allocations: beyondBalanceWindow ? [{ id: allocationId, orderId: crypto.randomUUID(), productId,
       batchId: originalBatchId, batchNumber: '原售批號不在前 200 筆', quantity: 2, returnedQuantity: 0 }] : [],

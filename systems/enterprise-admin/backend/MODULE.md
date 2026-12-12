@@ -420,6 +420,17 @@ including a failed migration with rollback and an unchanged saved receipt.
 
 
 
+### Read the stock operations workspace
+
+`GET /inventory/operations/workspace` selects public fields under the live
+membership and token ceiling inside one scoped repeatable-read transaction.
+See [wire and access rules](../infrastructure/api/api_spec.md#庫存過帳工作區讀取)
+and [native checks](../infrastructure/verification/stock-workspace/README.md).
+Edit `../packages/contracts/src/v2/stock-workspace.ts` and run
+`node scripts/architecture/generate-stock-workspace.mjs --write` from the repository
+root. Keep the original reader and the independent compatibility floor frozen.
+Use the existing overview or ledger replay for cross-window checks.
+
 ### Reconcile posted stock for one product (#187)
 
 The authenticated inventory route `GET /inventory/operations/ledger-replay/:productId`

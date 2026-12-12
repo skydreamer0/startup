@@ -319,6 +319,20 @@ Run `node scripts/architecture/generate-stock-reconciliation.mjs --write` from t
 For #182 this route directly uses Zod 4.6.7 (MIT), already used in the backend, for runtime validation and its JSON Schema export.
 The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://github.com/colinhacks/zod/blob/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src/v4/classic/schemas.ts).
 
+### 庫存過帳工作區讀取
+
+`GET /api/v1/admin/inventory/operations/workspace` 保留原網址和成功外層 `{ success: true, data }`。以 [共用 Zod 來源](../../packages/contracts/src/v2/stock-workspace.ts) 產生 [OpenAPI 3.1](../../packages/contracts/src/v2/stock-workspace.openapi.json) 及後端獨立建置副本。使用現有 Zod 4.6.7（MIT），沒有新增外部移植碼。這次只遷移讀取，沿用 ADR-027 的身分與 ADR-029 的收貨來源及流水界線。
+
+僅接受各一次的選填 UUID `productId`、`orderId`，統一小寫。重複、未知鍵與無效值回 400。未登入回 401。以登入者所屬主店為限，使用同一個 Repeatable Read 快照重新核對有效成員、目前權限與登入憑證允許範圍。缺 `read:products` 或無訂單權限卻指定 `orderId` 回 403。成功回應為 private、no-store。投影不一致時停止回傳資料並回 500。
+
+- `schemaVersion: 2` 為此次讀取格式。`scope` 指明租戶、店與操作者，`filter` 回傳這次的兩個篩選，未指定為 null。`observedAt` 為資料庫交易開始的 UTC 時刻。這是查詢快照，不保證稍後仍能出庫。
+- 有效庫位依代碼、ID 由小到大。餘額依 ID 由小到大取前 200 筆。訂購行、出庫分攤、實物退回、成本層及過帳流水各依建立時間、ID 由新到舊取前 100 筆。`hasMore` 為這六組各自授權範圍內是否另有資料。多取的一筆不輸出。庫位全列，核准與交貨依可見訂購行全列，按建立時間與 ID 降冪。分錄依可見流水全列，按 ID 升冪。沒有下一頁參數。不可加總這些資料推估全店帳量或可售數。
+- `productId` 選商品及關聯單據。`orderId` 只限出庫分攤及可見分攤的退回紀錄。原分攤的已退數量採該分攤在本店的全部退回。若分攤還有其他資料，清單不涵蓋未顯示分攤的退回。
+- 無 `read:orders` 時分攤、退回為空，流水只列 RECEIPT_DELIVERY、INITIAL_RECEIPT、LOT_STATUS_CHANGE、OPENING。有 `create:products`、`update:products` 或 `read:reports` 才可見四位小數字串成本。其餘角色的核准成本為 null，成本層為空。受限制空清單不能視為無交易或零成本。
+- 既有 `expiryDate` 為 UTC 時刻，新增 `expiryDay` 為後端依台北日曆計出的日期，未知為 null。`lotStatus` 與 `disposition` 分別表示批次狀態與餘額處置。保留餘額 ID、店別、批次與庫位代碼供既有窄讀者識別。沒有擴充可售量算法。
+- 核准 `sourceRevision` 沿用選填規格，只輸出本人核准的有效 `rd1` 草稿行連結。原核准的 posted 來自同一快照的交貨，未顯示不能用來判斷可再收貨。手輸來源、核准人、原因、註記、命令、其他內部欄位不向讀者轉傳。最後檢查仍在既有命令交易內。
+- 讀者丟棄新增的未知欄位。無版本的舊回應仍須通過原身分、篩選及欄位核對，缺少的時標和截斷狀態保持未知。未支援的版本、錯誤範圍與不一致資料不開啟提交，保留原待核命令。重現方式見[測試說明](../verification/stock-workspace/README.md)。
+
 ### 門店營業日明細與確認
 
 `GET /api/v1/admin/daily-settlements/v2/store-days/:day?page=1` 需要 read:shifts，從已驗證的門店 scope 選取付款與退款。day 是台北 YYYY-MM-DD；每頁 50 筆，依交易時間、事實種類及識別碼排序。金額為十進位字串，無法對帳的淨現金為 null。日期與篩選同時適用於統計及明細。已結算的查詢固定回傳原快照，changedAfterClose 指示後續差異。

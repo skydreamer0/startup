@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { stockWorkspace, type StockWorkspace } from '../../../../packages/contracts/src/v2/stock-workspace';
+import type { StockWorkspace } from '../../../../packages/contracts/src/v2/stock-workspace';
 import {
   freezePost,
   readPendingPost,
@@ -14,6 +14,9 @@ import ReceiptPackageFields from './ReceiptPackageFields';
 import { inventoryApi } from '../../api/inventory';
 import api from '../../api/client';
 import './StockOperations.css';
+import { loadStockWorkspace } from '../../api/stockWorkspace';
+import { isReportAccessDenied } from '../../components/ReportReadNotice';
+import { StockWorkspaceNotice, StockWorkspaceView } from './StockWorkspaceView';
 import StockLedgerReplay from './StockLedgerReplay';
 import { useAuth } from '../../hooks/authContext';
 
@@ -381,31 +384,38 @@ export function OperationForm({
 }
 export default function StockOperationsPage() {
   const { user } = useAuth();
+  return user ? <StockOperations key={user.id} actorId={user.id} /> : <p role="alert">請登入後再查詢庫存。</p>;
+}
+
+function StockOperations({ actorId }: { actorId: string }) {
+  const tenant = useRef<string | undefined>(undefined);
   const [page, setPage] = useState(1),
     [product, setProduct] = useState(''),
     [order, setOrder] = useState(''),
     [orderFilter, setOrderFilter] = useState('');
   const products = useQuery({
-    queryKey: ['operations-products', user?.id, page],
+    queryKey: ['operations-products', actorId, page],
+    gcTime: 0,
     queryFn: () => inventoryApi.getProducts({ page: String(page) }),
   });
   const workspace = useQuery({
-    queryKey: ['operations-workspace', user?.id, product, orderFilter],
+    queryKey: ['operations-workspace', actorId, product, orderFilter],
     enabled: !!product,
-    queryFn: async ({ signal }) =>
-      stockWorkspace.parse(
-        (
-          await api.get(base + 'workspace', {
-            signal,
-            params: { productId: product, ...(orderFilter ? { orderId: orderFilter } : {}) },
-          })
-        ).data.data,
-      ),
+    gcTime: 0, retry: false, refetchOnMount: 'always',
+    queryFn: async ({ signal }) => {
+      const filter = { productId: product, ...(orderFilter ? { orderId: orderFilter } : {}) };
+      const result = await loadStockWorkspace(filter, actorId, signal, tenant.current);
+      signal.throwIfAborted();
+      tenant.current = result.scope.tenantId;
+      return result;
+    },
   });
-  const ws = workspace.data;
+  const failed = products.isError || workspace.isError;
+  const ws = !failed && workspace.isFetchedAfterMount ? workspace.data : undefined;
+  const denied = isReportAccessDenied(products.error) || isReportAccessDenied(workspace.error);
   return (
     <main>
-      <h1>庫存過帳</h1>
+      <h1 className="stock-title">庫存過帳</h1>
       <div className="card stock-operations">
         <label>
           商品{' '}
@@ -448,21 +458,24 @@ export default function StockOperationsPage() {
             </button>
           </div>
         )}
-        <form
+        <form className="stock-filter-form"
           onSubmit={(e) => {
             e.preventDefault();
-            setOrderFilter(order.trim());
+            if (product && ws?.policy.canSeeOrders !== false) setOrderFilter(order.trim());
           }}
         >
           <label>
-            篩選原訂單 ID <input value={order} onChange={(e) => setOrder(e.target.value)} />
+            篩選原訂單 ID <input disabled={!product || ws?.policy.canSeeOrders === false} value={order} onChange={(e) => setOrder(e.target.value)} />
           </label>
-          <button>查詢出庫明細</button>
+          <button disabled={!product || ws?.policy.canSeeOrders === false}>查詢出庫明細</button>
+          {orderFilter && <button type="button" onClick={() => { setOrder(''); setOrderFilter(''); }}>清除訂單篩選</button>}
+          {product && !failed && <button type="button" disabled={workspace.isFetching} onClick={() => void workspace.refetch()}>更新庫存資料</button>}
         </form>
       </div>
-      {(products.isError || workspace.isError) && (
-        <p role="alert">
-          讀取失敗，請核對權限後重試。{' '}
+      {product && workspace.isFetching && !ws && <p role="status">正在讀取本店庫存…</p>}
+      {failed && (
+        <p role="alert" className="stock-read-error">
+          {denied ? '讀取遭拒，請核對權限。' : '庫存資料無法核對，請重新查詢。'} 待確認命令仍保留。{' '}
           <button
             onClick={() => {
               void products.refetch();
@@ -473,56 +486,20 @@ export default function StockOperationsPage() {
           </button>
         </p>
       )}
-      {ws && !workspace.isError && (
+      {ws && (
         <>
+          <StockWorkspaceNotice ws={ws} refreshing={workspace.isFetching} />
           <OperationForm
+            refreshing={workspace.isFetching}
             key={JSON.stringify([ws.scope, product])}
             ws={ws}
             productId={product}
             reload={() => workspace.refetch()}
           />
-          <StockLedgerReplay key={JSON.stringify([ws.scope, product, workspace.dataUpdatedAt])} ws={ws} productId={product} />
-          <section className="card stock-operations">
-            <h2>批次庫位餘額</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>批號</th>
-                  <th>庫位</th>
-                  <th>處置</th>
-                  <th>實物</th>
-                  <th>保留</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ws.balances.map((b) => (
-                  <tr key={JSON.stringify([b.batchId, b.stockLocationId, b.disposition])}>
-                    <td>{b.batchNumber ?? '未辨識'}</td>
-                    <td>{ws.locations.find((l) => l.id === b.stockLocationId)?.name ?? b.stockLocationId ?? '未知庫位'}</td>
-                    <td>{b.disposition}</td>
-                    <td>{b.quantity}</td>
-                    <td>{b.reserved}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <h2>各次收貨成本</h2>
-            <ul>
-              {ws.costLayers.map((c) => (
-                <li key={c.id}>
-                  {c.quantity} 件 · 單位成本 {c.unitCost ?? '未知'} · 流水 {c.movementId}
-                </li>
-              ))}
-            </ul>
-            <h2>過帳紀錄</h2>
-            <ul>
-              {ws.movements.map((m) => (
-                <li key={m.id}>
-                  {m.type} · {m.quantity} 件 · {m.sourceType} {m.sourceId ?? '歷史來源不明'} · {m.id}
-                </li>
-              ))}
-            </ul>
-          </section>
+          {!workspace.isFetching && <>
+            <StockLedgerReplay key={JSON.stringify([ws.scope, product, workspace.dataUpdatedAt])} ws={ws} productId={product} />
+            <StockWorkspaceView ws={ws} />
+          </>}
         </>
       )}
     </main>

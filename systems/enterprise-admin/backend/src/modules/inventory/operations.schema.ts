@@ -17,7 +17,7 @@ export const delivery = z.strictObject({ ...command, approvalId: uuid });
 export const physicalReturn = z.strictObject({ ...command, allocationId: uuid, stockLocationId: uuid,
   observedBatchId: uuid.nullable(), quantity: positive, reason });
 export const returnRelease = z.strictObject({ ...command, returnId: uuid, quantity: positive, reason });
-export const workspaceFilter = z.strictObject({ productId: uuid.optional(), orderId: uuid.optional() });
+export { workspaceFilter } from './stock-workspace.generated';
 
 export const returnDisposal=z.strictObject({...command,returnId:uuid,quantity:positive,reason,evidenceRef:z.string().trim().min(1).max(120),
   outcome:z.enum(['TO_SUPPLIER','SCRAPPED','OTHER_REMOVAL']),supplierId:uuid.optional()})

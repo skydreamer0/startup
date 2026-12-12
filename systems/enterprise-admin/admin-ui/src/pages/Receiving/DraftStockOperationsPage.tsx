@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import { stockWorkspace } from '../../../../packages/contracts/src/v2/stock-workspace';
-import api from '../../api/client';
+import { loadStockWorkspace } from '../../api/stockWorkspace';
+import { StockWorkspaceNotice } from './StockWorkspaceView';
 import { isDraftId, receivingDraftsApi } from '../../api/receivingDrafts';
 import { useAuth } from '../../hooks/authContext';
 import { OperationForm } from './StockOperationsPage';
@@ -28,9 +28,7 @@ async function loadSource(ref: Reference, ownerId: string, signal: AbortSignal) 
   if (fields.unitCost && (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?$/.test(fields.unitCost) || !/[1-9]/.test(fields.unitCost))) {
     throw new Error('正式收貨需要正數單位成本，最多四位小數。請核對並保存草稿。');
   }
-  const result = await api.get('/inventory/operations/workspace', { signal, params: { productId: fields.productId } });
-  const ws = stockWorkspace.parse(result.data.data);
-  if (ws.scope.tenantId !== saved.tenantId || ws.scope.actorId !== saved.ownerId) throw new Error('DENIED：目前身分與草稿擁有人不符。');
+  const ws = await loadStockWorkspace({ productId: fields.productId }, ownerId, signal, saved.tenantId);
   return { title: saved.payload.title, index, fields, ws, revision: `rd1:${saved.id.toLowerCase()}:${line.id.toLowerCase()}:${saved.revision}` };
 }
 
@@ -67,6 +65,7 @@ export default function DraftStockOperationsPage() {
       : <>
         <h2>{data.title} · 第 {data.index + 1} 行 · 版本 {params.revision}</h2>
         <p>批號 {data.fields.batchNumber} · 到貨 {data.fields.quantity} {data.fields.baseUnit}</p>
+        <StockWorkspaceNotice ws={data.ws} refreshing={query.isFetching} />
         <OperationForm key={data.revision + data.ws.scope.storeId} ws={data.ws} productId={data.fields.productId}
           source={data} refreshing={query.isFetching} reload={() => query.refetch()} />
       </>}
