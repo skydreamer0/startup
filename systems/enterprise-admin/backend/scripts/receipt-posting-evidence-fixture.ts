@@ -80,12 +80,12 @@ export async function verifyReceiptPostings(db: PrismaClient,
 
   // Only the synthetic owner models an inconsistent restore. Keep the
   // production checks, ledger gate, immutability triggers and FKs active.
-  async function movement(tx: Tx, delivery: Pick<Delivery, 'id' | 'commandId' | 'approvalId'>, referenceId = delivery.id) {
+  async function movement(tx: Tx, delivery: Pick<Delivery, 'id' | 'commandId' | 'approvalId'>, referenceId = delivery.id, reason: string = source.sourceRevision) {
     await markLedgerWriter(tx);
     return tx.inventoryTransaction.create({ data: { ...key, batchId, type: 'IN', writerGeneration: 2, quantity: 5,
       sourceType: 'RECEIPT_DELIVERY', sourceId: delivery.id, referenceId, actorId: writer.actorId,
       sourceRevision: delivery.approvalId, commandId: delivery.commandId, costPriceAtReceipt: cost,
-      notes: source.sourceRevision, reason: source.sourceRevision } });
+      notes: source.sourceRevision, reason } });
   }
   const rejected = await post({ delivered: 1, released: 0, quarantined: 0, pending: 0, rejected: 1 });
   assert.equal(rejected.movementId, null);
@@ -126,7 +126,7 @@ export async function verifyReceiptPostings(db: PrismaClient,
 
   // Reconstruct only the original, immutable delivery facts. Use a complete
   // control to ensure a refusal cannot be attributed to the reconstruction.
-  const variants = ['complete', 'approval batch number', 'no entry', 'wrong quantity split', 'split row', 'offset pair', 'entry without location',
+  const variants = ['complete', 'wrong reason', 'other operator claims same delivery', 'approval batch number', 'no entry', 'wrong quantity split', 'split row', 'offset pair', 'entry without location',
     'entry without lot', 'no layer', 'extra layer', 'layer without location', 'layer quantity', 'layer cost'] as const;
   for (const variant of variants) {
     const id = randomUUID(), commandId = randomUUID();
@@ -137,7 +137,8 @@ export async function verifyReceiptPostings(db: PrismaClient,
         lineRevision: 1, ...source, batchNumber: variant === 'approval batch number' ? 'OTHER' : source.batchNumber,
         expiryDate: new Date(source.expiryDate), ...mixed, unitCost: cost, approvedBy: writer.actorId } });
       const approvalId = approval.id, purchaseLineId = line.id;
-      const { id: movementId } = await movement(tx, { id, commandId, approvalId });
+      const { id: movementId } = await movement(tx, { id, commandId, approvalId }, id,
+        variant === 'wrong reason' ? 'a different document' : source.sourceRevision);
       const base = { ...key, batchId, movementId };
       const release = { ...base, disposition: 'RELEASED' as const, delta: 2 };
       const hold = { ...base, disposition: 'QUARANTINE' as const, delta: 3 };
@@ -162,9 +163,33 @@ export async function verifyReceiptPostings(db: PrismaClient,
         expectedRevision: 0, payloadVersion: 2, resultVersion: 2, payload: { approvalId } });
       await tx.checkoutCommand.create({ data: { ...identity, status: 'SUCCEEDED', completedAt: new Date(),
         result: { id, purchaseLineId, approvalId, movementId, revision: 2 } } });
+      if (variant === 'other operator claims same delivery') {
+        const different = scopedCommandIdentity({ scope: reader, commandId: randomUUID(), kind: 'RECEIPT_DELIVERY',
+          expectedRevision: 0, payloadVersion: 2, resultVersion: 2, payload: { approvalId } });
+        await tx.checkoutCommand.create({ data: { ...different, status: 'SUCCEEDED', completedAt: new Date(),
+          result: { id, purchaseLineId, approvalId, movementId, revision: 2 } } });
+      }
       await appendReceiptPosted(tx, writer, id, commandId);
     });
     await check(id, variant === 'complete', variant);
   }
+  // An event can point at a second, real delivery with the same command
+  // even though event_id is unique. Claim the genuine event first.
+  const crossed = await post({ delivered: 1, released: 0, quarantined: 0, pending: 0, rejected: 1 });
+  const genuine = await claim(crossed.id);
+  const secondId = randomUUID();
+  await db.$transaction(async tx => {
+    const line = await tx.purchaseLine.create({ data: { ...key, actorId: writer.actorId,
+      orderedQuantity: 1, deliveredQuantity: 1, revision: 2 } });
+    const approval = await tx.receiptApproval.create({ data: { ...scope, stockLocationId, purchaseLineId: line.id,
+      lineRevision: 1, ...source, expiryDate: new Date(source.expiryDate), unitCost: cost, approvedBy: writer.actorId,
+      delivered: 1, released: 0, quarantined: 0, pending: 0, rejected: 1 } });
+    await tx.receiptDelivery.create({ data: { ...scope, id: secondId, stockLocationId, approvalId: approval.id,
+      purchaseLineId: line.id, movementId: null } });
+    await appendReceiptPosted(tx, writer, secondId, crossed.commandId);
+  });
+  await check(crossed.id, false, 'one command with a second event', genuine);
+  await check(secondId, false, 'an event with no original command');
+  console.log('PASS crossed receipt events refused in both directions');
   console.log('PASS restricted report worker exact movement, disposition and cost layer matrix', variants);
 }
