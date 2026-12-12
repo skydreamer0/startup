@@ -2,6 +2,7 @@
 export const publicDependencies = {
   pos: ['analytics', 'catalog', 'crm', 'inventory', 'orders', 'shifts', 'store-policy', 'users'],
   inventory: ['catalog', 'receiving-drafts', 'store-policy'],
+  reports: ['catalog'],
   excel: ['inventory'],
   'daily-settlements': ['store-policy'],
   organization: ['store-policy'],

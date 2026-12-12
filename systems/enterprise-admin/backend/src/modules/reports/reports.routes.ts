@@ -22,20 +22,28 @@ router.get('/posted-margin', requirePermission('read:products'), requirePermissi
     if (workbook ? !expected || !/^[0-9a-f]{64}$/.test(expected) : expected !== undefined) {
         throw new AppError(400, '請從已核對的報表頁面匯出');
     }
-    const data = await readPostedMargin(postedMarginQuery.parse(req.query));
+    // A revocation during the snapshot takes precedence over an old page
+    // fingerprint or an unconfirmed sale. Let the UI discard the previous page.
+    const data = await readPostedMargin(postedMarginQuery.parse(req.query)).catch(async error => {
+        await confirmPostedMarginAccess();
+        throw error;
+    });
+    await confirmPostedMarginAccess();
     const result = postedMarginResponse.safeParse({
         success: true, data: { ...data, observedAt: data.observedAt.toISOString() },
     });
     if (!result.success) throw new AppError(503, '報表與過帳資料無法核對', 'POSTED_MARGIN_UNCONFIRMED');
     if (!workbook) {
-        await confirmPostedMarginAccess();
         res.json(result.data);
         return;
     }
     if (expected !== data.pageFingerprint || data.items.length === 0) {
         throw new AppError(409, '報表已變動或本頁沒有商品，請重新核對', 'POSTED_PAGE_CHANGED');
     }
-    const bytes = await postedPageWorkbook(data);
+    const bytes = await postedPageWorkbook(data).catch(async error => {
+        await confirmPostedMarginAccess();
+        throw error;
+    });
     await confirmPostedMarginAccess();
     res.set('Content-Type', postedPageMime)
         .set('Content-Disposition', `attachment; filename="posted-margin-${data.period}-${data.sort}-p${data.page}.xlsx"`)
