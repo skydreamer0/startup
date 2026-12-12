@@ -21,6 +21,8 @@ function fixture() {
   let command: Row | null = null;
   const movements: Row[] = [], entries: Row[] = [];
   const bins = new Map([[move.fromLocationId, { id: 'source', quantity: 5, reserved: 2 }]]);
+  const matches = (where: { AND: { OR: Row[] }[] }) => movements.filter(row =>
+    where.AND.every(group => group.OR.some(option => Object.entries(option).every(([key, value]) => row[key] === value))));
   const tx = {
     $queryRaw: vi.fn(async (template: TemplateStringsArray) => {
       const sql = template.join('?');
@@ -42,8 +44,8 @@ function fixture() {
       },
     },
     inventoryTransaction: {
-      findFirst: async () => movements[0] ?? null,
-      findMany: async () => movements,
+      findFirst: async ({ where }: { where: Parameters<typeof matches>[0] }) => matches(where)[0] ?? null,
+      findMany: async ({ where }: { where: Parameters<typeof matches>[0] }) => matches(where),
       create: async ({ data }: { data: Row }) => {
         movements.push({ ...data, reversalOf: null, writerGeneration: 2, costPriceAtReceipt: null });
       },
@@ -127,7 +129,7 @@ describe('same-store move command', () => {
     await expect(submit()).rejects.toMatchObject({ statusCode: 409 });
   });
 
-  it.each(['leg','duplicate','lot','cost','reason','hash','order','actor','receipt','orphan'])(
+  it.each(['leg','duplicate','lot','cost','reason','hash','order','actor','receipt','orphan','source-only','extra-move','wrong-key'])(
     'refuses to replay damaged posting evidence (%s)', async damage => {
       const f = fixture();
       await submit();
@@ -141,8 +143,11 @@ describe('same-store move command', () => {
       if (damage === 'actor') f.movements[0].actorId = randomUUID();
       if (damage === 'receipt') (f.command!.result as Row).quantity = 1;
       if (damage === 'orphan') f.forget();
+      if (damage === 'wrong-key') f.movements[0].commandId = randomUUID();
+      if (damage === 'extra-move') f.movements.push({ ...f.movements[0], id: randomUUID(), commandId: null });
+      if (damage === 'source-only') { f.movements[0].commandId = null; f.forget(); }
       await expect(lookup()).resolves.toEqual({ commandId: move.commandId, status: 'UNKNOWN' });
       await expect(submit()).rejects.toMatchObject({ statusCode: 503, errorCode: 'COMMAND_UNKNOWN' });
-      expect(f.movements).toHaveLength(1);
+      expect(f.movements).toHaveLength(damage === 'extra-move' ? 2 : 1);
     });
 });
