@@ -83,6 +83,10 @@ also covers the published v2 submit and recovery shapes, including mixed
 loose and packaged lines. This closes a document comparison gap in #182.
 Cross-version recovery and posting still need separate runtime evidence.
 
+### AR-13 收貨報表索引復原候選（2026-12-12）
+
+[#193](https://github.com/skydreamer0/startup/issues/193) AC03 沿用 #266、#269 與 #307 候選的授權和暫停檢查。既有報表管理員可透過內部命令處理耗盡五次的單一收貨事件。原事件與嘗試次數保留，索引、命令結果和稽核同筆提交。見 [ADR-034](infrastructure/adr/adr_034_receipt_index_recovery.md) 與[合成驗收](infrastructure/verification/receipt-index-recovery/README.md)。尚無對外入口、正式授權或外發重播。
+
 ### Earlier readback
 
 **Readback: 2026-10-25 UTC, master
