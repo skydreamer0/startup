@@ -101,9 +101,27 @@ it('hides a denied session without dropping a contradictory command', async () =
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('denied');
     expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
 });
-it('accepts a coherent validation rejection with issues and no success data', async () => {
+it.each([
+    { details: [] }, { details: [null] }, { details: [{}] },
+    { details: [{ path: ['reason'], result: {}, status: 'SUCCEEDED' }] },
+    { details: [{ path: ['reason'], code: 'invalid_type', success: true }] },
+    { details: [{ path: ['reason'], schemaVersion: 2 }] },
+    { details: [{ path: [{ result: {} }] }] },
+    { details: [{ path: ['reason'], message: { result: {} } }] },
+    { details: [{ path: ['reason'], values: [{ result: {} }] }] },
+])('retains the reference on a 400 with inconsistent validation issues (%j)', async invalid => {
+    const rejection = reject(400, 'VALIDATION_FAILED');
+    Object.assign(rejection.response.data.error, invalid);
+    post.mockRejectedValueOnce(rejection);
+    expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
+    expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
+});
+it.each([
+    { path: ['reason'] }, { code: 'invalid_type', path: ['reason'] },
+    { code: 'invalid_type', path: ['reason'], expected: 'string', message: 'Older issue' },
+])('accepts a coherent validation rejection with issues and no success data (%j)', async detail => {
     const invalid = reject(400, 'VALIDATION_FAILED');
-    Object.assign(invalid.response.data.error, { message: 'Request validation failed', details: [{ path: ['reason'] }] });
+    Object.assign(invalid.response.data.error, { message: 'Request validation failed', details: [detail] });
     post.mockRejectedValueOnce(invalid);
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('rejected');
     expect(readIntent(scope)).toBeNull();
@@ -205,6 +223,14 @@ it('checks cursor progress and rejects stale details, mismatched scope and out-o
         history: [event], hasEarlier: false, beforeRevision: null }));
     await expect(readHistory(scope, line, undefined, signal)).rejects.toThrow();
     expect((await readHistory(scope, line, 2, signal)).events[0].action).toBe('RESERVE');
+    for (const extra of [{ success: false }, { error: {} }, { schemaVersion: 9 }, { result: {} }]) {
+        get.mockResolvedValueOnce(ok({ scope, policy: { canCreate: false, canUpdate: true, canFulfill: false },
+            after: null, items: [{ ...item, ...extra }] }));
+        await expect(readQueue(scope.actorId, { state: 'open' }, signal)).rejects.toThrow();
+        get.mockResolvedValueOnce(ok({ line: { ...scope, ...line, id: reservationId, disposition: 'RELEASED' },
+            history: [{ ...event, ...extra }], hasEarlier: false, beforeRevision: null }));
+        await expect(readHistory(scope, line, 2, signal)).rejects.toThrow();
+    }
 });
 it.each([
     ['2098-12-31T15:59:59.999Z', '2098-12-31', false],

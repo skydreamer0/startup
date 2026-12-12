@@ -100,6 +100,29 @@ function unambiguous(value: Record<string, unknown>, allowed: string[], resultVe
     const keys = new Set([...allowed, 'version', 'schemaVersion', 'resultVersion']);
     return supportedTransport(value, resultVersion) && Object.keys(value).every(name => keys.has(name));
 }
+// Modern validation errors expose only code and path. A legacy Zod issue
+// may also include primitive diagnostics. Never treat an arbitrary array
+// or a nested success/result as evidence that no command was committed.
+const issueFields = new Set(['path', 'code', 'message', 'expected', 'origin', 'format', 'pattern',
+    'minimum', 'maximum', 'inclusive', 'exact', 'keys', 'values']);
+function validationIssues(value: unknown) {
+    return Array.isArray(value) && value.length > 0 && value.length <= 256 && value.every(entry => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+        const row = entry as Record<string, unknown>;
+        if (!Object.keys(row).every(key => issueFields.has(key)) || !Array.isArray(row.path) || row.path.length > 32
+            || !row.path.every(key => typeof key === 'number' ? Number.isSafeInteger(key) && key >= 0
+                : typeof key === 'string' && /^(?:[a-zA-Z][a-zA-Z0-9_]{0,63}|\?)(?![\s\S])/.test(key))) return false;
+        return Object.entries(row).every(([key, field]) => {
+            if (key === 'path') return true;
+            if (key === 'code') return typeof field === 'string' && /^[a-z_]{1,64}(?![\s\S])/.test(field);
+            if (key === 'minimum' || key === 'maximum') return typeof field === 'number' && Number.isFinite(field);
+            if (key === 'inclusive' || key === 'exact') return typeof field === 'boolean';
+            if (key === 'keys' || key === 'values') return Array.isArray(field) && field.length <= 256
+                && field.every(item => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean');
+            return typeof field === 'string';
+        });
+    });
+}
 function readReply(reply: { status: number; data: unknown }) {
     const data = payload(reply);
     ensure(unambiguous(object(reply.data), ['success', 'data'], 1));
@@ -157,7 +180,7 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
                     || !unambiguous(failure, ['code', 'message', 'details', 'command'], 1)
                     || (failure.message !== undefined && typeof failure.message !== 'string')
                     || (failure.details !== undefined && (code !== 'VALIDATION_FAILED'
-                        || response.status !== 400 || !Array.isArray(failure.details)))) return uncertain;
+                        || response.status !== 400 || !validationIssues(failure.details)))) return uncertain;
                 const metadata = failure.command;
                 if (metadata !== undefined) {
                     try {
