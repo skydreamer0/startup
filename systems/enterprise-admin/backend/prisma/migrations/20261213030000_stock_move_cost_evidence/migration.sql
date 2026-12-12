@@ -29,8 +29,8 @@ END $$;
 -- Same proof for a sale and an internal move. A transfer snapshots its source
 -- BEFORE its two entries. A sale is evidenced AFTER its own debit. The product
 -- lock serializes both paths. Each proof refers only to direct positive entries
--- already present at that bin, so even A -> B -> A cannot recurse or form a
--- circular valuation. Never look at the current product or lot price.
+-- already present at that bin. Historical links are checked for missing facts
+-- and cycles without recomputing a valuation from current prices.
 CREATE OR REPLACE FUNCTION capture_sale_cost_evidence() RETURNS trigger
   LANGUAGE plpgsql SECURITY INVOKER AS $$
 DECLARE
@@ -61,7 +61,7 @@ BEGIN
   END IF;
 
   proof := (
-    WITH posted_sale AS (
+    WITH RECURSIVE posted_sale AS (
       SELECT m.id, m.source_id, m.reference_id
       FROM inventory_transactions m
       WHERE (m.tenant_id,m.store_id,m.product_id,m.id)=
@@ -108,7 +108,7 @@ BEGIN
         AND count(*) FILTER (WHERE e.stock_location_id=m.stock_location_id AND e.delta=-m.quantity::bigint)=1
         AND count(*) FILTER (WHERE e.stock_location_id=m.reference_id AND e.delta=m.quantity)=1
     ), observed AS (
-      SELECT e.stock_location_id,e.delta,e.movement_id,t.id AS transfer_id,t.source_bin,t.sources,
+      SELECT e.stock_location_id,e.delta,e.movement_id,t.id AS transfer_id,
         CASE WHEN m.type='LOCATION_TRANSFER' OR m.source_type='STOCK_MOVE' THEN t.id IS NOT NULL ELSE true END AS paired,
         CASE WHEN m.writer_generation=2 AND m.type='IN'
           AND m.source_type IN ('INITIAL_RECEIPT','RECEIPT_DELIVERY')
@@ -132,21 +132,41 @@ BEGIN
         (r.tenant_id,r.store_id,r.product_id,r.allocation_id)
       WHERE (e.tenant_id,e.store_id,e.product_id,e.batch_id)=
         (NEW.tenant_id,NEW.store_id,NEW.product_id,NEW.batch_id) AND e.disposition='RELEASED'
+    ), direct AS (
+      -- Match exactly the listed positive sources. Other receipts may have
+      -- arrived later and cannot change an earlier snapshot.
+      SELECT t.id,t.sources,t.price IS NOT NULL AND t.sources=(
+        SELECT jsonb_agg(s.movement_id ORDER BY s.movement_id)
+        FROM observed s
+        WHERE s.stock_location_id=t.source_bin AND s.movement_id<>t.id
+          AND s.delta>0 AND s.paired AND s.unit_cost=t.price AND t.sources ? s.movement_id
+      ) AS confirmed FROM transfers t
+    ), links AS (
+      SELECT d.id AS child,p.id AS parent FROM direct d
+      CROSS JOIN LATERAL jsonb_array_elements_text(
+        CASE WHEN d.confirmed THEN d.sources ELSE '[]'::jsonb END) AS origin(id)
+      JOIN direct p ON p.id=origin.id
+    ), lineage(child,ancestor) AS (
+      -- UNION limits traversal to distinct movement pairs. Reusing a bin
+      -- is normal, reaching the very same movement through its parents is not.
+      SELECT child,parent FROM links
+      UNION
+      SELECT l.child,p.parent FROM lineage l JOIN links p ON p.child=l.ancestor
+    ), invalid AS (
+      SELECT id FROM direct WHERE confirmed IS NOT TRUE
+      UNION SELECT child FROM lineage WHERE child=ancestor
+    ), unproven AS (
+      SELECT id FROM invalid
+      UNION SELECT l.child FROM lineage l JOIN invalid i ON l.ancestor=i.id
     ), entries AS (
-      -- Check listed positive sources only. Later receipts in the original
-      -- bin cannot change a price already evidenced at the time of a move.
       SELECT o.stock_location_id,o.delta,o.movement_id,o.paired,
-        CASE WHEN o.transfer_id IS NULL OR o.delta<0 OR o.sources=(
-          SELECT jsonb_agg(DISTINCT s.movement_id ORDER BY s.movement_id)
-          FROM observed s
-          WHERE s.stock_location_id=o.source_bin AND s.movement_id<>o.transfer_id
-            AND s.delta>0 AND s.paired AND s.unit_cost=o.unit_cost AND o.sources ? s.movement_id
-        ) THEN o.unit_cost END AS unit_cost
-      FROM observed o
+        CASE WHEN u.id IS NULL THEN o.unit_cost END AS unit_cost
+      FROM observed o LEFT JOIN unproven u ON u.id=o.transfer_id
     ), evidence AS (
       SELECT b.stock_location_id,b.qty,
         CASE WHEN sum(e.delta)>=CASE WHEN moving THEN b.qty ELSE 0 END AND bool_and(e.paired)
           AND bool_and(e.delta<0 OR e.unit_cost IS NOT NULL)
+          AND count(*) FILTER (WHERE e.delta>0)=count(DISTINCT e.movement_id) FILTER (WHERE e.delta>0)
           AND min(e.unit_cost)=max(e.unit_cost) THEN min(e.unit_cost) END AS price,
         jsonb_agg(e.movement_id ORDER BY e.movement_id) FILTER (WHERE e.delta>0) AS sources
       FROM bins b LEFT JOIN entries e ON e.stock_location_id IS NOT DISTINCT FROM b.stock_location_id
