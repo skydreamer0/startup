@@ -14,6 +14,7 @@ function fixture() {
         batchAllocations: [{ ...store, batchId: id, movementId: 'M' + id, quantity: i ? 1 : 3 }],
     }));
     const movements = items.map(line => ({
+        type: 'OUT', referenceId: 'o', sourceRevision: '1',
         id: 'M' + line.id, sourceId: line.id, commandId: 'c', actorId: scope.actorId,
         productId: line.productId, quantity: line.quantity,
     })).reverse();
@@ -41,7 +42,7 @@ it('binds the original order and command to the exact outbound amounts across lo
         where: expect.objectContaining({ ...store, id: result.id, orderNumber: null, shiftId: null }),
     }));
     expect(f.tx.inventoryTransaction.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { ...store, type: 'OUT', sourceType: 'SALE', referenceId: 'o' },
+        where: { ...store, sourceType: 'SALE', OR: [{ referenceId: 'o' }, { sourceId: { in: ['A', 'B'] } }] },
     }));
     expect(JSON.stringify(f.tx.order.findFirst.mock.calls)).not.toMatch(/address|customer|contact|costPrice|retailPrice/i);
 });
@@ -59,6 +60,12 @@ const mismatches: Record<string, (f: ReturnType<typeof fixture>) => void> = {
     'wrong actor': f => { f.movements[0].actorId = 'other'; },
     'wrong key': f => { f.movements[0].commandId = 'other'; },
     'wrong item': f => { f.movements[0].sourceId = 'A'; },
+    'same line debited under a second reference': f => {
+        f.movements.push({ ...f.movements[0], id: 'extra', referenceId: 'other' });
+    },
+    'wrong movement type': f => { f.movements[0].type = 'IN'; },
+    'wrong movement revision': f => { f.movements[0].sourceRevision = '2'; },
+    'wrong movement reference': f => { f.movements[0].referenceId = 'other'; },
     'missing movement': f => { f.movements.pop(); },
     'missing location': f => { f.entries.shift(); },
     'different locations under the same batch': f => { f.entries[0].stockLocationId = 'L1'; },

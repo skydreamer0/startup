@@ -73,8 +73,12 @@ export function confirmGeneralOrder(commandId: string): CommandResultAssertion {
         });
         if (audit.length !== 1) return incomplete();
         const movements = await tx.inventoryTransaction.findMany({
-            where: { ...store, type: 'OUT', sourceType: 'SALE', referenceId: orderId },
-            select: { id: true, sourceId: true, commandId: true, actorId: true, productId: true, quantity: true },
+            // A second debit for the same sale line must not disappear
+            // merely because its order reference was lost during restore.
+            where: { ...store, sourceType: 'SALE',
+                OR: [{ referenceId: orderId }, { sourceId: { in: order.items.map(item => item.id) } }] },
+            select: { id: true, sourceId: true, type: true, referenceId: true, sourceRevision: true,
+                commandId: true, actorId: true, productId: true, quantity: true },
         });
         if (movements.length !== order.items.length) return incomplete();
         const byLine = new Map(movements.map(m => [m.sourceId, m]));
@@ -100,6 +104,7 @@ export function confirmGeneralOrder(commandId: string): CommandResultAssertion {
         for (const line of order.items) {
             const m = byLine.get(line.id);
             if (outside(line) || line.quantity <= 0 || line.unitPrice.isNegative() || !m
+                || m.referenceId !== orderId || m.type !== 'OUT' || m.sourceRevision !== '1'
                 || m.commandId !== commandId || m.actorId !== actorId
                 || m.productId !== line.productId || m.quantity !== line.quantity) return incomplete();
             let allocated = 0n;

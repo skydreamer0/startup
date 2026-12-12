@@ -163,12 +163,12 @@ export const identityApi = {
         return decodeIdentity(stockLocationsResponse, identityPayloadV1(response)).data;
     },
     async policyHistory(signal: AbortSignal) {
-        const response = await readOperatingPolicyV1({ signal });
+        const response = await readOperatingPolicyV1({ signal, timeout: 10000 });
         return decodeIdentity(policyHistoryResponse, identityPayloadV1(response)).data;
     },
     async changePolicy(input: unknown) {
         const body = decodeIdentity(policyChangeV1, input);
-        const response = await changeOperatingPolicyV1(body);
+        const response = await changeOperatingPolicyV1(body, once);
         const { data } = decodeIdentity(policyChangedResponse, identityPayloadV1(response));
         if (data.id !== body.id || data.revision !== body.expectedRevision + 1) throw new IdentityContractError();
         return data;
