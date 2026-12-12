@@ -1,6 +1,8 @@
 import type { Prisma, StockReservation, StockReservationEvent } from '@prisma/client';
 import { AppError } from '../../lib/errors';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
+import { activeLocationIds } from '../../lib/eligible-stock';
+import { rethrowStockPostingError } from '../../lib/stock-posting-error';
 import { InventoryPostingService } from '../../lib/inventory-posting';
 import { checkLotProjection, type StockTransaction } from '../../lib/stock-ledger';
 import { requireRequestScope, type RequestScope } from '../../platform/access/request-context';
@@ -48,10 +50,8 @@ async function position(tx: ReservationTx, key: Position, requireEligible: boole
   if (!balance) throw new AppError(409, '指定批次與庫位沒有已放行餘額', 'RESERVATION_BALANCE_MISSING');
   if (requireEligible) {
     const batch = await tx.productBatch.findFirst({ where: { ...scoped, id: batchId, status: 'RELEASED' } });
-    const [bin] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM stock_locations WHERE tenant_id=${tenantId} AND store_id=${storeId}
-        AND id=${stockLocationId} AND archived_at IS NULL`;
-    if (!bin || !batch || batch.expiryDate < saleExpiryCutoff(await time(tx))) {
+    const bins = await activeLocationIds(tx, scoped, [stockLocationId]);
+    if (!bins.has(stockLocationId) || !batch || !(batch.expiryDate >= saleExpiryCutoff(await time(tx)))) {
       throw new AppError(409, '批次或庫位已失效，請重新確認', 'RESERVATION_INELIGIBLE');
     }
     await checkLotProjection(tx, scoped, productId, batchId, batch.quantity);
@@ -137,7 +137,7 @@ async function postReservation(scope: RequestScope, input: ReservationCommand) {
     }
     return receipt(await tx.stockReservationEvent.create({ data: { ...audit, ...next,
       orderId: input.action === 'ACK' ? input.orderId : null } }));
-  });
+  }).catch(rethrowStockPostingError);
   return { ...command.result, commandId };
 }
 
@@ -174,7 +174,7 @@ export async function claimReservedSale(tx: ReservationTx, scope: RequestScope, 
       await position(tx, header, true);
       if (await time(tx) >= previous.expiresAt) throw conflict();
       const entry = await tx.stockReservationEvent.create({ data: { ...scope, reservationId, commandId,
-        orderId, ...next, reason: 'POS reserved checkout' } });
+        orderId, ...next, reason: 'POS reserved checkout' } }).catch(rethrowStockPostingError);
       return { commandId, ...receipt(entry) };
     },
   };

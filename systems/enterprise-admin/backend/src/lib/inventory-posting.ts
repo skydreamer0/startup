@@ -6,6 +6,7 @@ import { markLedgerWriter } from '../platform/access/ledger-cutover';
 import { applyPostingScope, postingScope } from './stock-scope';
 import { deductSaleStock } from './sale-stock';
 import { eligibleSaleBatch, saleExpiryCutoff } from './batch-expiry';
+import { activeLocationIds } from './eligible-stock';
 import { systemClock, taipeiBusinessDay, type Clock } from './business-day';
 import {
   changeBalance, changeReservation, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
@@ -119,9 +120,7 @@ export class InventoryPostingService {
           orderBy: [{ stockLocationId: 'asc' }, { id: 'asc' }] });
         // Legacy unassigned stock keeps the v1 rule. Never issue from a retired bin.
         const binIds = balances.flatMap(b => b.stockLocationId ? [b.stockLocationId] : []);
-        const openBins = new Set(binIds.length ? (await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM stock_locations WHERE tenant_id=${tenantId} AND store_id=${storeId}
-            AND id IN (${Prisma.join(binIds)}) AND archived_at IS NULL`).map(row => row.id) : []);
+        const openBins = await activeLocationIds(tx, key, binIds);
         let allocated = 0;
         for (const balance of balances) {
           if (balance.stockLocationId !== null && !openBins.has(balance.stockLocationId)) continue;
@@ -134,7 +133,7 @@ export class InventoryPostingService {
           if (!remaining) break;
         }
         if (!allocated) continue;
-        const changed = await tx.productBatch.updateMany({ where: { id: batch.id, tenantId, productId: item.productId,
+        const changed = await tx.productBatch.updateMany({ where: { id: batch.id, tenantId, storeId, productId: item.productId,
           quantity: { gte: allocated }, status: 'RELEASED', expiryDate: { equals: batch.expiryDate, gte: saleExpiryCutoff(clock()) } },
         data: { quantity: { decrement: allocated } } });
         if (changed.count !== 1) throw new AppError(400, `商品「${product.name}」批次庫存或效期狀態已變更，請重新確認`);

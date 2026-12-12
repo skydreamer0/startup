@@ -156,6 +156,11 @@ checkout transaction as an ordinary sale, pinned to one balance. A worker may on
 expire a due line through the same command. No timers run in Express. The old
 `POST /orders` still debits on creation and must not simulate a reservation.
 
+The [posting guard](../infrastructure/verification/stock-reservations/posting-location.md)
+locks the actual store and bin on insertion. An older writer can still show a stale
+quantity. Retain the database guard and reconcile the original command before retrying.
+Historical entries and the gross v1 reconciliation fields keep their existing meaning.
+
 ### Change batch fields or initial release
 
 Read ADR-020 and `../infrastructure/api/batch_field_audit.md`, then
