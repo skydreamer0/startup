@@ -11,8 +11,8 @@
 | 場景 | 讀取與用途 | 限制與實測 |
 |---|---|---|
 | 商品清冊、舊低庫存篩選、儀表、銷速與匯出 | `stockQuantity` 是商品實物投影。舊 `inStockOnly` 只篩帳面大於零。舊安全量和速度估算仍有讀者。 | 不能用它承諾可售或自動補貨。主檔、儀表與舊推估未全改成工作台口徑。 |
-| POS 目錄、精準 SKU、包裝候選 | `pos-catalog` 與 `product-packages.service` 使用 `eligibleStockByProduct`。查本租戶、本店、已放行批次與庫位處置，排除封存庫位及台北到期當日，對合格列加總 `quantity − reserved`。 | 可售與實體量分開。舊無庫位量仍按既有規則處理。新保留只能選已定位的庫位。 |
-| 推薦、草稿、購物車 | 推薦先篩帳面再排除淨可售為零。推薦資料仍含帳面量。新購物車取已知可售與帳面的較低值，無可售欄位的舊草稿可能只保有帳面上限。 | 在地掛單、舊草稿、前次查詢和畫面都不占用貨。實際結帳一律重新驗證。 |
+| POS 目錄、精準 SKU、包裝候選 | `pos-catalog` 與 `product-packages.service` 使用 `eligibleStockByProduct`。[主線](https://github.com/skydreamer0/startup/blob/535e64b2703ff50d46bb77bc79241201bcb41ab6/systems/enterprise-admin/backend/src/lib/eligible-stock.ts#L8-L22) 按租戶、門店、放行處置及台北效期日，對合格列加總 `quantity − reserved`。[候選 A](https://github.com/skydreamer0/startup/blob/447e5f775fdccc7af1fd306e8bd0c1e44b151690/systems/enterprise-admin/backend/src/lib/eligible-stock.ts#L8-L24) 新增排除封存庫位。 | 可售與實體量分開。舊無庫位量仍按既有規則處理。新保留只能選已定位的庫位。 |
+| 推薦、草稿、購物車 | 主線後端的推薦查詢先篩帳面正數。既有 [#248](https://github.com/skydreamer0/startup/pull/248) 收銀端在選取時重新查詢。[候選 A 的後端](https://github.com/skydreamer0/startup/blob/447e5f775fdccc7af1fd306e8bd0c1e44b151690/systems/enterprise-admin/backend/src/modules/analytics/pos-recommendations.ts#L38-L105) 再排除淨可售為零的商品，推薦資料仍含帳面量。新購物車取已知可售與帳面的較低值，無可售欄位的舊草稿可能只保有帳面上限。 | 在地掛單、舊草稿、前次查詢和畫面都不占用貨。實際結帳一律重新驗證。 |
 | #297、#298 庫存工作台 | 一次核對實物、近效期、隔離、封鎖、占用、可售和異常。未能證明的值保留未知。D 讀當頁效期，J 僅對已知可售的選定商品試算。 | 現行查詢的 `safetyStock`、`reorder` 缺乏本店證據。使用者假設目標與公司正式門檻分開。隔離及保留不重複扣除。 |
 | 工作區、重播與既有對帳 | G 的工作區以同一快照顯示本次 100／200 筆視窗和截斷。既有 v1 的 `reservedQuantity` 與 `availableQuantity` 保持 null。占用重播另核需求最後版本及餘額。 | 觀測差異保持可見，不用現值修寫歷史。資料缺漏不推論為零。 |
 | 歷史月報、日結與訂單 | B 由原單、付款、退款、OUT 分配、實退與庫存流水讀入。占用改變可售量，實體仍在店內。未收款出庫單列。 | 後續進價或主檔調整不變更原單。缺成本或混層不猜測。日結現金與全部付款分別核對。 |
@@ -21,7 +21,7 @@
 
 | 入口 | 寫入邊界 | 驗收及保留工作 |
 |---|---|---|
-| POS v1、包裝 v2、一般訂單 | `checkout.service`、`order.service` 的原交易先鎖商品，核對批次與餘額，在放行列扣淨可用量，再記 OUT、庫位流水與逐行分配。一般訂單建立時已扣實物。 | 同一庫位 11 件中保留 3＋4 件，POS 1、訂單 1、包裝 2 可出，下一次失敗。保留與 POS、訂單、另一保留競爭末件，各只有一方成功。 |
+| POS v1、包裝 v2、一般訂單 | `checkout.service`、`order.service` 的原交易先鎖商品，核對批次與餘額，在放行列扣淨可用量，再記 OUT、庫位流水與逐行分配。一般訂單建立時已扣實物。[候選 A 的出庫](https://github.com/skydreamer0/startup/blob/447e5f775fdccc7af1fd306e8bd0c1e44b151690/systems/enterprise-admin/backend/src/lib/inventory-posting.ts#L116-L130) 加驗有指定庫位的餘額，跳過已封存的庫位。 | 同一庫位 11 件中保留 3＋4 件，POS 1、訂單 1、包裝 2 可出，下一次失敗。保留與 POS、訂單、另一保留競爭末件，各只有一方成功。 |
 | 保留、修改與交付 | `reservations.service` 用 `lockProduct`、`changeReservation` 及原命令交易。v3 領貨回到同一 POS。確認只記簽收，不再扣貨。只釋出剩餘額，已交數量不復活。 | A、E、F 驗 7→4＋3、封鎖和停用、回應遺失、跨權限、原鍵查回、原位不同進價及逐次確認。未支援多行信用出庫、派送或處方核准。 |
 | 到期 | #191 的明確單次程序按店和操作者查最新到期版本，最多 25 筆，經相同命令處理。每次重驗權限與復原限制。 | 逾時後不能交付，完成釋出前仍保持占用。中斷後由新程序查回，未安裝定時器。 |
 | 新批、到貨與追加 | `receiveBatch`、`receiveDelivery`，原採購行、版本與核准連到各自收貨、實物處置、成本層及 Outbox。已拒收數量不進可售。 | #256、#259、#261、#266。草稿、原圖、OCR 與報表索引不能寫庫存。6＋4 與 8＋2 分開驗。 |

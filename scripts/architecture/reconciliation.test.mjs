@@ -41,6 +41,14 @@ test('stock links include the repository-relative project prefix and the origina
 
 const find = (d, id = 'A') => d.candidates.find(p => p.lane === id);
 const modify = [
+  ['different valid intermediate tree', d => { d.integration.assembly.sources[2].tree = d.mainline.baseline.tree; }],
+  ['different run year', d => { d.integration.runs[0].started = '2020-12-12T15:21:06Z'; }],
+  ['plausible changed start on same day', d => { d.integration.runs[0].started = '2026-12-12T15:20:06Z'; }],
+  ['wrong scope on integration', d => { d.integration.checkIds.push('AR-17-AC01'); }],
+  ['extra check within the right task', d => { find(d).evidence.checkIds.push('AR-11-AC04'); }],
+  ['a different PR workflow with a valid URL', d => { find(d).ci.run = find(d, 'B').ci.run; }],
+  ['changed owner', d => { d.status.entries[4].owner = d.status.entries[11].owner + '代理'; }],
+  ['replaced historical subject', d => { d.mainline.merged[0].prHead = d.status.base; }],
   ['local rehearsal promoted to release', d => { d.integration.localOnly = false; }],
   ['unknown integration check', d => { d.integration.checkIds.push('AR-23-AC00'); }],
   ['whole-program approval assumed', d => { d.integration.checkIds.push('AR-23-AC01'); }],

@@ -57,8 +57,9 @@ function verifySources(upstream) {
   }
   for (const name of repositories) assert(upstream.compared.some(f => f.repository === name));
   // Freeze the original comparison and the later reference-only set independently of local paths.
-  assert.equal(digest(JSON.stringify(upstream, null, 2) + '\n'),
-    '3b13a5babd94d6fe6e3a35d6537a89a06f28f5d082dee885c31e16fe33256197', 'upstream snapshot changed');
+  const pinned = '3b13a5babd94d6fe6e3a35d6537a89a06f28f5d082dee885c31e16fe33256197';
+  assert.equal(digest(JSON.stringify(upstream, null, 2) + '\n'), pinned, 'upstream snapshot changed');
+  assert.equal(digest(readFileSync(join(directory, 'upstream.json'))), pinned, 'upstream file changed');
 }
 
 function verifyMainline({ baseline: base, merged, absorbed, separate }) {
@@ -164,6 +165,7 @@ function verifyIntegration({ integration: x, candidates, manifest }) {
   ]);
   let previous = 0;
   for (const r of x.runs) {
+    assert.equal(r.started.slice(0, 10), r.finished.slice(0, 10));
     assert(Date.parse(r.started) >= previous && Date.parse(r.finished) >= Date.parse(r.started));
     previous = Date.parse(r.finished);
     assert(fullDigest.test(r.sha256) && body.includes('PASS ' + r.group + ' ' + r.finished + ' ' + r.sha256));
@@ -231,6 +233,19 @@ export function verifySnapshot(data) {
   verifyIntegration(data);
   assert(manifest.decisions.every(d => d.status === 'UNAPPROVED'));
   assert(manifest.activationGates.every(g => g.status === 'NOT_RUN'));
+  // These are dated review inputs, including optional fields the human views
+  // do not print. Keep the semantic checks above for specific diagnostics.
+  // Changing a source, attribution or observation requires a new review.
+  const pins = {
+    mainline: 'cb638e1a349a85467330d38763acba1453b0ccbbf09371a82ef6526e99458b2b',
+    integration: '5169e2e2f17414153b5f3afd085efd04ed6cc1ed9a7fba1217b1630cc132231f',
+    status: 'fd8eb6b5ae01cd248b227afd25836aeb0a14df92c28cfdc97691921a777a0adc',
+    candidates: 'fdab9b3d703b6b0ceaedeb80bb28e09e0a3302fd5ae3989b4fe7d4303b9554b5',
+  };
+  for (const [name, expected] of Object.entries(pins)) {
+    assert.equal(digest(JSON.stringify(data[name], null, 2) + '\n'), expected, name + ' snapshot changed');
+    assert.equal(digest(readFileSync(join(directory, name + '.json'))), expected, name + ' file changed');
+  }
 }
 
 // Full Git history is optional for readers of an archive. These modes never fetch or write refs.
