@@ -111,16 +111,15 @@ export function readCheckoutCommandV1(raw: unknown, expectedId: string, requestV
   return { success: true as const, data };
 }
 
-// Only compare an already-posted v1 intent. The old split dialog subtracted
+// Only compare a posted ordinary or package intent. The old split dialog subtracted
 // Numbers (e.g. 0.3 - 0.1), then wrote that exact number into the command.
 // Match NUMERIC(12,4) using the decimal sent to Prisma, without changing the
 // original payload or its hash. Receipt values themselves must already fit.
-function requestedTenderUnits(value: number, version: 1 | 2 | undefined) {
+function requestedTenderUnits(value: number) {
   if (!Number.isFinite(value) || value < 0 || value > 99_999_999.9999) {
     throw new CheckoutResultConflict('Invalid requested tender');
   }
   if (amount(value)) return receiptMoneyUnits(value);
-  if (version !== undefined && version !== 1) throw new CheckoutResultConflict('Invalid tender precision');
   // Below this bound String(number) may use exponential notation. All such
   // non-negative inputs are strictly below the smallest rounding midpoint.
   if (value < 0.000001) return 0n;
@@ -133,12 +132,13 @@ function requestedTenderUnits(value: number, version: 1 | 2 | undefined) {
 // with multiplicity, keeping distinct loose and reviewed-package quantities.
 // Prices are assigned at posting. Never reconstruct them from the current cart.
 export function verifyCheckoutLines(result: CheckoutResult, payload: Pick<CheckoutPayload, 'paymentMethod' | 'cartItems' | 'payments' | 'payloadVersion'>) {
-  if (!amount(result.totalAmount) || result.payments?.some(p => !amount(p.amount))) {
+  if ((payload.payloadVersion !== undefined && payload.payloadVersion !== 1 && payload.payloadVersion !== 2)
+      || !amount(result.totalAmount) || result.payments?.some(p => !amount(p.amount))) {
     throw new CheckoutResultConflict('Invalid checkout tender values');
   }
   if (payload.payments?.length) {
     const key = (method: string, units: bigint) => JSON.stringify([method, units.toString()]);
-    const asked = payload.payments.map(p => key(p.method, requestedTenderUnits(p.amount, payload.payloadVersion))).sort();
+    const asked = payload.payments.map(p => key(p.method, requestedTenderUnits(p.amount))).sort();
     const paid = (result.payments ?? []).map(p => key(p.method, receiptMoneyUnits(p.amount))).sort();
     if (asked.length !== paid.length || asked.some((entry, i) => entry !== paid[i])) {
       throw new CheckoutResultConflict('Checkout payment mismatch');
