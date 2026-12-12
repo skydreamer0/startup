@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { z } from 'zod';
 import type { InventoryOverviewItem } from '../../api/inventoryOverview';
 import { quantity } from './InventoryWorkbenchDetails';
 
@@ -21,8 +22,24 @@ function within(value: number | null, limit: number): value is number {
     return value !== null && Number.isSafeInteger(value) && value >= 0 && value <= limit;
 }
 
+const instant = z.iso.datetime();
+const calendarDay = z.iso.date();
+function matchesExpiryWindow(observedAt: string, next: string | null, upcoming: number) {
+    if (!instant.safeParse(observedAt).success) return false;
+    if (next === null) return upcoming === 0;
+    if (!calendarDay.safeParse(next).success) return false;
+
+    // Compare calendar days from the snapshot, never the terminal's clock.
+    // The host excludes today. Tomorrow through day 30 are the near band.
+    const date = time.formatToParts(new Date(observedAt));
+    const dayPart = (type: 'year' | 'month' | 'day') => date.find(part => part.type === type)?.value;
+    const localDay = [dayPart('year'), dayPart('month'), dayPart('day')].join('-');
+    const days = (Date.parse(next) - Date.parse(localDay)) / 86_400_000;
+    return Number.isInteger(days) && days > 0 && (days <= 30) === (upcoming > 0);
+}
+
 // The host owns availability. Never derive it from overlapping stock observations.
-function verified(item: Item): item is Item & { unit: string; sellable: number } {
+function verified(item: Item, observedAt: string): item is Item & { unit: string; sellable: number } {
     const { book, sellable, reserved, quarantine, blocked, expired, upcoming } = item;
     if (!within(book, Number.MAX_SAFE_INTEGER) || !within(sellable, book)) return false;
 
@@ -33,6 +50,17 @@ function verified(item: Item): item is Item & { unit: string; sellable: number }
     // A balance has exactly one disposition. Expiry bands are disjoint as well.
     if (!within(quarantine, excluded) || !within(blocked, excluded - quarantine)) return false;
     if (!within(upcoming, book - expired) || (item.next !== null) !== (book > expired)) return false;
+
+    // Reject unexplained shortfalls even when the state claims a confirmed
+    // zero. Reservations and expired goods can overlap restricted stock.
+    // Subtract remaining bounds to avoid overflowing a safe integer sum.
+    const unrestrictedGap = excluded - quarantine - blocked;
+    if (Math.max(0, unrestrictedGap - reserved) > expired) return false;
+    if (!matchesExpiryWindow(observedAt, item.next, upcoming)) return false;
+    const reasons = new Set(item.reasons);
+    if (reasons.size !== item.reasons.length || reasons.has('RESERVED') !== (reserved > 0)
+        || reasons.has('QUARANTINED') !== (quarantine > 0) || reasons.has('BLOCKED') !== (blocked > 0)
+        || reasons.has('EXPIRY_DAY_OR_PAST') !== (expired > 0) || reasons.has('NEAR_EXPIRY') !== (upcoming > 0)) return false;
 
     return item.quality === 'confirmed' && !!item.unit?.trim() && !!item.sku.trim()
         && item.bookState === (book === 0 ? 'zero' : 'nonzero')
@@ -46,7 +74,7 @@ export function ReplenishmentPreview({ item, observedAt, revalidate }: Props) {
     const [verifiedTarget, setVerifiedTarget] = useState<number | null>(null);
     const composing = useRef(false);
     const working = useRef(false);
-    if (!verified(item) || !Number.isFinite(Date.parse(observedAt))) {
+    if (!verified(item, observedAt)) {
         return <p role="status">{item.quality === 'mismatch' ? '帳差待核對' :
             !item.unit?.trim() ? '庫存單位待確認' : '庫存資料待核對'}，暫時無法試算。請查看下方明細。</p>;
     }

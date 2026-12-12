@@ -265,8 +265,18 @@ describe('本次補貨試算只使用所選商品的已確認可售量', () => {
         expect(trial().queryByText(/可售缺口/)).not.toBeInTheDocument();
     });
 
+    it.each([202, 204, 206])('clears a trial if revalidation returns HTTP %i with a valid descriptor', async status => {
+        await openTrial();
+        enter('60');
+        get.mockResolvedValueOnce({ ...descriptor(), status });
+        calculate();
+        await trial().findByRole('alert');
+        expect(trial().queryByRole('textbox')).not.toBeInTheDocument();
+        expect(trial().queryByText(/可售缺口/)).not.toBeInTheDocument();
+    });
+
     it('accepts known zero, rejects unsafe or fractional input, and does not submit during IME composition', async () => {
-        await openTrial([{ ...mixed, sellableQuantity: 0, sellableStockoutState: 'zero' }]);
+        await openTrial([quantities({ sellableQuantity: 0, reservedQuantity: 80 })]);
         for (const invalid of ['-1', '0.5', '1e3', ' 60', '６０', '9007199254740992', '60000000000000000']) {
             enter(invalid);
             expect(target()).toHaveAttribute('aria-invalid', 'true');
@@ -312,6 +322,11 @@ describe('本次補貨試算只使用所選商品的已確認可售量', () => {
     }
 
     it.each<Partial<InventoryOverviewItem>>([
+        { sellableQuantity: 0 }, // exclusions cover at most 50 of the 100 units
+        { sellableQuantity: 49 },
+        { nextExpiryDate: '2027-01-01' },
+        { nextExpiryDate: '2027-02-01' },
+        { nearExpiryQuantity: 0, nextExpiryDate: '2027-01-02' },
         { reservedQuantity: 51 },
         { quarantineQuantity: 26, blockedQuantity: 25 },
         { expiredQuantity: 51, nearExpiryQuantity: 49 },
@@ -413,7 +428,7 @@ describe('本次補貨試算只使用所選商品的已確認可售量', () => {
             expect(trialToggle()).toHaveAttribute('aria-expanded', 'false');
             expect(screen.queryByText(/可售缺口/)).not.toBeInTheDocument();
         } finally {
-            get.mockResolvedValueOnce(ok({ items: [mixed] }));
+            get.mockResolvedValueOnce(ok({ items: [mixed], observedAt: '2026-12-31T16:00:00Z' }));
             act(() => { window.dispatchEvent(new Event('online')); });
         }
         await waitFor(() => expect(trialToggle()).toHaveAttribute('aria-expanded', 'false'));
@@ -431,14 +446,14 @@ describe('本次補貨試算只使用所選商品的已確認可售量', () => {
             fireEvent.click(trialToggle());
             expect(await trial().findByRole('textbox')).toHaveValue('');
             enter('60'); calculate(); await trial().findByText('可售缺口 10 顆');
-            get.mockResolvedValueOnce(ok({ items: [mixed] }));
+            get.mockResolvedValueOnce(ok({ items: [mixed], observedAt: '2026-12-31T16:00:00Z' }));
             act(update);
             await waitFor(() => expect(trialToggle()).toHaveAttribute('aria-expanded', 'false'));
         }
         fireEvent.click(trialToggle());
         await trial().findByRole('textbox');
         enter('60'); calculate(); await trial().findByText('可售缺口 10 顆');
-        get.mockResolvedValueOnce(ok({ items: [mixed] }));
+        get.mockResolvedValueOnce(ok({ items: [mixed], observedAt: '2026-12-31T16:00:00Z' }));
         fireEvent.change(screen.getByLabelText('狀態'), { target: { value: 'restricted' } });
         expect(screen.queryByText(/可售缺口/)).not.toBeInTheDocument();
         await screen.findByRole('button', { name: /綜合庫存/ });

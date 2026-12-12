@@ -179,11 +179,13 @@ await isolated(bin, async ({ cluster, backend, base }) => {
     const auth = 'Bearer ' + body.data.accessToken;
     const read = () => request(server).get(path).set('Authorization', auth);
     const preview = () => request(server).get('/api/v1/admin/extensions/replenishment-preview').set('Authorization', auth);
+    // Compare full synthetic facts so in-place changes cannot hide behind
+    // stable row counts. This fixture runs only in the owned test database.
     const snapshot = () => Promise.all([
-      owner.stockBalance.findMany({ orderBy: { id: 'asc' } }), owner.productBatch.findMany({ orderBy: { id: 'asc' } }),
-      owner.stockEntry.count(), owner.inventoryTransaction.count(), owner.saleBatchAllocation.count(), owner.order.count(),
-      owner.product.findMany({ orderBy: { id: 'asc' } }), owner.orderPayment.count(),
-    ]);
+      'product', 'stockBalance', 'productBatch', 'stockEntry', 'inventoryTransaction',
+      'saleBatchAllocation', 'order', 'orderItem', 'orderPayment', 'refundFact',
+      'receiptCostLayer', 'checkoutCommand',
+    ].map(name => owner[name].findMany({ orderBy: { id: 'asc' } })));
     const before = await snapshot();
     assert.equal((await read().expect(200)).body.data.config, null);
     select(seed.otherStoreId, true);
@@ -202,7 +204,7 @@ await isolated(bin, async ({ cluster, backend, base }) => {
     }
     if (chrome) await browserChecks(app, seed, owner);
     assert.deepEqual(await snapshot(), before);
-    console.log('PASS scoped activation, secondary store denial and unchanged stock, allocations and orders');
+    console.log('PASS scoped activation and unchanged stock, orders, payments, refunds, cost layers and commands across 12 synthetic tables');
 
     // An invalid installation or intentional disable must never prevent checkout.
     await owner.customer.create({ data: { tenantId: seed.tenantId, phone: 'WALK_IN' } });
