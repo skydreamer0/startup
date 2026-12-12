@@ -7,7 +7,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { requirePlan } from '../../middleware/plan.middleware';
 import { validate } from '../../middleware/validate.middleware';
-import { checkoutSchema, packageCheckoutSchema, checkoutCommandQuerySchema, createPosCustomerSchema, customerLookupSchema, customerRecommendationsSchema, posProductsSchema, refundOrderSchema } from './pos.schema';
+import { reservedCheckoutSchema, checkoutSchema, packageCheckoutSchema, checkoutCommandQuerySchema, createPosCustomerSchema, customerLookupSchema, customerRecommendationsSchema, posProductsSchema, refundOrderSchema } from './pos.schema';
 import { posRateLimit } from '../../middleware/rate-limit.middleware';
 
 const router = Router();
@@ -21,6 +21,8 @@ router.use(authMiddleware);
 router.use(requirePermission('manage:pos'));
 
 router.post('/checkout', validate(checkoutSchema), PosController.checkout);
+router.post('/reserved-checkouts', validate(reservedCheckoutSchema), PosController.checkout);
+router.get('/reserved-checkouts/:commandId', validate(checkoutCommandQuerySchema), PosController.getReservedCheckoutCommand);
 router.post('/package-checkouts', validate(packageCheckoutSchema), PosController.checkout);
 router.get('/package-checkouts/:commandId', validate(checkoutCommandQuerySchema), PosController.getPackageCheckoutCommand);
 router.get('/checkout-commands/:commandId', validate(checkoutCommandQuerySchema), PosController.getCheckoutCommand);

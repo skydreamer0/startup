@@ -124,6 +124,16 @@ test('new stock entries, balances and cost layers require an authorized writer',
   assert.equal(mutations.filter(error => error.includes('raw SQL writes inventory')).length, 1);
 });
 
+test('reservations and revisions stay behind the reviewed inventory command', t => {
+  const errors = project(t, { 'modules/reports/read.ts': [
+    'tx.stockReservation.createMany({});', 'tx.stockReservationEvent.create({});',
+    'tx.$executeRaw`DELETE FROM stock_reservation_events`;',
+    'tx.$queryRaw`INSERT INTO public.stock_reservations DEFAULT VALUES`;',
+  ].join('\n') });
+  assert.equal(errors.filter(error => error.includes('unreviewed inventory write')).length, 2);
+  assert.equal(errors.filter(error => error.includes('raw SQL writes inventory')).length, 2);
+});
+
 test('foundation and module imports cannot hide a back edge through the root', t => {
   const errors = project(t, {
     'modules/sales/public.ts': "import '../../application/flow';",

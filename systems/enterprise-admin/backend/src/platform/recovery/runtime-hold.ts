@@ -129,7 +129,7 @@ export function requireHeldReceiptScope(
   }
 }
 
-const receiptPath = /^\/api\/v1\/admin\/pos\/(?:package-checkouts|refund-commands)\/([a-f0-9-]{36})$/;
+const receiptPath = /^\/api\/v1\/admin\/pos\/(?:package-checkouts|reserved-checkouts|refund-commands)\/([a-f0-9-]{36})$/;
 
 // Mount before body parsers and dispatchable routes. Existing V2 route auth,
 // membership and permissions still run; endpoint handlers apply the extra

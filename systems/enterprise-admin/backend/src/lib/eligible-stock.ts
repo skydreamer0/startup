@@ -7,6 +7,9 @@ import { saleExpiryCutoff } from './batch-expiry';
 // read-only workbench. Never pass a client-provided SQL fragment or recompute on the client.
 export function releasedAtCutoff(cutoff: Date) {
   return Prisma.sql`s.disposition = 'RELEASED' AND b.status = 'RELEASED'
+    AND (s.stock_location_id IS NULL OR EXISTS (
+      SELECT FROM stock_locations loc WHERE (loc.id,loc.tenant_id,loc.store_id)=(s.stock_location_id,s.tenant_id,s.store_id)
+        AND loc.archived_at IS NULL))
     AND b.expiry_date >= (${cutoff}::timestamptz AT TIME ZONE 'UTC')`;
 }
 

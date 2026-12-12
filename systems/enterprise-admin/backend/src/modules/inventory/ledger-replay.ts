@@ -28,3 +28,58 @@ export function replayProduct(productId: string) {
     return { productId, matches: rows.every(row => row.difference === '0'), rows };
   });
 }
+
+/** Independently replay signed reservation deltas. Preserve untraceable legacy
+ * occupancy as a difference; never synthesize a customer or silently release it. */
+export function replayReservations(productId: string) {
+  const scope = requireRequestScope();
+  return withScopedTransaction(scope, async tx => {
+    await requireCapability(tx, scope, 'read:products');
+    if (!await tx.product.findFirst({ where: { id: productId, tenantId: scope.tenantId } })) {
+      throw new AppError(404, '找不到商品');
+    }
+    const rows = await tx.$queryRaw<{
+      balanceId: string; batchId: string | null; stockLocationId: string | null;
+      stored: string; rebuilt: string; difference: string; trailMatches: boolean;
+    }[]>`
+      WITH trail AS (
+        SELECT r.balance_id, r.id, r.quantity, e.revision, e.remaining, e.delivered, e.action, e.units,
+          row_number() OVER history AS seq,
+          sum(CASE WHEN e.action='RESERVE' THEN e.units ELSE -e.units END) OVER history AS rebuilt,
+          sum(CASE WHEN e.action='FULFILL' THEN e.units ELSE 0 END) OVER history AS shipped,
+          CASE WHEN e.action='ACK' THEN EXISTS (
+            SELECT FROM stock_reservation_events f
+            WHERE (f.tenant_id,f.store_id,f.reservation_id,f.order_id)=(r.tenant_id,r.store_id,r.id,e.order_id)
+              AND f.action='FULFILL' AND f.revision<e.revision)
+          WHEN e.action='FULFILL' THEN EXISTS (
+            SELECT FROM sale_batch_allocations a
+            JOIN orders o ON o.tenant_id=a.tenant_id AND o.store_id=a.store_id AND o.id=a.order_id
+            JOIN inventory_transactions m ON (m.id,m.tenant_id,m.store_id)=(a.movement_id,a.tenant_id,a.store_id)
+            JOIN stock_entries s ON (s.movement_id,s.tenant_id,s.store_id)=(m.id,m.tenant_id,m.store_id)
+            WHERE (a.tenant_id,a.store_id,a.order_id,a.product_id,a.batch_id)=
+              (r.tenant_id,r.store_id,e.order_id,r.product_id,r.batch_id)
+              AND a.quantity=e.units AND o.customer_id=r.customer_id
+              AND m.type='OUT' AND m.command_id=e.command_id AND m.source_id=a.order_item_id
+              AND s.product_id=r.product_id AND s.batch_id=r.batch_id AND s.stock_location_id=r.stock_location_id
+              AND s.disposition='RELEASED' AND s.delta=-e.units)
+          ELSE true END AS linked
+        FROM stock_reservations r LEFT JOIN stock_reservation_events e
+          ON (e.tenant_id,e.store_id,e.reservation_id)=(r.tenant_id,r.store_id,r.id)
+        WHERE r.tenant_id=${scope.tenantId} AND r.store_id=${scope.storeId} AND r.product_id=${productId}
+        WINDOW history AS (PARTITION BY r.id ORDER BY e.revision ROWS UNBOUNDED PRECEDING)
+      ), held AS (
+        SELECT balance_id, sum(CASE WHEN action='RESERVE' THEN units ELSE -units END) AS calculated,
+          bool_and(revision IS NOT NULL AND revision=seq AND (revision<>1 OR units=quantity)
+            AND remaining=rebuilt AND delivered=shipped AND rebuilt+shipped<=quantity AND linked) AS intact
+        FROM trail GROUP BY balance_id
+      )
+      SELECT b.id AS "balanceId", b.batch_id AS "batchId", b.stock_location_id AS "stockLocationId",
+        b.reserved::text AS stored, coalesce(h.calculated,0)::text AS rebuilt,
+        (b.reserved-coalesce(h.calculated,0))::text AS difference, coalesce(h.intact,true) AS "trailMatches"
+      FROM stock_balances b LEFT JOIN held h ON h.balance_id=b.id
+      WHERE b.tenant_id=${scope.tenantId} AND b.store_id=${scope.storeId} AND b.product_id=${productId}
+        AND (h.balance_id IS NOT NULL OR b.reserved<>0)
+      ORDER BY b.id`;
+    return { productId, matches: rows.every(row => row.difference === '0' && row.trailMatches), rows };
+  });
+}

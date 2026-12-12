@@ -62,9 +62,29 @@ export const packageCheckoutSchema = {
     cartItems: z.array(packageLine).min(1).refine(lines => lines.some(line => line.packageRevisionId), '須至少指定一個包裝版本'),
   }).strict(),
 };
+// Separate strict wire version. No guessed customer, package conversion, discount or tender.
+export const reservedCheckoutSchema = {
+  body: z.strictObject({
+    payloadVersion: z.literal(3), commandId: checkoutSchema.body.shape.commandId,
+    reservationId: checkoutSchema.body.shape.commandId,
+    expectedRevision: z.int().positive().max(2_147_483_647),
+    shiftId: checkoutSchema.body.shape.shiftId,
+    customerId: checkoutSchema.body.shape.commandId,
+    cartItems: z.array(z.strictObject({
+      productId: checkoutSchema.body.shape.commandId, quantity: z.int().positive().max(2_147_483_647),
+      discountRate: z.literal(0).default(0),
+    })).length(1),
+    paymentMethod: checkoutSchema.body.shape.paymentMethod,
+    // Normalize insignificant zeroes before hashing, with no floating-point conversion.
+    expectedAmount: z.string().regex(/^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?$/)
+      .transform(value => value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value),
+    orderDiscountAmount: z.literal(0).default(0),
+  }),
+};
 type BaseSale = z.infer<typeof checkoutSchema.body>;
 export type CheckoutDto = Omit<BaseSale,'payloadVersion'|'cartItems'> & {
-  payloadVersion?: 1 | 2;
+  payloadVersion?: 1 | 2 | 3;
+  reservationId?: string; expectedRevision?: number; expectedAmount?: string;
   cartItems: z.infer<typeof packageLine>[];
 };
 

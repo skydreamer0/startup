@@ -2,6 +2,8 @@ import { getTodayPosOrders, getPosOrderById } from '../orders/public';
 import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
+import { claimReservedSale } from '../inventory/public';
+import { scaledInteger } from '../../kernel/common/exact-decimal.generated';
 import type { Product } from '@prisma/client';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { activePolicy, guardPostingDay, hasEnrolledBefore } from '../store-policy/public';
@@ -102,10 +104,21 @@ export class CheckoutService {
       }
 
       // 4. Claim aggregate product demand before processing the original price lines.
-      const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock);
+      const reserved = dto.payloadVersion === 3;
+      if (reserved && (!scope || !exactFinance || !dto.customerId || !dto.reservationId || !dto.expectedRevision)) {
+        throw new AppError(409, '保留交付需要已確認的門市政策、顧客及保留版本', 'RESERVED_SALE_POLICY_REQUIRED');
+      }
+      const claim = reserved ? await claimReservedSale(tx, requireRequestScope(), {
+        commandId: dto.commandId, reservationId: dto.reservationId!, expectedRevision: dto.expectedRevision!,
+        customerId, productId: dto.cartItems[0].productId, quantity: dto.cartItems[0].quantity,
+      }) : undefined;
+      const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock, claim);
       const { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion } =
         exactFinance ? priceExactSale(dto, products, lines, enrolled ? policyVersion(enrolled.id) : undefined) : priceLegacySale(dto, products, lines);
 
+      if (reserved && scaledInteger(String(totalAmount), 4) !== scaledInteger(dto.expectedAmount!, 4)) {
+        throw new AppError(409, '交付金額已變更，請重新確認', 'RESERVED_SALE_PRICE_CHANGED');
+      }
       const postedItems = [];
       for (const [index, item] of itemsData.entries()) {
         const selected = dto.cartItems[index];
@@ -159,6 +172,7 @@ export class CheckoutService {
       // 8. Log the already-debited stock in the same transaction as the order.
       await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
 
+      if (claim) return { ...order, reservation: await claim.record(order.id) };
       return order;
     });
   }

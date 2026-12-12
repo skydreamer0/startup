@@ -85,13 +85,13 @@ describe('HTTP hold boundary', () => {
     const client=request(app);
     await client.get('/health').expect(200);
     await client.get('/ready').expect(503,{status:'not_ready',code:'RECOVERY_HOLD'});
-    for(const url of [checkout,refund]) await client.get(url).expect(401).expect('Cache-Control','no-store');
+    for(const url of [checkout,refund,checkout.replace('package-', 'reserved-')]) await client.get(url).expect(401).expect('Cache-Control','no-store');
     for(const url of [checkout+'/',checkout+'?other=1',checkout.toUpperCase(), '/api/v1/admin/pos/checkout-commands/'+id,
       '/api/v1/admin/auth/me','/api/v1/admin/pos/receipt/'+id,'/api/v1/admin/pos/orders/today']) await client.get(url).expect(503);
     await client.head(checkout).expect(503);
     const blocked=await client.post('/api/v1/admin/pos/checkout').type('json').send('{malformed').expect(503);
     expect(blocked.body.error.command).toMatchObject({code:'UNKNOWN',outcomeStatus:'UNKNOWN',retryability:'QUERY_SAME_COMMAND'});
-    expect(downstream).toHaveBeenCalledTimes(2);
+    expect(downstream).toHaveBeenCalledTimes(3);
     expect(downstream).toHaveBeenCalledWith(runtime);
   });
 });

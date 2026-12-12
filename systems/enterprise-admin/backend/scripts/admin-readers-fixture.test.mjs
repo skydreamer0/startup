@@ -124,6 +124,16 @@ test('fixture supplies all required Prisma scalar inputs and retains exact full 
         ['20261207012000_scoped_shift_assignment', '9f21569f13565df109265e342b31d9a051498af3e96b0b6140699cd62af8645e'],
     ];
     inventory.push(...scopedMigrations.map(([name, sha256]) => ({ path: `/${name}/migration.sql`, sha256 })));
+    // Each subsequent migration has its own reviewed digest outside the SQL
+    // directory. Keep the two lists independent so unreviewed SQL cannot pass.
+    const reviews = new URL('../../infrastructure/verification/admin-readers-native/migration-reviews/', import.meta.url);
+    for (const file of fs.readdirSync(reviews).sort()) {
+        assert.match(file, /^\d{14}_[a-z0-9_]+\.json$/);
+        const { sha256, fixtureImpact } = JSON.parse(fs.readFileSync(new URL(file, reviews), 'utf8'));
+        assert.match(sha256, /^[a-f0-9]{64}$/);
+        assert.ok(typeof fixtureImpact === 'string' && fixtureImpact.trim().length > 0);
+        inventory.push({ path: `/${file.slice(0, -5)}/migration.sql`, sha256 });
+    }
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../prisma/migrations');
     const names = fs.readdirSync(root).filter(name => fs.statSync(path.join(root, name)).isDirectory()).sort();
     assert.equal(inventory.length, names.length, 'Every migration must have a reviewed inventory entry');

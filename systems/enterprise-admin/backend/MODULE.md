@@ -146,6 +146,16 @@ refund arithmetic, date attribution, settlement amounts or accounting policy.
    `GET /pos/checkout-context` encodes its server-resolved tenant + current user with the shared v1 OpenAPI-derived decoder. See `../packages/contracts/src/v1/checkout-context.openapi.json`; after editing the fragment run `node scripts/architecture/generate-checkout-context.mjs --write` from repo root. A no-write CI check detects drift between the in-image producer and the POS consumer. This is one route, not the complete AR-02 API.
 9. POS numbering uses `src/lib/business-day.ts` (Taipei midnight) and `src/modules/pos/order-number.ts` (ADR-019). FEFO retains fresh per-debit clock checks; new POS orders persist businessDate and increment a tenant/day counter in the command transaction. Old order dates/numbers are not rewritten. Read `prisma/diagnostics/preflight-order-numbers.sql` before an approved migration; `order-sequence.integration.test.ts` plus `scripts/order-sequence-ci.mjs` provide guarded exact-head synthetic acceptance in the independent `Order sequence PostgreSQL acceptance` CI job. It requires all nine sequence, 21 command, 38 stock and five mocked cases, additive upgrade/duplicate probes, zero remaining fixture rows and owned-DB removal; skipped tests are not acceptance. The integrated workflow retains context/backend/admin/POS, pagination, SKU, batch audit and sequence jobs. The sequence runner also applies both new migrations in order to a populated owned synthetic schema, compares every old row, checks counter initialization and append-only audit, and verifies schema removal. See `../infrastructure/verification/pharmacy-integration/README.md` for integration provenance and rollout gates. Exact-head results must be reviewed before release. See `../infrastructure/verification/order-sequence/README.md`.
 
+### Reserve and deliver a single demand line (#191)
+
+Use [ADR-030](../infrastructure/adr/adr_030_located_reservations.md) and the
+[writer and reader inventory](../infrastructure/verification/stock-reservations/README.md).
+`modules/inventory/reservations.service.ts` owns append-only revisions and scoped
+recovery. Only `InventoryPostingService` changes occupancy. V3 goes through the same
+checkout transaction as an ordinary sale, pinned to one balance. A worker may only
+expire a due line through the same command. No timers run in Express. The old
+`POST /orders` still debits on creation and must not simulate a reservation.
+
 ### Change batch fields or initial release
 
 Read ADR-020 and `../infrastructure/api/batch_field_audit.md`, then

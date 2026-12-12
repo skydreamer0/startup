@@ -1,3 +1,4 @@
+import { eligibleStockByProduct } from '../../lib/eligible-stock';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
 import { tenantPersistence } from '../../lib/tenant-persistence';
@@ -36,6 +37,8 @@ export async function getCustomerRecommendations(customerId: string, now = new D
     take: 50,
   });
 
+  const eligible = await prisma.$transaction(tx =>
+    eligibleStockByProduct(tx, [...new Set(purchasedItems.map(item => item.productId))], now));
   const recommendations = new Map<string, {
     productId: string;
     name: string;
@@ -48,7 +51,7 @@ export async function getCustomerRecommendations(customerId: string, now = new D
   }>();
 
   for (const item of purchasedItems) {
-    if (recommendations.has(item.productId)) continue;
+    if (recommendations.has(item.productId) || !(eligible.get(item.productId) ?? 0)) continue;
     recommendations.set(item.productId, {
       productId: item.product.id,
       name: item.product.name,
@@ -85,6 +88,8 @@ export async function getHotRecommendations(now = new Date()) {
     take: 200,
   });
 
+  const eligible = await prisma.$transaction(tx =>
+    eligibleStockByProduct(tx, [...new Set(soldItems.map(item => item.productId))], now));
   const byProduct = new Map<string, {
     productId: string;
     name: string;
@@ -96,6 +101,7 @@ export async function getHotRecommendations(now = new Date()) {
   }>();
 
   for (const item of soldItems) {
+    if (!(eligible.get(item.productId) ?? 0)) continue;
     const existing = byProduct.get(item.productId);
     if (existing) {
       existing.quantitySold += item.quantity;

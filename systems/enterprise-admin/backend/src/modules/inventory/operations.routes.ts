@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { replayProduct } from './ledger-replay';
+import { replayProduct, replayReservations } from './ledger-replay';
 import { Router } from 'express';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { validate } from '../../middleware/validate.middleware';
@@ -7,11 +7,38 @@ import * as schemas from './operations.schema';
 import { createPurchaseLine, approveReceipt, postDelivery, postPhysicalReturn, releaseReturn, disposePhysicalReturn } from './operations.service';
 import { inventoryOverview, overviewQuery } from './operations.overview';
 import { stockWorkspace } from './operations.workspace';
+import { reservationCommand, reservationCommandParams, reservationCommandQuery, reservationFilter, reservationHistory, reservationParams } from './reservations.schema';
+import { applyReservation, getReservation, getReservationCommand } from './reservations.service';
+import { listReservations } from './reservations.query';
 
 const router = Router();
+router.get('/reservation-commands/:commandId', requirePermission('read:products'), requirePermission('read:orders'),
+  validate({ params: reservationCommandParams, query: reservationCommandQuery }), async (req, res) => {
+    const { commandId } = reservationCommandParams.parse(req.params);
+    const { action } = reservationCommandQuery.parse(req.query);
+    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await getReservationCommand(commandId, action) });
+  });
+router.get('/reservations', requirePermission('read:products'), requirePermission('read:orders'),
+  validate({ query: reservationFilter }), async (req, res) => {
+    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await listReservations(reservationFilter.parse(req.query), req.user!.permissions) });
+  });
+router.post('/reservations', requirePermission('read:products'), requirePermission('read:orders'),
+  validate({ body: reservationCommand }), async (req, res) => {
+    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await applyReservation(req.body) });
+  });
+router.get('/reservations/:reservationId', requirePermission('read:products'), requirePermission('read:orders'),
+  validate({ params: reservationParams, query: reservationHistory }), async (req, res) => {
+    const { reservationId } = reservationParams.parse(req.params);
+    const { beforeRevision } = reservationHistory.parse(req.query);
+    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await getReservation(reservationId, beforeRevision) });
+  });
 router.get('/overview', requirePermission('read:products'), validate({query:overviewQuery}), async(req,res)=>{
   res.json({success:true,data:await inventoryOverview(overviewQuery.parse(req.query))});
 });
+router.get('/reservation-replay/:productId', requirePermission('read:products'),
+  validate({ params: z.object({ productId: z.uuid() }) }), async (req, res) => {
+    res.json({ success: true, data: await replayReservations(String(req.params.productId).toLowerCase()) });
+  });
 router.get('/ledger-replay/:productId', requirePermission('read:products'), validate({ params: z.object({ productId: z.uuid() }) }), async (req, res) => {
   res.json({ success: true, data: await replayProduct(req.params.productId as string) });
 });
