@@ -170,8 +170,10 @@ Product's optional englishName, strength, dosageForm, genericName, nhiCode and l
 
 ### Register a trusted inventory reader
 
-`src/composition/module-registry.ts` mounts the read-only descriptor for the
-[expiry assistant](../infrastructure/adr/adr_033_inventory_extension_slot.md).
+`src/composition/module-registry.ts` mounts separate read-only descriptors for the
+[expiry assistant](../infrastructure/adr/adr_033_inventory_extension_slot.md) and
+[replenishment preview](../infrastructure/adr/adr_036_replenishment_preview.md).
+The preview accepts no query fields or target settings. Both readers default off.
 `src/platform/extensions/manifest.ts` checks each installation and its dependencies.
 Keep settings local, run the existing authentication and product permission
 guards, and preserve the inventory overview as the only stock query.

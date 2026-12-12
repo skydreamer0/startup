@@ -122,6 +122,10 @@ HTTP Status Code 需精確映射錯誤類別：
 
 不合法的查詢回 400。驗證及授權錯誤沿用 401／403。設定或相容性驗證失敗回 503 `MODULE_UNAVAILABLE`。前端按[回應契約](../../packages/contracts/src/v2/near-expiry-assistant.ts)及當前門市驗證。清單只讀既有 `/inventory/operations/overview` 的當頁欄位，跨頁統計仍依搜尋及分類範圍。詳細啟停與驗收見 [ADR-033](../adr/adr_033_inventory_extension_slot.md)。
 
+#### 指定商品的補貨試算
+
+`GET /api/v1/admin/extensions/replenishment-preview` 共用上述 `read:products`、本店範圍、禁止快取與 400／401／403／503 契約。無查詢參數。成功回應的 `data` 僅含 `id`（`replenishment-preview`）、`slot`（`inventory.workbench`）、`version`（1）、`storeId` 及 `config`。啟用時 `config` 為空物件，未設定、停用或不同門市時為 `null`。開啟及每次按下試算皆讀取[描述契約](../../packages/contracts/src/v2/replenishment-preview.ts)。不傳入商品、目標或數量。試算沿用已選商品的現有快照，見 [ADR-036](../adr/adr_036_replenishment_preview.md)。
+
 ### 3.7 銷售批次追溯（2026-10-06 / ADR-014）
 
 既有路徑與 RBAC 維持，以下是新增的回應欄位及過帳約束：
