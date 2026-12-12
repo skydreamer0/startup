@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutPayload, PosCustomerLookup } from '@pharmasaas/types';
 import { checkoutResponseDataV1 } from '../../../packages/contracts/src/v1/checkout-result';
 import { pickupReplies } from '../api/reservationReply';
+import api from '../api/client';
 import { posApi } from '../api/pos';
 import { useCheckout } from '../hooks/useCheckout';
 import { buildReservedIntent } from '../services/checkoutIntent';
@@ -205,6 +206,49 @@ const rejected = (code: string, intent: ReservedIntent) => ({ response: { status
   data: { success: false, error: { code, command: { requestId: 'fixture', code: 'CONFLICT',
     outcomeStatus: 'REJECTED', retryability: 'NONE' } } },
 } });
+describe('delivery through the real HTTP adapter', () => {
+  it.each(['wrong hash', 'wrong receipt', 'misbound', 'ambiguous', 'UNKNOWN', 'not 200'])(
+    'keeps the original key and classifies %s before a second lookup', async kind => {
+      const frozen = draft();
+      localStorage.setItem(key, JSON.stringify(frozen));
+      const h = await start();
+      const receipt = makeReceipt(frozen);
+      const commandId = frozen.payload.commandId;
+      const canonical = { commandId, status: 'SUCCEEDED', payloadHash: await checkoutPayloadHash(frozen.payload),
+        result: makeReceipt(frozen) };
+      if (kind === 'wrong receipt') receipt.totalAmount = '0';
+      const observed = kind === 'UNKNOWN' ? { commandId, status: 'UNKNOWN' } : {
+        ...canonical, commandId: kind === 'misbound' ? id(22) : commandId, result: receipt,
+        status: kind === 'ambiguous' ? 'UNKNOWN' : 'SUCCEEDED',
+        payloadHash: kind === 'wrong hash' ? 'wrong' : canonical.payloadHash,
+      };
+      const get = vi.spyOn(api, 'get').mockResolvedValueOnce(reply(observed, kind === 'not 200' ? 202 : 200))
+        .mockResolvedValueOnce(reply(canonical));
+      const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('no resubmission'));
+      await act(() => h.result.current.queryCheckout());
+      expect(get.mock.calls[0][0]).toBe('/pos/reserved-checkouts/' + commandId);
+      const expected = ['UNKNOWN', 'not 200'].includes(kind) ? 'unknown' : 'conflict';
+      expect(h.result.current.pending?.status).toBe(expected);
+      if (expected === 'conflict') {
+        await act(() => h.result.current.queryCheckout());
+        expect(h.result.current.pending?.status).toBe('conflict');
+      }
+      expect(JSON.parse(localStorage.getItem(key)!).payload).toEqual(frozen.payload);
+      expect(success).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+    });
+
+  it('retains a contradiction when HTTP 201 advertises an inconsistent receipt', async () => {
+    const h = await start();
+    const post = vi.spyOn(api, 'post').mockResolvedValueOnce(reply({ totalAmount: '0' }, 201));
+    await act(async () => { await h.result.current.handleReservedCheckout(quote, 'CASH'); });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(h.result.current.pending?.status).toBe('conflict');
+    expect(JSON.parse(localStorage.getItem(key)!).status).toBe('conflict');
+    expect(success).not.toHaveBeenCalled();
+  });
+});
+
 describe('query-only recovery', () => {
   it('saves before POST, cannot retry or clear unknown, and checks the original after re-login', async () => {
     const checkout = vi.spyOn(posApi, 'checkout');
