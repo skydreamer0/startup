@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,7 @@ import { compatible, compareOperations, compareFeatures, features } from './chec
 
 const featurePin = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/feature-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 test('feature contracts cannot silently change or disappear from an integrated release', t => {
-  assert.equal(createHash('sha256').update(featurePin).digest('hex'), '6edfde9fd6f94d5c6d6df3d83df67901778bbd386b3f458f39c2b72f632584c6');
+  assert.equal(createHash('sha256').update(featurePin).digest('hex'), '35583dc517c6f466747e6173c3b825374eebe81db2615b1b2f1b70df8a640d2c');
   const pin = JSON.parse(featurePin);
   assert.equal(Object.values(features).reduce((a, b) => a + b, 0), 14);
   const temp = mkdtempSync(join(tmpdir(), 'optional-contracts-')) + '/';
@@ -19,6 +19,20 @@ test('feature contracts cannot silently change or disappear from an integrated r
   assert.throws(() => compareFeatures(pin, true, temp), /Missing feature contract/);
   writeFileSync(temp + 'reservations.ts', 'export {};');
   assert.throws(() => compareFeatures(pin, false, temp), /reservations/);
+  // The stock branch exposes the metadata only on the two POS routes.
+  // Require its presence whenever those contracts are installed.
+  const reservationFile = new URL('../../systems/enterprise-admin/packages/contracts/src/v2/reservations.openapi.json', import.meta.url);
+  if (existsSync(reservationFile)) {
+    const doc = JSON.parse(readFileSync(reservationFile, 'utf8'));
+    compareOperations(pin.reservations, doc, 7);
+    for (const [route, verb] of [['/pos/reserved-checkouts', 'post'], ['/pos/reserved-checkouts/{commandId}', 'get']]) {
+      const change = structuredClone(doc);
+      const error = change.paths['/api/v1/admin' + route][verb].responses.default.content['application/json'];
+      assert.equal(error.schema.allOf[1].properties.error.properties.command.$ref, './command.openapi.json#/components/schemas/CommandErrorV2');
+      error.schema = error.schema.allOf[0];
+      assert.throws(() => compareOperations(pin.reservations, change, 7), /Changed/);
+    }
+  }
   delete pin.reservations;
   assert.throws(() => compareFeatures(pin), /Incomplete feature baselines/);
 });
