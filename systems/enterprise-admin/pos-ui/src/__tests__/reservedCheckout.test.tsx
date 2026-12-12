@@ -286,8 +286,10 @@ describe('query-only recovery', () => {
     if (kind === 'wrong receipt') receipt.totalAmount = '0';
     const lookup = vi.spyOn(posApi, 'getReservedCheckoutCommand');
     if (kind === 'denied') lookup.mockRejectedValueOnce({ response: { status: 403 } });
-    else lookup.mockResolvedValueOnce(reply({ commandId: kind === 'misbound' ? id(22) : frozen.payload.commandId,
-      status: kind === 'UNKNOWN' ? 'UNKNOWN' : 'SUCCEEDED',
+    else if (kind === 'UNKNOWN') {
+      lookup.mockResolvedValueOnce(reply({ commandId: frozen.payload.commandId, status: 'UNKNOWN' as const }));
+    } else lookup.mockResolvedValueOnce(reply({ commandId: kind === 'misbound' ? id(22) : frozen.payload.commandId,
+      status: 'SUCCEEDED',
       payloadHash: kind === 'wrong hash' ? 'wrong' : await checkoutPayloadHash(frozen.payload), result: receipt,
     }) as Awaited<ReturnType<typeof posApi.getReservedCheckoutCommand>>);
     await act(() => h.result.current.queryCheckout());
