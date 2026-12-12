@@ -46,16 +46,22 @@ const summary = z.object({
   revision: units, quantity: units, remaining: count, delivered: count, expiresAt: stamp,
   due: z.boolean(), stockEligible: z.boolean(),
 });
+// checkoutResponseDataV1 in the original POS reader reserves schemaVersion,
+// version and resultVersion for its existing transport. The observation
+// version is additive; a v1 consumer can still open the original queue.
 const queue = z.object({
-  schemaVersion: z.literal(2), observedAt: stamp, filter: selection,
+  availabilityVersion: z.literal(2), observedAt: stamp, filter: selection,
   scope, policy: rights, items: z.array(summary).max(25), after: id.nullable(),
 });
 
 // The pre-guard response is read-only for delivery and extension purposes.
 // Reject partial or future versions, including unversioned eligibility hints.
 const legacy = queue.extend({
-  schemaVersion: z.undefined(), observedAt: z.undefined(), filter: z.undefined(),
-  items: z.array(summary.extend({ stockEligible: z.undefined() })).max(25),
+  availabilityVersion: z.undefined().optional(), observedAt: z.undefined().optional(), filter: z.undefined().optional(),
+  items: z.array(summary.extend({ stockEligible: z.undefined().optional() })).max(25),
+});
+const taipeiDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 type Queue = z.infer<typeof queue> | z.infer<typeof legacy>;
 function validPage(page: Queue, filter: z.infer<typeof selection>) {
@@ -71,8 +77,7 @@ function validPage(page: Queue, filter: z.infer<typeof selection>) {
     if (page.observedAt && item.due !== (item.remaining > 0 && item.expiresAt <= page.observedAt)) return false;
     if (page.observedAt && item.stockEligible) {
       if (![item.batchExpiryDate, page.observedAt].every(d => Number.isFinite(Date.parse(d)))) return false;
-      const taipei = (utc: string) => new Date(Date.parse(utc) + 8 * 3_600_000).toISOString().slice(0, 10);
-      if (taipei(item.batchExpiryDate) <= taipei(page.observedAt)) return false;
+      if (taipeiDay.format(new Date(item.batchExpiryDate)) <= taipeiDay.format(new Date(page.observedAt))) return false;
     }
     return !item.stockEligible || (item.remaining > 0 && !item.due);
   });
@@ -80,8 +85,12 @@ function validPage(page: Queue, filter: z.infer<typeof selection>) {
 export const currentReservationPage = queue.refine(page => validPage(page, page.filter));
 export function readReservationPage(raw: unknown, request: ReservationFilter) {
   const { productId = null, state, after = null } = request;
+  const transport = raw as Record<string, unknown> | null;
+  for (const key of ['version', 'schemaVersion', 'resultVersion']) {
+    if (transport?.[key] !== undefined && transport[key] !== 1) throw new Error('不支援的保留清單版本');
+  }
   const page = z.union([currentReservationPage, legacy]).parse(raw);
-  if (page.schemaVersion === 2) {
+  if (page.availabilityVersion === 2) {
     if (page.filter.productId !== productId || page.filter.state !== state || page.filter.after !== after) {
       throw new Error('保留清單與查詢條件不同');
     }
@@ -102,6 +111,8 @@ function consistent(row: z.infer<typeof event>) {
     && ((action === 'RESERVE') === (revision === 1))
     && (action !== 'RESERVE' || (!delivered && remaining === units))
     && (action !== 'FULFILL' || delivered >= units)
+    && (action !== 'ACK' || (delivered > 0 && revision >= 3))
+    && (action !== 'RENEW' || remaining > 0)
     && ((action !== 'CANCEL' && action !== 'EXPIRE') || !remaining);
 }
 // FULFILL can only be a POS v3 fact. It never proves a stock command.
@@ -124,11 +135,31 @@ export const reservationDetail = z.object({
   const last = history[history.length - 1];
   if (hasEarlier ? history.length !== 100 || !last || last.revision !== beforeRevision || last.revision === 1
     : beforeRevision !== null || (last && last.revision !== 1)) return false;
-  return history.every((row, i) => row.reservationId === line.id
-    && row.tenantId === line.tenantId && row.storeId === line.storeId
-    && row.remaining + row.delivered <= line.quantity && row.units <= line.quantity
-    && (row.action !== 'RESERVE' || row.units === line.quantity)
-    && (i === 0 || row.revision === history[i - 1].revision - 1));
+  // Work from the oldest visible event forward. An acknowledgement can
+  // refer to a delivery on an earlier page, never to a later revision.
+  const deliveries = new Set<string>();
+  const acknowledged = new Set<string>();
+  for (let i = history.length - 1; i >= 0; i--) {
+    const row = history[i], prior = history[i + 1];
+    if (row.reservationId !== line.id || row.tenantId !== line.tenantId || row.storeId !== line.storeId
+        || row.remaining + row.delivered > line.quantity || row.units > line.quantity
+        || (row.action === 'RESERVE' && row.units !== line.quantity)) return false;
+    if (prior && (row.revision !== prior.revision + 1
+        || row.remaining !== prior.remaining - row.units
+        || row.delivered !== prior.delivered + (row.action === 'FULFILL' ? row.units : 0)
+        || (row.action === 'RENEW' ? row.expiresAt <= prior.expiresAt : row.expiresAt !== prior.expiresAt))) {
+      return false;
+    }
+    if (row.orderId && row.action === 'FULFILL') {
+      if (deliveries.has(row.orderId) || acknowledged.has(row.orderId)) return false;
+      deliveries.add(row.orderId);
+    }
+    if (row.orderId && row.action === 'ACK') {
+      if (acknowledged.has(row.orderId) || (!hasEarlier && !deliveries.has(row.orderId))) return false;
+      acknowledged.add(row.orderId);
+    }
+  }
+  return true;
 });
 
 const integerText = z.string().regex(/^(?:0|-?[1-9]\d*)$/);

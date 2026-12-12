@@ -159,6 +159,20 @@ export async function getReservation(reservationId: string, beforeRevision?: num
   });
 }
 
+// A completed v3 command must still identify one immutable delivery event.
+// Read the original revision, even after a cancellation, later delivery or ACK.
+export async function matchesDeliveryEvent(tx: Pick<ReservationTx, 'stockReservationEvent'>, scope: RequestScope, expected: {
+  commandId: string; reservationId: string; orderId: string; revision: number;
+  units: number; delivered: number; remaining: number; expiresAt: string;
+}) {
+  const event = await tx.stockReservationEvent.findFirst({ where: {
+    ...scope, action: 'FULFILL', commandId: expected.commandId, reservationId: expected.reservationId,
+    revision: expected.revision, orderId: expected.orderId,
+  } });
+  return !!event && event.units === expected.units && event.remaining === expected.remaining
+    && event.delivered === expected.delivered && event.expiresAt.toISOString() === expected.expiresAt;
+}
+
 // Only the existing checkout transaction calls this port. It must post the sale to
 // this exact bin and save the link before commit. Failed payment restores the hold.
 export async function claimReservedSale(tx: ReservationTx, scope: RequestScope, intent: {

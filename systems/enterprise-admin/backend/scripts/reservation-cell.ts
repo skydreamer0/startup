@@ -96,15 +96,17 @@ const run = async () => {
       stockLocationId, quantity, expiresAt: future(), reason });
   const mutate = (reservationId: string, expectedRevision: number, action: string) =>
     ({ commandId: randomUUID(), reservationId, expectedRevision, action, reason });
-  async function waitForContender(tx: Prisma.TransactionClient) {
+  async function waitForContender(tx: Prisma.TransactionClient, claim = false) {
     for (let i = 0; i < 120; i++) {
       const [wait] = await tx.$queryRaw<{ waiting: boolean }[]>`
-        SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
-          AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`;
+        SELECT EXISTS(SELECT FROM pg_stat_activity a WHERE datname=current_database()
+          AND pg_backend_pid()=ANY(pg_blocking_pids(a.pid))
+          AND (NOT ${claim} OR EXISTS (SELECT FROM pg_locks l WHERE l.pid=a.pid
+            AND l.relation='checkout_commands'::regclass AND NOT l.granted AND l.mode='RowExclusiveLock'))) AS waiting`;
       if (wait.waiting) return;
       await new Promise(r => setTimeout(r, 15));
     }
-    assert.fail('reservation request must actually wait on the product');
+    assert.fail('reservation request must actually wait on the ' + (claim ? 'command' : 'product'));
   }
   const item = await product('AR11-PARTIAL');
   const lot = await receive(item.id, 'FIXED', a.id, 7, 2099, 2);
@@ -383,6 +385,37 @@ const run = async () => {
   await owner.rolePermission.create({ data: { roleId, permissionId: permission.id } });
   assert.equal((await balance(c.id)).reserved, 0);
   console.log('RESERVATION_REVOKED role removed while blocked, no claim or occupancy posted');
+
+  // Duplicate claims wait on the unique command write, without entering
+  // the product callback. Prove a *real* waiting INSERT before revocation.
+  const originalReservation = async () => ({
+    card: await owner.stockReservation.findUniqueOrThrow({ where: { id: hold.reservationId } }),
+    events: await owner.stockReservationEvent.findMany({ where: { reservationId: hold.reservationId }, orderBy: { revision: 'asc' } }),
+    claim: await owner.checkoutCommand.findFirstOrThrow({ where: { tenantId, commandId: hold.commandId } }),
+    balance: await balance(lot.id),
+  });
+  const beforeRetry = await originalReservation();
+  let retryWhileRevoking: Promise<{ status: number; body: { data?: unknown } }> | undefined;
+  await owner.$transaction(async tx => {
+    await tx.$executeRaw`LOCK TABLE checkout_commands IN SHARE MODE`;
+    retryWhileRevoking = post(reservations, hold).then(({ status, body }) => ({ status, body }));
+    await waitForContender(tx, true);
+    assert.equal((await tx.rolePermission.deleteMany({ where: { roleId, permissionId: permission.id } })).count, 1);
+  });
+  try {
+    const refused = await retryWhileRevoking;
+    assert.ok(refused);
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.data, undefined);
+    await get(receiptUrl).expect(403);
+    assert.deepEqual(await originalReservation(), beforeRetry);
+  } finally {
+    await owner.rolePermission.create({ data: { roleId, permissionId: permission.id } });
+  }
+  assert.deepEqual(await ok(reservations, hold), { ...stored.body.data.result, commandId: hold.commandId });
+  assert.deepEqual((await get(receiptUrl).expect(200)).body.data, stored.body.data);
+  assert.deepEqual(await originalReservation(), beforeRetry);
+  console.log('RESERVATION_REPLAY_REVOKED waiting retry denied, original returned after re-grant with no changes');
 
   // Multiple independent claims on one lot share the same occupancy counter.
   const shared = await product('AR11-SHARED');

@@ -64,13 +64,14 @@ export class PosController {
       const recovery: RecoveryRuntime | undefined = res.locals?.recoveryRuntime;
       if (recovery?.mode === 'RECOVERY_HOLD') requireHeldReceiptScope(recovery, requireRequestScope(), 'POS_CHECKOUT');
       const commandId = String(req.params.commandId).toLowerCase();
-      const saved = reservedCommand.safeParse(await CheckoutCommandService.getVersionedResult(commandId, 3));
+      const data = await CheckoutCommandService.getVersionedResult(commandId, 3);
+      const saved = reservedCommand.safeParse(data);
       const scope = requireRequestScope();
       if (!saved.success || saved.data.commandId !== commandId || (saved.data.status === 'SUCCEEDED' &&
         (saved.data.result.tenantId !== scope.tenantId || saved.data.result.salesStaffId !== scope.actorId))) {
         throw new AppError(500, '交付結果待查回', 'COMMAND_UNKNOWN');
       }
-      res.set('Cache-Control', 'private, no-store').json({ success: true, data: saved.data });
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
     } catch (err) { next(err); }
   }
 

@@ -1,5 +1,5 @@
 // Inputs are the original v2 hold and v3 checkout commands. Only the queue
-// observation has a new schemaVersion. Business comparisons remain runtime checks.
+// observation has a new availabilityVersion. Business comparisons remain runtime checks.
 import { z } from 'zod';
 import * as stock from '../src/modules/inventory/reservations.schema';
 import { reservedCheckoutSchema, reservedReceipt, reservedCommand } from '../src/modules/pos/reserved-checkout.generated';
