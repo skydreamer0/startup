@@ -45,7 +45,7 @@ export class BatchAuditService {
         SELECT id FROM products WHERE id = ${initial.productId} AND tenant_id = ${tenantId} FOR UPDATE`;
       if (locked.length !== 1) throw new AppError(404, 'Product not found');
       // Read again after waiting: another correction or sale may have committed.
-      const batch = await tx.productBatch.findFirst({ where: { id, tenantId, productId: initial.productId } });
+      const batch = await tx.productBatch.findFirst({ where: { id, tenantId, storeId, productId: initial.productId } });
       if (!batch) throw new AppError(404, 'Product batch not found');
       const user = await tx.user.findFirst({ where: { id: actor.userId, tenantId, status: 'active', deletedAt: null }, select: { id: true } });
       if (!user) throw new AppError(403, '操作者不屬於此租戶或已停用');
@@ -73,7 +73,7 @@ export class BatchAuditService {
         data.costPrice = costPrice;
       }
       if (change.operation === 'STATUS') await markLedgerWriter(tx);
-      const updated = await tx.productBatch.updateMany({ where: { id, tenantId, productId: batch.productId }, data });
+      const updated = await tx.productBatch.updateMany({ where: { id, tenantId, storeId, productId: batch.productId }, data });
       if (updated.count !== 1) throw new AppError(409, '批次已變更，請重新整理');
       if (change.operation === 'STATUS') {
         await InventoryPostingService.changeLegacyLotDisposition(tx, { ...postingScope(), stockLocationId: null,
@@ -81,7 +81,7 @@ export class BatchAuditService {
           sourceRevision: batch.status + '>' + change.status, commandId: null, actorId: actor.userId, reason: change.reason },
         batch.status, change.status);
       }
-      const after = await tx.productBatch.findFirstOrThrow({ where: { id, tenantId }, include: { product: { select: { id: true, name: true, sku: true } } } });
+      const after = await tx.productBatch.findFirstOrThrow({ where: { id, tenantId, storeId }, include: { product: { select: { id: true, name: true, sku: true } } } });
       await tx.productBatchChange.create({ data: {
         tenantId, batchId: id, productId: batch.productId, actorId: actor.userId,
         operation: change.operation, before: snapshot(batch), after: snapshot(after), reason: change.reason.trim(),

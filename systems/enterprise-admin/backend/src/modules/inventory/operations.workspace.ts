@@ -30,7 +30,7 @@ export async function stockWorkspace(input: z.infer<typeof workspaceFilter>, tok
     const deliveries = await tx.receiptDelivery.findMany({ where: documentFilter, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
     const posted = new Set(deliveries.map(d => d.approvalId));
     const balances = await tx.stockBalance.findMany({ where: byProduct, take: 200, orderBy: { id: 'asc' } });
-    const allocations = canSeeOrders ? await tx.saleBatchAllocation.findMany({ where: { tenantId, productId: input.productId,
+    const allocations = canSeeOrders ? await tx.saleBatchAllocation.findMany({ where: { ...store, productId: input.productId,
       orderId: input.orderId, movement: store }, take: 100, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) : [];
     const returns = canSeeOrders ? await tx.physicalReturn.findMany({ where: { ...byProduct,
       ...(input.orderId ? { allocationId: { in: allocations.map(a => a.id) } } : {}) }, take: 100, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) : [];

@@ -230,10 +230,11 @@ describe.skipIf(!databaseUrl)('Batch field audit with real PostgreSQL and authen
 
   it('does not release expiry-day stock across the Taipei midnight boundary', async () => {
     const f = await fixture();
-    const body = { productId: f.product.id, batchNumber: 'EXPIRY', expiryDate: '2026-10-06T00:00:00Z', quantity: 1, costPrice: 20, status: 'RELEASED' as const, reason: 'Inspected' };
-    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-05T15:59:59Z'));
+    // Use a future calendar boundary. Only the application clock is mocked.
+    const body = { productId: f.product.id, batchNumber: 'EXPIRY', expiryDate: '2098-10-06T00:00:00Z', quantity: 1, costPrice: 20, status: 'RELEASED' as const, reason: 'Inspected' };
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2098-10-05T15:59:59Z'));
     await run(f.tenantId, () => ProductBatchService.create(body, f.actor));
-    vi.setSystemTime(new Date('2026-10-05T16:00:00Z'));
+    vi.setSystemTime(new Date('2098-10-05T16:00:00Z'));
     await expect(run(f.tenantId, () => ProductBatchService.create({ ...body, batchNumber: 'EXPIRED' }, f.actor))).rejects.toMatchObject({ statusCode: 400 });
     expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(5);
     expect(await basePrisma.productBatchChange.count({ where: { tenantId: f.tenantId } })).toBe(1);
