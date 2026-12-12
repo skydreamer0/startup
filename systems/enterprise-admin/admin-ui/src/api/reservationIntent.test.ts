@@ -265,3 +265,23 @@ it.each(['status', 'error', 'payloadVersion', 'nested error'])(
         expect(readIntent(scope)).toBeNull();
         expect(post).toHaveBeenCalledTimes(1);
     });
+
+it.each([
+    ['success', false], ['error', { code: 'STALE' }], ['commandId', id(42)],
+    ['payloadHash', 'a'.repeat(64)], ['tenantId', id(51)], ['status', 'UNKNOWN'], ['resultVersion', 3],
+] as const)('retains an ACK if the original receipt embeds contradictory %s', async (field, value) => {
+    const saved = await lost();
+    const good = { commandId: saved.body.commandId, status: 'SUCCEEDED', resultVersion: 2,
+        payloadHash: saved.body.digest, result: saved.body.receipt };
+    get.mockResolvedValueOnce(ok({ ...good, result: { ...good.result, [field]: value } }))
+        .mockResolvedValueOnce(ok({ ...good, success: false }))
+        .mockResolvedValueOnce({ ...ok(good), data: { ...ok(good).data, commandId: id(43) } })
+        .mockResolvedValueOnce(ok(good));
+    for (let count = 0; count < 3; count++) {
+        expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('unknown');
+        expect(readIntent(scope)).toEqual(saved);
+    }
+    expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('done');
+    expect(readIntent(scope)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+});
