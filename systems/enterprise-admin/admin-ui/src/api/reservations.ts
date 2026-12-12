@@ -1,3 +1,4 @@
+import { readReservationPage, reservationDetail } from '../../../packages/contracts/src/v2/reservations';
 import { isAxiosError } from 'axios';
 import api from './client';
 
@@ -75,7 +76,8 @@ function readLine(row: Record<string, unknown>) {
     return { ...product(row), reservationId: uuid(row.reservationId), customerId: uuid(row.customerId),
         batchId: uuid(row.batchId), batchNumber: text(row.batchNumber), batchExpiry: batchDay(row.batchExpiryDate),
         stockLocationId: uuid(row.stockLocationId), locationCode: text(row.locationCode),
-        quantity, delivered, remaining, revision: amount(row.revision, 1), expiresAt: instant(row.expiresAt), due: bool(row.due) };
+        quantity, delivered, remaining, revision: amount(row.revision, 1), expiresAt: instant(row.expiresAt), due: bool(row.due),
+        stockEligible: row.stockEligible === undefined ? null : bool(row.stockEligible) };
 }
 export type Line = ReturnType<typeof readLine>;
 async function get(path: string, params: Record<string, unknown>, signal: AbortSignal) {
@@ -83,19 +85,12 @@ async function get(path: string, params: Record<string, unknown>, signal: AbortS
     return payload(response.data);
 }
 export async function readQueue(actorId: string, filter: Filter, signal: AbortSignal) {
-    const data = await get(reservationsPath, filter, signal);
-    const current = object(data.scope), policy = object(data.policy);
-    if (current.actorId !== actorId) throw new AccessChanged();
-    const scope = { tenantId: uuid(current.tenantId), storeId: uuid(current.storeId), actorId: uuid(actorId) };
-    const items = rows(data.items, 25).map(readLine);
-    const after = data.after === null ? null : uuid(data.after);
-    ensure(!after || (items.length === 25 && after === items[24].reservationId));
-    items.forEach((line, i) => {
-        ensure(line.reservationId > (items[i - 1]?.reservationId ?? filter.after ?? ''));
-        ensure(!filter.productId || line.productId === filter.productId);
-        ensure(filter.state === 'all' || (line.remaining > 0 && (filter.state !== 'due' || line.due)));
-    });
-    return { scope, after, items, canCreate: bool(policy.canCreate), canUpdate: bool(policy.canUpdate) };
+    const data = readReservationPage(await get(reservationsPath, filter, signal), filter);
+    const { scope, policy, after } = data;
+    if (scope.actorId !== actorId) throw new AccessChanged();
+    // This page needs neither the retail price nor the POS permission hint.
+    return { scope, after, items: data.items.map(readLine), observedAt: data.observedAt,
+        canCreate: policy.canCreate, canUpdate: policy.canUpdate };
 }
 export type Queue = Awaited<ReturnType<typeof readQueue>>;
 
@@ -104,28 +99,17 @@ export type Revision = {
     delivered: number; occurredAt: string; expiresAt: string; orderId: string | null;
 };
 export async function readHistory(scope: Scope, line: Line, beforeRevision: number | undefined, signal: AbortSignal) {
-    const data = await get(reservationsPath + '/' + line.reservationId, { beforeRevision }, signal);
-    const header = object(data.line);
+    const data = reservationDetail.parse(await get(reservationsPath + '/' + line.reservationId, { beforeRevision }, signal));
+    const header = data.line;
     checkScope(header, scope);
     ensure(header.id === line.reservationId && header.productId === line.productId && header.customerId === line.customerId
-        && header.quantity === line.quantity && header.stockLocationId === line.stockLocationId
-        && header.disposition === 'RELEASED' && header.batchId === line.batchId);
-    const events = rows(data.history, 100).map((row, index): Revision => {
-        checkScope(row, scope);
-        const action = text(row.action) as Revision['action'];
-        const orderId = row.orderId === null ? null : uuid(row.orderId);
-        const revision = amount(row.revision, 1), units = amount(row.units);
-        const remaining = amount(row.remaining), delivered = amount(row.delivered);
-        ensure(row.reservationId === line.reservationId && revision === (beforeRevision ?? line.revision + 1) - index - 1);
-        ensure(action === 'FULFILL' || Object.keys(actions).includes(action));
-        ensure((action === 'ACK' || action === 'FULFILL') === !!orderId && (action === 'ACK' || action === 'RENEW') === (units === 0));
-        ensure((action === 'RESERVE') === (revision === 1) && remaining + delivered <= line.quantity && units <= line.quantity);
-        return { action, revision, units, remaining, delivered, orderId, occurredAt: instant(row.occurredAt), expiresAt: instant(row.expiresAt) };
-    });
-    const first = events[0], last = events[events.length - 1];
-    ensure(first && (beforeRevision || (first.remaining === line.remaining && first.delivered === line.delivered && first.expiresAt === line.expiresAt)));
-    ensure(data.hasEarlier === (last.revision > 1) && data.beforeRevision === (data.hasEarlier ? last.revision : null));
-    return { events, before: data.hasEarlier ? last.revision : undefined };
+        && header.quantity === line.quantity && header.stockLocationId === line.stockLocationId && header.batchId === line.batchId);
+    const events: Revision[] = data.history.map(({ action, revision, units, remaining, delivered, orderId, occurredAt, expiresAt }) =>
+        ({ action, revision, units, remaining, delivered, orderId, occurredAt, expiresAt }));
+    const first = events[0];
+    ensure(first && first.revision === (beforeRevision ?? line.revision + 1) - 1);
+    ensure(beforeRevision || (first.remaining === line.remaining && first.delivered === line.delivered && first.expiresAt === line.expiresAt));
+    return { events, before: data.beforeRevision ?? undefined };
 }
 
 // Search and page within the original endpoints. A masked label never identifies
@@ -166,6 +150,15 @@ export function deadline(local: string, previous?: string) {
 export async function readLots(scope: Scope, productId: string, signal: AbortSignal) {
     const data = await get(operations + 'workspace', { productId }, signal);
     checkScope(object(data.scope), scope, true);
+    const current = data.schemaVersion === 2;
+    // v1 has no clock or cursor hint. Never reinterpret an unknown or
+    // partially upgraded workspace response as the old representation.
+    ensure(current || (data.schemaVersion === undefined && data.filter === undefined
+        && data.observedAt === undefined && data.hasMore === undefined));
+    if (current) {
+        const requested = object(data.filter);
+        ensure(requested.productId === productId && requested.orderId === null);
+    }
     const locations = new Map<string, string>();
     ensure(Array.isArray(data.locations));
     for (const raw of data.locations) {
@@ -177,13 +170,17 @@ export async function readLots(scope: Scope, productId: string, signal: AbortSig
     const balances = rows(data.balances, 200);
     const items: Lot[] = [];
     const seen = new Set<string>();
-    const today = taipeiMinute(Date.now()).slice(0, 10);
+    const observed = current ? Date.parse(instant(data.observedAt)) : 0;
+    const today = taipeiMinute(Math.max(Date.now(), observed)).slice(0, 10);
+    const limited = current ? bool(object(data.hasMore).balances) : balances.length === 200;
+    ensure(!limited || balances.length === 200);
     for (const row of balances) {
         checkScope(row, scope);
         ensure(row.productId === productId);
         if (row.lotStatus !== 'RELEASED' || row.disposition !== 'RELEASED' || !row.stockLocationId || !row.batchId) continue;
         const locationCode = locations.get(uuid(row.stockLocationId));
         const expiry = batchDay(row.expiryDate);
+        ensure(!current || row.expiryDay === expiry);
         const available = amount(row.quantity) - amount(row.reserved);
         const key = uuid(row.batchId) + ':' + row.stockLocationId;
         ensure(available >= 0 && !seen.has(key));
@@ -192,5 +189,5 @@ export async function readLots(scope: Scope, productId: string, signal: AbortSig
             batchNumber: text(row.batchNumber), stockLocationId: uuid(row.stockLocationId), locationCode, expiry, available });
     }
     ensure(new Set(items.map(item => item.id)).size === items.length);
-    return { items, limited: balances.length === 200 };
+    return { items, limited };
 }

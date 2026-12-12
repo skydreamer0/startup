@@ -1,8 +1,9 @@
+import { reservationCommand, reservationPosted, reservationReceipt, reservationRecovered } from '../../../packages/contracts/src/v2/reservations';
 import { isAxiosError } from 'axios';
 import { finishPost, readPendingPost, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
 import api from './client';
 import {
-    actions, amount, denied, ensure, instant, object, operations, payload, reservationsPath, scopeId, uuid,
+    amount, denied, ensure, instant, object, operations, payload, reservationsPath, scopeId, uuid,
     type Action, type Line, type Lot, type Scope,
 } from './reservations';
 
@@ -16,27 +17,14 @@ const reason: Record<Action, string> = {
     RESERVE: '顧客預訂取貨', RENEW: '顧客確認延後取貨', RELEASE: '顧客調整預訂數量',
     CANCEL: '顧客取消未交部分', EXPIRE: '保留期限已過', ACK: '已人工確認當次交付收訖',
 };
-type Receipt = {
-    reservationId: string; action: Action; revision: number; remaining: number;
-    delivered: number; units: number; expiresAt: string; orderId: string | null;
-};
+type Receipt = ReturnType<typeof reservationReceipt.parse>;
 type Saved = PendingPost & { body: { owner: string; digest: string; receipt: Receipt } };
 export type Result = { kind: 'done'; receipt: Receipt } | { kind: 'rejected'; message: string }
     | { kind: 'denied' | 'unknown' | 'conflict' | 'storage' };
 const key = (scope: Scope) => 'admin.reservation.v2:' + scopeId(scope);
 
 function receipt(value: unknown): Receipt {
-    const row = object(value);
-    ensure(typeof row.action === 'string' && Object.keys(actions).includes(row.action));
-    const action = row.action as Action;
-    const result = { action, reservationId: uuid(row.reservationId), revision: amount(row.revision, 1),
-        remaining: amount(row.remaining), delivered: amount(row.delivered), units: amount(row.units),
-        expiresAt: instant(row.expiresAt), orderId: row.orderId === null ? null : uuid(row.orderId) };
-    ensure((action === 'ACK') === !!result.orderId && (action === 'ACK' || action === 'RENEW') === (result.units === 0));
-    ensure((action === 'RESERVE') === (result.revision === 1));
-    ensure(action !== 'RESERVE' || (!result.delivered && result.remaining === result.units));
-    ensure((action !== 'CANCEL' && action !== 'EXPIRE') || !result.remaining);
-    return result;
+    return reservationReceipt.parse(value);
 }
 
 // The server hashes sorted identity + schema-normalized JSON. This flat payload
@@ -67,6 +55,7 @@ export function command(draft: Draft) {
     }
     const { reservationId, remaining, delivered, revision, due } = draft.line;
     ensure(action === 'ACK' || (remaining > 0 && due === (action === 'EXPIRE')));
+    ensure(action !== 'RENEW' || draft.line.stockEligible === true);
     const units = draft.action === 'RELEASE' ? amount(draft.quantity, 1) : action === 'CANCEL' || action === 'EXPIRE' ? remaining : 0;
     const orderId = draft.action === 'ACK' ? uuid(draft.orderId) : null;
     const expiresAt = draft.action === 'RENEW' ? instant(draft.expiresAt) : draft.line.expiresAt;
@@ -124,11 +113,12 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
     let saved: Saved, request;
     try {
         const commandId = crypto.randomUUID(), { body, expected } = command(draft);
-        const digest = await reservationHash(scope, commandId, body);
+        request = reservationCommand.parse({ commandId, ...body });
+        const { commandId: id, ...normalized } = request;
+        const digest = await reservationHash(scope, id, normalized);
         if (signal.aborted || !active()) return { kind: 'denied' };
         saved = { path: reservationsPath, body: { commandId, owner: scopeId(scope), digest, receipt: expected } };
         freeze(scope, saved);
-        request = { commandId, ...body };
     } catch {
         return { kind: 'storage' };
     }
@@ -139,7 +129,7 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
         if (signal.aborted || !active()) return { kind: 'denied' };
         const data = payload(response.data);
         if (data.commandId !== saved.body.commandId) return conflict(scope, saved);
-        return settle(scope, saved, data);
+        return settle(scope, saved, reservationPosted.parse(data));
     } catch (error) {
         if (signal.aborted || !active()) return { kind: 'denied' };
         try {
@@ -175,7 +165,8 @@ export async function recoverReservation(scope: Scope, saved: Saved, signal: Abo
         const data = payload(response.data);
         if (data.status !== 'SUCCEEDED') return { kind: 'unknown' };
         if (data.commandId !== commandId || data.resultVersion !== 2 || data.payloadHash !== digest) return conflict(scope, saved);
-        return settle(scope, saved, data.result);
+        const original = reservationRecovered.parse(data);
+        return original.status === 'SUCCEEDED' ? settle(scope, saved, original.result) : { kind: 'unknown' };
     } catch (error) {
         return { kind: denied(error) ? 'denied' : 'unknown' };
     }

@@ -80,14 +80,14 @@ function Create({ reader, review }: Editor) {
 }
 
 function Change({ line, review }: { line: Line; review: Editor['review'] }) {
-    const [action, setAction] = useState<'RENEW' | 'RELEASE' | 'CANCEL' | 'EXPIRE'>(line.due ? 'EXPIRE' : 'RENEW');
+    const [action, setAction] = useState<'RENEW' | 'RELEASE' | 'CANCEL' | 'EXPIRE'>(line.due ? 'EXPIRE' : line.stockEligible ? 'RENEW' : 'RELEASE');
     const [count, setCount] = useState('');
     const [until, setUntil] = useState('');
     const expiresAt = deadline(until, line.expiresAt);
     const units = quantity(count, line.remaining);
     const change = () => {
         const remaining = line.remaining + ' ' + line.unit;
-        if (action === 'RENEW' && expiresAt) review({ draft: { action, line, expiresAt },
+        if (action === 'RENEW' && expiresAt && line.stockEligible) review({ draft: { action, line, expiresAt },
             description: '顧客已確認延後取貨。' + remaining + ' 改為保留至 ' + local(expiresAt) + '（台北）。' });
         if (action === 'RELEASE' && units) review({ draft: { action, line, quantity: units },
             description: '顧客調整預訂數量。釋放 ' + units + ' ' + line.unit + '，仍保留 ' + (line.remaining - units) + ' ' + line.unit + '。' });
@@ -97,7 +97,7 @@ function Change({ line, review }: { line: Line; review: Editor['review'] }) {
     return <div className="rv-group">
         {line.due ? <p className="rv-warning">已逾期，仍占用 {line.remaining} {line.unit}。釋放後不會重新啟用失效批次。</p> :
             <label>管理未交數量<select value={action} onChange={event => setAction(event.target.value as typeof action)}>
-                <option value="RENEW">延長期限</option>
+                {line.stockEligible && <option value="RENEW">延長期限</option>}
                 <option value="RELEASE">釋放數量</option>
                 <option value="CANCEL">取消餘量</option>
             </select></label>}
@@ -211,6 +211,9 @@ export default function ReservationDialog({ line, reader, close, busy, submit, u
         {line && <div className="rv-subject">
             <strong>{line.name} · {line.sku}</strong>
             <p>批號 {line.batchNumber} · 庫位 {line.locationCode} · 效期 {line.batchExpiry}</p>
+            {!line.due && line.remaining > 0 && !line.stockEligible && <p className="rv-warning">
+                無法確認本批次與庫位可交付。可釋放或取消未交餘量，不可延長期限。已交付的紀錄保留。
+            </p>}
             <p>原訂 {line.quantity} · 已交 {line.delivered} · 仍保留 {line.remaining} {line.unit}</p>
             <p>保留至 {local(line.expiresAt)}（台北） · 第 {line.revision} 版</p>
             <p>顧客編號 …{line.customerId.slice(-8)} · 保留編號 {line.reservationId}</p>

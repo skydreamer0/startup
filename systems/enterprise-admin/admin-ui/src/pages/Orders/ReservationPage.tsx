@@ -20,7 +20,7 @@ function QueueActions({ queue, reader, refresh }: {
     const flight = useRef<AbortController | null>(null);
     useEffect(() => () => flight.current?.abort(), []);
     const pending = readIntent(reader.scope);
-    const canCreate = queue.canCreate && hasPermission('create:orders') && hasPermission('read:crm');
+    const canCreate = queue.observedAt !== undefined && queue.canCreate && hasPermission('create:orders') && hasPermission('read:crm');
     const canUpdate = queue.canUpdate && hasPermission('update:orders');
     const recoverable = pending && pending !== 'invalid' && !pending.conflict &&
         (pending.body.receipt.action === 'RESERVE' ? queue.canCreate && hasPermission('create:orders') : canUpdate);
@@ -75,7 +75,9 @@ function QueueActions({ queue, reader, refresh }: {
             {canCreate && <button type="button" className="rv-primary" disabled={!!pending || busy} onClick={() => setDialog('create')}>
                 <WorkstationIcon name="plus" size={18} />新增保留</button>}
         </div>
-        {!canCreate && <p className="rv-muted">新增需已啟用的門市過帳、建立訂單及讀取顧客權限。</p>}
+        {!queue.observedAt ? <p className="rv-warning">舊版清單未提供庫位有效性，暫停新增、續期與交付。既有保留仍可查回或釋放。</p> :
+            <p className="rv-muted">查詢於 {taipeiMinute(Date.parse(queue.observedAt)).replace('T', ' ')}。送出前會再核對。</p>}
+        {queue.observedAt && !canCreate && <p className="rv-muted">新增需已啟用的門市過帳、建立訂單及讀取顧客權限。</p>}
         {queue.items.length === 0 ? <p className="rv-empty" role="status">本頁沒有符合條件的保留紀錄。</p> :
             <ul className="rv-list" aria-label="保留清單">
                 {queue.items.map(line => <li key={line.reservationId}>
@@ -95,6 +97,8 @@ function QueueActions({ queue, reader, refresh }: {
                         <strong className={line.due ? 'rv-due' : ''}>{line.due ? '已逾期，待釋放' :
                             line.remaining === 0 ? line.quantity === line.delivered ? '已全數交付' : '已無保留餘量' :
                                 line.delivered ? '部分交付' : '保留中'}</strong>
+                        {line.stockEligible === false && !line.due && line.remaining > 0 &&
+                            <p className="rv-due">暫停交付，請核對批次、庫位及占用。</p>}
                         <p>保留至<br />{taipeiMinute(Date.parse(line.expiresAt)).replace('T', ' ')}</p>
                     </div>
                     <button type="button" disabled={busy} onClick={() => setDialog(line)}>明細<span className="rv-sr"> · 保留 {line.reservationId.slice(-8)}</span>

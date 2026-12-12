@@ -34,9 +34,9 @@ export default function StockReconciliationPage() {
         <header className="page-header"><div><h1 className="page-title">庫存差異對帳（唯讀）</h1>
             <p>商品總量與全部批次實體量比較，不會修正庫存。</p></div></header>
         <section role="note" className="card" style={{ padding: 16 }}>
-            <p>實體量含已放行、隔離、封鎖及過期批次；差異＝商品總量－全部批次實體量。</p>
-            <p>可出庫候選量僅計已放行、正數且未到期批次；到期當天不可出庫，依 Asia/Taipei 日界線。過期量與狀態量重疊，不可再相加。</p>
-            <p>保留量與可承諾量尚無資料，不以零代替。數量相符不代表歷史完整或實地盤點通過；歷史未能追溯須人工核對，禁止用假批次補平。</p>
+            <p>實體量含已放行、隔離、封鎖及過期批次。差異＝商品總量－全部批次實體量。</p>
+            <p>到期前已放行量僅計正數批次，未扣除保留量或封存庫位，不能據此承諾出貨。依台北日期，到期當天即不可出庫。過期量與狀態量重疊，不可再相加。</p>
+            <p>此對帳表未提供保留量與可承諾量，請到<Link to="/inventory?view=workbench">庫存工作台</Link>核對本店餘額。數量相符不代表歷史完整或實地盤點通過。歷史未能追溯須人工核對，禁止用假批次補平。</p>
         </section>
         {!permitted ? <p role="alert">存取被拒絕，請確認登入與商品讀取權限。</p> : <>
             <label className="stock-reconciliation-filter">
@@ -60,7 +60,7 @@ export default function StockReconciliationPage() {
                             <td>{row.stockQuantity}</td><td>{row.physicalBatchQuantity}</td>
                             <td>{row.difference === 0 ? '數量相符' : `需核對：${row.difference}`}</td>
                             <td>已放行 {row.releasedQuantity}／隔離 {row.quarantineQuantity}／封鎖 {row.blockedQuantity}<br />
-                                過期 {row.expiredQuantity}／可出庫候選 {row.eligibleReleasedQuantity}<br />保留量／可承諾量：未知</td>
+                                過期 {row.expiredQuantity}／到期前已放行 {row.eligibleReleasedQuantity}<br />保留量／可承諾量：未知</td>
                             <td>{row.batchCount === 0 && <p>沒有批次，歷史未能追溯。</p>}
                                 {row.untracedReceiptCount > 0 && <p>{row.untracedReceiptCount} 筆進貨未能追溯批次。</p>}
                                 {row.negativeBatchCount > 0 && <p>{row.negativeBatchCount} 個批次為負數，需核對。</p>}

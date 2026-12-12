@@ -71,7 +71,11 @@ and [ADR-030](../infrastructure/adr/adr_030_located_reservations.md).
 
 - `api/reservations.ts` projects authorized lists, live scopes, narrow CRM
   choices, product and lot candidates, and immutable history. The queue includes
-  overdue holds until explicitly released. ACK always refers to an actual
+  overdue holds until explicitly released. Use the shared reservation page
+  and details contract. Suppress new holds on pre-guard pages. A missing or
+  false stock eligibility observation blocks renewal and delivery only.
+  V1 stock reconciliation remains a gross pre-expiry count. Use the stock
+  workbench to inspect the current store. ACK always refers to an actual
   delivery order and may follow closure of the remaining quantity.
 - `api/reservationIntent.ts` uses the scoped v2 command hash and keeps a
   receipt expectation in the original tab. Query uncertain results by the

@@ -13,12 +13,13 @@ vi.mock('../../hooks/authContext', () => ({ useAuth: () => ({
     user: { id: actorId }, loading: false, hasPermission: (key: string) => permissions.has(key),
 }) }));
 const scope = { tenantId, storeId, actorId };
-const row = { name: '受控顧客預訂', sku: 'TEST-11', reservationId: crypto.randomUUID(), customerId: crypto.randomUUID(),
+const row = { unitPrice: '10.0000', stockEligible: true, name: '受控顧客預訂', sku: 'TEST-11', reservationId: crypto.randomUUID(), customerId: crypto.randomUUID(),
     stockLocationId: crypto.randomUUID(), batchId: crypto.randomUUID(), productId: crypto.randomUUID(), locationCode: 'A3',
     batchNumber: 'SYNTHETIC', batchExpiryDate: '2099-01-01T00:00:00.000Z', stockUnitLabel: '顆',
     quantity: 7, remaining: 3, delivered: 4, due: false, revision: 102, expiresAt: '2098-04-01T00:00:00.000Z' };
 const ok = (data: unknown) => ({ data: { success: true, data } });
-const queue = { scope, items: [{ ...row, remaining: 3, delivered: 4 }], policy: { canCreate: true, canUpdate: true }, after: null };
+const queue = { scope, availabilityVersion: 2, observedAt: '2097-10-01T00:00:00.000Z',
+    filter: { productId: null, state: 'open', after: null }, items: [{ ...row, remaining: 3, delivered: 4 }], policy: { canCreate: true, canUpdate: true, canFulfill: false }, after: null };
 const renderPage = () => render(<QueryClientProvider client={new QueryClient()}><ReservationPage /></QueryClientProvider>);
 beforeEach(() => {
     vi.resetAllMocks();
@@ -81,7 +82,7 @@ it('finds ACK in a newer history page before offering any older order for signat
             orderId: action === 'ACK' || action === 'FULFILL' ? orderId : null };
     });
     const line = { ...scope, ...row, id: row.reservationId, disposition: 'RELEASED' };
-    get.mockResolvedValueOnce(ok({ ...queue, items: [] })).mockResolvedValueOnce(ok({ ...queue, items: [row] }))
+    get.mockResolvedValueOnce(ok({ ...queue, items: [] })).mockResolvedValueOnce(ok({ ...queue, filter: { ...queue.filter, state: 'all' }, items: [row] }))
         .mockResolvedValueOnce(ok({ line, history: history.slice(0, 100), hasEarlier: true, beforeRevision: 3 }))
         .mockResolvedValueOnce(ok({ line, history: history.slice(100), hasEarlier: false, beforeRevision: null }));
     renderPage();
@@ -92,5 +93,20 @@ it('finds ACK in a newer history page before offering any older order for signat
     expect(await screen.findByText('已收訖')).toBeVisible();
     expect(get.mock.calls[3][1].params.beforeRevision).toBe(3);
     expect(screen.queryByRole('button', { name: /辦理收訖/ })).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+});
+
+it('shows the original hold for audit and release after archival but removes the renewal action', async () => {
+    const held = { ...row, remaining: 7, delivered: 0, revision: 1, stockEligible: false };
+    const history = [{ ...scope, ...held, action: 'RESERVE', units: 7, occurredAt: queue.observedAt, orderId: null }];
+    get.mockResolvedValueOnce(ok({ ...queue, items: [held] })).mockResolvedValueOnce(ok({
+        line: { ...scope, ...held, id: held.reservationId, disposition: 'RELEASED' }, history, hasEarlier: false, beforeRevision: null,
+    }));
+    renderPage();
+    expect(await screen.findByText(/暫停交付/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /明細/ }));
+    expect(await screen.findByRole('option', { name: '釋放數量' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '取消餘量' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '延長期限' })).not.toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
 });

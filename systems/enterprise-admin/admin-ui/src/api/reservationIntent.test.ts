@@ -12,7 +12,7 @@ const expiresAt = '2098-06-25T08:25:00.000Z';
 const lot = { id: id(12), batchId: id(8), batchNumber: 'A-1', stockLocationId: id(9), locationCode: 'B', available: 7, expiry: '2099-01-01' };
 const create: Draft = { action: 'RESERVE', lot, productId, customerId, expiresAt, quantity: 7 };
 const line: Line = { ...lot, productId, customerId, reservationId, expiresAt, sku: 'SKU', name: 'Sample', unit: '顆',
-    batchExpiry: lot.expiry, quantity: 7, remaining: 3, delivered: 4, revision: 3, due: false };
+    batchExpiry: lot.expiry, quantity: 7, remaining: 3, delivered: 4, revision: 3, due: false, stockEligible: true };
 const ack: Draft = { action: 'ACK', line, orderId: id(10) };
 const signal = new AbortController().signal;
 const current = () => true;
@@ -140,9 +140,9 @@ it('only exposes located, active, future, released balances with unreserved unit
     await expect(readLots(scope, productId, signal)).rejects.toThrow();
 });
 it('checks cursor progress and rejects stale details, mismatched scope and out-of-filter rows', async () => {
-    const item = { ...line, batchExpiryDate: '2099-01-01T00:00:00.000Z', stockUnitLabel: '顆' };
+    const item = { ...line, stockEligible: undefined, unitPrice: '10.1000', batchExpiryDate: '2099-01-01T00:00:00.000Z', stockUnitLabel: '顆' };
     const items = Array.from({ length: 25 }, (_, index) => ({ ...item, reservationId: id(index + 1) }));
-    get.mockResolvedValue(ok({ scope, policy: { canCreate: false, canUpdate: true }, after: id(25), items }));
+    get.mockResolvedValue(ok({ scope, policy: { canCreate: false, canUpdate: true, canFulfill: false }, after: id(25), items }));
     expect((await readQueue(scope.actorId, { state: 'open' }, signal)).items.length).toBe(25);
     await expect(readQueue(scope.actorId, { state: 'due' }, signal)).rejects.toThrow();
     await expect(readQueue(scope.actorId, { state: 'all', after: id(1) }, signal)).rejects.toThrow();
@@ -161,9 +161,52 @@ it.each([
     const balance = { ...scope, productId, ...lot, expiryDate, quantity: 10, reserved: 3,
         lotStatus: 'RELEASED', disposition: 'RELEASED' };
     get.mockResolvedValueOnce(ok({ scope, locations: [{ id: lot.stockLocationId, code: 'B' }], balances: [balance] }))
-        .mockResolvedValueOnce(ok({ scope, after: null, policy: { canCreate: true, canUpdate: true },
-            items: [{ ...line, due: true, batchExpiryDate: expiryDate, stockUnitLabel: '顆' }] }));
+        .mockResolvedValueOnce(ok({ scope, after: null, policy: { canCreate: true, canUpdate: true, canFulfill: false },
+            items: [{ ...line, stockEligible: undefined, unitPrice: '10.1000', due: true, batchExpiryDate: expiryDate, stockUnitLabel: '顆' }] }));
     expect((await readLots(scope, productId, signal)).items).toEqual(eligible ? [{ ...lot, expiry: day }] : []);
     const page = await readQueue(scope.actorId, { state: 'open' }, signal);
     expect(page.items[0].batchExpiry).toBe(day);
+});
+
+it('keeps legacy and ineligible lines for release, never creating a renewal or inferring availability', async () => {
+    const filter = { state: 'open' as const };
+    const policy = { canCreate: true, canUpdate: true, canFulfill: false };
+    const candidate = { ...line, unitPrice: '1.2000', stockUnitLabel: '顆', batchExpiryDate: '2099-01-01T00:00:00.000Z' };
+    const legacy = { scope, items: [{ ...candidate, stockEligible: undefined }], policy, after: null };
+    const page = { ...legacy, availabilityVersion: 2, observedAt: '2097-12-31T12:00:00.000Z',
+        filter: { state: 'open', productId: null, after: null }, items: [{ ...candidate, stockEligible: false }] };
+    for (const data of [legacy, page]) {
+        get.mockResolvedValueOnce(ok(data));
+        const result = await readQueue(scope.actorId, filter, signal);
+        const hold = result.items[0];
+        expect(hold.stockEligible).toBe(data.items[0].stockEligible ?? null);
+        expect(hold).not.toHaveProperty('unitPrice');
+        expect(() => command({ action: 'RENEW', line: hold, expiresAt: '2098-07-01T00:00:00.000Z' })).toThrow();
+        expect(command({ action: 'RELEASE', line: hold, quantity: 1 }).expected.remaining).toBe(2);
+        expect(command({ action: 'CANCEL', line: hold }).expected.remaining).toBe(0);
+    }
+    get.mockResolvedValueOnce(ok({ ...page, items: [candidate] }));
+    const eligible = await readQueue(scope.actorId, filter, signal);
+    expect(command({ action: 'RENEW', line: eligible.items[0], expiresAt: '2098-07-01T00:00:00.000Z' }).expected.revision).toBe(4);
+    for (const change of [{ schemaVersion: 3 }, { availabilityVersion: 3 }, { filter: { ...page.filter, productId } }, { filter: { ...page.filter, after: id(1) } },
+        { items: [{ ...candidate, remaining: 4 }] }, { observedAt: expiresAt }]) {
+        get.mockResolvedValueOnce(ok({ ...page, ...change }));
+        await expect(readQueue(scope.actorId, filter, signal)).rejects.toThrow();
+    }
+});
+it('never falls back from a mismatched workspace clock, Taipei expiry day, page or filter', async () => {
+    const balance = { ...scope, productId, ...lot, expiryDate: '2098-12-31T16:00:00.000Z', expiryDay: lot.expiry,
+        quantity: 10, reserved: 3, lotStatus: 'RELEASED', disposition: 'RELEASED' };
+    const data = { scope, schemaVersion: 2, filter: { productId, orderId: null }, hasMore: { balances: false },
+        observedAt: '2098-12-31T15:59:59.999Z', locations: [{ id: lot.stockLocationId, code: 'B' }], balances: [balance] };
+    get.mockResolvedValueOnce(ok(data)).mockResolvedValueOnce(ok({ ...data, observedAt: balance.expiryDate }))
+        .mockResolvedValueOnce(ok({ ...data, locations: [] }));
+    expect(await readLots(scope, productId, signal)).toEqual({ items: [lot], limited: false });
+    expect((await readLots(scope, productId, signal)).items).toEqual([]);
+    expect((await readLots(scope, productId, signal)).items).toEqual([]);
+    for (const patch of [{ schemaVersion: undefined }, { schemaVersion: 3 }, { filter: { productId: id(9), orderId: null } },
+        { hasMore: { balances: true } }, { balances: [{ ...balance, expiryDay: '2098-12-31' }] }]) {
+        get.mockResolvedValueOnce(ok({ ...data, ...patch }));
+        await expect(readLots(scope, productId, signal)).rejects.toThrow();
+    }
 });
