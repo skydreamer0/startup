@@ -35,7 +35,12 @@ export default function InventoryWorkbench() {
         for(const [k,v] of Object.entries(values)) { if(v)next.set(k,v);else next.delete(k); }
         setParams(next,{replace});
     }
-    function filter(values:Record<string,string|null>) {change({ page:null,item:null,productId:null,...values });}
+    function filter(values:Record<string,string|null>) {
+        // A new filter supersedes the pending return to the previous detail opener.
+        focusReturn.current = null;
+        extensionOpener.current = null;
+        change({ page:null,item:null,productId:null,...values });
+    }
     const query=useQuery({queryKey:['inventory-overview',user?.id,generation,{q,categoryId,risk,page}],
         queryFn:({signal})=>getInventoryOverview({q,categoryId,risk,page,limit:25},signal),
         enabled:allowed&&!batch,retry:false,staleTime:0,gcTime:0,placeholderData:()=>undefined});
@@ -58,6 +63,8 @@ export default function InventoryWorkbench() {
     },[recovering,pages,setParams]);
     const valid=data&&!recovering?data:undefined;
     const selected=valid?.items.find(row=>row.id===item);
+    // A fast refetch can return equal fields without ever painting the loading state.
+    const snapshotKey=JSON.stringify([user?.id,generation,valid?.storeId,q,categoryId,risk,page,valid?.observedAt,query.dataUpdatedAt]);
     useEffect(()=>{
         if (!batch && !selected && valid && focusReturn.current) {
             const opener = extensionOpener.current;
@@ -97,7 +104,7 @@ export default function InventoryWorkbench() {
         </form>
         {error?<div role="alert" className="iw-notice">庫存查詢失敗{status?'（HTTP '+status+'）':'，請確認連線'}。不能判定缺貨。 <button onClick={()=>void query.refetch()}>重新查詢</button></div>
             :!valid?<p role="status" className="iw-notice">正在讀取門市庫存…</p>:<>
-        <InventoryExtensionSlot key={JSON.stringify([user?.id, generation, valid.storeId, q, categoryId, risk, page, valid.observedAt])}
+        <InventoryExtensionSlot key={snapshotKey}
             snapshot={valid} recheckAccess={() => void query.refetch()}
             select={(id, opener) => { extensionOpener.current = opener; focusReturn.current = id; change({ item: id }); }}
             filter={status => { riskFilter.current?.focus(); filter({ risk: status }); }} />
@@ -119,7 +126,11 @@ export default function InventoryWorkbench() {
             </tr>)}</tbody></table>}
         <nav className="iw-pages" aria-label="庫存清單分頁"><button type="button" disabled={page<=1} onClick={()=>change({page:String(page-1),item:null})}>上一頁</button>
             <span>第 {page} / {pages} 頁</span><button type="button" disabled={!pages||page>=pages} onClick={()=>change({page:String(page+1),item:null})}>下一頁</button></nav></div>
-        {selected&&<InventoryDetails row={selected} close={()=>change({item:null})} batches={()=>change({productId:selected.id})}/>}</div>
+        {selected&&<InventoryDetails row={selected} close={()=>change({item:null})} batches={()=>change({productId:selected.id})}>
+            <InventoryExtensionSlot key={JSON.stringify([snapshotKey,selected])}
+                storeId={valid.storeId} observedAt={valid.observedAt} row={selected}
+                recheckAccess={() => void query.refetch()} />
+        </InventoryDetails>}</div>
         </>}</>}
     </section>;
 }

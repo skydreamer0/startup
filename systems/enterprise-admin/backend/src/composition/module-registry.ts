@@ -2,14 +2,22 @@ import { z } from 'zod';
 import type { Manifest } from '../platform/extensions/manifest';
 import { inventoryReaderRoutes } from './inventory-readers';
 
-const expiry = {
-  id: 'near-expiry-assistant', version: 1, coreApiRange: [1, 2],
-  dependencies: [], capabilities: ['read:products'],
-  route: '/near-expiry-assistant', slot: 'inventory.workbench',
-  configVersion: 1, configSchema: z.strictObject({ previewLimit: z.number().int().min(1).max(25) }),
+const workbench = {
+  version: 1, coreApiRange: [1, 2], configVersion: 1,
+  dependencies: [], capabilities: ['read:products'], slot: 'inventory.workbench',
   subscriptions: [], migrations: [], disable: 'stop-new-reads',
+} as const;
+const expiry = {
+  ...workbench, id: 'near-expiry-assistant', route: '/near-expiry-assistant',
+  configSchema: z.strictObject({ previewLimit: z.number().int().min(1).max(25) }),
+} as const satisfies Manifest;
+const replenishment = {
+  ...workbench, id: 'replenishment-preview', route: '/replenishment-preview',
+  // No installed target, store threshold, conversion or purchasing policy.
+  configSchema: z.strictObject({}),
 } as const satisfies Manifest;
 
 export default inventoryReaderRoutes([
   [expiry, () => process.env.PHARMACY_EXPIRY_ASSISTANT],
+  [replenishment, () => process.env.PHARMACY_REPLENISHMENT_PREVIEW],
 ]);
