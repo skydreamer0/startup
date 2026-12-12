@@ -1,0 +1,1573 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>藥局營運決策工作台 · 待核准</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  --nav: #102840; --nav-light: #244562; --ink: #152f48; --sub: #486077;
+  --line: #d5e0e9; --paper: #fff; --canvas: #f1f5f9; --blue: #164fb0;
+  --teal: #076865; --pale: #e7f5f2; --gold: #844309; --cream:#fff3dc;
+  --radius: 14px; font: 100% / 1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei",sans-serif;
+  color:var(--ink); background:var(--canvas); font-variant-numeric:tabular-nums;
+}
+body,h1,h2,h3,h4,p,dl,dd,ol,ul,figure { margin:0 }
+body { overflow-wrap:anywhere }
+button,select { appearance:auto; color:inherit; font:inherit; cursor:pointer; min-height:44px; background:var(--paper);
+  padding:.56rem .96rem; border:1px solid #b4c6d6; border-radius:9px; font-weight:600; line-height:1.4 }
+button:hover { border-color:var(--blue); background:#f2f6ff }
+button:disabled { opacity:.65; cursor:default }
+button.primary { background:var(--blue); border-color:var(--blue); color:white }
+button.primary:hover { background:#103f93 }
+button.bare { border-color:transparent; background:transparent; color:var(--blue) }
+button.bare:hover { background:#e8effb }
+:focus-visible { outline:3px solid #c5660c; outline-offset:4px }
+h1:focus { outline:0 }
+a { color:var(--blue); text-underline-offset:3px }
+[hidden] { display:none !important }
+.skip { position:fixed; z-index:10; left:.8rem; top:.8rem; padding:.7rem; background:white; transform:translateY(-200%) }
+.skip:focus { transform:none }
+.app { display:grid; grid-template-columns:16.4rem minmax(0,1fr); max-width:112rem; margin:auto }
+.rail { background:var(--nav); color:#fff; display:flex; flex-direction:column; position:sticky; top:0; height:100vh; height:100dvh; overflow:auto; padding:1.45rem 1rem }
+.brand { display:flex; gap:.78rem; align-items:center; padding:.18rem .5rem 1.22rem }
+.brand b { display:block; font-size:1.16rem; line-height:1.45 }
+.brand small { color:#abc4d9; display:block; font-size:.8rem; letter-spacing:.12em }
+.mark { display:grid; place-items:center; background:#91e3d3; width:2.5rem; height:2.5rem; border-radius:12px; flex-shrink:0 }
+.mark::before { content:""; display:block; background:var(--nav); width:1.45rem; height:1.45rem;
+  clip-path:polygon(34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%,0 34%,34% 34%) }
+.meter { margin:0 .5rem 1.1rem; border-top:1px solid #39536a; padding-top:1rem }
+.meter p { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.25rem; color:#c3d7e8; font-size:.9rem }
+.meter strong { color:white }
+.track { display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:4px; margin-top:.53rem }
+.track i { height:5px; background:#3f5c75; border-radius:4px }
+.track i.on { background:#8ee0cb }
+#topics h2 { font-size:.82rem; color:#b6cce0; font-weight:500; margin:.94rem .62rem .35rem; letter-spacing:.08em }
+#topics a { text-decoration:none; font-weight:550; color:#f1f7fc; display:grid; align-items:center;
+  grid-template-columns:2.1rem 1fr 1.3rem; min-height:47px; padding:.65rem .6rem; gap:.3rem; margin:.12rem 0; border-radius:9px }
+#topics a small { color:#acc2d7; font:500 .84rem ui-monospace,monospace }
+#topics a span:last-child { text-align:center; color:#88e6ce; font-weight:700; font-size:.9rem }
+#topics a:hover { background:var(--nav-light) }
+#topics a[aria-current=page] { background:#e6f5ff; color:#112e4b }
+#topics a[aria-current=page] small,#topics a[aria-current=page] span:last-child { color:#075c69 }
+.rail :focus-visible { outline-color:#ffd38c }
+.railfoot { margin-top:auto; padding:.95rem .5rem .1rem; font-size:.85rem; color:#b8cddd }
+.railfoot strong { display:block; font-weight:600; color:#fff }
+main { width:100%; min-width:0; padding:0 clamp(1rem,3.6vw,4.6rem) 3rem; max-width:89rem; margin-inline:auto }
+.top { display:flex; justify-content:space-between; align-items:center; gap:.6rem; flex-wrap:wrap;
+  padding:1.12rem 0 .95rem; border-bottom:1px solid var(--line) }
+.topline { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; font-size:.88rem; color:var(--sub) }
+.tag,.stamp { display:inline-flex; align-items:center; gap:.35rem; font-size:.85rem; font-weight:650;
+  border-radius:7px; background:var(--cream); color:var(--gold); padding:.24rem .57rem; line-height:1.55 }
+.stamp { color:var(--teal); background:var(--pale) }
+.tag::before { content:""; flex-shrink:0; display:inline-block; width:.5rem; height:.5rem; background:#b76018; border-radius:50% }
+.top button { background:#fff; font-size:.94rem; padding:.56rem .98rem }
+.mobileNav { display:none }
+.heading { padding:1.35rem 0 1.18rem }
+.kicker { font-size:.88rem; font-weight:650; letter-spacing:.055em; color:var(--teal); display:flex; gap:.6rem; align-items:center; flex-wrap:wrap }
+.kicker code { font-weight:700; letter-spacing:0; background:#dceeea; color:#065d59; border-radius:6px; padding:.17rem .45rem }
+h1 { font-size:clamp(1.55rem,2.3vw,2.2rem); line-height:1.38; letter-spacing:.005em; font-weight:720; margin:.44rem 0 .48rem }
+h2 { font-size:1.17rem; line-height:1.45; letter-spacing:.01em }
+h3 { font-size:1rem }
+.sub { color:var(--sub) }
+.current { display:grid; grid-template-columns:max-content 1fr; align-items:start; gap:.8rem;
+  padding:1rem 1.17rem; margin-bottom:1.38rem; background:var(--paper); border:1px solid var(--line); border-radius:12px }
+.current .stamp { margin-top:.04rem }
+.current p { line-height:1.62 }
+.current small,.small { font-size:.87rem; color:var(--sub) }
+.sectionTitle { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; margin:.4rem 0 .77rem }
+.plans { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:.85rem }
+.choice { position:relative; display:flex; align-items:flex-start; gap:.65rem; flex-direction:column; border-radius:var(--radius);
+  border:1px solid #c9d6e0; padding:1rem 1.12rem; font-weight:500; background:var(--paper); text-align:left; line-height:1.55 }
+.choice .letter { font-size:.83rem; display:flex; gap:.55rem; align-items:center; width:100%; justify-content:space-between; font-weight:650; color:var(--sub) }
+.choice b { font-size:1.07rem; line-height:1.4 }
+.choice .desc { font-size:.94rem; color:var(--sub) }
+.choice .state { font-size:.84rem; color:var(--sub); margin-top:auto; display:inline-flex; gap:.38rem; align-items:center; flex-wrap:wrap }
+.choice[aria-pressed=true] { background:#f8fcff; border-color:var(--blue); box-shadow:inset 0 0 0 1.25px var(--blue) }
+.choice[aria-pressed=true] .letter,.choice[aria-pressed=true] b { color:var(--blue) }
+.radio { display:inline-block; flex-shrink:0; width:18px; height:18px; border:1.5px solid #92a9bc; border-radius:50%; background:white }
+.choice[aria-pressed=true] .radio { border:5px solid var(--blue) }
+.rec { font-size:.82rem; font-weight:650; margin-inline-end:auto; color:var(--teal) }
+.case { background:white; border-radius:var(--radius); border:1px solid var(--line); margin:1.2rem 0 0; padding:1.23rem 1.32rem }
+.caseHead { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.8rem }
+.segments { display:inline-flex; max-width:100%; flex-wrap:wrap; gap:3px; background:#edf2f7; padding:3px; border-radius:10px }
+.segments button { border:0; background:transparent; font-size:.88rem; min-height:44px; padding:.47rem .78rem; border-radius:7px }
+.segments button[aria-pressed=true] { background:#fff; color:var(--blue); box-shadow:0 1px 5px #142b4626 }
+.case p { margin:.48rem 0 .85rem }
+.flow { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); align-items:stretch; gap:.46rem }
+.flow .tick { display:grid; align-content:center; font-size:1.45rem; color:#647b90 }
+.step { display:grid; align-content:start; gap:.27rem; background:var(--canvas); border-radius:11px; padding:.82rem .94rem }
+.step:last-child { background:var(--pale) }
+.step small { font-size:.86rem; color:var(--sub) }
+.step strong { color:var(--ink); font-size:clamp(1.05rem,1.4vw,1.35rem); line-height:1.4 }
+.step:last-child strong,.step:last-child small { color:var(--teal) }
+.breakdown { display:flex; align-items:stretch; background:#e5edf6; width:100%; border-radius:6px; overflow:hidden; margin-top:.8rem }
+.breakdown span { display:block; min-height:9px; background:#3776c6 }
+.breakdown span:nth-child(2) { background:#58b9ae }
+.breakdown span:nth-child(3) { background:#ccdeef }
+.key { display:flex; flex-wrap:wrap; align-items:center; gap:.38rem 1.1rem; font-size:.86rem; color:var(--sub); margin-top:.46rem }
+.key span::before { content:""; width:.62rem; height:.62rem; display:inline-block; border-radius:2px; margin-right:.36rem; background:#3776c6 }
+.key span:nth-child(2)::before { background:#58b9ae }
+.key span:nth-child(3)::before { background:#ccdeef }
+.case .explanation { margin:.85rem 0 0; line-height:1.65; font-size:.94rem; color:var(--sub) }
+.impacts { margin:1.45rem 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 1.5rem; border-top:1px solid var(--line) }
+.impacts div { display:grid; grid-template-columns:minmax(3rem,auto) 1fr; align-items:baseline; gap:.5rem; padding:.95rem .15rem; border-bottom:1px solid var(--line) }
+.impacts dt { color:var(--teal); font-weight:650 }
+.impacts dd { line-height:1.6 }
+.recommend { padding:.15rem 0 .9rem }
+.recommend h2 { color:var(--ink); font-size:1.05rem; margin-bottom:.4rem }
+details { border-top:1px solid var(--line); padding:.9rem 0 }
+summary { cursor:pointer; font-weight:650; min-height:44px; padding:.6rem 0; color:var(--blue) }
+details p { margin:.35rem 0 .9rem }
+.criteria { display:grid; gap:.65rem; list-style:none; padding:0 }
+.criteria li { display:grid; grid-template-columns:9.5rem 1fr; gap:1rem; padding:.72rem 1rem; background:white; border-radius:10px; font-size:.94rem }
+.criteria code,code { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.89em }
+.criteria code { font-size:.86rem; font-weight:650 }
+.controls { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin:1rem 0 .45rem }
+.controls .next { margin-inline-start:auto }
+.live { font-size:.93rem; color:var(--teal); font-weight:600 }
+.advance { margin:1.1rem 0 0; padding-top:1.12rem; border-top:1px solid var(--line) }
+.advance .buttons { display:flex; gap:.8rem; flex-wrap:wrap; align-items:center }
+.end { padding-top:1rem; color:var(--sub); font-size:.84rem }
+.versions { list-style:none; padding:0; margin:0 0 .8rem }
+.versions code { display:inline; margin:.5rem 0 }
+#list { padding:0; display:grid; gap:.8rem; list-style:none; margin:1.5rem 0 }
+#list li { background:white; border:1px solid var(--line); border-radius:12px; padding:1rem; display:grid; grid-template-columns:minmax(9rem,1fr) minmax(12rem,2fr) auto; align-items:center; gap:.8rem }
+#list .itemAction { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem }
+#list a { display:inline-flex; align-items:center; min-height:44px }
+#files { display:flex; flex-wrap:wrap; gap:.7rem }
+#fileStatus { padding:.7rem 0 }
+#print { display:none }
+@media (max-width: 76em) {
+  .app { grid-template-columns:14.4rem minmax(0,1fr) }
+  .rail { padding:.9rem .68rem }
+  main { padding-inline:1.45rem }
+  .plans { gap:.7rem }
+  .choice,.case { padding:.9rem }
+}
+@media (max-width: 62em) {
+  .app { display:block }
+  .rail { display:none }
+  .top { padding:.83rem 0; gap:.8rem }
+  .mobileNav { display:flex; gap:.62rem; align-items:center; padding:.84rem 0 0 }
+  .mobileNav label { font-weight:600 }
+  .mobileNav select { flex:1; min-width:0; max-width:100%; background:white }
+  .heading { padding:1.1rem 0 }
+}
+@media (max-width: 45em) {
+  main { padding:0 1rem 2rem }
+  .top { gap:.45rem }
+  .topline { gap:.45rem; font-size:.84rem }
+  .top button { font-size:.87rem; padding:.4rem .67rem }
+  .plans,.flow,.impacts,#list li { grid-template-columns:minmax(0,1fr) }
+  .choice { padding:.87rem 1rem; gap:.25rem }
+  .case { padding:1rem }
+  .caseHead { gap:.5rem }
+  .segments { width:100% }
+  .segments button { flex:1 1 auto }
+  .step { gap:.18rem }
+  .flow .tick { display:none }
+  .step+.tick+.step { margin-top:0 }
+  .current { grid-template-columns:1fr; gap:.52rem }
+  .current .stamp { justify-self:start }
+  .impacts div,.criteria li { grid-template-columns:minmax(0,1fr); gap:.32rem }
+  .controls .next { margin-inline-start:0 }
+  .controls button,.advance .buttons button { flex-grow:1 }
+  #files button { width:100% }
+}
+@media (max-width: 25em) {
+  .top { align-items:stretch }
+  .mobileNav { display:grid; grid-template-columns:minmax(0,1fr); gap:.32rem }
+  .mobileNav label { font-size:.9rem }
+  .segments { display:grid; grid-template-columns:minmax(0,1fr) }
+}
+@media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important } }
+@media print {
+  @page { margin:15mm }
+  body { background:#fff; color:#101e2b; font-size:11pt }
+  .app,.skip,noscript { display:none!important }
+  #print { display:block }
+  #print article { break-after:page; page-break-after:always }
+  #print article:last-child { break-after:auto; page-break-after:auto }
+  #print p { margin:.48rem 0 }
+  #print h2 { margin-top:1rem; font-size:16pt }
+  #print h3 { margin-top:.8rem }
+  #print ul { padding-left:1.2rem }
+  #print code { font-size:9pt }
+}
+</style>
+</head>
+<body>
+<noscript>這個離線工作台需要瀏覽器允許本機 JavaScript。未啟用時不會載入草稿或變更任何政策。</noscript>
+<a href="#content" class="skip" id="skip">跳至決策內容</a>
+<div class="app">
+  <aside class="rail" aria-label="決策導覽">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><div><small>PHARMACY</small><b>營運決策工作台</b></div></div>
+    <div class="meter"><p>已記錄偏好 <strong id="total">0 / 9</strong></p><div id="meter" class="track" aria-hidden="true"></div></div>
+    <nav id="topics" aria-label="九項待決政策"></nav>
+    <div class="railfoot"><strong>僅供討論 · 不會送出</strong>重開後請匯入先前匯出的草稿。<br>不連網，也不讀寫門市資料。</div>
+  </aside>
+  <main id="content">
+    <header class="top">
+      <div class="topline"><strong>藥局營運決策</strong><span class="tag">9 項均未核准</span><span>離線試算</span></div>
+      <button id="overview" type="button">檢視草稿（0/9）</button>
+    </header>
+    <div class="mobileNav"><label for="topic">決策項目</label><select id="topic"></select></div>
+    <article id="detail">
+      <div class="heading">
+        <div class="kicker"><code id="key"></code><span id="name"></span></div>
+        <h1 id="question" tabindex="-1"></h1>
+        <p class="sub" id="ask"></p>
+      </div>
+      <section class="current" aria-label="現有實作">
+        <span class="stamp">現有實作</span>
+        <div><p id="current"></p><small id="source"></small></div>
+      </section>
+      <section aria-labelledby="plansTitle">
+        <div class="sectionTitle"><h2 id="plansTitle">比較三個方案</h2><span class="small">先點選試算，再決定是否記下偏好。</span></div>
+        <div id="plans" class="plans" role="group" aria-labelledby="plansTitle"></div>
+      </section>
+      <figure class="case" aria-labelledby="labTitle">
+        <div class="caseHead">
+          <h2 id="labTitle"></h2>
+          <div id="scenarios" class="segments" role="group" aria-label="切換合成情境"></div>
+        </div>
+        <p id="example"></p>
+        <div id="result" aria-live="polite" aria-atomic="true">
+          <div class="flow" id="flow"></div>
+          <div class="breakdown" aria-hidden="true" id="bar"></div>
+          <div id="legend" class="key"></div>
+          <p class="explanation" id="explanation"></p>
+        </div>
+      </figure>
+      <section aria-labelledby="consequence">
+        <h2 style="margin-top:1.5rem" id="consequence"></h2>
+        <dl id="impacts" class="impacts" style="margin-top:.68rem"></dl>
+        <div class="recommend"><h2>建議先驗的原則</h2><p id="rule" class="sub"></p></div>
+      </section>
+      <div class="advance">
+        <p id="saved" class="live" role="status"></p>
+        <div class="controls">
+          <button type="button" class="primary" id="record"></button>
+          <button type="button" id="forget" hidden>移除此項偏好</button>
+          <button type="button" class="next" id="next"></button>
+        </div>
+        <p class="small">選擇只留在本頁。若要日後繼續，請在「檢視草稿」匯出。任何操作都不會核准政策。</p>
+      </div>
+      <details id="evidence">
+        <summary id="checksTitle"></summary>
+        <p class="sub" id="affected"></p>
+        <ul id="checks" class="criteria"></ul>
+      </details>
+    </article>
+    <section id="draft" hidden>
+      <div class="heading">
+        <div class="kicker">離線討論稿 · TEST_ONLY</div>
+        <h1 tabindex="-1" id="draftTitle">九項營運偏好</h1>
+        <p class="sub">只列出你明確記下的選項。未記錄的項目留空，建議值不會自動填入。匯出檔只保存版本識別、未核准標記、題號和方案代碼。</p>
+      </div>
+      <div id="files">
+        <button class="primary" type="button" id="download">匯出討論稿</button>
+        <button type="button" id="load">匯入討論稿</button>
+        <input type="file" accept=".json,application/json" hidden id="upload">
+        <button type="button" id="printAll">列印九項摘要</button>
+      </div>
+      <div id="fileStatus" role="status"></div>
+      <div id="importReview" hidden>
+        <p id="importMsg"></p>
+        <div class="controls"><button type="button" class="primary" id="replace">用此草稿取代本頁偏好</button><button id="cancelImport" type="button">取消匯入</button></div>
+      </div>
+      <ol id="list"></ol>
+      <p class="sub">工作台不收集姓名、影像或門市資料。正式政策仍需本人另行確認，並完成對應的驗收與啟用程序。</p>
+    </section>
+    <details id="basis">
+      <summary>資料版本與使用限制</summary>
+      <p>依據 #315 的 24 個工作包與 106 項驗收條件。畫面只引用與該項決定直接相關的條件，保留原文。下列「盤點版」保留先前來源。「第二階段引用版」只標明本頁引用的程式版本，未代表整合、驗收或正式啟用。試算不執行庫存、金流、辨識、備份或效能測試。</p>
+      <ul id="pins" class="versions"></ul>
+      <p>處方保存與操作權限、門市會計處理與實機部署都需要另行確認。這九項不涵蓋企業客戶定價、月效期或提醒收件人等其他未決事項。</p>
+    </details>
+    <p class="end">Pharmacy · Architecture V2　離線討論版　｜　資料為合成案例，沒有任何正式核准。</p>
+  </main>
+</div>
+<section id="print" aria-label="九項列印摘要"></section>
+<script id="policy-data" type="application/json">
+{
+  "version": "pharmacy.decisions/2",
+  "master": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+  "ledger": "e9f15843321ebef6e28ec01fe4f3e4d0183dee10",
+  "manifest": "1bcec793da0674ebca2b1574653c225176b813f3b164d02a2950276328512f1f",
+  "refs": {
+    "306": "cf00e347824f4fc18c5a2fcd9e8b76a201241071",
+    "307": "c9dc1199052ae806d973b37b8c52f347389754db",
+    "308": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+    "312": "003eed1c90663d102673888925618a6fa2c78626"
+  },
+  "phase2": {
+    "305": "3f60e8e376ed55fddc2e5789cc24db59321f412d",
+    "306": "9eba02fd5142889fd52225a7136b95b11f290849",
+    "307": "8be06fbcad1e75fae2f5f5356a6fa3202679a8e2",
+    "308": "8abfa056aac28f3ad1fbe5bafb5fea0735bd9a13",
+    "309": "7ece38502ea0e593ff7557ee8ae181777e581785",
+    "310": "43f40b39eb0a8096046d3dff8494970e1bac2fc0",
+    "311": "255d0f44513902006011727807edd4d5d63fda16",
+    "312": "003eed1c90663d102673888925618a6fa2c78626",
+    "313": "575c356157d18581f1a1f8af5aaf94a9cb688925",
+    "314": "582c930ecc56988f8810abf09a969e35aacb16f1",
+    "316": "29df9e365769f31faf705305926a3647040840b9"
+  },
+  "decisions": [
+    {
+      "id": "D01",
+      "name": "金額精度、捨入、折扣、找零",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "折扣與找零",
+      "title": "折扣拆到每一列，尾數怎麼分？",
+      "group": "銷售與退款",
+      "current": "試行計價以十進位計算，金額最多四位小數，分攤採最大餘數法。舊收銀版曾允許明示拆付最多差 0.01 元。#316 候選查回時比對原始付款。一般訂單的顧客累計仍限整數，無法精確累計時整筆拒絕。",
+      "source": "精確計價與測試政策 · #257、#276　一般訂單候選 · #316",
+      "ask": "決定整單或逐列捨入、金額與折扣率上限、找零方式，並確認顧客累計日後是否保留小數。例如 0.1 元一件，買三件合計 0.3 元，目前無法累計。買十件合計 1 元則可。",
+      "rule": "建議先保留原始單價，折扣率最多六位、金額最多四位。超出表示範圍先拒絕。只在核准的步驟捨入，找零另記，不能用支付差額掩蓋。",
+      "checks": [
+        "AR-05-AC01",
+        "AR-05-AC02",
+        "AR-08-AC01",
+        "AR-12-AC01"
+      ],
+      "case": "三列各 10 元，整單折價。切換折扣看尾數落在哪一列。",
+      "scenarios": [
+        "折 1 元",
+        "折 2 元"
+      ],
+      "unit": "淨額分攤",
+      "plans": [
+        [
+          "整單分攤至四位",
+          "先算總額，最大餘數優先，同餘數按原行序。",
+          "沿用測試算法",
+          "結帳只輸入一次整單折扣。實收與找零分列。",
+          "出庫仍按原三列的件數與批次。",
+          "每一萬分之一元都歸入一列。報表加總等於整單。",
+          "部分退款依原列淨額，上限不得用後來的售價重算。"
+        ],
+        [
+          "整單分攤至分",
+          "以分為最小分攤單位，保留原單價快照。",
+          "需新增版本",
+          "櫃台和收據都顯示到小數點後兩位。",
+          "數量不變，仍須保存每列的批次。",
+          "捨入剩餘的分按原行序分配。舊四位紀錄保留。",
+          "按兩位淨額退回，最後一列核對累計上限。"
+        ],
+        [
+          "只分整元",
+          "限總額本身已為整元的試算。小數總額需另訂規則。",
+          "需新增版本",
+          "純現金交班容易點算，小額折扣可能集中在一列。",
+          "不得用多扣或少扣商品來消化尾數。",
+          "相同售價的兩列可能相差一元，須向店員顯示。",
+          "同品項不同列的可退金額會不同，必須指定原列。"
+        ]
+      ],
+      "candidates": [
+        316
+      ]
+    },
+    {
+      "id": "D02",
+      "name": "退款期間、歸屬與分攤",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "退款與歸屬日",
+      "title": "隔天退款，算在哪一天？",
+      "group": "銷售與退款",
+      "current": "既有試行提案把購買日算第 1 天，預設 7 天、主管核實、單一原支付方式。現有混付原單不會自動拆退，登記也不代表銀行已退款。 #316 候選將提案、核准與停用分開核對，回應中斷時須先查原操作。此處的選擇不會送到門市政策頁。",
+      "source": "門市試行提案 · #260、#276、#279",
+      "ask": "決定期限、逾期例外、部分與混付分攤，以及原銷售日和退款發生日的顯示。",
+      "rule": "建議保留原銷售日與實際退款日，按台北日結分列。保留付款方式、操作者與原因。未確認外部結果時，先查回原命令。",
+      "checks": [
+        "AR-05-AC04",
+        "AR-08-AC01",
+        "AR-08-AC02",
+        "AR-08-AC04",
+        "AR-12-AC01"
+      ],
+      "case": "3 月 1 日售 100 元，申請部分退款 25 元。另比較原單為現金 60、卡 40 的情況。",
+      "scenarios": [
+        "3 月 2 日",
+        "3 月 8 日"
+      ],
+      "unit": "退款紀錄",
+      "plans": [
+        [
+          "7 天，逾期具名覆核",
+          "單一原付款可部分登記，逾期由負責人說明。混付待核對。",
+          "貼近試行提案",
+          "主管核對原單與可退餘額。逾期不得由一般收銀員處理。",
+          "退款本身不加回庫存，收到實物才另辦隔離。",
+          "當天列退款，原銷售額保留。現金與非現金分欄。",
+          "混付不猜退款管道，確認原支付後再處理。"
+        ],
+        [
+          "7 天，不設逾期例外",
+          "期限後暫停受理此命令，另行確認處理方式。",
+          "已有規則選項",
+          "店員看到期限，不能以更改原單日期延展。",
+          "即使暫停登記，已收到的實物仍須隔離。",
+          "逾期拒絕不產生新的付款或退款流水。",
+          "期內允許部分登記，同一筆退款不得重複扣款。"
+        ],
+        [
+          "14 天，混付按比例",
+          "混付依原各渠道比例與剩餘上限拆退。",
+          "分攤尚待開發",
+          "主管逐一核對拆出的現金與卡款，保留例外。",
+          "分成兩筆支付事實也只能收一次實物。",
+          "收銀櫃只減現金部分，其他管道分列待核對。",
+          "25 元可分為現金 15、卡 10。外部確認須另追蹤。"
+        ]
+      ],
+      "candidates": [
+        316
+      ]
+    },
+    {
+      "id": "D03",
+      "name": "成本來源及估價",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "成本與估價",
+      "title": "同一批有兩個進價，毛利怎麼算？",
+      "group": "銷售與退款",
+      "current": "已保存收貨成本層。#306 候選把可證明的出庫成本固定在原分攤。同批同位混價無法辨識來源時，維持成本未知。 #316 舊儀表板可能依現行成本估算，須與原單毛利分開看。#314 的補貨試算只提供參考，不產生採購單。",
+      "source": "收貨來源 · #259、#261　毛利候選 · #306",
+      "ask": "決定哪些來源可作成本、混價時使用哪一層、如何估價及更正。先到期先出只決定拿哪批貨。",
+      "rule": "建議先用能連回收貨的成本。若成本不明，明列未覆蓋件數及金額，暫不計完整毛利。之後改進價不可回寫舊單。",
+      "checks": [
+        "AR-05-AC03",
+        "AR-07-AC03",
+        "AR-08-AC03",
+        "AR-10-AC01",
+        "AR-12-AC02"
+      ],
+      "case": "同批同位先收 4 件每件 10 元，再收 6 件每件 12 元。每件售 20 元，沒有可辨識的逐件來源。",
+      "scenarios": [
+        "售 5 件",
+        "售 8 件"
+      ],
+      "unit": "銷售毛利",
+      "plans": [
+        [
+          "只採用有來源的成本",
+          "無法唯一歸屬的成本留空，列入待核對。",
+          "候選可試",
+          "收貨時分清成本與庫位，未確認項目另列。",
+          "仍保留實物數量、保留量與批號，不猜成本層。",
+          "已知營收照列，未知成本不得當作零或當前進價。",
+          "可登記金額。實物退回只沖可證的出庫成本。"
+        ],
+        [
+          "先進先出估價",
+          "同可用範圍先耗早收成本層，實物仍按效期。",
+          "需訂跨位規則",
+          "同日多次到貨需保留穩定的收貨順序。",
+          "估價順序不改變櫃台實際選批或保留責任。",
+          "逐層保存消耗量，不能用主檔改價覆蓋。",
+          "退回時對照原出庫消耗層，並保存沖銷關聯。"
+        ],
+        [
+          "移動加權平均",
+          "每次入庫重算該估價範圍的平均單價。",
+          "需訂精度規則",
+          "追加收貨、退供應商與更正都需專門流程。",
+          "批次、效期和庫位仍各自保留。",
+          "10 件共 112 元，這組情境每件估 11.2 元。",
+          "按原交易保存的平均成本沖銷，不能採退款日均價。"
+        ]
+      ],
+      "candidates": [
+        306,
+        314,
+        316
+      ]
+    },
+    {
+      "id": "D04",
+      "name": "單位、拆零與換算",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "包裝與拆零",
+      "title": "一盒十二件，可以拆著賣嗎？",
+      "group": "庫存與覆核",
+      "current": "目前只用正整數基本單位記帳。包裝依有效版本換算，未知、停用或同碼多選時不得推定數量。#316 候選讀取 P1 商品標籤只顯示品名與 SKU，查不出批次和庫位，也不會自動加車。 保留品須依原保留明細分次交付，不能改走一般結帳。",
+      "source": "商品包裝與換算 · #258、#259、#260　標籤分流候選 · #316",
+      "ask": "決定每個品項最小可售單位、哪些允許拆盒、零散數量和退款如何沿用原版換算。",
+      "rule": "建議保留已核對的整數換算與當次版本。單位或拆零資格不明時先停止該操作，禁止用浮點數近似實物。",
+      "checks": [
+        "AR-03-AC03",
+        "AR-03-AC04",
+        "AR-05-AC03",
+        "AR-07-AC02",
+        "AR-09-AC02",
+        "AR-11-AC02"
+      ],
+      "case": "架上 2 盒，共 24 件。合成商品的舊版每盒 12 件。日後改成 10 件也不改這筆換算。",
+      "scenarios": [
+        "顧客要 18 件",
+        "顧客要 12 件"
+      ],
+      "unit": "包裝換算",
+      "plans": [
+        [
+          "按已核准的單位販售",
+          "本例只核過整盒，拆零先停下，等人工確認。",
+          "可沿用現狀",
+          "掃碼核對版本，不能把 18 件默改成 1 盒。",
+          "未核對時整筆不扣。確認 1 盒就按舊版扣 12 件。",
+          "沒有完成的銷售不產生收款或毛利。",
+          "按原單基本數量核對，不能套用新包裝換算。"
+        ],
+        [
+          "核准品項可拆成整件",
+          "同一單可含整盒與整數散件，限可逐件追溯的品項。",
+          "須先確認品項",
+          "櫃台明確確認整盒行及散件行的價格與件數。",
+          "兩行合計扣同一基本單位，保留與交付也按件算。",
+          "兩行的折扣及成本分開保存，合計再收款。",
+          "按原行和實退件數核對，避免整盒與拆零重複退款。"
+        ],
+        [
+          "另建更小的基本單位",
+          "以半件作最小單位只供比較，必須先有新版本與盤點。",
+          "尚未啟用",
+          "新舊單位需分別標明，現行版不得直接輸入小數。",
+          "2 盒換算成 48 個小單位。須驗證守恆才允許切換。",
+          "價格與成本精度要重新核准，試算不會轉換舊帳。",
+          "退回仍依原版本，未完成換算核對前不自動沖銷。"
+        ]
+      ],
+      "candidates": [
+        310,
+        316
+      ]
+    },
+    {
+      "id": "D05",
+      "name": "退回放行與差異處理角色",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "退回與放行",
+      "title": "退回品進入隔離後，誰能處理？",
+      "group": "庫存與覆核",
+      "current": "退款與實物分開。收回時先隔離，試行規則禁止重新放行。已有具名的退供應商或報廢處置。重新放行只在合成測試政策可用。 #308 候選阻擋封存庫位新出庫。舊版可能仍能扣量，新舊寫入者須保持隔離。",
+      "source": "退回及處置 · #261、#276　保留候選 · #308",
+      "ask": "決定再放行資格、處置與盤點差異的核對人，以及期初差異要由誰確認、怎麼保存原因。",
+      "rule": "先維持隔離。批號不明、庫位封存、未放行及當天到期均不計入可售量。已保留的數量也不能拿去賣給其他人。盤點差異要保存原值和更正流水。",
+      "checks": [
+        "AR-07-AC01",
+        "AR-07-AC04",
+        "AR-10-AC01",
+        "AR-10-AC03",
+        "AR-10-AC04",
+        "AR-11-AC03"
+      ],
+      "case": "已售原單收回 3 件，其中 1 件批號不明。其他可售庫存先設為零。退款 60 元已另行登記。",
+      "scenarios": [
+        "另 2 件可追溯",
+        "另 2 件今天到期"
+      ],
+      "unit": "隔離流向",
+      "plans": [
+        [
+          "只收回隔離",
+          "庫管記錄，主管核對，差異留待查明。",
+          "貼近試行提案",
+          "收銀與收貨分開，交班清單標示未結隔離件。",
+          "實物增加 3 件，保留量不變，可售仍為 0。",
+          "有依據才記實退沖銷。盤點差異須可連回原始數字。",
+          "原 60 元只記一次，新增隔離紀錄不再退款。"
+        ],
+        [
+          "主管核實後退供應商",
+          "能追溯的兩件另附證明移出，未知件留隔離。",
+          "須有處置依據",
+          "指定主管確認供應商、數量、原因和憑據。",
+          "有來源的 2 件從隔離移出，不經可售庫位。",
+          "處置與供應商折讓各自留證，不能先當已收款。",
+          "不改顧客退款紀錄，也不恢復已交付需求。"
+        ],
+        [
+          "符合條件後雙人覆核",
+          "只比較已核對、未到期且符合條件的個別放行。",
+          "待核准與開發",
+          "收貨與放行由不同人確認。期初、盤點更正也留覆核人。",
+          "只要批號、庫位、狀態、效期任一不符就留隔離。",
+          "放行只轉移庫存狀態，不會增加銷售或收入。",
+          "放行不沖回退款，仍保留原交易及實物關聯。"
+        ]
+      ],
+      "candidates": [
+        305,
+        308,
+        309,
+        310,
+        311,
+        314
+      ]
+    },
+    {
+      "id": "D06",
+      "name": "Rx 存取、保存、藥師角色",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "處方與原圖",
+      "title": "哪些人能看到原圖，保留到何時？",
+      "group": "庫存與覆核",
+      "current": "已有收貨私人草稿、原圖版次與人工覆核。#307、#312、#313 候選補上本機背景工作、原圖還原比對與人工復原。辨識不得自動核准或過帳。正式處方流程仍待設計與驗收。",
+      "source": "私人草稿與原圖 · #275、#277　候選 · #307、#312",
+      "ask": "決定處方的接收格式、藥師與其他人員可見範圍、保存期限、快取、匯出與稽核要求。",
+      "rule": "目前限合成資料，不輸入病患內容。影像辨識只能在本機提供候選，須由人核對。任何來源變動都要重新確認，不能靠辨識結果核准或過帳。",
+      "checks": [
+        "AR-04-AC04",
+        "AR-11-AC04",
+        "AR-14-AC03",
+        "AR-15-AC02",
+        "AR-15-AC04",
+        "AR-19-AC01"
+      ],
+      "case": "一張合成圖由第 2 版更新為第 3 版。第 2 版辨識結果晚到，櫃台想檢視內容。",
+      "scenarios": [
+        "櫃台帳號",
+        "指定覆核人"
+      ],
+      "unit": "原圖權限",
+      "plans": [
+        [
+          "暫不收正式處方",
+          "只用合成圖驗流程，正式保存和匯出維持關閉。",
+          "目前建議",
+          "店員按已確認的既有流程辦理，本工具不收圖。",
+          "不建立處方保留或交付，仍可處理其他已核准需求。",
+          "試驗無帳務效果，不將敏感內容放進對帳報表。",
+          "退款按原交易核對，無權查看或下載處方。"
+        ],
+        [
+          "限指定藥師逐次檢視",
+          "核准格式及期限後，逐次重查權限，停用快取與匯出。",
+          "待定保存期限",
+          "僅指定覆核人能看當前原圖，離開時收回畫面。",
+          "來源版本不同時凍結交付，重新核對後才可繼續。",
+          "金額報表只保留交易參照，不複製影像。",
+          "退款角色不繼承看圖權限，需要時另請授權人核對。"
+        ],
+        [
+          "分角色接件與覆核",
+          "櫃台只看受理狀態，藥師看原圖，匯出另經具名審查。",
+          "需擴充權限",
+          "限定格式與保存期後才開放接件。換班不沿用上個人的暫存。",
+          "狀態提示無法用來放行，不接受過期辨識結果。",
+          "稽核記錄人、時間及用途，不攜帶影像與完整支付資料。",
+          "退款明細只顯示對應原單，覆核紀錄與處方內容分離。"
+        ]
+      ],
+      "candidates": [
+        307,
+        312,
+        313
+      ]
+    },
+    {
+      "id": "D07",
+      "name": "正式主機、裝置及操作員",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "主機與終端",
+      "title": "哪台機器負責寫入，斷線時怎麼辦？",
+      "group": "設備與復原",
+      "current": "Mac mini 負責本機開發與隔離驗收。4070、iPad 只作瀏覽器終端。#316 候選先核對收據再預覽，無法確認預覽版本時停止列印。這不證明實機已出紙。正式設備和切換方案仍待確認。",
+      "source": "既有安裝、啟動與設備門檻 · AR-18、AR-20",
+      "ask": "指定唯一的正式主機、作業系統、最低可用資源、維護者、瀏覽器與掃描列印設備清單。",
+      "rule": "先讓同一時刻只有一個寫入版本。連線不明先停止新單並查回原命令。紙本與掃描設備要分別實測。這裡不會變更主機、網路或憑證。",
+      "checks": [
+        "AR-15-AC03",
+        "AR-18-AC03",
+        "AR-19-AC03",
+        "AR-20-AC02",
+        "AR-20-AC03",
+        "AR-21-AC01",
+        "AR-22-AC04"
+      ],
+      "case": "兩個收銀端共用最後一件商品。一端已送出命令，未收到回應。",
+      "scenarios": [
+        "單一終端斷線",
+        "主機停止回應"
+      ],
+      "unit": "寫入權責",
+      "plans": [
+        [
+          "單一主機，瀏覽器收銀",
+          "以 Mac mini 為第一個驗收組合，正式使用另行確認。",
+          "沿用現有設備",
+          "指定一人處理本地維護。斷線終端先查回原鍵。",
+          "最後一件只由主機裁決，終端不各記庫存。",
+          "只有確認完成的付款列入交班，離線狀態不猜收入。",
+          "查不到原單先待核，不得從另一終端再造退款。"
+        ],
+        [
+          "另備一台冷備機",
+          "備機平常不寫入。原機隔離後，由維護者演練還原。",
+          "需異機驗收",
+          "操作員停止新單，維護者核對版本、容量及未完成命令。",
+          "還原期間暫停寫入，核對備份後異動才恢復。",
+          "備份後已收但資料未見的款項逐筆核對。",
+          "先排除備份後已退的款，未知不自動重送。"
+        ],
+        [
+          "另選專用主機",
+          "選定既有設備後重跑整套驗收，不沿用 Mac 的成績。",
+          "需重新選型",
+          "指定主機與代理維護者，逐一核對平台、資源與周邊。",
+          "先確認升級及停寫程序，禁止新舊主機同時寫。",
+          "日結時區、收據與斷線恢復都需用同版實機驗。",
+          "跨機先確認政策版次與原命令，不當作全新交易。"
+        ]
+      ],
+      "candidates": [
+        308,
+        310,
+        316
+      ]
+    },
+    {
+      "id": "D08",
+      "name": "備份故障域、RPO/RTO、保存及維護者",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "備份與還原",
+      "title": "故障時，能接受補查多少分鐘的交易？",
+      "group": "設備與復原",
+      "current": "已有合成備份、乾淨還原與恢復暫停流程。#312 候選比對還原原圖，#313 處理收貨索引的人工復原。正式備份位置、保留週期、恢復時間與可容忍資料缺口均待核准。",
+      "source": "備份與還原 · #265、#269、#271、#274　原圖候選 · #312",
+      "ask": "決定異機或離線副本、維護人、保留期、可容忍資料缺口（RPO）及恢復服務時間（RTO）。兩者都必須實測。",
+      "rule": "建議資料庫與原圖成對比對，在隔離副本還原。先核對收款、退款、出庫、列印及外部結果才允許繼續。下列時距均是假設，不是已達成的服務承諾。",
+      "checks": [
+        "AR-21-AC01",
+        "AR-21-AC02",
+        "AR-21-AC03",
+        "AR-21-AC04",
+        "AR-23-AC05"
+      ],
+      "case": "10:12 發生故障。假設每分鐘有 2 筆需核對的交易，另有一筆退款結果未知。",
+      "scenarios": [
+        "最近副本完整",
+        "最近副本損毀"
+      ],
+      "unit": "待核時間窗",
+      "plans": [
+        [
+          "先驗每 15 分鐘一份",
+          "異機加密副本，演練目標 2 小時內恢復。保存 30 天供討論。",
+          "優先驗證",
+          "指定維護人每班驗副本，備援人核對恢復清單。",
+          "從最後完整副本比對各批次、保留和交付紀錄。",
+          "缺口內以收銀紀錄逐筆核對，不把空白當零。",
+          "在確認原筆是否完成之前，退款維持待查。"
+        ],
+        [
+          "每小時一份",
+          "以離線輪替媒體試算，目標 4 小時內恢復。保存 14 天。",
+          "補查較多",
+          "交班指定人核對離線媒體輪替與最近成功時間。",
+          "人工核對窗拉長，還原量可能落後現場盤點。",
+          "需要更多付款佐證，先確認差額才結班。",
+          "缺少原命令與紙本時維持暫停，不允許猜測退款。"
+        ],
+        [
+          "每 5 分鐘一份",
+          "不同故障範圍的副本，目標 1 小時內恢復。保存 30 天。",
+          "需驗資源",
+          "維護者驗證高頻備份、離線副本與輪替容量。",
+          "缺口較短，仍要對照庫存流水和實物。",
+          "先量測備份對結帳影響，不能只按時間表宣稱達標。",
+          "原圖與交易不齊時保持暫停，已確認退款不得再退。"
+        ]
+      ],
+      "candidates": [
+        312,
+        313
+      ]
+    },
+    {
+      "id": "D09",
+      "name": "負載、延遲與資源門檻",
+      "status": "UNAPPROVED",
+      "approvalSource": null,
+      "testProfile": "TEST_ONLY",
+      "scope": "activation-only",
+      "short": "負載與延遲",
+      "title": "尖峰時段，何時暫停背景工作？",
+      "group": "設備與復原",
+      "current": "已有分頁、工作租約、背景任務與補貨試算。#202 的查詢 300 毫秒、結帳 1 秒與辨識負擔 20% 均為待實測的候選目標。長測期間暫緩大型建置、辨識和壓測，優先保護收銀。",
+      "source": "容量與資源門檻 · #202　背景工作候選 · #307",
+      "ask": "確認尖峰櫃數、商品量、量測窗口、P95 延遲與背景工作可用的處理器、記憶體和停止條件。",
+      "rule": "P95 表示每 100 次約有 95 次不超過該時間。先用相同主機與資料量測，再比較辨識前後。即使速度合格，只要產生重複扣款或庫存差異仍須停止。",
+      "checks": [
+        "AR-15-AC03",
+        "AR-22-AC01",
+        "AR-22-AC02",
+        "AR-22-AC03",
+        "AR-22-AC04",
+        "AR-23-AC01"
+      ],
+      "case": "兩個櫃台、5 萬品項的合成示例。查詢 P95 為 280 毫秒，結帳基準為 800 毫秒。不是這次長測實測值。",
+      "scenarios": [
+        "辨識時 920 毫秒",
+        "辨識時 1,040 毫秒"
+      ],
+      "unit": "模擬尖峰",
+      "plans": [
+        [
+          "先驗候選門檻",
+          "查詢 300 毫秒、結帳 1 秒、辨識影響最多 20%。",
+          "沿用工程目標",
+          "先限單一背景工作。超標暫停新辨識，保留人工輸入。",
+          "保留與交付仍逐筆核對，不跳過批次和效期檢查。",
+          "慢回應要查原命令，不能當作尚未收款。",
+          "待核對時保留原交易，不顯示成功或另發一筆退款。"
+        ],
+        [
+          "更嚴格的尖峰窗口",
+          "查詢 250 毫秒、結帳 900 毫秒、辨識影響最多 10%。",
+          "需另驗容量",
+          "優先櫃台操作，尖峰先把報表與辨識延到離峰。",
+          "背景讀取延後要顯示資料時間，出庫仍由交易判斷。",
+          "報表可以延後，收款事實不可省略。",
+          "延後報表不改退款日，命令查回保持可用。"
+        ],
+        [
+          "尖峰全人工",
+          "查詢 300 毫秒、結帳 1 秒，尖峰停止辨識，只量無辨識基準。",
+          "限制背景工作",
+          "收貨改人工輸入，離峰再核對原圖與未完草稿。",
+          "人工草稿不先入庫，實到仍要明確過帳。",
+          "以無辨識基準判讀，離峰需另量測硬體用量。",
+          "不讓背景工作擠掉退款查回，退款與收貨各自確認。"
+        ]
+      ],
+      "candidates": [
+        307,
+        314
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "AR-03",
+      "title": "門店、批次、包裝",
+      "issue": 183,
+      "decisions": [
+        "D04"
+      ],
+      "checks": {
+        "AR-03-AC03": "改包裝內容量不改舊單換算，未知換算不能結帳/收貨；前導零條碼不丟失。",
+        "AR-03-AC04": "新舊 lookup/QR 仍可讀；多店功能沒有因 schema 存在就宣稱已交付。"
+      }
+    },
+    {
+      "id": "AR-04",
+      "title": "身分與隔離",
+      "issue": 184,
+      "decisions": [
+        "D06"
+      ],
+      "checks": {
+        "AR-04-AC04": "role revoke、新權限/模組停用、敏感匯出均由後端拒絕且稽核。"
+      }
+    },
+    {
+      "id": "AR-05",
+      "title": "精度與政策",
+      "issue": 185,
+      "decisions": [
+        "D01",
+        "D02",
+        "D03",
+        "D04"
+      ],
+      "checks": {
+        "AR-05-AC01": "0.1+0.2、百分比、多列折扣餘數、邊界/overflow/負值/超精度、拆分付款分攤可重現。",
+        "AR-05-AC02": "性質測試：分攤合計=原額、不可退款超過可退、format/parse roundtrip；固定 seed 保存反例。",
+        "AR-05-AC03": "改政策/現行成本/包裝不改歷史已過帳結果。",
+        "AR-05-AC04": "UTC/Taipei/其他主機 TZ、午夜等待、閏日及跨日退款測試。"
+      }
+    },
+    {
+      "id": "AR-07",
+      "title": "庫存過帳",
+      "issue": 187,
+      "decisions": [
+        "D03",
+        "D04",
+        "D05"
+      ],
+      "checks": {
+        "AR-07-AC01": "真 PG 混合 writer、同批追加、最後1件、重複商品列、多批FEFO、隔離/過期、午夜等待、失敗rollback。",
+        "AR-07-AC02": "movement、allocation、balance、product實物投影、可售/保留定義逐筆可對帳；移位守恆。",
+        "AR-07-AC03": "同批不同庫位/狀態不串量；成本來源不可被後續成本編輯改寫。",
+        "AR-07-AC04": "runtime DB role 不能改已過帳 entry；重建可重跑且不修飾原差異。"
+      }
+    },
+    {
+      "id": "AR-08",
+      "title": "銷售、付款、退款",
+      "issue": 188,
+      "decisions": [
+        "D01",
+        "D02",
+        "D03"
+      ],
+      "checks": {
+        "AR-08-AC01": "100元現金60+卡40、找零、折扣分攤、同日/隔日/部分退款，API/DB/收據/日結可逐筆對帳。",
+        "AR-08-AC02": "同 command 重送不重複付款/退款/庫存；兩退款競爭超額僅合法部分成功。",
+        "AR-08-AC03": "改商品成本/售價/包裝/政策後歷史訂單及毛利不變。",
+        "AR-08-AC04": "provider timeout/本機僅登記/已確認退款不混淆；舊缺失不可當0。"
+      }
+    },
+    {
+      "id": "AR-09",
+      "title": "分次收貨",
+      "issue": 189,
+      "decisions": [
+        "D03",
+        "D04"
+      ],
+      "checks": {
+        "AR-09-AC02": "approval 後改lot/expiry/package/cost/source revision被拒；非關鍵註記依明訂規則處理。"
+      }
+    },
+    {
+      "id": "AR-10",
+      "title": "退回、移位、盤點",
+      "issue": 190,
+      "decisions": [
+        "D03",
+        "D04",
+        "D05"
+      ],
+      "checks": {
+        "AR-10-AC01": "部分退回、重送、兩人同時退超原數量、退款沒退貨、未知lot、過期不可再售。",
+        "AR-10-AC03": "盤點與銷售並發不丟帳，reversal重送只一次，已消耗來源不可盲目反轉。",
+        "AR-10-AC04": "每一 action 可由 UI→原文件→movement→lot/bin→actor/reason 查回；後端拒絕權限不足。"
+      }
+    },
+    {
+      "id": "AR-11",
+      "title": "保留與分次交付",
+      "issue": 191,
+      "decisions": [
+        "D04",
+        "D05",
+        "D06"
+      ],
+      "checks": {
+        "AR-11-AC02": "7→4→3每次movement與成本/付款關聯正確；重複ack不扣庫。",
+        "AR-11-AC03": "batch封鎖/到期後不可用舊保留偷出庫；取消不回補已交量。",
+        "AR-11-AC04": "Rx審核revision、防越權、未核准拒絕；真PG＋built UI/API資料鏈。"
+      }
+    },
+    {
+      "id": "AR-12",
+      "title": "毛利與經營分析",
+      "issue": 192,
+      "decisions": [
+        "D01",
+        "D02",
+        "D03"
+      ],
+      "checks": {
+        "AR-12-AC01": "相同交易矩陣在訂單、收據、日結、margin、ranking加總一致，跨日/部分退款按policy。",
+        "AR-12-AC02": "更新主檔成本不改歷史；缺失資料標明；未完成投影明示stale/截止點。"
+      }
+    },
+    {
+      "id": "AR-14",
+      "title": "原圖生命週期",
+      "issue": 194,
+      "decisions": [
+        "D06"
+      ],
+      "checks": {
+        "AR-14-AC03": "原圖hash固定，derived結果可重建；已過帳文件依然回查原始revision。"
+      }
+    },
+    {
+      "id": "AR-15",
+      "title": "離線 OCR",
+      "issue": 195,
+      "decisions": [
+        "D06",
+        "D07",
+        "D09"
+      ],
+      "checks": {
+        "AR-15-AC02": "先人工修正後OCR晚到、重複來源、取消/重啟/lease失效不覆寫草稿或重複過帳。",
+        "AR-15-AC03": "cold offline/外網封鎖測試、CPU/RAM報告與對結帳p95影響實測。",
+        "AR-15-AC04": "原圖/page/region可追溯；只有後續有權者核准的revision能進AR-09命令。"
+      }
+    },
+    {
+      "id": "AR-18",
+      "title": "掃描與列印",
+      "issue": 198,
+      "decisions": [
+        "D07"
+      ],
+      "checks": {
+        "AR-18-AC03": "真紙尺寸/掃描、BLE、Windows啟動復原、收據機各列實機證據；無裝置維持NOT_RUN。"
+      }
+    },
+    {
+      "id": "AR-19",
+      "title": "前端與多終端",
+      "issue": 199,
+      "decisions": [
+        "D06",
+        "D07"
+      ],
+      "checks": {
+        "AR-19-AC01": "兩終端、兩帳號、late response、並發叫回掛單、重啟/刷新、午夜/resume、失回應恢復。",
+        "AR-19-AC03": "1440/1366/1180/1024及390px、長藥名、鍵盤focus、200% native zoom；Safari/iPad/觸控未測不代填PASS。"
+      }
+    },
+    {
+      "id": "AR-20",
+      "title": "安裝與升級",
+      "issue": 200,
+      "decisions": [
+        "D07"
+      ],
+      "checks": {
+        "AR-20-AC02": "未授權DDL與錯version無寫入；API重啟不跑migration，migration不能使用runtime role。",
+        "AR-20-AC03": "final image實際啟動＋真API/PG測試，WAN斷線可啟動；憑證/裝置實機另列。"
+      }
+    },
+    {
+      "id": "AR-21",
+      "title": "備份與復原",
+      "issue": 201,
+      "decisions": [
+        "D07",
+        "D08"
+      ],
+      "checks": {
+        "AR-21-AC01": "損毀備份、缺原圖、錯key/schema/版本均拒絕安全啟用；有效備份在乾淨環境真還原。",
+        "AR-21-AC02": "備份前/後成功命令、pending外發、UNKNOWN print、重啟舊client各有案例，不重複副作用。",
+        "AR-21-AC03": "量測實際恢復時間與資料損失窗口；符合核准RPO/RTO才勾營運gate。",
+        "AR-21-AC04": "演練只用合成資料，輸出hash/row counts/對帳與清理證據；無授權不碰正式備份。"
+      }
+    },
+    {
+      "id": "AR-22",
+      "title": "觀測與容量",
+      "issue": 202,
+      "decisions": [
+        "D07",
+        "D09"
+      ],
+      "checks": {
+        "AR-22-AC01": "單筆錯帳/UNKNOWN/worker失敗可由correlation追到相關事實，無敏感log。",
+        "AR-22-AC02": "基線與新版同資料/硬體比較；噪音與not-run明示，不能宣稱未量測的加速倍數。",
+        "AR-22-AC03": "真PG並發、資源壓力、磁碟接近滿、worker kill不造成負庫存/重複付款。",
+        "AR-22-AC04": "清楚列最小/建議資源與擴容觸發條件；RPO/RTO另由AR-21驗。"
+      }
+    },
+    {
+      "id": "AR-23",
+      "title": "整合與啟用",
+      "issue": 203,
+      "decisions": [
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D05",
+        "D06",
+        "D07",
+        "D08",
+        "D09"
+      ],
+      "checks": {
+        "AR-23-AC01": "exact SHA測試矩陣：unit/property、真PG、真HTTP、built browser、device/store五層分列。",
+        "AR-23-AC05": "升級/還原/資料保留/未完政策/實機驗收明列，完整raw artifacts hash與清理收據保存。"
+      }
+    }
+  ]
+}
+</script>
+<script>
+'use strict';
+
+// Fixed synthetic cases. All displayed amounts are constructed from integers.
+// None of this code is imported by the server, register or administrative UI.
+function simulate(id, preview, scene) {
+  if (![0, 1, 2].includes(preview) || ![0, 1].includes(scene)) throw new RangeError('未知比較項目');
+  const pick = (a, b, c) => [a, b, c][preview];
+  const result = (steps, note, shares = []) => ({ steps, note, shares });
+  switch (id) {
+    case 'D01': {
+      const places = pick(4, 2, 0);
+      const scale = 10 ** places;
+      const net = 29 - scene;
+      const units = net * scale;
+      const values = [0, 1, 2].map(i => Math.floor(units / 3) + Number(i < units % 3));
+      const format = amount => Math.floor(amount / scale) +
+        (places ? '.' + String(amount % scale).padStart(places, '0') : '') + ' 元';
+      return result(
+        values.map((n, i) => ['第 ' + (i + 1) + ' 列淨額', format(n)]),
+        '三列合計 ' + net + ' 元。若顧客交付 30 元，找回 ' + (scene + 1) +
+          ' 元，實收才是 ' + net + ' 元。找零僅為提案，付款記錄仍須與應收相符。',
+        [['應收', net, net + ' 元'], ['找零', 30 - net, (30 - net) + ' 元']]);
+    }
+    case 'D02': {
+      const day = scene ? 8 : 2;
+      const mixed = preview === 2;
+      const expired = day > (mixed ? 14 : 7);
+      const outcome = expired ? pick('待主管說明', '暫停登記', '') : '可送覆核';
+      return result([['3 月 1 日原銷售', '100 元'], ['購買日算首日', '第 ' + day + ' 天'], ['申請退 25 元', outcome]],
+        '原銷售日維持 100 元。' + (expired ? '未確認前不登記退款。' :
+          '若當天完成，3 月 ' + day + ' 日另列退款 25 元，合計淨額 75 元。') +
+        (mixed ? '混付試算只拆本次的 25 元，兩個渠道均須另核對。' :
+          '若原單混付，先查原支付紀錄，不自動拆退。'),
+        mixed ? [['退現金', 15, '15 元'], ['退卡', 10, '10 元']] : []);
+    }
+    case 'D03': {
+      const count = scene ? 8 : 5;
+      const sold = 20 * count;
+      const costTenths = pick(null, (4 * 10 + (count - 4) * 12) * 10, 112 * count);
+      const money = t => Math.floor(t / 10) + (t % 10 ? '.' + t % 10 : '') + ' 元';
+      const margin = costTenths === null ? null : 10 * sold - costTenths;
+      return result([['本次銷售', sold + ' 元'], ['銷貨成本', costTenths === null ? '來源未明' : money(costTenths)],
+        ['毛利', margin === null ? '待核對' : money(margin)]],
+        pick('這 ' + count + ' 件皆未覆蓋，不能把未知成本當作零。', '依序計入 4 件 × 10 元與 ' +
+          (count - 4) + ' 件 × 12 元。', '兩層合計 112 元，除以 10 件，平均每件 11.2 元。') +
+          ' 後續收貨不改這筆紀錄。',
+        margin === null ? [] : [['銷貨成本', costTenths, money(costTenths)], ['毛利', margin, money(margin)]]);
+    }
+    case 'D04': {
+      const requested = scene ? 12 : 18;
+      const approved = preview !== 0 || requested % 12 === 0;
+      const sent = approved ? requested : 0;
+      const n = preview === 2 ? 2 : 1;
+      const unit = n === 2 ? ' 個小單位' : ' 件';
+      const remaining = (24 - sent) * n;
+      return result([['原有數量', 24 * n + unit], ['本次出庫', approved ? sent * n + unit : '等待核對'],
+        ['交易後留存', remaining + unit]], !approved ? '本例整單暫停，不能擅自少出一盒或多收一盒。' :
+          (n === 1 ? '按舊版換算，交付 ' + Math.floor(sent / 12) + ' 盒' +
+            (sent % 12 ? '及 ' + sent % 12 + ' 件。' : '。') : '假設 1 件可換成 2 個小單位。須另核換算與品項資格，不能改舊單。'),
+        [['交付', sent * n, sent * n + unit], ['留下', remaining, remaining + unit]]);
+    }
+    case 'D05': {
+      const released = preview === 2 && scene === 0 ? 2 : 0;
+      const sent = preview === 1 ? 2 : 0;
+      const hold = 3 - released - sent;
+      return result([['先收回隔離', '3 件'], ['仍在隔離', hold + ' 件'], ['可售增加', released + ' 件']],
+        pick('三件都等候核對。', '假設已有退供證明並移出兩件，供應商款項另核。',
+          scene ? '即使能追溯，到期日當天也不能轉可售。' : '僅假設兩件已逐件通過雙人覆核。此路徑未核准。') +
+          ' 批號不明的一件留在隔離。每種處置都不重退 60 元。',
+        [['隔離', hold, hold + ' 件'], ['退供', sent, sent + ' 件'], ['放行', released, released + ' 件']]);
+    }
+    case 'D06': {
+      const access = preview === 0 ? '限合成資料' : scene ? '原圖須重驗權限' :
+        preview === 1 ? '不可見' : '只看狀態';
+      return result([['目前原圖', '第 3 版'], [scene ? '指定藥師' : '櫃台', access],
+        ['第 2 版晚到', '不覆蓋新版']],
+        pick('正式處方暫不接收。', '僅模擬指定藥師逐次確認，正式保存期限待定。', '接件和覆核分開，原圖匯出另行核准。') +
+        ' 辨識結果不能取代人工覆核，也不能自動核准或過帳。');
+    }
+    case 'D07': {
+      const action = scene ? pick('原機復原', '隔離後還原', '專機復原') : '先恢復連線';
+      return result([['最後一件', '結果不明'], ['暫停送單', action], ['唯一寫入端', '查回原命令']],
+        (scene ? '寫入主機不可用，兩櫃都暫停。' : '失聯端暫停，另一櫃不可代送同一筆。') +
+          pick('同一主機恢復後再核對。', '冷備機平時不寫入，須確定原機已隔離。', '換用專機須另驗資料與設備。') +
+          ' 未取得原交易結果前，不推定最後一件還能出售。');
+    }
+    case 'D08': {
+      const interval = pick(15, 60, 5);
+      const at = Math.floor(612 / interval) * interval - scene * interval;
+      const hhmm = String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0');
+      const gap = 612 - at;
+      return result([['可用副本', hhmm], ['需補查', gap + ' 分鐘'], ['需核對交易', gap * 2 + ' 筆']],
+        '另有一筆結果不明的退款，必須查回。缺口' + (gap > interval ? '超過' : '未超過') +
+          '假設的 ' + interval + ' 分鐘目標。' + pick('2', '4', '1') + ' 小時的復原時間仍須實測。');
+    }
+    case 'D09': {
+      const delay = preview === 2 ? 800 : scene ? 1040 : 920;
+      const percent = (delay - 800) / 8;
+      const problems = [];
+      if (280 > pick(300, 250, 300)) problems.push('查詢時間');
+      if (delay > pick(1000, 900, 1000)) problems.push('結帳時間');
+      if (preview !== 2 && percent > pick(20, 10, 0)) problems.push('辨識影響');
+      return result([['查詢 P95', '280 毫秒'], [preview === 2 ? '暫停辨識的結帳' : '結帳 P95', delay + ' 毫秒'],
+        ['合成值比較', problems.length ? '超過門檻' : '在門檻內']],
+        (preview === 2 ? '假設尖峰暫停辨識，兩種情境皆只看 800 毫秒基準。' :
+          '辨識期間較基準增加 ' + percent + '%。') +
+          (problems.length ? '需改善' + problems.join('、') + '。' : '') + ' 僅比較假設，不會變更逾時或排程。');
+    }
+    default: throw new RangeError('未知題號');
+  }
+}
+
+const model = JSON.parse(document.getElementById('policy-data').textContent);
+const items = model.decisions;
+const version = model.version;
+const subject = 'a34ad031c80289a2d4273ce93f994e91507b0d3c9f6050f1cea15b47a40f2fb5';
+const labels = ['操作', '庫存', '財務', '退款'];
+const letters = ['A', 'B', 'C'];
+const emptyDraft = () => Object.fromEntries(items.map(d => [d.id, null]));
+const countAnswers = choices => Object.values(choices).filter(v => v !== null).length;
+
+function makeDraft(choices) {
+  return { version, subject, policyStatus: 'UNAPPROVED', profile: 'TEST_ONLY', preferences: choices };
+}
+
+function readDraft(raw) {
+  const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const exact = (v, template) => object(v) && Object.keys(template).length === Object.keys(v).length &&
+    Object.keys(template).every(k => Object.prototype.hasOwnProperty.call(v, k));
+  const value = JSON.parse(raw);
+  const result = emptyDraft();
+  if (!exact(value, makeDraft(result)) || value.version !== version || value.subject !== subject ||
+    value.policyStatus !== 'UNAPPROVED' || value.profile !== 'TEST_ONLY' || !exact(value.preferences, result)) {
+    throw new Error('不符合此版本');
+  }
+  for (const id of Object.keys(result)) {
+    const option = value.preferences[id];
+    if (option !== null && !letters.includes(option)) throw new Error('方案代碼無效');
+    result[id] = option;
+  }
+  // Only this page's fixed codes and keys are supported. Reject duplicate keys too.
+  if (raw.split(':').length !== JSON.stringify(makeDraft(result)).split(':').length) throw new Error('重複欄位');
+  return result;
+}
+
+// The page owns only these in-memory preferences. A preview never writes a choice.
+let answers = emptyDraft();
+let preview = 0;
+let scenario = 0;
+let active = items[0];
+let incoming = null;
+let readTicket = 0;
+const byId = id => document.getElementById(id);
+const show = (id, val) => { byId(id).textContent = val; };
+const make = (tag, text, style) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (style) node.className = style;
+  return node;
+};
+const button = (text, onClick, style) => {
+  const node = make('button', text, style);
+  node.type = 'button';
+  node.addEventListener('click', onClick);
+  return node;
+};
+const link = (id, text) => {
+  const node = make('a', text);
+  node.href = '#' + id;
+  return node;
+};
+function titleOf(d, letter) {
+  return letter ? letter + ' · ' + d.plans[letters.indexOf(letter)][0] : '尚未記錄';
+}
+function switchPage(id) {
+  if (location.hash === '#' + id) render(true);
+  else location.hash = id;
+}
+const menu = [];
+for (const [i, d] of items.entries()) {
+  if (items[i - 1]?.group !== d.group) byId('topics').append(make('h2', d.group));
+  const anchor = link(d.id);
+  const mark = make('span');
+  anchor.append(make('small', d.id), make('span', d.short), mark);
+  const option = make('option');
+  option.value = d.id;
+  const line = make('i');
+  byId('meter').append(line);
+  byId('topic').append(option);
+  byId('topics').append(anchor);
+  menu.push({ anchor, mark, line, option });
+}
+const home = make('option', '檢視討論草稿');
+home.value = 'draft';
+byId('topic').append(home);
+
+function refreshMenu() {
+  const count = countAnswers(answers);
+  show('total', count + ' / ' + items.length);
+  show('overview', active ? '檢視草稿（' + count + '/' + items.length + '）' : '回到第一項');
+  for (const [i, d] of items.entries()) {
+    const { anchor, mark, option, line } = menu[i];
+    const saved = answers[d.id];
+    if (active === d) anchor.setAttribute('aria-current', 'page');
+    else anchor.removeAttribute('aria-current');
+    line.classList.toggle('on', Boolean(saved));
+    mark.textContent = saved || '';
+    const title = d.id + ' ' + d.short + (saved ? ' · 已選 ' + saved : '');
+    option.textContent = title;
+    anchor.setAttribute('aria-label', title);
+  }
+  byId('topic').value = active ? active.id : 'draft';
+}
+function renderResult() {
+  const plan = active.plans[preview];
+  const letter = letters[preview];
+  Array.from(byId('plans').children).forEach((node, i) => {
+    node.setAttribute('aria-pressed', String(preview === i));
+  });
+  Array.from(byId('scenarios').children).forEach((node, i) => {
+    node.setAttribute('aria-pressed', String(scenario === i));
+  });
+  const { steps, shares, note } = simulate(active.id, preview, scenario);
+  show('labTitle', active.unit + ' · ' + letter + ' 方案試算');
+  byId('flow').replaceChildren();
+  for (const [i, [label, val]] of steps.entries()) {
+    const box = make('div', undefined, 'step');
+    box.append(make('small', label), make('strong', val));
+    if (i > 0) {
+      const tick = make('span', '→', 'tick');
+      tick.setAttribute('aria-hidden', 'true');
+      byId('flow').append(tick);
+    }
+    byId('flow').append(box);
+  }
+  byId('bar').hidden = byId('legend').hidden = shares.length === 0;
+  byId('bar').replaceChildren();
+  byId('legend').replaceChildren();
+  for (const [label, weight, text] of shares) {
+    const part = make('span');
+    part.style.flex = weight + ' 1 0%';
+    byId('bar').append(part);
+    byId('legend').append(make('span', label + ' ' + text));
+  }
+  show('explanation', note);
+  show('consequence', '若採用 ' + letter + ' · ' + plan[0]);
+  byId('impacts').replaceChildren();
+  for (const [i, label] of labels.entries()) {
+    const section = make('div');
+    section.append(make('dt', label), make('dd', plan[3 + i]));
+    byId('impacts').append(section);
+  }
+  const saved = answers[active.id];
+  show('saved', saved ? '已記錄偏好 ' + titleOf(active, saved) +
+    (saved === letter ? '。仍待核准。' : '。目前試算 ' + letter + '，尚未取代。')
+    : '目前試算 ' + letter + '。尚未記錄偏好。');
+  byId('forget').hidden = !saved;
+  show('record', saved && saved !== letter ? '將偏好改記為 ' + letter : '記下 ' + letter + ' 方案');
+}
+function fillDetail() {
+  show('key', active.id);
+  for (const key of ['name', 'current', 'ask', 'rule']) show(key, active[key]);
+  show('source', active.source + '。本輪參考 ' + active.candidates.map(pr =>
+    '#' + pr + ' · ' + model.phase2[pr].slice(0, 8)).join('、'));
+  show('question', active.title);
+  show('example', active.case);
+  byId('plans').replaceChildren();
+  for (const [i, plan] of active.plans.entries()) {
+    const choice = button(undefined, () => { preview = i; renderResult(); }, 'choice');
+    const head = make('span', letters[i], 'letter');
+    if (i === 0) head.append(make('span', '建議先驗', 'rec'));
+    head.append(make('span', undefined, 'radio'));
+    choice.append(head, make('b', plan[0]), make('span', plan[1], 'desc'), make('span', plan[2], 'state'));
+    byId('plans').append(choice);
+  }
+  byId('scenarios').replaceChildren();
+  active.scenarios.forEach((label, i) => byId('scenarios').append(button(label, () => {
+    scenario = i;
+    renderResult();
+  })));
+  const next = items[items.indexOf(active) + 1];
+  show('next', next ? '下一項 · ' + next.short + ' →' : '檢視全部偏好 →');
+  byId('evidence').open = false;
+  show('checksTitle', '相關驗收條件（' + active.checks.length + ' 項原文）與受影響工作包');
+  const related = model.tasks.filter(t => t.decisions.includes(active.id));
+  show('affected', related.map(t => t.id + ' ' + t.title + ' #' + t.issue).join('、'));
+  byId('checks').replaceChildren();
+  for (const id of active.checks) {
+    const row = make('li');
+    const task = related.find(t => t.checks[id]);
+    row.append(make('code', id), make('span', task.checks[id]));
+    byId('checks').append(row);
+  }
+  renderResult();
+}
+
+function fillDraft() {
+  byId('list').replaceChildren();
+  for (const d of items) {
+    const row = make('li');
+    const saved = answers[d.id];
+    const section = make('div');
+    section.append(make('b', d.id + ' · ' + d.short), make('p', d.title, 'small'));
+    const info = make('div');
+    info.append(make('strong', titleOf(d, saved)));
+    if (saved) info.append(make('p', d.plans[letters.indexOf(saved)][1], 'small'));
+    const edit = link(d.id, saved ? '查看或調整' : '前往比較');
+    edit.setAttribute('aria-label', edit.textContent + ' ' + d.short);
+    row.append(section, info, edit);
+    byId('list').append(row);
+  }
+}
+function printSummary() {
+  byId('print').replaceChildren();
+  for (const [index, d] of items.entries()) {
+    const page = make('article');
+    page.append(make('strong', '營運決策工作台 · 討論稿 · 全數未核准　' + (index + 1) + ' / ' + items.length),
+      make('h2', d.id + '　' + d.title), make('p', d.ask), make('h3', '現有實作'), make('p', d.current),
+      make('h3', '已記錄偏好 · ' + titleOf(d, answers[d.id])));
+    const options = make('ul');
+    for (const [i, plan] of d.plans.entries()) {
+      options.append(make('li', letters[i] + '　' + plan[0] + (i === 0 ? '（建議先驗）' : '') + '　' + plan[1] + '（' + plan[2] + '）'));
+    }
+    page.append(options, make('h3', '建議原則'), make('p', d.rule));
+    const choice = answers[d.id];
+    const i = choice ? letters.indexOf(choice) : 0;
+    page.append(make('h3', choice ? '所記方案的影響' : '方案 A 的影響，僅供比較'));
+    const impacts = make('ul');
+    for (const [k, label] of labels.entries()) impacts.append(make('li', label + '　' + d.plans[i][3 + k]));
+    page.append(impacts, make('h3', '合成案例'), make('p', d.case));
+    for (const [n, title] of d.scenarios.entries()) {
+      const demo = simulate(d.id, i, n);
+      page.append(make('p', title + '　' + demo.steps.map(s => s.join(' ')).join(' → ')));
+    }
+    page.append(make('p', '驗收條件　' + d.checks.join('、')),
+      make('code', 'TEST_ONLY · ' + subject));
+    byId('print').append(page);
+  }
+}
+function discardIncoming(message) {
+  readTicket++;
+  incoming = null;
+  byId('importReview').hidden = true;
+  show('fileStatus', message || '');
+  show('importMsg', '');
+}
+function render(focus) {
+  const fragment = location.hash.slice(1);
+  active = fragment === 'draft' ? null : items.find(d => d.id === fragment) || items[0];
+  discardIncoming();
+  byId('detail').hidden = !active;
+  byId('draft').hidden = Boolean(active);
+  byId('basis').open = false;
+  if (active) {
+    preview = Math.max(0, letters.indexOf(answers[active.id]));
+    scenario = 0;
+    fillDetail();
+  } else fillDraft();
+  refreshMenu();
+  if (focus) {
+    byId(active ? 'question' : 'draftTitle').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+byId('skip').addEventListener('click', event => {
+  event.preventDefault();
+  byId(active ? 'question' : 'draftTitle').focus();
+});
+byId('overview').addEventListener('click', () => switchPage(active ? 'draft' : items[0].id));
+byId('topic').addEventListener('change', event => switchPage(event.target.value));
+byId('record').addEventListener('click', () => {
+  answers[active.id] = letters[preview];
+  refreshMenu();
+  renderResult();
+});
+byId('forget').addEventListener('click', () => {
+  answers[active.id] = null;
+  refreshMenu();
+  renderResult();
+  byId('record').focus();
+});
+byId('next').addEventListener('click', () => switchPage(items[items.indexOf(active) + 1]?.id || 'draft'));
+byId('download').addEventListener('click', () => {
+  const body = JSON.stringify(makeDraft(answers), null, 2) + '\n';
+  const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+  const download = make('a');
+  download.download = 'pharmacy-discussion-' + subject.slice(0, 10) + '.json';
+  download.href = url;
+  document.body.append(download);
+  download.click();
+  download.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  show('fileStatus', '已請瀏覽器下載 ' + countAnswers(answers) + ' 項偏好。請確認下載檔，匯出不代表核准。');
+});
+byId('load').addEventListener('click', () => {
+  discardIncoming();
+  byId('upload').value = '';
+  byId('upload').click();
+});
+byId('upload').addEventListener('change', async () => {
+  const file = byId('upload').files[0];
+  if (!file || active) return;
+  discardIncoming();
+  const ticket = readTicket;
+  try {
+    if (file.size > 4096) throw new Error('檔案過大');
+    const data = readDraft(await file.text());
+    if (ticket !== readTicket || active) return;
+    const changes = items.filter(d => data[d.id] !== answers[d.id]).map(d =>
+      d.id + ' ' + (answers[d.id] || '空白') + ' → ' + (data[d.id] || '空白'));
+    if (!changes.length) return discardIncoming('草稿內容相同，未變更任何選擇。');
+    incoming = data;
+    show('importMsg', '將以檔案的 ' + countAnswers(data) + ' 項偏好完整取代本頁草稿，空白項會清除原偏好。異動為 ' + changes.join('、') + '。');
+    byId('importReview').hidden = false;
+    byId('cancelImport').focus();
+  } catch {
+    if (ticket === readTicket) discardIncoming('無法匯入，原偏好不變。請選擇此版工作台匯出且小於等於 4 KB 的討論稿。');
+  }
+});
+byId('replace').addEventListener('click', () => {
+  if (!incoming || active) return;
+  answers = incoming;
+  discardIncoming('已載入 ' + countAnswers(answers) + ' 項偏好。所有項目仍未核准。');
+  fillDraft();
+  refreshMenu();
+  byId('load').focus();
+});
+byId('cancelImport').addEventListener('click', () => {
+  discardIncoming('已取消匯入，偏好不變。');
+  byId('load').focus();
+});
+byId('printAll').addEventListener('click', () => { printSummary(); window.print(); });
+window.addEventListener('beforeprint', printSummary);
+window.addEventListener('hashchange', () => render(true));
+for (const [label, pin] of [
+  ['本討論版 SHA-256', subject], ['主線基準', model.master], ['#315 初次盤點', model.ledger],
+  ['驗收表 SHA-256', model.manifest], ...Object.entries(model.refs).map(([pr, sha]) => ['#' + pr + ' 盤點版', sha]),
+  ...Object.entries(model.phase2).map(([pr, sha]) => ['#' + pr + ' 第二階段引用版', sha]),
+]) {
+  const row = make('li', label + '　');
+  row.append(make('code', pin));
+  byId('pins').append(row);
+}
+render(false);
+</script>
+</body>
+</html>
