@@ -371,3 +371,5 @@ remain separate gates.
 ### 指定包裝的 POS 結帳與查回
 
 `POST /pos/package-checkouts` 使用 `payloadVersion=2`。選包裝的明細同時傳入 `packageRevisionId`、正整數 `packageCount` 與基本單位 `quantity`，同一購物車可包含獨立的散裝行。系統在結帳交易內核對換算並保存原版次、包數、單位及比例。已停用或數量不符的版本拒絕整筆交易。`GET /pos/package-checkouts/:commandId` 依原門店與操作員查回，收據沿用原有格式。相同命令重新傳送會回傳原始收據。契約見 `packages/contracts/src/v2/package-checkout.openapi.json`。
+
+包裝結帳與查回共用[獨立相容性基準](package-checkout-compatibility-baseline.json)，取自 [535e64b 的公開契約](https://github.com/skydreamer0/startup/blob/535e64b2703ff50d46bb77bc79241201bcb41ab6/systems/enterprise-admin/packages/contracts/src/v2/package-checkout.openapi.json)。從專案根目錄執行 `node scripts/architecture/check-v1-compatibility.mjs`，核對已發布的操作與元件。`checkout-openapi.ts` 只產生現行規格，不更新此基準。規格檢查無法驗證執行中的庫存換算、重送或跨版付款，需要另外實測。
