@@ -144,6 +144,10 @@ Status reconciled on **2026-10-16 (Asia/Taipei)** against merged master [`e46c6b
 
 ## Active Backlog
 
+### AR-11 單筆保留交付（#191）
+
+POS 隔離候選在 [保留出庫候選](infrastructure/verification/stock-reservations/README.md) 上接入本人當班、會員與單筆收款。付款回應中斷只查回同一命令。見 [POS 驗收與限制](infrastructure/verification/reserved-pos/README.md)。#188、#199 的完整金流、多終端與實機驗收仍開放。
+
 ### Single-Pharmacy Reliability And Delivery
 
 - Merged M0-A evidence slices: [#124](https://github.com/skydreamer0/startup/pull/124)

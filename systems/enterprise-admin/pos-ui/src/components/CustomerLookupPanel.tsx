@@ -178,7 +178,7 @@ export default function CustomerLookupPanel({ selectedCustomer, onSelect, onClea
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 360 }}>
-      <form onSubmit={handleSubmit} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <form onSubmit={handleSubmit} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <label htmlFor="customer-lookup-input" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)' }}>
           客戶查詢
         </label>
@@ -192,13 +192,13 @@ export default function CustomerLookupPanel({ selectedCustomer, onSelect, onClea
             setMode('idle');
           }}
           placeholder="電話 / 會員碼"
-          style={{ width: 150, padding: '8px 12px', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-full)', fontSize: 12, background: 'var(--bg-app)', outline: 'none', color: 'var(--text-primary)' }}
+          style={{ width: 150, minHeight: 44, padding: '8px 12px', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-full)', fontSize: 16, background: 'var(--bg-app)', color: 'var(--text-primary)' }}
         />
         <button
           type="submit"
           aria-label="查詢客戶"
           disabled={isSearching || isSubmitting}
-          style={{ border: '1.5px solid var(--border)', background: 'var(--surface)', borderRadius: 'var(--radius-full)', padding: '7px 12px', cursor: isSearching ? 'wait' : 'pointer', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 700 }}
+          style={{ minHeight: 44, border: '1.5px solid var(--border)', background: 'var(--bg-card)', borderRadius: 'var(--radius-full)', padding: '7px 12px', cursor: isSearching ? 'wait' : 'pointer', fontSize: 14, color: 'var(--text-secondary)', fontWeight: 700 }}
         >
           {isSearching ? '查詢中' : '查詢'}
         </button>
@@ -257,7 +257,7 @@ export default function CustomerLookupPanel({ selectedCustomer, onSelect, onClea
           <span style={{ fontWeight: 800, fontSize: 12 }}>{SEGMENT_LABELS[customer.rfmSegment]}</span>
           <span style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 84 }}>{customer.name ?? customer.phone}</span>
           <span style={{ fontSize: 11, whiteSpace: 'nowrap' }}>累計 {formatCurrency(customer.totalSpent)}</span>
-          <button type="button" aria-label="清除客戶" onClick={clearCustomer} style={{ border: 'none', background: 'transparent', color: segmentColor.text, cursor: 'pointer', fontSize: 14, lineHeight: 1, padding: 0 }}>
+          <button type="button" aria-label="清除客戶" onClick={clearCustomer} style={{ minWidth: 44, minHeight: 44, border: 'none', background: 'transparent', color: segmentColor.text, cursor: 'pointer', fontSize: 14, lineHeight: 1, padding: 0 }}>
             x
           </button>
         </div>

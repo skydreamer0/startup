@@ -13,6 +13,8 @@ import ProductGrid from '../components/ProductGrid';
 import CartPanel from '../components/CartPanel';
 import StaffSwitchModal from '../components/StaffSwitchModal';
 import PaymentModal from '../components/PaymentModal';
+import ReservedPickupDialog from '../components/ReservedPickupDialog';
+import { ownsShift } from '../services/reservedCheckout';
 import SplitPaymentModal from '../components/SplitPaymentModal';
 import type { PaymentEntry, ScanResultV1 } from '@pharmasaas/types';
 import ReceiptModal from '../components/ReceiptModal';
@@ -63,6 +65,8 @@ export default function POSCheckoutPage() {
   const imageScanButton = useRef<HTMLButtonElement>(null);
   const [showStaffModal, setShowStaffModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showPickup, setShowPickup] = useState(false);
+  const pickupButton = useRef<HTMLButtonElement>(null);
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [showOrderLookup, setShowOrderLookup] = useState(false);
   const [showShiftReport, setShowShiftReport] = useState(false);
@@ -76,7 +80,7 @@ export default function POSCheckoutPage() {
   const queryClient = useQueryClient();
   const {
     items,
-    orderDiscountAmount,
+    orderDiscountAmount, orderDiscountNote,
     addItem,
     setSalesStaff,
     currentSalesStaffId, selectedCustomer, setCustomer, draftScope, draftRevision,
@@ -92,10 +96,11 @@ export default function POSCheckoutPage() {
   const shift = useShift(showToast, setSalesStaff);
   const hasHighDiscount = checkoutNeedsManagerApproval(items, orderDiscountAmount);
 
-  const { checkoutResult, setCheckoutResult, checkoutLoading, handleCheckout, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
+  const { checkoutResult, setCheckoutResult, checkoutLoading, handleCheckout, handleReservedCheckout,
+    pickupSessionCurrent, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
     shiftId: shift.activeShift?.id,
     onSuccess: (scope) => {
-      setShowPaymentModal(false); setShowSplitModal(false);
+      setShowPaymentModal(false); setShowSplitModal(false); setShowPickup(false);
       refreshInventory(scope);
     },
     showToast,
@@ -109,6 +114,12 @@ export default function POSCheckoutPage() {
   const cameraBoundary = checkoutScope && cameraRecoveryScope === checkoutScope && draftScope === checkoutScope
     ? JSON.stringify([checkoutScope, draftRevision, currentSalesStaffId, shift.activeShift?.id]) : null;
   const showCameraScan = cameraScope !== null && cameraScope === cameraBoundary && contextReady && !pending;
+  const pickupReady = !!selectedCustomer && selectedCustomer.phone !== 'WALK_IN'
+    && !!shift.activeShift && !!checkoutScope && !!cameraBoundary
+    && !items.length && !orderDiscountAmount && !orderDiscountNote && contextReady && !pending
+    && (!currentSalesStaffId || currentSalesStaffId === shift.activeShift.staff.id)
+    && ownsShift(shift.activeShift, checkoutScope, shift.activeShift.id);
+  useEffect(() => { if (!pickupReady) setShowPickup(false); }, [pickupReady]);
   useEffect(() => {
     if (!contextReady || pending || cameraScope !== cameraBoundary) setCameraScope(null);
   }, [cameraScope, cameraBoundary, contextReady, pending]);
@@ -117,9 +128,11 @@ export default function POSCheckoutPage() {
     // Observe every transition, including an ABA change batched into one render.
     const recovery = useCheckoutRecoveryStore.subscribe((next, previous) => {
       if (next.scope !== previous.scope || next.pending !== previous.pending) setCameraScope(null);
+      if (next.scope !== previous.scope || next.pending !== previous.pending) setShowPickup(false);
       if (next.scope !== previous.scope) { setRefundTarget(null); setShowOrderLookup(false); }
     });
     const cart = useCartStore.subscribe((next, previous) => {
+      if (next !== previous) setShowPickup(false);
       if (next.draftScope !== previous.draftScope || next.draftRevision !== previous.draftRevision
         || next.currentSalesStaffId !== previous.currentSalesStaffId) setCameraScope(null);
     });
@@ -182,10 +195,10 @@ export default function POSCheckoutPage() {
     }
   }
 
-  const cartDialogOpen = showStaffModal || showPaymentModal
+  const cartDialogOpen = showStaffModal || showPaymentModal || showPickup
     || showSplitModal || showOrderLookup || showShiftReport || !!checkoutResult
     || !!shift.showCloseShift || !!adminPinPending || !!refundTarget || showManualScan || showImageScan || showCameraScan || !!packageLookup;
-  const scannerBlocked = !contextReady || !shift.activeShift || cartDialogOpen;
+  const scannerBlocked = !contextReady || !!pending || !shift.activeShift || cartDialogOpen;
   const recommendationStock = useRecommendationStock(checkoutScope, shift.activeShift?.id, scannerBlocked, showToast);
   const handleScannerSearchInput = useBarcodeScanner(products, searchRef, setSearchQuery, addItem, showToast, setBarcodeCandidates, {
     blocked: scannerBlocked,
@@ -258,6 +271,10 @@ export default function POSCheckoutPage() {
         && !(event.target instanceof HTMLElement && event.target.closest('[data-pos-modal="receipt"] button')))) event.preventDefault();
       return;
     }
+    if (showPickup) {
+      if (/^F[2-8]$/.test(event.key) || event.key === 'Enter') event.preventDefault();
+      return;
+    }
     if (pending || showOrderLookup || refundTarget || showManualScan || showImageScan || showCameraScan || packageLookup) return;
     if (event.defaultPrevented) return;
     // Backstop modal ownership even if a removed control/backdrop lost focus.
@@ -324,7 +341,7 @@ export default function POSCheckoutPage() {
         }
         break;
     }
-  }, [showPaymentModal, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
+  }, [showPaymentModal, showPickup, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeydown);
@@ -332,7 +349,7 @@ export default function POSCheckoutPage() {
   }, [handleKeydown]);
 
   async function handlePrint() {
-    if (!checkoutResult) return;
+    if (!checkoutResult || checkoutResult.reservation) return;
     const response = await posApi.getReceipt(checkoutResult.id);
     await printReceipt(response.data.data.buffer);
     // Open cash drawer if payment was (or includes) CASH
@@ -402,6 +419,9 @@ export default function POSCheckoutPage() {
           onClear={() => setCustomer(null)}
           onFeedback={showToast}
         />
+        {pickupReady && <button type="button" ref={pickupButton} aria-haspopup="dialog"
+          disabled={scannerBlocked && !showPickup} className="pos-topbar-action pickup-entry"
+          onClick={event => { event.currentTarget.focus(); setToast(null); setShowPickup(true); }}>保留交付</button>}
         <HoldOrderBar onFeedback={showToast} />
         <OfflineStatus />
         <ReorderForecastBadge forecasts={reorderForecast} />
@@ -494,6 +514,10 @@ export default function POSCheckoutPage() {
           onClose={() => setShowStaffModal(false)}
         />
       )}
+      {showPickup && pickupReady && selectedCustomer && checkoutScope && <ReservedPickupDialog
+        scope={checkoutScope} customer={selectedCustomer} shift={shift.activeShift}
+        sessionCurrent={pickupSessionCurrent} submit={handleReservedCheckout}
+        returnFocus={pickupButton.current} onClose={() => setShowPickup(false)} />}
       {showPaymentModal && (
         <PaymentModal
           suspended={!!adminPinPending}

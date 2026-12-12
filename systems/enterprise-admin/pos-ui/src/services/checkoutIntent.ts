@@ -1,8 +1,24 @@
 import type { CheckoutPayload, PaymentEntry, PaymentMethod } from '@pharmasaas/types';
 import { checkoutLines } from './packageCheckout';
+import { type PickupQuote, type ReservedIntent, quotePickup } from './reservedCheckout';
+import { humanAmount } from './splitTenderAmounts';
 import type { CartItem } from '../store/cartStore';
 
 export type CheckoutAction = 'checkout' | 'split';
+
+export function buildReservedIntent(quote: PickupQuote, scope: string, shiftId: string, paymentMethod: PaymentMethod): ReservedIntent {
+  const { line, quantity, total } = quote;
+  if (quotePickup(line, String(quantity))?.total !== total) throw Error('Stale pickup');
+  return {
+    status: 'pending',
+    reserved: { scope, remaining: line.remaining, delivered: line.delivered, expiresAt: line.expiresAt },
+    payload: {
+      payloadVersion: 3, commandId: crypto.randomUUID(), reservationId: line.reservationId,
+      expectedRevision: line.revision, expectedAmount: humanAmount(total), customerId: line.customerId,
+      shiftId, paymentMethod, cartItems: [{ productId: line.productId, quantity }],
+    },
+  };
+}
 
 export const ITEM_DISCOUNT_PIN_THRESHOLD = 20;
 export const ORDER_DISCOUNT_PIN_THRESHOLD = 500;
