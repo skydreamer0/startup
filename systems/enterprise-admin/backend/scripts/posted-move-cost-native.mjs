@@ -16,7 +16,21 @@ await isolated(bin, async ({cluster, backend}) => {
   const sold = { version: 1, unitCost: '10.0001', amount: '20.0002', bins: [
     { locationId: 'B', unitCost: '10.0001', quantity: 2, sourceMovements: ['move'] },
   ] };
-  for (const variant of ['paired', 'lost-layer', 'lost-leg', 'unconfirmed-command', 'mixed-prices']) {
+  // Test the exact immutable decoder on synthetic snapshots without changing
+  // a single posted record or disabling any database constraint.
+  const malformed = [
+    { version: 1, unitCost: '10.0001', amount: '30.0003' }, missing,
+    ...[[], {}, ['receipt','receipt'], ['z','a'], [null], [2], ['']].map(sourceMovements => ({ ...known, sourceMovements })),
+    ...['text', 'NaN', '-1', '1e10', '1.00001', '999999999', 10.0001].map(unitCost => ({ ...known, unitCost })),
+    { ...known, amount: '30.0002' }, { ...known, version: 2 }, { ...known, extra: 0 },
+  ];
+  const controls = JSON.stringify([known,...malformed]);
+  const decoded = await pg.sql(db, `
+    SELECT jsonb_agg(pharmacy_move_unit_cost(entry,3)::text ORDER BY n)
+    FROM jsonb_array_elements($cases${controls}$cases$::jsonb) WITH ORDINALITY AS examples(entry,n)`);
+  assert.deepEqual(JSON.parse(decoded), ['10.0001', ...malformed.map(() => null)]);
+  console.log('POSTED_MOVE_SNAPSHOT', malformed.length);
+  for (const variant of ['paired', 'lost-layer', 'lost-leg', 'unconfirmed-command', 'mixed-prices', 'same-source']) {
     const mixed = variant === 'mixed-prices';
     const unpriced = mixed || variant === 'lost-layer';
     const response = await pg.sql(db, `
@@ -54,6 +68,10 @@ await isolated(bin, async ({cluster, backend}) => {
       UPDATE checkout_commands SET status='SUCCEEDED',completed_at=now(),
         result='{"movementId":"move","productId":"p","batchId":"b","fromLocationId":"A","toLocationId":"B","quantity":3}'
         WHERE id='cmd' AND ${variant === 'unconfirmed-command' ? 'false' : 'true'};
+      INSERT INTO inventory_transactions (id,tenant_id,store_id,product_id,batch_id,stock_location_id,reference_id,type,
+          quantity,source_type,actor_id,source_id,reason)
+        SELECT 'extra-move','t','t','p','b','A','B','LOCATION_TRANSFER',3,'STOCK_MOVE','actor',command_id,'orphan'
+          FROM checkout_commands WHERE id='cmd' AND ${variant === 'same-source' ? 'true' : 'false'};
       INSERT INTO customers (id,tenant_id,updated_at) VALUES ('c','t',now());
       INSERT INTO orders (id,tenant_id,customer_id,total_amount,status,updated_at) VALUES ('o','t','c',200,'completed',now());
       INSERT INTO order_items (id,order_id,product_id,quantity,unit_price) VALUES ('i','o','p',2,100);
