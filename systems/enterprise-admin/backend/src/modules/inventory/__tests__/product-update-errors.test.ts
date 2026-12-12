@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { InventoryService } from '../inventory.service';
 
-const database = vi.hoisted(() => ({ update: vi.fn(), findUnique: vi.fn() }));
-vi.mock('../../../lib/prisma', () => ({ prisma: { product: database } }));
+const database = vi.hoisted(() => ({ update: vi.fn(), findUnique: vi.fn(), supplier: vi.fn(), category: vi.fn() }));
+vi.mock('../../../lib/prisma', () => ({ prisma: {
+    product: database, supplier: { findFirst: database.supplier }, productCategory: { findFirst: database.category },
+} }));
 
 beforeEach(() => { vi.resetAllMocks(); });
 const knownError = (code: string) => new Prisma.PrismaClientKnownRequestError(
@@ -27,9 +29,16 @@ describe('InventoryService product update error contract (mocked delegate)', () 
     it('preserves a successful update, its original payload and returned object', async () => {
         const data = { name: 'updated', supplierId: 'supplier' };
         const result = { id: 'owned-product', ...data };
+        database.supplier.mockResolvedValueOnce({ id: 'supplier' });
         database.update.mockResolvedValueOnce(result);
         await expect(InventoryService.updateProduct('owned-product', data)).resolves.toBe(result);
         expect(database.update).toHaveBeenCalledExactlyOnceWith({ where: { id: 'owned-product' }, data });
+        expect(database.findUnique).not.toHaveBeenCalled();
+    });
+
+    it.each([{ supplierId: 'unavailable' }, { categoryId: 'unavailable' }])('rejects a hidden reference before writing %j', async link => {
+        await expect(InventoryService.updateProduct('product', link)).rejects.toMatchObject({ statusCode: 404 });
+        expect(database.update).not.toHaveBeenCalled();
         expect(database.findUnique).not.toHaveBeenCalled();
     });
 

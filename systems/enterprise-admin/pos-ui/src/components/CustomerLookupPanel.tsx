@@ -151,8 +151,13 @@ export default function CustomerLookupPanel({ selectedCustomer, onSelect, onClea
       }
       if (isAxiosError(error) && error.response?.status === 409) {
         onFeedback({ type: 'error', message: '此電話已有客戶紀錄，請直接查詢' });
+      } else if (isAxiosError(error) && error.response && [400, 401, 403, 422].includes(error.response.status)) {
+        onFeedback({ type: 'error', message: '無法建立會員，請確認資料與操作權限' });
       } else {
-        onFeedback({ type: 'error', message: '建立失敗，請稍後再試' });
+        // A missing reply can follow a committed write. Require another lookup before another create.
+        setMode('idle');
+        setQuery(phone);
+        onFeedback({ type: 'warning', message: '會員建立結果未確認，請先以原電話查詢，避免重複建立' });
       }
     } finally {
       if (isCurrent(request)) setIsSubmitting(false);

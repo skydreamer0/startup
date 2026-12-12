@@ -112,7 +112,7 @@ for (const failure of ['disconnect', 500, 401, 403] as const) {
         return;
       }
       const data = path.endsWith('/pos/checkout-context') ? scope : path.endsWith('/pos/products') ? [product]
-        : path.endsWith('/pos/shift/active') ? shift : path.endsWith('/pos/staff-login') ? { accessToken: 'synthetic-token' } : [];
+        : path.endsWith('/pos/shift/active') ? shift : path.endsWith('/pos/staff-login') ? { accessToken: 'synthetic-token', user: shift.staff } : [];
       await route.fulfill({ json: { success: true, data } });
     });
     // Only initial navigation signs in; the 401 case exercises the real login UI.

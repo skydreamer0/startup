@@ -14,10 +14,14 @@ export class AuditLogsService {
         const [logs, total] = await Promise.all([
             prisma.auditLog.findMany({
                 where,
-                orderBy: { createdAt: 'desc' },
+                orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
                 skip,
                 take: limit,
-                include: {
+                // Raw before/after payloads and the client-supplied User-Agent
+                // stay in the audit store. The browser reads a summary only.
+                select: {
+                    id: true, action: true, resourceType: true, resourceId: true,
+                    ipAddress: true, createdAt: true,
                     user: { select: { id: true, email: true, fullName: true } },
                 },
             }),
@@ -30,10 +34,7 @@ export class AuditLogsService {
                 action: log.action,
                 resourceType: log.resourceType,
                 resourceId: log.resourceId,
-                oldValue: log.oldValue,
-                newValue: log.newValue,
                 ipAddress: log.ipAddress,
-                userAgent: log.userAgent,
                 createdAt: log.createdAt,
                 user: log.user ? {
                     id: log.user.id,

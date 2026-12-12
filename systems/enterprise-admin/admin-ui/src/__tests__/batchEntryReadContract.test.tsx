@@ -29,8 +29,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   products = async page => ({ total: 2, page, limit: 1, data: [page === 1 ? product : second] });
   http.get.mockImplementation(async (path: string, options?: { params?: { page?: string } }) => {
-    if (path === '/product-batches') return { data: { success: true, data: [] } };
-    if (path === '/inventory/products') return { data: { success: true, data: await products(Number(options?.params?.page ?? 1)) } };
+    if (path === '/product-batches') return { status: 200, data: { success: true, data: [] } };
+    if (path === '/inventory/products') return { status: 200, data: { success: true, data: await products(Number(options?.params?.page ?? 1)) } };
     throw new Error('Unexpected synthetic read');
   });
 });
@@ -76,6 +76,8 @@ describe('existing batch form read boundary and cancellation', () => {
     ['null row', { total: 1, page: 1, limit: 50, data: [null] }],
     ['object label', { total: 1, page: 1, limit: 50, data: [{ ...product, name: { injected: 'not a name' } }] }],
     ['missing total', { page: 1, limit: 50, data: [] }],
+    ['unknown row version', { total: 1, page: 1, limit: 50, data: [{ ...product, payloadVersion: 3 }] }],
+    ['mixed tenant', { total: 1, page: 1, limit: 50, data: [{ ...product, tenantId: 'one', supplier: { id: 's', name: 'Supplier', tenantId: 'two' } }] }],
     ['wrong page', { total: 1, page: 2, limit: 50, data: [product] }],
     ['fractional total', { total: 0.5, page: 1, limit: 50, data: [] }],
   ])('keeps malformed %s inside the form read error and permits a safe retry', async (_name, value) => {

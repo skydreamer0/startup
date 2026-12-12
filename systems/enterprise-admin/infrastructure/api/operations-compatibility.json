@@ -1,0 +1,26 @@
+{
+  "format": "operations/1",
+  "components": "9431c40c2a4c24ce8ef88e794bd371a741a9d215f977bcce7ad7e1b9bcc82034",
+  "operations": {
+    "GET /api/v1/admin/inventory/operations/commands/{commandId}": "e52a8db5d3e96ff051d454d4522e3d20854acdfaafabb9c95fee22e650642f81",
+    "GET /api/v1/admin/inventory/operations/ledger-replay/{productId}": "48cc8572847517eca28756f2045bcdc3c8282c602f0d8adff52699bcfb162175",
+    "GET /api/v1/admin/inventory/operations/overview": "bc585e4a5b6a23797f229f0e8d864bd4fe7a1360b9daa1c45d38a8224c3d8236",
+    "GET /api/v1/admin/orders": "3712852edd43c2ec2a0757b7b8ddeb3ff7953bd4c1e21226e273902442167f4a",
+    "GET /api/v1/admin/orders/{id}": "f5d6e5b32a62434e1fa8db2808ecd45ac50f1043f2d8bd80155ac82f3e11b1bd",
+    "GET /api/v1/admin/pos/orders/today": "575c0967941da81f1e43b3c574e22c78c6c1f8d42b62cbae4e808f0cc449fa5a",
+    "GET /api/v1/admin/pos/orders/{orderId}": "174bcee5bc41b9166a7d429b9a6f7a116188e1e7169ffd510f4f9b0ad37a2709",
+    "GET /api/v1/admin/pos/orders/{orderId}/refund-options": "6ed1f67c36a3977f5632d232b42fd51913e5fc08dc29fc5c0d95a6bc5372186d",
+    "GET /api/v1/admin/pos/refund-commands/{commandId}": "a5ebcce7f6db90c5e04ad05256c981a4fd575c6d1e38afde320d39a851a8defa",
+    "GET /api/v1/admin/pos/refund-original": "07555fae4edb096d52c066b8dc003264c0c120a9f923ff6ab8ce88ab49d7b1ac",
+    "PATCH /api/v1/admin/orders/{id}/status": "be3433546850cb7c0949f0417fbadc3ebe5af0caab579eb529678c98149537e5",
+    "POST /api/v1/admin/inventory/operations/deliveries": "d377f77fdf3f71d54f617545e73eaffd57f42a2156dcfc9c4aecc1f46df39cb3",
+    "POST /api/v1/admin/inventory/operations/purchase-lines": "810372d9502bfded82b693e472a2074c1e0bc87ada2d316e1801e610529816b9",
+    "POST /api/v1/admin/inventory/operations/receipt-approvals": "3e96d2131b5ca1980d3970f04363349d8fab57925d2683579b055e790df4d01b",
+    "POST /api/v1/admin/inventory/operations/return-dispositions": "e918c3dd430766082ea9b9a7e3463200272199b21f64a985c9522710491e311c",
+    "POST /api/v1/admin/inventory/operations/return-releases": "862c4cad584d03976cf0679c698d6b3d51c3fba69cd80c89910ae27dff702482",
+    "POST /api/v1/admin/inventory/operations/returns": "e507b1e2756edeeb88e439c0cc5007a76a8795aed79db1d3aa54037fe2ab2c9a",
+    "POST /api/v1/admin/orders": "9aeddcd429c7599645162b679376dcd045794f9cb3dd00237b1d7fcb7bc4e125",
+    "POST /api/v1/admin/pos/orders/{orderId}/refund": "ed6aaf569506ac0e1eb33d69a9d6848c2efeafbf52de3411d12bee75b1e3c1c0",
+    "POST /api/v1/admin/pos/refund-commands": "af924d5886121fe0b8e04464c2e73c51cc469e56d8f770b9bdff440c910b8f69"
+  }
+}

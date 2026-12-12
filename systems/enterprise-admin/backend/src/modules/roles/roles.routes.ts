@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { RolesController } from './roles.controller';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
-import { validate } from '../../middleware/validate.middleware';
+import { noQuery, validate } from '../../middleware/validate.middleware';
 import { createRoleSchema, updateRolePermissionsSchema, roleIdParamSchema } from './roles.schema';
 
 const router = Router();
@@ -11,7 +11,7 @@ const controller = new RolesController();
 // All role routes require authentication
 router.use(authMiddleware);
 
-router.get('/', requirePermission('read:roles'), controller.list.bind(controller));
+router.get('/', requirePermission('read:roles'), validate({ query: noQuery }), controller.list.bind(controller));
 
 router.post(
     '/',
@@ -31,6 +31,7 @@ router.put(
 router.get(
     '/permissions',
     requirePermission('read:roles'),
+    validate({ query: noQuery }),
     controller.listPermissions.bind(controller),
 );
 

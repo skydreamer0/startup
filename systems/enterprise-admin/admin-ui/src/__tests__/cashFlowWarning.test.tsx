@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { currentTaipeiReportMonth } from '../pages/Reports/report-month';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,8 +8,8 @@ import type { CashFlowStatement } from '../api/reports';
 import { AuthContext, type AuthContextType } from '../hooks/authContext';
 import CashFlowPage from '../pages/Reports/CashFlowPage';
 
-const { httpGet } = vi.hoisted(() => ({ httpGet: vi.fn() }));
-vi.mock('../api/client', () => ({ default: { get: httpGet } }));
+const { httpGet, post } = vi.hoisted(() => ({ httpGet: vi.fn(), post: vi.fn() }));
+vi.mock('../api/client', () => ({ default: { get: httpGet, post } }));
 // Give the real chart a fixed test-only viewport; JSDOM cannot measure layout.
 vi.mock('recharts', async importOriginal => {
     const original = await importOriginal<typeof import('recharts')>();
@@ -16,14 +17,14 @@ vi.mock('recharts', async importOriginal => {
         <original.ResponsiveContainer width={600} height={350}>{children as React.ReactElement}</original.ResponsiveContainer> };
 });
 const fixture: CashFlowStatement = {
-    period: '2026-10', beginningCash: 300000, operatingInflows: 1500,
+    period: currentTaipeiReportMonth(), beginningCash: 300000, operatingInflows: 1500,
     operatingOutflows: 200, investingOutflows: 400, financingCashFlow: 0,
     netCashFlow: 900, endingCash: 300900,
     expensesBreakdown: [{ type: 'RENT', amount: 200, description: 'Synthetic expense' }],
 };
 function successfulReads(statement = fixture) {
-    httpGet.mockImplementation(async (path: string) => ({ data: {
-        success: true, data: path.includes('/trend?') ? [statement] : statement,
+    httpGet.mockImplementation(async (path: string) => ({ status: 200, data: {
+        success: true, data: path.endsWith('/trend') ? [statement] : statement,
     } }));
 }
 const clients: QueryClient[] = [];
@@ -90,10 +91,24 @@ describe('cash flow estimate disclosure', () => {
         const { container } = setup();
         await screen.findByText('$300,900');
         httpGet.mockImplementation(() => new Promise(() => {}));
-        fireEvent.change(container.querySelector('input[type="month"]')!, { target: { value: '2026-09' } });
+        const next = currentTaipeiReportMonth() === '2026-09' ? '2026-08' : '2026-09';
+        fireEvent.change(container.querySelector('input[type="month"]')!, { target: { value: next } });
         expect(screen.getByRole('note', { name: '示範／估算，非實際現金流' })).toBeInTheDocument();
         expect(screen.getByText('Loading cash flow data...')).toBeInTheDocument();
-        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/reports/cashflow?period=2026-09', { signal: expect.any(AbortSignal) }));
-        expect(httpGet).toHaveBeenCalledWith('/reports/cashflow/trend?to=2026-09', { signal: expect.any(AbortSignal) });
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/reports/cashflow', { params: { period: next }, signal: expect.any(AbortSignal) }));
+        expect(httpGet).toHaveBeenCalledWith('/reports/cashflow/trend', { params: { to: next }, signal: expect.any(AbortSignal) });
     });
+});
+
+it('retains the expense form and asks for an original-record check after a lost receipt', async () => {
+    successfulReads();
+    post.mockRejectedValueOnce(new Error('Synthetic lost reply'));
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: /Log New Expense/ }));
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '11.02' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Expense' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('請先重新查詢該月費用');
+    expect(screen.getByPlaceholderText('0.00')).toHaveValue(11.02);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('/expenses', expect.objectContaining({ amount: 11.02 }), expect.objectContaining({ _retry: true }));
 });

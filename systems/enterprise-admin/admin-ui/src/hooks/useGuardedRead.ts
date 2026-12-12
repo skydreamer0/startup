@@ -6,10 +6,11 @@ import { isReportAccessDenied } from '../components/ReportReadNotice';
 // restore data denied by the server. A removed query cannot retain its old data.
 const deniedReads = new WeakMap<object, unknown>();
 
-export function useGuardedRead<T>({ queryKey, queryFn, retry, enabled = true }: {
+export function useGuardedRead<T>({ queryKey, queryFn, retry, gcTime, enabled = true }: {
     queryKey: QueryKey;
     queryFn: (context: { signal: AbortSignal }) => Promise<T>;
     retry?: false;
+    gcTime?: number;
     enabled?: boolean;
 }) {
     const { user, loading } = useAuth();
@@ -18,6 +19,7 @@ export function useGuardedRead<T>({ queryKey, queryFn, retry, enabled = true }: 
     const ownedKey = [...queryKey, { readerId: user?.id ?? null }];
     const query = useQuery({
         queryKey: ownedKey,
+        ...(gcTime === undefined ? {} : { gcTime }),
         ...(retry === undefined ? {} : { retry }),
         enabled: ready && enabled,
         queryFn: async ({ signal }) => {

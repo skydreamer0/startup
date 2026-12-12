@@ -2,6 +2,8 @@ import { draftStockLimit, parseLookupProducts } from '../lib/product-stock';
 import { MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { PosProduct } from '../api/pos';
 import { lookupProduct } from '../api/productLookup';
+import { classifyScanLiteral } from '../../../packages/contracts/src/v1/scan-input';
+import { previewProductLabel, reservedScanMessage } from '../services/labelPreview';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 import {
@@ -110,7 +112,8 @@ export function useBarcodeScanner(
       }
     });
     startBarcodeListener();
-    const unsubscribe = onBarcode((code) => {
+    const unsubscribe = onBarcode((literal) => {
+      const code = literal.trim();
       const boundary = completedBoundary;
       completedBoundary = null;
       if (!boundary || boundary.blocked) return;
@@ -178,6 +181,20 @@ export function useBarcodeScanner(
         latest.current.showToast({ type: 'info', message: '找到多筆完全相符商品，請手動選擇' });
       };
 
+      const target = classifyScanLiteral(literal);
+      if (target.kind === 'unverified-label' || target.kind === 'link') {
+        publishStatus({ kind: 'error', message: reservedScanMessage(target.kind) });
+        return;
+      }
+      if (target.kind === 'product-label') {
+        publishStatus({ kind: 'loading', message: '正在核對店內商品標籤…' });
+        void previewProductLabel(literal).then(async preview => {
+          if (await canPublish()) publishStatus(preview);
+        }).catch(async () => {
+          if (await canPublish()) publishStatus({ kind: 'error', message: '未能確認標籤商品。請核對權限與連線，未加入購物車。' });
+        });
+        return;
+      }
       const matches = exactMatches(latest.current.products, code);
       if (matches.length === 1) { applyMatchedProduct(matches[0]); return; }
       if (matches.length > 1) {
@@ -211,7 +228,7 @@ export function useBarcodeScanner(
         publishStatus({ kind: forbidden ? 'forbidden' : 'error', message });
         latest.current.showToast({ type: 'error', message });
       });
-    });
+    }, { original: true });
     return () => {
       active = false;
       mounted.current = false;

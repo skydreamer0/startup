@@ -116,7 +116,8 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     await act(() => restored.result.current.handleCheckout());
     expect(vi.mocked(posApi.checkout).mock.calls[1][0]).toEqual(payload);
     vi.mocked(posApi.getPackageCheckoutCommand).mockResolvedValue({ data: { success:true,data:{
-      commandId:payload.commandId, status:'SUCCEEDED',payloadHash:await checkoutPayloadHash(payload),result,
+      commandId:payload.commandId, status:'SUCCEEDED',payloadHash:await checkoutPayloadHash(payload),
+      result:{...result,totalAmount:'300',items:[result.items[0],{...result.items[0],quantity:2}]},
     } } } as Awaited<ReturnType<typeof posApi.getPackageCheckoutCommand>>);
     await act(() => restored.result.current.queryCheckout());
     expect(posApi.getPackageCheckoutCommand).toHaveBeenCalledWith(payload.commandId);
@@ -454,7 +455,7 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     useCartStore.setState({ items: [], selectedCustomer: null, customerId: null });
     const restored = hook(); await waitFor(() => expect(restored.result.current.pending?.status).toBe('unknown'));
     expect(useCartStore.getState()).toMatchObject({ customerId: 'A', selectedCustomer: null, paymentMethod: 'CARD' });
-    vi.mocked(posApi.checkout).mockResolvedValue({ data: { success: true, data: result } } as Awaited<ReturnType<typeof posApi.checkout>>);
+    vi.mocked(posApi.checkout).mockResolvedValue({ data: { success: true, data: { ...result, paymentMethod: 'CARD' } } } as Awaited<ReturnType<typeof posApi.checkout>>);
     await act(async () => { await restored.result.current.handleCheckout([{ method: 'CASH', amount: 100 }]); });
     expect(vi.mocked(posApi.checkout).mock.calls[1][0]).toEqual(original);
     expect(useCartStore.getState()).toMatchObject({ items: [], customerId: null, selectedCustomer: null });
@@ -483,4 +484,23 @@ describe('Frozen POS checkout recovery (synthetic API)', () => {
     const restored = hook(); await waitFor(() => expect(restored.result.current.pending?.status).toBe('unknown'));
     expect(restored.result.current.pending?.payload.commandId).toBe(vi.mocked(posApi.checkout).mock.calls[0][0].commandId);
   });
+});
+
+it.each([
+  { ...result, paymentMethod: 'CARD' },
+  { ...result, items: [{ ...result.items[0], quantity: 2 }] },
+  { ...result, items: [{ ...result.items[0], productId: 'another-product' }] },
+])('never clears a checkout when the posted receipt disagrees with the frozen lines, case %#', async receipt => {
+  const h = hook();
+  await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  vi.mocked(posApi.checkout).mockResolvedValue({ data: { success: true, data: receipt } } as Awaited<ReturnType<typeof posApi.checkout>>);
+  await act(async () => { await h.result.current.handleCheckout(); });
+  const frozen = h.result.current.pending;
+  expect(frozen?.status).toBe('conflict');
+  expect(h.result.current.checkoutResult).toBeNull();
+  await act(async () => { await h.result.current.handleCheckout(); });
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);
+  expect(h.result.current.pending?.payload).toEqual(frozen?.payload);
+  expect(useCartStore.getState().items).toHaveLength(1);
+  expect(success).not.toHaveBeenCalled();
 });

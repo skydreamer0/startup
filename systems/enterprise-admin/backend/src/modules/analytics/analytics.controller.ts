@@ -1,5 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { startOfMonth, endOfMonth, parseISO, isValid } from 'date-fns';
+import {
+    analyticsContact, analyticsKpiResult, analyticsTrendResult, bonusGateResult, churnRiskResult, heatmapResult,
+    productAbcResult, projectCustomerWire, reorderForecastResult, rfmResult, supplierRankingResult,
+} from '../../kernel/v1/customer.generated';
 import { CrmAnalyticsService } from './crm-analytics.service';
 import { ProductAnalyticsService } from './product-analytics.service';
 import { OperationsAnalyticsService } from './operations-analytics.service';
@@ -36,10 +40,7 @@ export class AnalyticsController {
 
             const kpis = await OperationsAnalyticsService.getKpiSnapshot(startDate, endDate);
 
-            res.json({
-                success: true,
-                data: kpis
-            });
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(analyticsKpiResult, kpis));
         } catch (err) { next(err); }
     }
 
@@ -50,36 +51,29 @@ export class AnalyticsController {
 
             const trends = await OperationsAnalyticsService.getKpiTrend(period);
 
-            res.json({
-                success: true,
-                data: trends
-            });
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(analyticsTrendResult, trends));
         } catch (err) { next(err); }
     }
 
     // ─── CRM: RFM Segmentation ──────────────────────────────
 
-    static async getRfm(_req: Request, res: Response, next: NextFunction) {
+    static async getRfm(req: Request, res: Response, next: NextFunction) {
         try {
-            const result = await CrmAnalyticsService.getRfmSegmentation();
-
-            res.json({
-                success: true,
-                data: result
-            });
+            const contacts = req.user?.permissions.includes('read:crm') === true;
+            const { summary, customers } = await CrmAnalyticsService.getRfmSegmentation(contacts);
+            const data = { summary, customers: customers.map(row => analyticsContact(row, contacts)) };
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(rfmResult, data));
         } catch (err) { next(err); }
     }
 
     // ─── CRM: Churn Risk ────────────────────────────────────
 
-    static async getChurnRisk(_req: Request, res: Response, next: NextFunction) {
+    static async getChurnRisk(req: Request, res: Response, next: NextFunction) {
         try {
-            const result = await CrmAnalyticsService.getChurnRisk();
-
-            res.json({
-                success: true,
-                data: result
-            });
+            const contacts = req.user?.permissions.includes('read:crm') === true;
+            const result = await CrmAnalyticsService.getChurnRisk(contacts);
+            const data = result.map(row => analyticsContact(row, contacts));
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(churnRiskResult, data));
         } catch (err) { next(err); }
     }
 
@@ -90,7 +84,7 @@ export class AnalyticsController {
             const { startDate, endDate } = parsePeriodFromRequest(req);
             const result = await ProductAnalyticsService.getProductAbcAnalysis(startDate, endDate);
 
-            res.json({ success: true, data: result });
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(productAbcResult, result));
         } catch (err) { next(err); }
     }
 
@@ -101,7 +95,7 @@ export class AnalyticsController {
             const { startDate, endDate } = parsePeriodFromRequest(req);
             const result = await ProductAnalyticsService.getSupplierRanking(startDate, endDate);
 
-            res.json({ success: true, data: result });
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(supplierRankingResult, result));
         } catch (err) { next(err); }
     }
 
@@ -113,7 +107,7 @@ export class AnalyticsController {
             const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
             const result = await ProductAnalyticsService.getReorderForecast(limit);
 
-            res.json({ success: true, data: result });
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(reorderForecastResult, result));
         } catch (err) { next(err); }
     }
     static async getHeatmap(req: Request, res: Response, next: NextFunction) {
@@ -121,7 +115,7 @@ export class AnalyticsController {
             const { startDate, endDate } = parsePeriodFromRequest(req);
             const result = await OperationsAnalyticsService.getSalesHeatmap(startDate, endDate);
 
-            res.json({ success: true, data: result });
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(heatmapResult, result));
         } catch (err) { next(err); }
     }
 
@@ -132,7 +126,7 @@ export class AnalyticsController {
             const period = req.query.period as string | undefined;
             const result = await OperationsAnalyticsService.getBonusGateStatus(period);
 
-            res.json({ success: true, data: result });
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(bonusGateResult, result));
         } catch (err) { next(err); }
     }
 }

@@ -1,4 +1,4 @@
-import {activePolicy,policyOffice} from '../store-policy/public';
+import { requireDispositionOffice } from './disposition-policy';
 import { appendReceiptPosted } from '../../platform/events/receipt-posted';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -16,11 +16,13 @@ export const releasePolicyEnabled = () => process.env.NODE_ENV === 'test'
   && process.env.PHARMACY_RETURN_RELEASE_POLICY === 'TEST_ONLY_D05_V1';
 
 type Context = { tx: CommandTransaction; scope: CommandScope };
+
 function operation<T extends { commandId: string }, R extends Prisma.InputJsonObject>(kind: string,
   capability: string | readonly string[], input: T, work: (ctx: Context) => Promise<R>, expectedRevision = 0) {
   const scope = requireRequestScope();
   const { commandId, ...payload } = input;
   return executeScopedCommand({ scope, capability, kind, commandId, expectedRevision,
+    assertReceiptAccess: kind === 'RETURN_DISPOSITION' ? requireDispositionOffice : undefined,
     payloadVersion: 2, resultVersion: 2, payload: payload as Prisma.InputJsonObject },
   tx => work({ tx, scope })).then(receipt => ({ ...receipt.result, commandId: receipt.commandId }));
 }
@@ -159,7 +161,6 @@ async function disposedQuantity(tx:CommandTransaction,scope:CommandScope,id:stri
 export function disposePhysicalReturn(input:z.infer<typeof schemas.returnDisposal>){
  return operation('RETURN_DISPOSITION',['read:orders','update:products'],input,async ctx=>{
   const {tx,scope}=ctx;
-  if(!await activePolicy(tx,scope)||!await policyOffice(tx,scope))throw new AppError(403,'實物處置須由門市主管核實');
   const source=await tx.physicalReturn.findFirst({where:{...keys(scope),id:input.returnId}});
   if(!source)throw new AppError(404,'找不到退回來源');
   await InventoryPostingService.lockProduct(tx,scope.tenantId,source.productId);

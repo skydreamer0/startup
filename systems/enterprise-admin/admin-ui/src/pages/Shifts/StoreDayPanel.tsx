@@ -1,8 +1,10 @@
 import '../CoolPilot.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { storeDayLedger } from '../../../../packages/contracts/src/v2/store-day';
-import api from '../../api/client';
+import type { CorrectionBody } from '../../../../packages/contracts/src/v1/register';
+import { storeDayApi } from '../../api/settlements';
+import { currentAuthGeneration, subscribeAuthGeneration } from '../../api/authSession';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import CloseCorrections from './CloseCorrections';
 import { useAuth } from '../../hooks/authContext';
@@ -24,7 +26,9 @@ export default function StoreDayPanel() {
   const client = useQueryClient();
   const [date, setDate] = useState(today);
   const [page, setPage] = useState(1);
-  const path = '/daily-settlements/v2/store-days/' + encodeURIComponent(date);
+  const generation = useSyncExternalStore(subscribeAuthGeneration, currentAuthGeneration);
+  // Only retain unconfirmed commands in this signed-in panel, across date switches.
+  const pending = useMemo(() => new Map<string, CorrectionBody>(), [user?.id, generation]);
   const readerKey = ['store-day', user?.id ?? null] as const;
   const canRead = hasPermission('read:shifts');
   const ready = Boolean(user?.id && !loading && date && canRead);
@@ -35,16 +39,12 @@ export default function StoreDayPanel() {
     client.setQueriesData(scope, () => null);
   }, [client, user?.id, loading, canRead]);
   const query = useQuery<ReturnType<typeof storeDayLedger.parse> | null>({
-    queryKey: [...readerKey, date, page],
+    queryKey: [...readerKey, date, page, generation],
     enabled: ready,
     retry: false,
     queryFn: async ({ signal }) => {
       try {
-        const response = (await api.get(path, { signal, params: { page } })).data;
-        const result = storeDayLedger.parse(response.data);
-        if (response.success !== true || result.date !== date || result.page !== page)
-          throw new Error('日結回應與查詢不符');
-        return result;
+        return await storeDayApi.read(date, page, signal);
       } catch (error) {
         if (!signal.aborted && isReportAccessDenied(error)) {
           // Access is to the store, not just this page/date. Cancel other pre-denial
@@ -60,7 +60,9 @@ export default function StoreDayPanel() {
     },
   });
   const close = useMutation({
-    mutationFn: (fingerprint: string) => api.post(path + '/close', { fingerprint }),
+    retry: false,
+    mutationFn: (snapshot: { date: string; storeId: string; fingerprint: string }) =>
+      storeDayApi.close(snapshot.date, snapshot.storeId, snapshot.fingerprint),
     onSuccess: () => query.refetch(),
   });
   const day = ready ? query.data : undefined;
@@ -72,6 +74,7 @@ export default function StoreDayPanel() {
         台北營業日{' '}
         <input
           type="date"
+          disabled={close.isPending}
           value={date}
           onChange={(e) => {
             setDate(e.target.value);
@@ -143,16 +146,25 @@ export default function StoreDayPanel() {
           {!day.closedId && hasPermission('manage:shifts') && (
             <button
               className="btn btn-primary"
-              disabled={Boolean(day.unresolved) || query.isError || query.isFetching || close.isPending}
+              disabled={Boolean(day.unresolved) || query.isError || query.isFetching || close.isPending || close.isError}
               onClick={() => {
-                if (window.confirm('確認保存此營業日的逐筆對帳結果？')) close.mutate(day.fingerprint);
+                if (window.confirm('確認保存此營業日的逐筆對帳結果？')) close.mutate({ date: day.date, storeId: day.storeId, fingerprint: day.fingerprint });
               }}
             >
               確認逐筆日結
             </button>
           )}
-          {day.closedId&&<CloseCorrections key={user?.id+':'+day.closedId} path={path} closeId={day.closedId} fingerprint={day.fingerprint}/>}
-          {close.isError && <p role="alert">日結未獲確認。請先在班別管理完成各班現金實點並核對收款與退款，再重新查詢當日明細。</p>}
+          {day.closedId && user && !query.isError && <CloseCorrections
+            key={[user.id, generation, day.closedId, day.fingerprint].join(':')}
+            date={day.date} closeId={day.closedId} fingerprint={day.fingerprint} pending={pending}
+          />}
+          {close.isError && <>
+            <p role="alert">日結未獲確認。請先在班別管理完成各班現金實點並核對收款與退款，再重新查詢當日明細。</p>
+            <button type="button" disabled={query.isFetching} onClick={async () => {
+              const fresh = await query.refetch();
+              if (!fresh.isError && fresh.data?.date === day.date && fresh.data.storeId === day.storeId) close.reset();
+            }}>重新核對當日明細</button>
+          </>}
         </>
       )}
     </section>

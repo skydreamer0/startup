@@ -6,6 +6,7 @@ import ProductPackagesDialog from './ProductPackagesDialog';
 import { isAxiosError } from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { inventoryApi, Product, Supplier } from '../../api/inventory';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import { excelApi } from '../../api/excel';
 import PlanGate from '../../components/PlanGate';
 import ImportProductsModal from '../../components/ImportProductsModal';
@@ -56,6 +57,16 @@ const emptyProductForm: ProductForm = {
 };
 
 export default function ProductListPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user) return <p role="alert">請先登入以查詢商品。</p>;
+    if (!user.permissions.includes('read:products')) return <p role="alert">無法讀取商品，請確認權限。</p>;
+    return <ProductCatalogue key={scope} scope={scope} permissions={user.permissions} />;
+}
+
+function ProductCatalogue({ scope, permissions }: { scope: string; permissions: readonly string[] }) {
+    const canUpdate = permissions.includes('update:products');
+    const canCreate = permissions.includes('create:products');
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
     const navigate = useNavigate();
@@ -134,8 +145,9 @@ export default function ProductListPage() {
     const { data: productsData, isPending: productsPending, isFetching: productsFetching,
         isSuccess: productsLoaded, isError: productsFailed,
         error: productsError, refetch: retryProducts } = useQuery({
-        queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock, ...(search ? { search } : {}) }],
-        queryFn: () => inventoryApi.getProducts({ ...filter, page: String(page), ...(search ? { search } : {}) }),
+        queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock, ...(search ? { search } : {}) }, scope],
+        queryFn: ({ signal }) => inventoryApi.getProducts({ ...filter, page: String(page), ...(search ? { search } : {}) }, signal, permissions),
+        gcTime: 0,
         enabled: !productId,
         retry: false,
         staleTime: 0,
@@ -146,9 +158,10 @@ export default function ProductListPage() {
         data: suppliersData, isPending: suppliersLoading, isFetching: suppliersFetching,
         isError: suppliersFailed, isSuccess: suppliersLoaded, error: suppliersError, refetch: retrySuppliers,
     } = useQuery({
-        queryKey: ['inventory', 'suppliers'],
-        queryFn: () => inventoryApi.getSuppliers(),
-        enabled: !productId,
+        queryKey: ['inventory', 'suppliers', 'choices', scope],
+        queryFn: async ({ signal }) => (await inventoryApi.getSuppliers(signal)).map(({ id, name }) => ({ id, name })),
+        gcTime: 0,
+        enabled: !productId && permissions.includes('read:suppliers'),
         retry: false,
     });
 
@@ -174,7 +187,7 @@ export default function ProductListPage() {
         : productStatus
             ? `Unable to load products (HTTP ${productStatus}).`
             : 'Unable to load products. Check your connection and retry.';
-    const suppliers: Supplier[] = suppliersData ?? [];
+    const suppliers: Pick<Supplier, 'id' | 'name'>[] = suppliersLoaded ? suppliersData : [];
     const supplierStatus = isAxiosError(suppliersError) ? suppliersError.response?.status : undefined;
     const supplierErrorMessage = supplierStatus === 403
         ? 'You do not have permission to view suppliers (403).'
@@ -193,6 +206,7 @@ export default function ProductListPage() {
     }
 
     function openEdit(product: Product) {
+        if (product.costPrice == null || product.stockQuantity == null || product.safetyStock == null) return;
         setShowCreate(false);
         setEditProduct(product);
         setProductForm({
@@ -220,6 +234,7 @@ export default function ProductListPage() {
 
     async function saveProduct(e: React.FormEvent) {
         e.preventDefault();
+        if (saving || (editProduct ? !canUpdate : !canCreate)) return;
         setSaving(true);
         const payload: Partial<Product> = {
             sku: productForm.sku.trim(),
@@ -246,7 +261,10 @@ export default function ProductListPage() {
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to save product';
+            const status = (err as { response?: { status?: number } }).response?.status;
+            const message = status && status >= 400 && status < 500
+                ? (err as ApiError).response?.data?.error?.message || '無法保存商品，請確認輸入與權限'
+                : '商品保存結果未確認，請先以商品代碼查詢，避免重複建立。';
             alert(message);
         } finally {
             setSaving(false);
@@ -293,11 +311,11 @@ export default function ProductListPage() {
                         >
                             {exportInventoryMutation.isPending ? '匯出中…' : '匯出庫存'}
                         </button>
-                        <button className="btn btn-ghost" onClick={() => setShowImport(true)}>
+                        <button className="btn btn-ghost" disabled={!canCreate} onClick={() => setShowImport(true)}>
                             匯入商品
                         </button>
                     </PlanGate>
-                    <button className="btn btn-primary" onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
+                    <button className="btn btn-primary" disabled={!canCreate} onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
                 </div>
             </header>
             {showImport && (
@@ -336,13 +354,14 @@ export default function ProductListPage() {
                                 </tr>
                             ) : (
                                 products.map((p) => {
-                                    const validQuantity = Number.isSafeInteger(p.stockQuantity);
-                                    const validThreshold = Number.isSafeInteger(p.safetyStock) && p.safetyStock >= 0;
-                                    const isLowStock = validQuantity && validThreshold && p.stockQuantity <= p.safetyStock;
-                                    const needsAttention = !validQuantity || !validThreshold || p.stockQuantity < 0 || isLowStock;
+                                    const { stockQuantity, safetyStock } = p;
+                                    const validQuantity = stockQuantity !== null && Number.isSafeInteger(stockQuantity);
+                                    const validThreshold = safetyStock !== null && Number.isSafeInteger(safetyStock) && safetyStock >= 0;
+                                    const isLowStock = validQuantity && validThreshold && stockQuantity <= safetyStock;
+                                    const needsAttention = !validQuantity || !validThreshold || stockQuantity < 0 || isLowStock;
                                     const stockStatus = !validQuantity ? '帳面量未確認'
-                                        : p.stockQuantity < 0 ? '帳面負數・請對帳'
-                                            : p.stockQuantity === 0 ? '帳面為零'
+                                        : stockQuantity < 0 ? '帳面負數・請對帳'
+                                            : stockQuantity === 0 ? '帳面為零'
                                                 : !validThreshold ? '門檻未確認'
                                                     : isLowStock ? '低於或等於門檻' : '高於門檻';
                                     return (
@@ -356,7 +375,7 @@ export default function ProductListPage() {
                                             <td className="text-muted product-supplier" data-label="供應商">{p.supplier?.name || '未提供'}</td>
                                             <td className="product-prices" data-label="成本／售價">
                                                 <div style={{ fontSize: '13px' }}>
-                                                    <span className="text-muted">成本: </span>${p.costPrice}
+                                                    <span className="text-muted">成本 </span>{p.costPrice == null ? '未提供' : '$' + p.costPrice}
                                                 </div>
                                                 <div style={{ fontSize: '13px' }}>
                                                     <span className="text-muted">售價: </span>
@@ -389,7 +408,7 @@ export default function ProductListPage() {
                                                     <div id={`product-actions-${p.id}`} className="product-action-list" hidden={actionProductId !== p.id}>
                                                         <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                                         <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
-                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>編輯</button>
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(p)} disabled={!canUpdate || p.costPrice == null || !validQuantity || !validThreshold}>編輯</button>
                                                         <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>
                                                     </div>
                                                 </div>
@@ -498,7 +517,7 @@ export default function ProductListPage() {
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label">Stock Quantity</label>
-                                    <output>{editProduct?.stockQuantity ?? 0}</output>
+                                    <output>{editProduct ? editProduct.stockQuantity ?? '未確認' : 0}</output>
                                     <p>庫存由批次進貨與出庫更新；新商品請另行登記批次進貨。</p>
                                 </div>
                                 <div className="input-group">

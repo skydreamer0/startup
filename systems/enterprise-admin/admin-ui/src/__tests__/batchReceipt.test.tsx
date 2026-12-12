@@ -11,6 +11,8 @@ const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../api/client', () => ({ default: http }));
 const product: Product = { id: 'synthetic-product', sku: 'SYNTHETIC', name: 'Synthetic receipt product', stockQuantity: 0, safetyStock: 1, costPrice: '20', retailPrice: '30' };
 const profile: User = { id: 'synthetic-actor', email: 'receipt@synthetic.test', fullName: 'Synthetic actor', roles: [], permissions: ['read:products', 'create:products', 'release:product_batches'] };
+const receiptReaderProfile = () => ({ status: 200, data: { success: true, data: { ...profile,
+    status: 'active', createdAt: '2026-01-01T00:00:00.000Z', lastLoginAt: null } } });
 const clients: QueryClient[] = [];
 function setup() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -19,7 +21,7 @@ function setup() {
     return client;
 }
 async function openReceipt() {
-    const open = screen.getByRole('button', { name: '+ 登記批次進貨' });
+    const open = await screen.findByRole('button', { name: '+ 登記批次進貨' });
     await waitFor(() => expect(open).toBeEnabled());
     fireEvent.click(open);
     await screen.findByRole('option', { name: 'SYNTHETIC - Synthetic receipt product' });
@@ -29,6 +31,10 @@ async function openReceipt() {
     fireEvent.change(screen.getByLabelText('數量'), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('進貨成本'), { target: { value: '20' } });
 }
+const receivedLot = (status: string) => ({ status: 201, data: { success: true, data: {
+    id: 'synthetic-batch', tenantId: 'tenant', storeId: 'tenant', productId: product.id, batchNumber: 'SYNTHETIC-LOT',
+    quantity: 4, status, expiryDate: '2099-01-01T00:00:00.000Z', costPrice: '20', receivedAt: '2026-01-01T00:00:00.000Z',
+} } });
 function selectRelease() { fireEvent.change(screen.getByLabelText('驗收狀態'), { target: { value: 'RELEASED' } }); }
 function fillReason(value = '  Label and invoice inspected  ') { fireEvent.change(screen.getByLabelText('初次放行原因（必填）'), { target: { value } }); }
 beforeEach(() => {
@@ -36,16 +42,38 @@ beforeEach(() => {
     localStorage.setItem('accessToken', 'synthetic-token');
     profile.permissions = ['read:products', 'create:products', 'release:product_batches'];
     http.get.mockImplementation(async (path: string) => {
-        if (path === '/auth/me') return { data: { success: true, data: profile } };
-        if (path === '/inventory/products') return { data: { success: true, data: { total: 1, page: 1, limit: 50, data: [product] } } };
-        if (path === '/product-batches') return { data: { success: true, data: [] } };
+        if (path === '/auth/me') return receiptReaderProfile();
+        if (path === '/inventory/products') return { status: 200, data: { success: true, data: { total: 1, page: 1, limit: 50, data: [product] } } };
+        if (path === '/product-batches') return { status: 200, data: { success: true, data: [] } };
         throw new Error(`Unexpected synthetic request: ${path}`);
     });
-    http.post.mockResolvedValue({ data: { success: true, data: { id: 'synthetic-batch' } } });
+    http.post.mockImplementation(async (_path, body) => receivedLot(body.status));
 });
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); localStorage.clear(); sessionStorage.clear(); });
 
 describe('initial receipt release through real auth and API clients', () => {
+    it.each([{ version: 9 }, { quantity: 3 }, { productId: 'other' }, { costPrice: '19.99' }])('keeps the receipt draft on an unrelated result %j', async patch => {
+        const receipt = receivedLot('QUARANTINE');
+        http.post.mockResolvedValueOnce({ ...receipt, data: { ...receipt.data, data: { ...receipt.data.data, ...patch } } });
+        setup();
+        await openReceipt();
+        fireEvent.click(screen.getByRole('button', { name: '登記進貨' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('請勿直接重送');
+        expect(screen.getByRole('dialog')).toBeVisible();
+        expect(http.post).toHaveBeenCalledTimes(1);
+    });
+    it.each([200, 202, 204])('does not infer a successful new receipt from HTTP %s', async status => {
+        http.post.mockResolvedValueOnce({ ...receivedLot('QUARANTINE'), status });
+        const client = setup();
+        const invalidate = vi.spyOn(client, 'invalidateQueries');
+        await openReceipt();
+        fireEvent.click(screen.getByRole('button', { name: '登記進貨' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('請勿直接重送');
+        expect(screen.getByRole('dialog')).toBeVisible();
+        expect(screen.getByLabelText('批號')).toHaveValue('SYNTHETIC-LOT');
+        expect(http.post).toHaveBeenCalledTimes(1);
+        expect(invalidate).not.toHaveBeenCalled();
+    });
     it('requires a release reason and posts the trimmed reason with the existing receipt contract', async () => {
         const client = setup();
         const invalidate = vi.spyOn(client, 'invalidateQueries');
@@ -56,7 +84,7 @@ describe('initial receipt release through real auth and API clients', () => {
         await waitFor(() => expect(http.post).toHaveBeenCalledWith('/product-batches', {
             productId: product.id, batchNumber: 'SYNTHETIC-LOT', expiryDate: '2099-01-01T00:00:00.000Z', quantity: 4, costPrice: 20,
             status: 'RELEASED', reason: 'Label and invoice inspected',
-        }));
+        }, { _retry: true, timeout: 15000 }));
         await waitFor(() => expect(screen.queryByLabelText('初次放行原因（必填）')).not.toBeInTheDocument());
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['batches'] });
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['inventory', 'products'] });
@@ -74,12 +102,12 @@ describe('initial receipt release through real auth and API clients', () => {
         fireEvent.click(screen.getByRole('button', { name: '登記進貨' }));
         await waitFor(() => expect(http.post).toHaveBeenCalledWith('/product-batches', {
             productId: product.id, batchNumber: 'SYNTHETIC-LOT', expiryDate: '2099-01-01T00:00:00.000Z', quantity: 4, costPrice: 20, status: 'QUARANTINE',
-        }));
+        }, { _retry: true, timeout: 15000 }));
     });
     it('does not open receipt for a reader even when that reader has release permission', async () => {
         profile.permissions = ['read:products', 'release:product_batches']; setup();
         await waitFor(() => expect(http.get).toHaveBeenCalledWith('/auth/me', expect.objectContaining({ signal: expect.any(AbortSignal) })));
-        expect(screen.getByRole('button', { name: '+ 登記批次進貨' })).toBeDisabled();
+        expect(await screen.findByRole('button', { name: '+ 登記批次進貨' })).toBeDisabled();
         expect(screen.getByText(/缺少登記進貨權限/)).toBeVisible();
         fireEvent.click(screen.getByRole('button', { name: '+ 登記批次進貨' }));
         expect(screen.queryByLabelText('商品')).not.toBeInTheDocument();
@@ -128,7 +156,7 @@ describe('initial receipt release through real auth and API clients', () => {
         expect(reason).toBeInTheDocument();
         fireEvent.submit(form);
         expect(http.post).toHaveBeenCalledTimes(1);
-        await act(async () => resolve({ data: { success: true, data: { id: 'synthetic-batch' } } }));
+        await act(async () => resolve(receivedLot('RELEASED')));
         expect(screen.queryByLabelText('初次放行原因（必填）')).not.toBeInTheDocument();
     });
     it.each([
@@ -163,7 +191,7 @@ describe('initial receipt release through real auth and API clients', () => {
         fireEvent.click(screen.getByRole('button', { name: '登記進貨' }));
         await waitFor(() => expect(http.post).toHaveBeenCalledWith('/product-batches', {
             productId: product.id, batchNumber: 'SYNTHETIC-LOT', expiryDate: '2099-01-01T00:00:00.000Z', quantity: 4, costPrice: 20, status,
-        }));
+        }, { _retry: true, timeout: 15000 }));
     });
     it('names the modal, focuses its title and returns focus to the entry on cancel', async () => {
         setup(); await openReceipt();
@@ -204,7 +232,7 @@ describe('initial receipt release through real auth and API clients', () => {
     });
     it('distinguishes expired batch results after a failed refresh and recovers through an explicit read', async () => {
         const original = http.get.getMockImplementation()!;
-        http.get.mockImplementation(async (path: string) => path === '/product-batches' ? { data: { success: true, data: [{ id: 'old-lot', batchNumber: 'OLD-RESULT', expiryDate: '2099-01-01', quantity: 2, costPrice: 20, status: 'QUARANTINE' }] } } : original(path));
+        http.get.mockImplementation(async (path: string) => path === '/product-batches' ? { status: 200, data: { success: true, data: [{ ...receivedLot('QUARANTINE').data.data, id: 'old-lot', batchNumber: 'OLD-RESULT', quantity: 2 }] } } : original(path));
         const client = setup(); await screen.findByText('OLD-RESULT');
         http.get.mockImplementation((path: string) => path === '/product-batches' ? Promise.reject(new Error('Synthetic refetch failure')) : original(path));
         await act(async () => { await client.invalidateQueries({ queryKey: ['batches'] }); });
@@ -225,10 +253,14 @@ describe('initial receipt release through real auth and API clients', () => {
         let resolve!: (value: unknown) => void;
         const original = http.get.getMockImplementation()!;
         http.get.mockImplementation((path: string) => path === '/auth/me' ? new Promise(r => { resolve = r; }) : original(path));
-        setup(); expect(screen.getByRole('button', { name: '+ 登記批次進貨' })).toBeDisabled();
-        fireEvent.click(screen.getByRole('button', { name: '+ 登記批次進貨' }));
+        setup();
+        expect(screen.getByRole('status')).toHaveTextContent('確認登入中');
+        expect(screen.queryByRole('button', { name: '+ 登記批次進貨' })).not.toBeInTheDocument();
         expect(screen.queryByLabelText('商品')).not.toBeInTheDocument();
-        await act(async () => resolve({ data: { success: true, data: profile } }));
-        expect(screen.getByRole('button', { name: '+ 登記批次進貨' })).toBeEnabled();
+        expect(http.get.mock.calls.map(([path]) => path)).toEqual(['/auth/me']);
+        expect(http.post).not.toHaveBeenCalled();
+        await act(async () => resolve(receiptReaderProfile()));
+        expect(await screen.findByRole('button', { name: '+ 登記批次進貨' })).toBeEnabled();
+        expect(http.post).not.toHaveBeenCalled();
     });
 });

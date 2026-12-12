@@ -13,7 +13,7 @@ vi.mock('../../api/client',()=>({default:{get}}));
 const row:InventoryOverviewItem={id:'p',sku:'SYNTH',name:'隔離測試',categoryName:null,categoryId:null,strength:null,stockUnitLabel:null,bookQuantity:90,sellableQuantity:null,quarantineQuantity:0,blockedQuantity:0,reservedQuantity:0,expiredQuantity:null,nearExpiryQuantity:null,safetyStock:null,nextExpiryDate:null,bookStockoutState:'nonzero',sellableStockoutState:'unknown',dataQuality:'incomplete',reasonCodes:['COVERAGE_UNPROVEN'],locations:[{id:'l',code:'A01',name:'前架'}],locationCount:1};
 const data:InventoryOverview={observedAt:'2026-12-09T00:01:00Z',storeId:'store',page:1,limit:25,total:41,summary:{matchedProducts:41,reorder:null,sellableZero:13,bookZero:1,nearExpiry:2,expired:4,restricted:5,review:7},items:[row],categories:[{id:'c',name:'合成分類'}]};
 const clients:QueryClient[]=[];
-const ok=(part:Partial<InventoryOverview>={})=>({data:{success:true,data:{...data,...part}}});
+const ok=(part:Partial<InventoryOverview>={})=>({status:200,data:{success:true,data:{...data,...part}}});
 function setup(path='/inventory?view=workbench'){
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});clients.push(client);
     function Harness(){
@@ -47,6 +47,20 @@ describe('門市工作台：唯讀數量與查詢安全',()=>{
         expect(await screen.findByRole('alert')).toHaveTextContent(status===403?'權限不足':'不能判定缺貨');
         expect(screen.queryByText('隔離測試')).not.toBeInTheDocument();
     });
+    it.each<Partial<InventoryOverviewItem>>([
+        { sellableQuantity: null, sellableStockoutState: 'nonzero' },
+        { sellableQuantity: -2, sellableStockoutState: 'nonzero' },
+        { sellableQuantity: 50, sellableStockoutState: 'unknown' },
+    ])('discards the prior page for an impossible sellable observation %j', async patch => {
+        setup();
+        await screen.findByRole('button', { name: /隔離測試/ });
+        get.mockResolvedValueOnce(ok({ items: [{ ...row, ...patch, name: '應拒絕的回應' }] }));
+        fireEvent.change(screen.getByLabelText('分類'), { target: { value: 'c' } });
+        expect(await screen.findByRole('alert')).toHaveTextContent('不能判定缺貨');
+        expect(screen.queryByText('隔離測試')).not.toBeInTheDocument();
+        expect(screen.queryByText('應拒絕的回應')).not.toBeInTheDocument();
+        expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    });
     it('does not show slow old replies after filter changes',async()=>{
         let finish!:(x:unknown)=>void;get.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
         setup();fireEvent.change(screen.getByLabelText('狀態'),{target:{value:'review'}});
@@ -68,6 +82,32 @@ describe('門市工作台：唯讀數量與查詢安全',()=>{
         setup();fireEvent.click(await screen.findByRole('button',{name:/隔離測試/}));const pane=screen.getByRole('complementary');
         expect(within(pane).getByText('-5')).toBeInTheDocument();expect(within(pane).getByText('帳差來源（非可售量）')).toBeInTheDocument();
         expect(within(pane).getByText('帳量為負數')).toBeInTheDocument();
+    });
+    it.each([202, 204])('withholds the page despite a valid body on HTTP %i', async status => {
+        setup();
+        await screen.findByRole('button', { name: /隔離測試/ });
+        get.mockResolvedValueOnce({ ...ok(), status });
+        fireEvent.change(screen.getByLabelText('分類'), { target: { value: 'c' } });
+        expect(await screen.findByRole('alert')).toHaveTextContent('不能判定缺貨');
+        expect(screen.queryByText('隔離測試')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '可售缺貨 13' })).not.toBeInTheDocument();
+    });
+    it('preserves the overview request, accepts the old body and v2, and rejects mixed versions', async () => {
+        const filter = { q: '', categoryId: '', page: 1, limit: 25, risk: 'all' as const };
+        const signal = new AbortController().signal;
+        for (const observation of [data, { ...data, schemaVersion: 2 }]) {
+            const body = { success: true, data: observation };
+            get.mockResolvedValueOnce({ status: 200, data: body });
+            await expect(getInventoryOverview(filter, signal)).resolves.toEqual(observation);
+            expect(get).toHaveBeenLastCalledWith('/inventory/operations/overview', {
+                params: { ...filter, q: undefined, categoryId: undefined }, signal,
+            });
+            for (const invalid of [{ ...body, version: 99 }, { ...body, error: { code: 'NOT_FOUND' } },
+                { ...body, data: { ...observation, resultVersion: 99 } }, { ...body, data: { ...observation, schemaVersion: 3 } }]) {
+                get.mockResolvedValueOnce({ status: 200, data: invalid });
+                await expect(getInventoryOverview(filter, signal)).rejects.toThrow();
+            }
+        }
     });
     it('rejects wrong-page, malformed, and duplicate-ID responses',async()=>{
         for(const body of [ok({page:2}),ok({items:[row,row]}),ok({items:[{...row,nextExpiryDate:'2026-13-99'}]})]){

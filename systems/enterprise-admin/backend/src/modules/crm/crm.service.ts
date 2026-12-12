@@ -3,11 +3,22 @@ import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 
+// Same public fields as the CRM UI, with tenantId retained for the masked
+// reservation selector. Do not fetch the separate LINE delivery identity.
+const profile = {
+    id: true, tenantId: true, name: true, phone: true, lineUid: true, gender: true,
+    birthday: true, totalSpent: true, purchaseCount: true, lastInteractionDate: true,
+    lastPurchaseDate: true, createdAt: true, updatedAt: true,
+} satisfies Prisma.CustomerSelect;
+const interactionFields = {
+    id: true, tenantId: true, customerId: true, type: true, content: true, interactedAt: true, createdAt: true,
+} satisfies Prisma.InteractionSelect;
+
 export class CrmService {
     // 1. Get Customers with filters
     static async getCustomers(query: {
-        type?: 'new' | 'repeat';
-        hasLine?: 'true' | 'false';
+        type?: 'new' | 'repeat' | '';
+        hasLine?: 'true' | 'false' | '';
         page?: string;
         limit?: string;
     }) {
@@ -15,7 +26,7 @@ export class CrmService {
         const limit = parseInt(query.limit || '20');
         const skip = (page - 1) * limit;
 
-        const where: Record<string, unknown> = {};
+        const where: Prisma.CustomerWhereInput = { tenantId: requireTenantId() };
 
         if (query.type === 'new') {
             where.purchaseCount = { equals: 1 };
@@ -29,29 +40,39 @@ export class CrmService {
             where.lineUid = null;
         }
 
-        const [total, customers] = await Promise.all([
+        const [total, customers] = await prisma.$transaction([
             prisma.customer.count({ where }),
             prisma.customer.findMany({
                 where,
                 skip,
                 take: limit,
-                orderBy: { lastInteractionDate: 'desc' },
+                select: profile,
+                orderBy: [{ lastInteractionDate: 'desc' }, { id: 'asc' }],
             }),
-        ]);
+        ], { isolationLevel: 'RepeatableRead' });
 
         return { total, page, limit, data: customers };
     }
 
     // 2. Get Single Customer + Interactions
     static async getCustomerById(id: string) {
+        const tenantId = requireTenantId();
         const customer = await prisma.customer.findUnique({
-            where: { id },
-            include: {
+            where: { id, tenantId },
+            select: {
+                ...profile,
                 interactions: {
-                    orderBy: { interactedAt: 'desc' },
+                    where: { tenantId },
+                    select: interactionFields,
+                    orderBy: [{ interactedAt: 'desc' }, { id: 'asc' }],
                 },
                 tags: {
-                    include: { tag: true },
+                    where: { tag: { tenantId } },
+                    select: {
+                        customerId: true, tagId: true,
+                        tag: { select: { id: true, name: true, color: true, tenantId: true, createdAt: true } },
+                    },
+                    orderBy: { tagId: 'asc' },
                 },
             },
         });
@@ -69,7 +90,7 @@ export class CrmService {
         birthday?: string;
     }) {
         try {
-            return await prisma.customer.create({ data: { ...data, tenantId: requireTenantId() } });
+            return await prisma.customer.create({ data: { ...data, tenantId: requireTenantId() }, select: profile });
         } catch (error) {
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
                 const fields = error.meta?.target;
@@ -90,70 +111,47 @@ export class CrmService {
         birthday?: string;
     }) {
         return await prisma.customer.update({
-            where: { id },
-            data,
+            where: { id, tenantId: requireTenantId() },
+            data, select: profile,
         });
     }
 
     // 5. Add Interaction
     static async addInteraction(customerId: string, data: { type: string; content?: string }) {
-        const [interaction] = await prisma.$transaction([
-            prisma.interaction.create({
-                data: {
-                    customerId,
-                    type: data.type,
-                    content: data.content,
-                } as Prisma.InteractionUncheckedCreateInput,
-            }),
+        const tenantId = requireTenantId();
+        const [, interaction] = await prisma.$transaction([
             prisma.customer.update({
-                where: { id: customerId },
+                where: { id: customerId, tenantId },
                 data: { lastInteractionDate: new Date() },
+                select: { id: true },
+            }),
+            prisma.interaction.create({
+                data: { tenantId, customerId, type: data.type, content: data.content },
+                select: interactionFields,
             }),
         ]);
-
         return interaction;
     }
 
     // 6. Retention & LTV Metrics
     static async getRetentionMetrics() {
-        const totalCustomers = await prisma.customer.count();
-        if (totalCustomers === 0) {
-            return {
-                totalCustomers: 0,
-                repeatCustomers: 0,
-                repurchaseRate: 0,
-                averageLTV: 0,
-                totalRevenue: 0,
-                churnRate90d: 0,
-                atRiskCustomers: 0,
-            };
-        }
-
-        const repeatCustomers = await prisma.customer.count({
-            where: { purchaseCount: { gt: 1 } },
-        });
-
-        const spentAgg = await prisma.customer.aggregate({
-            _sum: { totalSpent: true },
-            _avg: { totalSpent: true },
-        });
-
+        const tenantId = requireTenantId();
         const ninetyDaysAgo = new Date();
         ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-
-        const atRiskCustomers = await prisma.customer.count({
-            where: {
-                lastInteractionDate: { lt: ninetyDaysAgo },
-            },
-        });
+        const [totalCustomers, repeatCustomers, spentAgg, atRiskCustomers] = await prisma.$transaction([
+            prisma.customer.count({ where: { tenantId } }),
+            prisma.customer.count({ where: { tenantId, purchaseCount: { gt: 1 } } }),
+            prisma.customer.aggregate({ where: { tenantId }, _sum: { totalSpent: true }, _avg: { totalSpent: true } }),
+            prisma.customer.count({ where: { tenantId, lastInteractionDate: { lt: ninetyDaysAgo } } }),
+        ], { isolationLevel: 'RepeatableRead' });
 
         return {
             totalCustomers,
             repeatCustomers,
-            repurchaseRate: parseFloat(((repeatCustomers / totalCustomers) * 100).toFixed(1)),
+            repurchaseRate: totalCustomers ? parseFloat(((repeatCustomers / totalCustomers) * 100).toFixed(1)) : 0,
             averageLTV: Math.round(spentAgg._avg.totalSpent || 0),
             totalRevenue: spentAgg._sum.totalSpent || 0,
-            churnRate90d: parseFloat(((atRiskCustomers / totalCustomers) * 100).toFixed(1)),
+            churnRate90d: totalCustomers ? parseFloat(((atRiskCustomers / totalCustomers) * 100).toFixed(1)) : 0,
             atRiskCustomers,
         };
     }

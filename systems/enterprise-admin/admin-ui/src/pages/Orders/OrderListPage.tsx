@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Fragment, useRef, useState } from 'react';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ordersApi, Order } from '../../api/orders';
 import { crmApi, Customer } from '../../api/crm';
 import { inventoryApi, Product } from '../../api/inventory';
 import { excelApi } from '../../api/excel';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import PlanGate from '../../components/PlanGate';
 
 type OrderForm = {
@@ -11,16 +13,6 @@ type OrderForm = {
     productId: string;
     quantity: string;
     shippingAddress: string;
-};
-
-type ApiError = {
-    response?: {
-        data?: {
-            error?: {
-                message?: string;
-            };
-        };
-    };
 };
 
 const emptyOrderForm: OrderForm = {
@@ -31,10 +23,23 @@ const emptyOrderForm: OrderForm = {
 };
 
 export default function OrderListPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return null;
+    if (!user?.permissions.includes('read:orders')) return <p role="alert">無法讀取訂單，請確認權限。</p>;
+    return <ScopedOrders key={scope} scope={scope} permissions={user.permissions} />;
+}
+
+function ScopedOrders({ scope, permissions }: { scope: string; permissions: readonly string[] }) {
+    const canReadContacts = permissions.includes('read:crm');
+    const canCreate = canReadContacts && permissions.includes('create:orders') && permissions.includes('read:products');
     const [statusFilter, setStatusFilter] = useState('');
     const [showCreate, setShowCreate] = useState(false);
     const [orderForm, setOrderForm] = useState<OrderForm>(emptyOrderForm);
     const [saving, setSaving] = useState(false);
+    const sending = useRef(false);
+    const [detailId, setDetailId] = useState<string | null>(null);
+    const [review, setReview] = useState<'unverified' | 'refreshing' | 'failed' | 'ready' | null>(null);
+    const [feedback, setFeedback] = useState('');
     const [exportFrom, setExportFrom] = useState('');
     const [exportTo, setExportTo] = useState('');
     const queryClient = useQueryClient();
@@ -44,24 +49,37 @@ export default function OrderListPage() {
         onError: (err) => alert(err instanceof Error ? err.message : 'Export failed'),
     });
 
-    const { data: ordersData, isLoading: loading } = useQuery({
-        queryKey: ['orders', statusFilter],
-        queryFn: () => ordersApi.getOrders({ status: statusFilter || undefined }),
+    const { data: ordersData, isLoading: loading, isError: orderError, refetch: reloadOrders } = useGuardedRead({
+        queryKey: ['orders', statusFilter, scope],
+        gcTime: 0,
+        retry: false,
+        queryFn: ({ signal }) => ordersApi.getOrders({ status: statusFilter || undefined }, permissions, signal),
     });
 
-    const { data: customersData } = useQuery({
-        queryKey: ['crm', 'customers', 'orders'],
-        queryFn: () => crmApi.getCustomers(),
+    const customersQuery = useGuardedRead({
+        queryKey: ['crm', 'customers', 'orders', scope],
+        enabled: showCreate && canCreate && !orderError,
+        retry: false,
+        queryFn: ({ signal }) => crmApi.getCustomers({}, signal),
+        gcTime: 0,
     });
 
-    const { data: productsData } = useQuery({
-        queryKey: ['inventory', 'products', 'orders'],
-        queryFn: () => inventoryApi.getProducts(),
+    const productsQuery = useGuardedRead({
+        queryKey: ['inventory', 'products', 'orders', scope],
+        gcTime: 0,
+        enabled: showCreate && canCreate && !orderError,
+        retry: false,
+        queryFn: ({ signal }) => inventoryApi.getProducts(undefined, signal, permissions),
     });
 
-    const orders: Order[] = ordersData?.data || [];
-    const customers: Customer[] = customersData?.data || [];
-    const products: Product[] = productsData?.data || [];
+    const orders: Order[] = orderError ? [] : ordersData?.data || [];
+    const customers: Customer[] = customersQuery.data?.data || [];
+    const products: Product[] = productsQuery.data?.data || [];
+    const pickerError = customersQuery.isError || productsQuery.isError || orderError;
+    const pickerBusy = customersQuery.isPending || productsQuery.isPending;
+    const canSubmit = canCreate && !pickerError && !pickerBusy && !review
+        && customers.some(row => row.id === orderForm.customerId)
+        && products.some(row => row.id === orderForm.productId);
 
     const getStatusBadgeClass = (status: string) => {
         switch (status) {
@@ -73,36 +91,60 @@ export default function OrderListPage() {
     };
 
     function openCreate() {
+        if (sending.current || review || orderError || !canCreate) return;
+        setFeedback('');
         setOrderForm(emptyOrderForm);
         setShowCreate(true);
     }
 
     function closeCreate() {
+        if (sending.current) return;
         setShowCreate(false);
         setOrderForm(emptyOrderForm);
     }
 
+    async function checkList() {
+        setReview('refreshing');
+        const result = await reloadOrders();
+        setReview(result.isSuccess ? 'ready' : 'failed');
+    }
+
     async function createOrder(e: React.FormEvent) {
         e.preventDefault();
+        if (sending.current || !canSubmit) return;
+        sending.current = true;
         setSaving(true);
+        setFeedback('');
         try {
             await ordersApi.createOrder({
                 customerId: orderForm.customerId,
                 shippingAddress: orderForm.shippingAddress.trim() || undefined,
-                items: [
-                    {
-                        productId: orderForm.productId,
-                        quantity: Number(orderForm.quantity),
-                    },
-                ],
-            });
-            closeCreate();
-            queryClient.invalidateQueries({ queryKey: ['orders'] });
-            queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
-        } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to create order';
-            alert(message);
+                items: [{ productId: orderForm.productId, quantity: Number(orderForm.quantity) }],
+            }, permissions);
+            setShowCreate(false);
+            setOrderForm(emptyOrderForm);
+            void queryClient.invalidateQueries({ queryKey: ['orders'] });
+            void queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
+        } catch (error) {
+            const http = (error as { response?: { status?: number } })?.response?.status;
+            if (http === 400 || http === 422) {
+                setFeedback('訂單未受理，請核對商品、數量與可入帳金額。');
+            } else if (http === 401 || http === 403) {
+                setShowCreate(false);
+                setOrderForm(emptyOrderForm);
+                setFeedback('無法建立訂單，請重新確認帳號權限。');
+                void queryClient.invalidateQueries({ queryKey: ['orders'] });
+            } else {
+                // No durable idempotency key on this legacy writer. An
+                // interrupted POST never authorizes an automatic second sale.
+                setShowCreate(false);
+                setOrderForm(emptyOrderForm);
+                setStatusFilter('');
+                setDetailId(null);
+                setReview('unverified');
+            }
         } finally {
+            sending.current = false;
             setSaving(false);
         }
     }
@@ -119,7 +161,8 @@ export default function OrderListPage() {
                         className="input-control"
                         style={{ width: '180px' }}
                         value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
+                        disabled={saving || !!review}
+                        onChange={(e) => { setDetailId(null); setStatusFilter(e.target.value); }}
                     >
                         <option value="">All Statuses</option>
                         <option value="pending">Pending</option>
@@ -146,17 +189,35 @@ export default function OrderListPage() {
                         <button
                             className="btn btn-ghost"
                             onClick={() => exportMutation.mutate()}
-                            disabled={exportMutation.isPending}
+                            disabled={exportMutation.isPending || orderError || loading}
                         >
                             {exportMutation.isPending ? 'Exporting...' : 'Export Excel'}
                         </button>
                     </PlanGate>
-                    <button className="btn btn-primary" onClick={openCreate}>+ Create Order</button>
+                    {canCreate && <button className="btn btn-primary" onClick={openCreate} disabled={saving || !!review || loading || orderError}>+ Create Order</button>}
                 </div>
             </header>
 
+            {review && (
+                <section className="card" role="alert">
+                    <p>建立結果未確認。請查閱原訂單明細及庫存流水，核對後再操作，避免重複出庫。</p>
+                    <button className="btn btn-ghost" disabled={review === 'refreshing'} onClick={() => void checkList()}>
+                        {review === 'refreshing' ? '核對清單中…' : '再查一次訂單'}
+                    </button>
+                    {review === 'failed' && <span>訂單重查未完成，請先確認連線或權限。</span>}
+                    <button className="btn btn-primary" disabled={review !== 'ready' || orderError || loading || saving}
+                        onClick={() => setReview(null)}>已人工核對，返回操作</button>
+                </section>
+            )}
+            {!showCreate && feedback && <p role="alert">{feedback}</p>}
+
             <div className="card table-container">
-                {loading ? (
+                {orderError ? (
+                    <div className="p-20" role="alert">
+                        無法確認訂單清單。請核對權限及連線。
+                        <button className="btn btn-ghost" onClick={() => void reloadOrders()}>重新查詢</button>
+                    </div>
+                ) : loading ? (
                     <div className="p-20 text-center shimmer" style={{ height: '300px' }}></div>
                 ) : (
                     <table className="table">
@@ -179,7 +240,8 @@ export default function OrderListPage() {
                                 </tr>
                             ) : (
                                 orders.map((o) => (
-                                    <tr key={o.id}>
+                                <Fragment key={o.id}>
+                                    <tr>
                                         <td>
                                             <div style={{ fontFamily: 'JetBrains Mono', fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600 }}>
                                                 #{o.id.slice(0, 8).toUpperCase()}
@@ -189,15 +251,15 @@ export default function OrderListPage() {
                                             </div>
                                         </td>
                                         <td>
-                                            <div style={{ fontWeight: 600 }}>{o.customer?.name || 'Walk-in'}</div>
-                                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{o.customer?.phone}</div>
+                                            <div style={{ fontWeight: 600 }}>{canReadContacts ? o.customer?.name || 'Walk-in' : '未顯示顧客資料'}</div>
+                                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{canReadContacts && o.customer?.phone}</div>
                                         </td>
                                         <td>
                                             <span style={{ color: 'var(--text-muted)' }}>{o._count?.items || 0} items</span>
                                         </td>
                                         <td>
                                             <div style={{ fontWeight: 800, color: 'var(--text-primary)' }}>
-                                                ${Number(o.totalAmount).toLocaleString()}
+                                                ${String(o.totalAmount)}
                                             </div>
                                             <div style={{ fontSize: '11px', color: o.paymentStatus === 'paid' ? '#10b981' : '#f59e0b' }}>
                                                 {o.paymentStatus.toUpperCase()}
@@ -209,8 +271,10 @@ export default function OrderListPage() {
                                             </span>
                                         </td>
                                         <td style={{ textAlign: 'right' }}>
-                                            <button className="btn btn-ghost" style={{ padding: '6px 14px', fontSize: '13px' }}>
-                                                Details
+                                            <button className="btn btn-ghost" style={{ padding: '6px 14px', fontSize: '13px' }}
+                                                type="button" aria-expanded={detailId === o.id}
+                                                onClick={() => setDetailId(detailId === o.id ? null : o.id)}>
+                                                {detailId === o.id ? '收合明細' : 'Details'}
                                             </button>
                                         </td>
                                     </tr>
@@ -226,7 +290,15 @@ export default function OrderListPage() {
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">Create Order</h2>
                         <form onSubmit={createOrder}>
-                            <div className="login-form">
+                            {feedback && <p role="alert">{feedback}</p>}
+                            {pickerError ? <div role="alert">
+                                無法確認顧客或商品。請確認權限與連線。
+                                {!orderError && <button type="button" className="btn btn-ghost" onClick={() => {
+                                    void customersQuery.refetch();
+                                    void productsQuery.refetch();
+                                }}>重讀清單</button>}
+                            </div> : pickerBusy ? <p role="status">讀取顧客及商品中…</p> : (
+                            <fieldset disabled={saving} className="login-form">
                                 <div className="input-group">
                                     <label className="input-label">Customer</label>
                                     <select className="input-field" required value={orderForm.customerId}
@@ -246,7 +318,7 @@ export default function OrderListPage() {
                                         <option value="">Select product</option>
                                         {products.map((product) => (
                                             <option key={product.id} value={product.id}>
-                                                {product.sku} - {product.name} ({product.stockQuantity} in stock)
+                                                {product.sku} - {product.name} ({product.stockQuantity ?? '未確認'} 帳面量)
                                             </option>
                                         ))}
                                     </select>
@@ -261,10 +333,10 @@ export default function OrderListPage() {
                                     <input className="input-field" value={orderForm.shippingAddress}
                                         onChange={(e) => setOrderForm({ ...orderForm, shippingAddress: e.target.value })} />
                                 </div>
-                            </div>
+                            </fieldset>)}
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={closeCreate}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={closeCreate}>Cancel</button>
+                                <button type="submit" className="btn btn-primary" disabled={saving || !canSubmit}>
                                     {saving ? 'Creating...' : 'Create Order'}
                                 </button>
                             </div>
@@ -274,4 +346,25 @@ export default function OrderListPage() {
             )}
         </div>
     );
+}
+
+function OrderDetail({ id, scope, permissions }: { id: string; scope: string; permissions: readonly string[] }) {
+    const { data, isError, refetch } = useGuardedRead({
+        queryKey: ['orders', 'detail', scope, id],
+        retry: false,
+        gcTime: 0,
+        queryFn: ({ signal }) => ordersApi.getOrderById(id, permissions, signal),
+    });
+    if (isError) return <div role="alert">無法確認原訂單明細。
+        <button type="button" className="btn btn-ghost" onClick={() => void refetch()}>重新讀取明細</button>
+    </div>;
+    if (!data) return <span role="status">讀取訂單明細中…</span>;
+    const order = data.data;
+    return <section aria-label="原訂單明細">
+        <h3>原訂單 {order.id}</h3>
+        <p>付款狀態 {order.paymentStatus} · 原單合計 ${String(order.totalAmount)}</p>
+        <ul>{order.items.map(item => <li key={item.id}>
+            {item.product.sku} · {item.product.name} × {item.quantity} · 原單價 ${String(item.unitPrice)}
+        </li>)}</ul>
+    </section>;
 }

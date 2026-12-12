@@ -85,6 +85,50 @@ describe('useBarcodeScanner', () => {
   });
   afterEach(() => { vi.useRealTimers(); });
 
+  it('treats a printed product identity as a read even when the entire label collides with a different cached SKU', async () => {
+    const lookup = deferredLookup();
+    lookupProduct.mockReturnValue(lookup.promise);
+    render(<Harness showFeedback products={[{ ...second, sku: 'P1:00007' }]} />);
+    const before = checkoutDraft();
+    scan('P1:00007');
+    await finish(lookup, [{ ...product, sku: '00007' }]);
+    expect(lookupProduct.mock.calls.map(call => call[0])).toEqual(['00007']);
+    expect(await screen.findByText(/Panadol · SKU 00007/)).toHaveTextContent('未加入購物車');
+    expect(screen.queryByRole('region', { name: '掃碼候選商品' })).toBeNull();
+    expect(checkoutDraft()).toEqual(before);
+  });
+
+  it.each(['B1:lot', 'P2:00007', 'p1:00007', ' P1:00007', 'P1:00007 ', 'P1:bad:part', 'P1:' + 'A'.repeat(25),
+    'https://example.invalid/a', '//example.invalid', 'mailto:qa@example.invalid'])(
+    'does not route reserved or damaged input through cache or checkout: %s', code => {
+      render(<Harness showFeedback products={[{ ...second, sku: code.trim() }]} />);
+      scan(code);
+      expect(screen.getByRole('alert')).toHaveTextContent(/標籤|連結/);
+      expect(lookupProduct).not.toHaveBeenCalled();
+      expect(useCartStore.getState().items).toEqual([]);
+    });
+
+  it('never aliases a missing product label to a barcode or a different SKU', async () => {
+    const lookup = deferredLookup();
+    lookupProduct.mockReturnValue(lookup.promise);
+    render(<Harness showFeedback />);
+    scan('P1:4711');
+    await finish(lookup);
+    expect(await screen.findByText(/無法唯一確認店內標籤/)).toHaveTextContent('未加入購物車');
+    expect(useCartStore.getState().items).toEqual([]);
+  });
+
+  it('suppresses a late label after switching drafts', async () => {
+    const lookup = deferredLookup();
+    lookupProduct.mockReturnValue(lookup.promise);
+    render(<Harness showFeedback />);
+    scan('P1:PAN');
+    act(() => { useCartStore.setState(state => ({ draftRevision: state.draftRevision + 1 })); });
+    await finish(lookup);
+    expect(screen.queryByText(/Panadol/)).toBeNull();
+    expect(useCartStore.getState().items).toEqual([]);
+  });
+
   it('keeps loading visible until lookup finishes and separates no-match from failures', async () => {
     const lookup = deferredLookup();
     lookupProduct.mockReturnValue(lookup.promise);

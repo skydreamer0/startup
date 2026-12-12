@@ -23,14 +23,18 @@ export class OperationsAnalyticsService {
      * Formula: (Revenue - COGS) / Revenue * 100
      */
     static async getGrossMarginPct(startDate: Date, endDate: Date): Promise<number> {
+        const tenantId = requireTenantId();
         const orderItems = await prisma.orderItem.findMany({
             where: {
+                tenantId,
+                product: { tenantId },
                 order: {
+                    tenantId,
                     status: 'completed',
                     createdAt: { gte: startDate, lte: endDate }
                 }
             },
-            include: { product: true }
+            select: { quantity: true, unitPrice: true, product: { select: { costPrice: true } } }
         });
 
         if (orderItems.length === 0) return 0;

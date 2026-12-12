@@ -48,7 +48,6 @@ import {
 } from '../services/checkoutIntent';
 
 export default function POSCheckoutPage() {
-  const [staffList, setStaffList] = useState<PosStaff[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [barcodeCandidates, setBarcodeCandidates] = useState<BarcodeCandidateSelection | null>(null);
@@ -128,6 +127,11 @@ export default function POSCheckoutPage() {
 
   useCustomerDisplay();
 
+  const staff = useQuery({
+    queryKey: ['pos-staff', checkoutScope], enabled: !!checkoutScope, retry: false, gcTime: 0,
+    queryFn: async ({ signal }) => (await posApi.getStaff(signal)).data.data,
+  });
+  const staffList: PosStaff[] = staff.isSuccess && checkoutScope ? staff.data : [];
   const currentStaff = staffList.find((staff) => staff.id === currentSalesStaffId);
   const currentStaffName = currentStaff?.fullName ?? shift.activeShift?.staff.fullName ?? '未指定人員';
 
@@ -136,10 +140,6 @@ export default function POSCheckoutPage() {
     const timeout = window.setTimeout(() => setToast(null), 4000);
     return () => window.clearTimeout(timeout);
   }, [toast]);
-
-  useEffect(() => {
-    posApi.getStaff().then((response) => setStaffList(response.data.data));
-  }, []);
 
   const { data: products = [], isLoading: loadingProducts, isError: productsError, isFetching: fetchingProducts } = useQuery({
     queryKey: ['pos-products', checkoutScope, searchQuery, selectedCategory],
@@ -244,8 +244,10 @@ export default function POSCheckoutPage() {
       showToast({ type: 'success', message: '退款已登記，庫存不變' });
     } catch (err: unknown) {
       if (useCheckoutRecoveryStore.getState().scope !== scope) return;
-      const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
-      showToast({ type: 'error', message: msg ?? '退款登記失敗，請稍後再試' });
+      const code = (err as { response?: { data?: { error?: { code?: unknown } } } } | null)?.response?.data?.error?.code;
+      showToast({ type: 'error', message: code === 'VERSIONED_REFUND_REQUIRED'
+        ? '此單需使用逐筆退款登記，請重新查詢原單。'
+        : '未能核對退款結果，請先重查原單，勿重複登記。' });
     } finally {
       setRefundLoading(false);
     }
@@ -351,6 +353,8 @@ export default function POSCheckoutPage() {
       {checkoutResult && <ReceiptModal order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={() => setCheckoutResult(null)} />}
       <fieldset ref={openShiftPanel} disabled={!!pending || !contextReady} style={{ border: 0, padding: 0, margin: 0 }}>
     <ShiftOpenScreen
+      lookup={shift.shiftLookup}
+      onRetry={shift.readActiveShift}
       openingCash={shift.openingCash}
       onOpeningCashChange={shift.setOpeningCash}
       onOpenShift={shift.handleOpenShift}
@@ -428,6 +432,12 @@ export default function POSCheckoutPage() {
       <LegacyCheckoutNotice />
       <div className="pos-body">
         <div className="pos-product-area">
+          {staff.isError && (
+            <div role="alert" className="pos-category-status">
+              無法確認銷售人員名單，請先重新查詢。
+              <button type="button" disabled={staff.isFetching} onClick={() => void staff.refetch()}>重新查詢人員</button>
+            </div>
+          )}
           {(productsError || recommendationsError || forecastError) && (
             <div role="alert" style={{ padding: 12, color: 'var(--danger)' }}>
               商品或庫存資料更新失敗，顯示資訊可能已過期。請重新整理後確認。

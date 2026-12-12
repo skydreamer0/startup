@@ -6,7 +6,8 @@ import type { PosToastMessage } from '../components/PosToast';
 import type { CheckoutPayload, PaymentEntry } from '@pharmasaas/types';
 import { buildCheckoutPayload } from '../services/checkoutIntent';
 import { classifyCheckoutFailure, parseCommandErrorV2 } from '../../../packages/contracts/src/v2/command-error';
-import { checkoutResponseDataV1, parseCheckoutReceiptV1 } from '../../../packages/contracts/src/v1/checkout-result';
+import { posCommandFailure } from '../../../packages/contracts/src/v2/pos-command-error';
+import { CheckoutResultConflict, checkoutResponseDataV1, parseCheckoutReceiptV1, verifyCheckoutLines } from '../../../packages/contracts/src/v1/checkout-result';
 import { checkoutScopeKeyV1 } from '../../../packages/contracts/src/v1/checkout-context';
 import { checkoutPayloadHash } from '../services/checkoutPayloadHash';
 
@@ -91,6 +92,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
   function confirmed(intent: PendingCheckout, scope: string | null, result: CheckoutResult) {
     const recovery = useCheckoutRecoveryStore.getState();
     if (!mounted.current || !scope || recovery.scope !== scope || recovery.pending?.status === 'conflict' || recovery.pending?.payload.commandId !== intent.payload.commandId) return;
+    if (!('reservationId' in intent.payload)) verifyCheckoutLines(result, intent.payload);
     // Clear only this confirmed intent, preserving any later cart that bypassed
     // the normal frozen-cart UI while the request was in flight.
     const cart = useCartStore.getState();
@@ -148,7 +150,11 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       }
     } catch (err: unknown) {
       if (!ownsIntent()) return;
-      const response = (err as { response?: CheckoutFailureResponse } | null)?.response;
+      const response = 'reservationId' in intent.payload
+        ? (err as { response?: CheckoutFailureResponse } | null)?.response
+        : posCommandFailure(err, {
+          path: intent.payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', body: intent.payload,
+        });
       const rejected = mode === 'submit' && useCheckoutRecoveryStore.getState().pending?.status === 'pending'
         ? rejectedCheckoutMessage(intent.payload, response) : undefined;
       if (rejected) {
@@ -165,7 +171,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
         showToast({ type: 'error', message: rejected });
         return;
       }
-      useCheckoutRecoveryStore.getState().mark(classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');
+      useCheckoutRecoveryStore.getState().mark(err instanceof CheckoutResultConflict || classifyCheckoutFailure(response?.status) === 'CONFLICT' ? 'conflict' : 'unknown');
       setRecoveryError(useCheckoutRecoveryStore.getState().pending?.status === 'conflict'
         ? CONFLICT_RECOVERY_MESSAGE
         : response?.data?.error?.message ?? '尚未確認結帳結果，請查詢或重送同一意圖');

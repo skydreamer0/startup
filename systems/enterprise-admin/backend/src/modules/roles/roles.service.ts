@@ -13,7 +13,7 @@ export class RolesService {
     async list() {
         const roles = await prisma.role.findMany({
             where: { deletedAt: null },
-            orderBy: { createdAt: 'asc' },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             include: {
                 rolePermissions: {
                     include: { permission: true },
@@ -108,6 +108,7 @@ export class RolesService {
     async listPermissions() {
         return prisma.permission.findMany({
             orderBy: [{ resource: 'asc' }, { action: 'asc' }],
+            select: { id: true, action: true, resource: true, description: true, createdAt: true, updatedAt: true },
         });
     }
 

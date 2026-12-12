@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env';
+import { healthResult, readyResult, unavailable } from './kernel/v1/probes.generated';
 import { checkReadiness } from './lib/readiness';
 import { activeRecoveryRuntime, recoveryHttpBoundary, type RecoveryRuntime } from './platform/recovery/runtime-hold';
 import { checkoutErrorContract } from './middleware/checkout-error.middleware';
@@ -42,6 +43,13 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
     app.use(helmet());
     app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
     app.use(recoveryHttpBoundary(recovery));
+    // Additive command outcomes must also cover errors before the router
+    // (body parsing, scope and live permission checks).
+    app.post([
+        'purchase-lines', 'receipt-approvals', 'deliveries', 'returns', 'return-releases', 'return-dispositions',
+    ].map(action => '/api/v1/admin/inventory/operations/' + action), checkoutErrorContract);
+    app.get('/api/v1/admin/inventory/operations/commands/:commandId', checkoutErrorContract);
+    app.post('/api/v1/admin/pos/orders/:orderId/refund', checkoutErrorContract);
     app.post('/api/v1/admin/pos/checkout', checkoutErrorContract);
     app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
     app.post('/api/v1/admin/pos/package-checkouts', checkoutErrorContract);
@@ -55,12 +63,13 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
 
     // ─── Health Check ────────────────────────────────────────
     app.get('/health', (_req, res) => {
-        res.json({ status: 'ok', timestamp: new Date().toISOString() });
+        res.set('Cache-Control', 'no-store').json(healthResult.parse({ status: 'ok', timestamp: new Date().toISOString() }));
     });
 
     app.get('/ready', async (_req, res) => {
         const result = await checkReadiness();
-        res.set('Cache-Control', 'no-store').status(result.status === 'ready' ? 200 : 503).json(result);
+        const ready = result.status === 'ready';
+        res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json((ready ? readyResult : unavailable).parse(result));
     });
 
     // ─── API Routes (Base: /api/v1/admin) ────────────────────

@@ -88,8 +88,8 @@ describe('ExcelService.exportProducts', () => {
             {
                 id: 'p1', sku: 'SKU-1', name: 'Widget', description: 'Useful',
                 costPrice: 10, retailPrice: 25, stockQuantity: 100, safetyStock: 10,
-                supplier: { id: 's1', name: 'ACME' },
-                category: { id: 'c1', name: 'General' },
+                supplier: { id: 's1', name: 'ACME', tenantId: 'test-tenant-id' },
+                category: { id: 'c1', name: 'General', tenantId: 'test-tenant-id' },
             },
         ] as never);
         mockSupplierFindMany.mockResolvedValue([
@@ -100,8 +100,27 @@ describe('ExcelService.exportProducts', () => {
         ] as never);
     });
 
+    it('keeps unavailable cost distinct from an explicit zero through preview and confirm', async () => {
+        const limited = await ExcelService.exportProducts(['read:products']);
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(limited);
+        expect(workbook.getWorksheet('Products')!.getCell('F2').value).toBe('未提供');
+        expect(workbook.getWorksheet('Suppliers')!.rowCount).toBe(1);
+        const preview = await ExcelService.previewImport(limited);
+        expect(preview.errors).toHaveLength(1);
+        expect(await ExcelService.importProducts(limited, preview.previewToken)).toMatchObject({ created: 0, updated: 0 });
+        expect(mockProductUpdate).not.toHaveBeenCalled();
+        expect(mockProductCreate).not.toHaveBeenCalled();
+        const zero = await buildProductImportWorkbook([{ sku: 'Z', name: 'Zero', cost_price: 0, retail_price: 1 }]);
+        expect((await ExcelService.previewImport(zero)).errors).toEqual([]);
+        const full = new ExcelJS.Workbook();
+        await full.xlsx.load(await ExcelService.exportProducts(['create:products', 'read:suppliers']));
+        expect(full.getWorksheet('Products')!.getCell('F2').value).toBe(10);
+        expect(full.getWorksheet('Suppliers')!.getCell('C2').value).toBe('b@x.com');
+    });
+
     it('produces a workbook with Products/Suppliers/Categories sheets and snake_case headers', async () => {
-        const buf = await ExcelService.exportProducts();
+        const buf = await ExcelService.exportProducts(['read:suppliers', 'read:reports']);
         const sheets = await sheetNamesFromBuffer(buf);
         expect(sheets).toEqual(['Products', 'Suppliers', 'Categories']);
 
@@ -236,6 +255,7 @@ describe('ExcelService.importProducts', () => {
         expect(summary.created).toBe(1);
         expect(summary.updated).toBe(0);
         expect(summary.errors.length).toBe(1);
-        expect(summary.errors[0].message).toContain('DB exploded');
+        expect(summary.errors[0].message).not.toContain('DB exploded');
+        expect(summary.errors[0].message).toContain('查核原商品');
     });
 });

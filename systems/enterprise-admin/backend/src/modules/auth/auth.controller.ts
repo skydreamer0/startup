@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService, AuthError } from './auth.service';
 import { tenantPersistence } from '../../lib/tenant-persistence';
+import { identityWire, loginResponse, logoutResponse, profileResponse, refreshResponse } from '../../kernel/v1/identity.generated';
 
 const authService = new AuthService();
 
@@ -27,10 +28,7 @@ export class AuthController {
                 }),
             });
 
-            res.json({
-                success: true,
-                data: result,
-            });
+            res.json(identityWire(loginResponse, result));
         } catch (error) {
             if (error instanceof AuthError) {
                 return res.status(error.statusCode).json({
@@ -50,10 +48,7 @@ export class AuthController {
             const { refreshToken } = req.body;
             const result = await authService.refresh(refreshToken);
 
-            res.json({
-                success: true,
-                data: result,
-            });
+            res.json(identityWire(refreshResponse, result));
         } catch (error) {
             if (error instanceof AuthError) {
                 return res.status(error.statusCode).json({
@@ -86,10 +81,7 @@ export class AuthController {
             });
         }
 
-        res.json({
-            success: true,
-            data: { message: 'Logged out successfully' },
-        });
+        res.json(identityWire(logoutResponse, { message: 'Logged out successfully' }));
     }
 
     /**
@@ -97,12 +89,14 @@ export class AuthController {
      */
     async me(req: Request, res: Response, next: NextFunction) {
         try {
-            const profile = await authService.getProfile(req.user!.userId);
-
-            res.json({
-                success: true,
-                data: profile,
-            });
+            const { userId, permissions } = req.user!;
+            const visible = new Set(permissions);
+            const profile = await authService.getProfile(userId);
+            // The profile read may discover a revocation since middleware
+            // ran. It must also respect this request's narrower permission set.
+            res.json(identityWire(profileResponse, {
+                ...profile, permissions: profile.permissions.filter(permission => visible.has(permission)),
+            }));
         } catch (error) {
             if (error instanceof AuthError) {
                 return res.status(error.statusCode).json({

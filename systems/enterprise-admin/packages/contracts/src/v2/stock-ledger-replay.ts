@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 // PostgreSQL aggregates are transmitted as decimal strings. Keep exact integers
 // even when a rebuilt total exceeds JavaScript's safe integer range.
-const integer = z.string().regex(/^(?:0|-?[1-9]\d*)$/);
+const integer = z.string().regex(/^(?:0|-?[1-9]\d*)(?![\s\S])/);
+export const stockLedgerParams = z.object({ productId: z.uuid() });
 const row = z.object({
   stockLocationId: z.string().min(1).nullable(),
   batchId: z.string().min(1).nullable(),
@@ -11,13 +12,13 @@ const row = z.object({
   rebuilt: integer,
   difference: integer,
 });
-const response = z.object({
+export const stockLedgerResponse = z.object({
   success: z.literal(true),
-  data: z.object({ productId: z.uuid(), matches: z.boolean(), rows: z.array(row) }),
+  data: z.object({ schemaVersion: z.literal(2).optional(), productId: z.uuid(), matches: z.boolean(), rows: z.array(row) }),
 });
 
 export function readStockLedgerReplay(payload: unknown, productId: string) {
-  const { data } = response.parse(payload);
+  const { data } = stockLedgerResponse.parse(payload);
   const keys = new Set<string>();
   for (const item of data.rows) {
     const key = JSON.stringify([item.batchId,item.stockLocationId,item.disposition]);

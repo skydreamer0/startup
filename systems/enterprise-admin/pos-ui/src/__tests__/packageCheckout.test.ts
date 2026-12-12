@@ -32,8 +32,16 @@ it('sends loose and selected pack revisions separately, with an exact v2 fingerp
     {productId:id,quantity:1,discountRate:0},
   ]);
   expect(await checkoutPayloadHash(mixed)).toBe('028c84ec509add52045dac02a2cdfc7e1318b2bcfebdb3e967c745c7d9ab05a7');
-  const post = vi.spyOn(client,'post').mockResolvedValue({});
-  const get = vi.spyOn(client,'get').mockResolvedValue({});
+  const post = vi.spyOn(client,'post').mockImplementation(async (_path, body) => {
+    const { cartItems } = body as ReturnType<typeof payload>;
+    return { status:201, data:{ success:true, data:{
+      id, orderNumber:'SYN', paymentMethod:'CASH', totalAmount:'8.75',
+      items:cartItems.map(({productId,quantity}) => ({productId,quantity,unitPrice:'1.25',finalUnitPrice:'1.25'})),
+    } } };
+  });
+  const get = vi.spyOn(client,'get').mockResolvedValue({
+    status:200, data:{success:true,data:{commandId:mixed.commandId,status:'UNKNOWN'}},
+  });
   await posApi.checkout(mixed); await posApi.getPackageCheckoutCommand(mixed.commandId);
   expect(post).toHaveBeenCalledWith('/pos/package-checkouts',mixed);
   expect(get).toHaveBeenCalledWith('/pos/package-checkouts/'+mixed.commandId);

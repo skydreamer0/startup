@@ -14,12 +14,11 @@ export default function StaffSwitchModal({ staffList, currentStaffId, onSelect, 
 
   useEffect(() => { inputRef.current?.focus(); }, []);
 
-  const filtered = staffList.filter(
-    (staff) =>
-      staff.fullName.includes(query) ||
-      staff.email.includes(query) ||
-      (staff.employeeCode && staff.employeeCode.includes(query)),
-  );
+  // The old API supplied employee login codes and email. Never display or search those fields.
+  const normalized = query.trim().toLocaleLowerCase();
+  const filtered = staffList.filter(staff => staff.fullName.toLocaleLowerCase().includes(normalized));
+  const names = new Map<string, number>();
+  for (const { fullName } of staffList) names.set(fullName, (names.get(fullName) ?? 0) + 1);
 
   function handleKey(event: React.KeyboardEvent) {
     if (event.key === 'Escape') onClose();
@@ -35,7 +34,7 @@ export default function StaffSwitchModal({ staffList, currentStaffId, onSelect, 
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKey}
-          placeholder="搜尋姓名、員工代碼或 email"
+          placeholder="搜尋銷售人員姓名"
           style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: 'var(--radius-xs)', fontSize: 14, boxSizing: 'border-box' }}
         />
         <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 240, overflowY: 'auto' }}>
@@ -51,7 +50,9 @@ export default function StaffSwitchModal({ staffList, currentStaffId, onSelect, 
               }}
             >
               {staff.fullName}
-              {staff.employeeCode && <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 8 }}>#{staff.employeeCode}</span>}
+              {(names.get(staff.fullName) ?? 0) > 1 && (
+                <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 8 }}>識別碼末碼 {staff.id.slice(-6)}</span>
+              )}
             </button>
           ))}
         </div>

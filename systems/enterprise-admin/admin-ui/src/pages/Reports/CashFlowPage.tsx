@@ -198,6 +198,7 @@ function ExpenseModal({ defaultPeriod, onClose, onSuccess }: { defaultPeriod: st
     const [period, setPeriod] = useState(defaultPeriod);
 
     const mutation = useMutation({
+        retry: false,
         mutationFn: (data: { type: string; amount: number; description?: string; period: string }) =>
             expensesApi.createExpense(data),
         onSuccess,
@@ -246,8 +247,8 @@ function ExpenseModal({ defaultPeriod, onClose, onSuccess }: { defaultPeriod: st
                         </button>
                     </div>
                     {mutation.isError && (
-                        <div style={{ color: '#f87171', fontSize: '13px', marginTop: '8px' }}>
-                            Failed to save expense. Please try again.
+                        <div role="alert" style={{ color: 'var(--text-primary)', fontSize: '14px', marginTop: '8px' }}>
+                            費用尚未確認。請先重新查詢該月費用，核對金額與說明後再操作，避免重複登錄。
                         </div>
                     )}
                 </form>

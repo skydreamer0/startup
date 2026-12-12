@@ -1,4 +1,6 @@
-import api from './client';
+import { supportedV1, requireV1Reply } from '../../../packages/contracts/src/v1/catalog';
+import { confirmed } from './confirmed';
+import { readBatchV1 } from './contract-client.generated';
 
 export interface BatchTrace {
     id: string;
@@ -28,7 +30,7 @@ function invalid(): never { throw new Error('批次來源資料格式不符，�
 
 /** Validate only the existing read contract; never infer missing historical links. */
 export function parseBatchTrace(value: unknown, batchId: string, tenantId: string): BatchTrace {
-    if (!record(value) || value.success !== true || !record(value.data)) return invalid();
+    if (!record(value) || !supportedV1(value) || value.success !== true || !record(value.data) || !supportedV1(value.data)) return invalid();
     const data = value.data;
     if (data.id !== batchId || data.tenantId !== tenantId || !string(data.batchNumber)
         || !record(data.product) || !string(data.product.name) || !string(data.product.sku)
@@ -56,6 +58,7 @@ export function parseBatchTrace(value: unknown, batchId: string, tenantId: strin
 }
 
 export async function getBatchTrace(batchId: string, tenantId: string, signal?: AbortSignal): Promise<BatchTrace> {
-    const response = await api.get<unknown>(`/product-batches/${encodeURIComponent(batchId)}`, { signal });
+    const response = confirmed(await readBatchV1({ id: batchId }, { signal }));
+    requireV1Reply(response.data);
     return parseBatchTrace(response.data, batchId, tenantId);
 }

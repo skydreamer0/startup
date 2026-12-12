@@ -32,7 +32,7 @@ const test = base.extend<{ fixture: Fixture }>({
       if (method === 'POST' && url.pathname === '/api/v1/admin/pos/staff-login' && !loginUsed
         && JSON.stringify(request.postDataJSON()) === JSON.stringify({ employeeCode: 'SYNTHETIC-CASHIER' })) {
         loginUsed = true; fixture.expectedWrites.push({ method, path: url.pathname, body: request.postDataJSON() });
-        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-ui-only-token' } } }); return;
+        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-ui-only-token', user: { id: staff.id, fullName: staff.fullName } } } }); return;
       }
       if (method === 'PATCH' && url.pathname === closePath && !url.search && fixture.allowClose
         && JSON.stringify(request.postDataJSON()) === JSON.stringify({ closingCash: 1234 })) {

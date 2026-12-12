@@ -3,6 +3,7 @@ import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
 import type { Product } from '@prisma/client';
+import { requireCapability } from '../../platform/access/capabilities';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { activePolicy, guardPostingDay, hasEnrolledBefore } from '../store-policy/public';
 import { policyVersion } from '../store-policy/public';
@@ -18,6 +19,7 @@ import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { CheckoutDto } from './pos.schema';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
+import { assertSaleWindow } from '../../lib/batch-expiry';
 import { allocateOrderNumber } from './order-number';
 import { v1OrderReceiptSelect, v1PaymentReceiptSelect } from './v1-order-receipt';
 
@@ -68,7 +70,7 @@ export class CheckoutService {
   static async checkout(dto: CheckoutDto, clock: Clock = systemClock) {
     const tenant = tenantPersistence();
 
-    return CheckoutCommandService.execute(dto, async (tx, dto) => {
+    return CheckoutCommandService.execute(dto, async (tx, dto, beforeCommit) => {
       const scope = tenantContext.getStore()?.actorId ? requireRequestScope() : null;
       const test = testFinanceEnabled();
       const enrolled = !test && scope ? await activePolicy(tx,scope) : null;
@@ -86,6 +88,9 @@ export class CheckoutService {
 
       // 2. Resolve salesStaffId
       const salesStaffId = dto.salesStaffId ?? shift.staffId;
+      if (dto.salesStaffId && !await tx.user.findFirst({
+        where: tenant.where({ id: salesStaffId, status: 'active', deletedAt: null }), select: { id: true },
+      })) throw new AppError(404, 'Sales staff not found');
 
       // 3. Resolve customer (WALK_IN fallback)
       let customerId = dto.customerId;
@@ -129,6 +134,7 @@ export class CheckoutService {
         if(taipeiBusinessDay(clock()).date!==businessDay.date)throw new AppError(409,'營業日已切換，請重新確認','SHIFT_CROSSED_MIDNIGHT');
       }
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
+      beforeCommit(() => assertSaleWindow(lines, clock(), businessDay.date));
 
       // 7. Create Order + OrderItems
       const order = await tx.order.create({
@@ -179,13 +185,15 @@ export class CheckoutService {
   static async refundOrder(orderId: string, reason?: string) {
     const tenant = tenantPersistence();
 
+    const scope = tenantContext.getStore()?.actorId ? requireRequestScope() : null;
     return prisma.$transaction(async (tx) => {
+      if (scope) await requireCapability(tx, scope, 'manage:pos');
       const order = await tx.order.findFirst({
         where: tenant.where({ id: orderId }),
         include: { items: true },
       });
       if (!order) throw new AppError(404, 'Order not found');
-      if (order.financePolicyVersion || (tenantContext.getStore()?.actorId && await hasEnrolledBefore(tx,requireRequestScope()))) throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
+      if (order.financePolicyVersion || (scope && await hasEnrolledBefore(tx, scope))) throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
       if (order.status === 'refunded') throw new AppError(400, '此訂單已退款');
       if (order.status !== 'completed') throw new AppError(400, '只能退款已完成的訂單');
 
@@ -201,7 +209,9 @@ export class CheckoutService {
 
       // Register the monetary refund only. Receipt of physical goods needs its
       // own validated return operation; never guess lots or release stock here.
-      return tx.order.findFirstOrThrow({ where: tenant.where({ id: orderId }), select: v1OrderReceiptSelect });
+      const receipt = await tx.order.findFirstOrThrow({ where: tenant.where({ id: orderId }), select: v1OrderReceiptSelect });
+      if (scope) await requireCapability(tx, scope, 'manage:pos');
+      return receipt;
     });
   }
 }

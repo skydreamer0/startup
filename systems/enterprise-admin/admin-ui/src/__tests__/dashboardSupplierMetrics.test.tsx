@@ -37,7 +37,7 @@ function kpis(delivery: number | null | undefined, defect: number | null | undef
         inventory: { totalProducts: 0, lowStockCount: 0, lowStockItems: [] },
         // Undefined deliberately models an omitted runtime field; the declared API allows null.
         suppliers: { avgDeliveryReliability: delivery, avgDefectRate: defect } as DashboardKPIs['suppliers'],
-        recentInteractions: [],
+        interactionsReadable: true, recentInteractions: [],
     };
 }
 
@@ -161,4 +161,19 @@ describe('Dashboard supply-chain missing rates with the real QueryClient', () =>
         expect(metric('Avg. Delivery Rate').textContent?.trim()).toBe('0%');
         expect(metric('Avg. Defect Rate').textContent?.trim()).toBe('0%');
     });
+});
+
+it('distinguishes a denied CRM read from an authorized empty activity list', async () => {
+    api.getKPIs.mockResolvedValue({ ...kpis(null, null), interactionsReadable: false });
+    mount();
+    await settled();
+    expect(host.textContent).toContain('目前帳號沒有顧客互動紀錄的檢視權限');
+    expect(host.textContent).not.toContain('No Activity');
+});
+
+it('only calls the activity list empty when the server has authorized it', async () => {
+    mount();
+    await settled();
+    expect(host.textContent).toContain('No Activity');
+    expect(host.textContent).not.toContain('目前帳號沒有顧客互動紀錄的檢視權限');
 });

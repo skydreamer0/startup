@@ -101,23 +101,24 @@ export function refundOptions(scope: CommandScope, orderId: string) {
   });
 }
 
-async function assertReceiptIdentity(scope:CommandScope){
-  if(testFinanceEnabled())return;
-  await withScopedTransaction(scope,async tx=>{
-    if(!await policyOffice(tx,scope))throw new AppError(403,'限已登入的門市主管');
-  });
+async function assertReceiptIdentity(tx: CommandTransaction, scope: CommandScope) {
+  if (!testFinanceEnabled() && !await policyOffice(tx, scope)) {
+    throw new AppError(403, '限已登入的門市主管');
+  }
 }
 export async function refundResult(scope: CommandScope, commandId: string, recovery?:RecoveryRuntime) {
-  if(recovery?.mode==='RECOVERY_HOLD') requireHeldReceiptScope(recovery,scope,kind);
-  else await assertReceiptIdentity(scope);
-  return readScopedCommand(scope, kind, commandId, capability);
+  if (recovery?.mode === 'RECOVERY_HOLD') {
+    requireHeldReceiptScope(recovery, scope, kind);
+    return readScopedCommand(scope, kind, commandId, capability);
+  }
+  return readScopedCommand(scope, kind, commandId, capability, assertReceiptIdentity);
 }
 
 export async function postRefund(scope: CommandScope, input: RefundRequest, clock: Clock = systemClock) {
   const request = refundBody.parse(input);
-  await assertReceiptIdentity(scope);
   const { commandId, expectedRevision, payloadVersion, ...payload } = request;
-  return executeScopedCommand({ scope, kind, capability, commandId, expectedRevision, payloadVersion, resultVersion: 2, payload }, async tx => {
+  return executeScopedCommand({ scope, kind, capability, commandId, expectedRevision, payloadVersion, resultVersion: 2,
+    payload, assertReceiptAccess: assertReceiptIdentity }, async tx => {
       const { orderId, orderItemId, paymentId, amount, quantity, policyVersion, reason } = payload;
     const options = await balances(tx, scope, orderId);
     if (options.policyVersion!==policyVersion) throw new AppError(409,'原單政策版本不同','REFUND_POLICY_UNAVAILABLE');

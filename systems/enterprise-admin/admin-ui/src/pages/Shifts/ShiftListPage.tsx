@@ -1,7 +1,11 @@
 import StoreDayPanel from './StoreDayPanel';
 import './ShiftListPage.css';
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { currentAuthGeneration, subscribeAuthGeneration } from '../../api/authSession';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
+import { useAuth } from '../../hooks/authContext';
+import { legacySettlementInstant } from '../../../../packages/contracts/src/v1/register';
 import { shiftsApi, Shift } from '../../api/shifts';
 import { settlementsApi, DailySettlement } from '../../api/batches';
 
@@ -63,7 +67,15 @@ const emptySettlementForm: SettlementForm = {
     notes: '',
 };
 
+const amount = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 4 });
+
 export default function ShiftListPage() {
+    const { user } = useAuth();
+    const generation = useSyncExternalStore(subscribeAuthGeneration, currentAuthGeneration);
+    return <ShiftLists key={generation + ':' + user?.id} generation={generation} />;
+}
+
+function ShiftLists({ generation }: { generation: number }) {
     const [activeTab, setActiveTab] = useState<ActiveTab>('shifts');
     const [statusFilter, setStatusFilter] = useState('');
     const [showCreateShift, setShowCreateShift] = useState(false);
@@ -82,19 +94,19 @@ export default function ShiftListPage() {
 
     const queryClient = useQueryClient();
 
-    const { data: shiftsData, isLoading: shiftsLoading } = useQuery({
-        queryKey: ['shifts', statusFilter],
-        queryFn: () => shiftsApi.getAll({ status: statusFilter || undefined }),
+    const shiftRead = useGuardedRead({
+        queryKey: ['shifts', generation, statusFilter],
+        queryFn: ({ signal }) => shiftsApi.getAll({ status: statusFilter || undefined }, signal),
+        retry: false,
     });
-
-    const { data: settlementsData, isLoading: settlementsLoading } = useQuery({
-        queryKey: ['settlements'],
-        queryFn: () => settlementsApi.getAll(),
+    const settlementRead = useGuardedRead({
+        queryKey: ['settlements', generation],
+        queryFn: ({ signal }) => settlementsApi.getAll({}, signal),
         enabled: activeTab === 'settlements',
+        retry: false,
     });
-
-    const shifts: Shift[] = shiftsData?.data || [];
-    const settlements: DailySettlement[] = settlementsData?.data || [];
+    const shifts: Shift[] = shiftRead.isError ? [] : shiftRead.data?.data || [];
+    const settlements: DailySettlement[] = settlementRead.isError ? [] : settlementRead.data?.data || [];
 
     // --- Shift actions ---
 
@@ -116,7 +128,7 @@ export default function ShiftListPage() {
             setShiftForm(emptyShiftForm);
             queryClient.invalidateQueries({ queryKey: ['shifts'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to create shift';
+            const message = (err as ApiError).response?.data?.error?.message || '開班結果尚未確認，請先重新查詢員工班別，避免重複開班。';
             alert(message);
         } finally {
             setSaving(false);
@@ -141,7 +153,7 @@ export default function ShiftListPage() {
             setCloseForm(emptyCloseForm);
             queryClient.invalidateQueries({ queryKey: ['shifts'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to close shift';
+            const message = (err as ApiError).response?.data?.error?.message || '交班結果尚未確認，請先查詢原班別的交班紀錄。';
             alert(message);
         } finally {
             setSaving(false);
@@ -160,7 +172,7 @@ export default function ShiftListPage() {
             const result = await settlementsApi.calculate(calculateShiftId);
             setCalculateResult(result.data);
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to calculate settlement';
+            const message = (err as ApiError).response?.data?.error?.message || '此班別的日結金額尚未取得，請重新查詢。';
             alert(message);
         } finally {
             setCalculating(false);
@@ -173,7 +185,7 @@ export default function ShiftListPage() {
         try {
             await settlementsApi.create({
                 shiftId: settlementForm.shiftId,
-                date: settlementForm.date,
+                date: legacySettlementInstant(settlementForm.date),
                 totalSales: Number(settlementForm.totalSales),
                 totalOrders: Number(settlementForm.totalOrders),
                 cashAmount: Number(settlementForm.cashAmount),
@@ -186,7 +198,7 @@ export default function ShiftListPage() {
             setSettlementForm(emptySettlementForm);
             queryClient.invalidateQueries({ queryKey: ['settlements'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to create settlement';
+            const message = (err as ApiError).response?.data?.error?.message || '日結尚未確認，請先重新查詢原班別與日期，避免重複登錄。';
             alert(message);
         } finally {
             setSaving(false);
@@ -199,7 +211,7 @@ export default function ShiftListPage() {
             await settlementsApi.confirm(id);
             queryClient.invalidateQueries({ queryKey: ['settlements'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to confirm settlement';
+            const message = (err as ApiError).response?.data?.error?.message || '尚未取得確認結果，請先重新查詢原日結紀錄。';
             alert(message);
         }
     }
@@ -249,7 +261,9 @@ export default function ShiftListPage() {
                     </div>
 
                     <div className="card table-container shift-table-scroll" role="region" aria-label="班別清單，可水平捲動" tabIndex={0}>
-                        {shiftsLoading ? (
+                        {shiftRead.isError ? <div role="alert">
+                            無法核對班別清單。<button type="button" disabled={shiftRead.isFetching} onClick={() => void shiftRead.refetch()}>重新查詢班別</button>
+                        </div> : shiftRead.isLoading ? (
                             <div className="card"><p>Loading...</p></div>
                         ) : (
                             <table className="table">
@@ -277,7 +291,6 @@ export default function ShiftListPage() {
                                             <tr key={shift.id}>
                                                 <td>
                                                     <div style={{ fontWeight: 600 }}>{shift.staff?.fullName || shift.staffId}</div>
-                                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{shift.staff?.email}</div>
                                                 </td>
                                                 <td>
                                                     <span className={`badge ${shift.status === 'OPEN' ? 'badge-success' : 'badge-warning'}`}>
@@ -290,8 +303,8 @@ export default function ShiftListPage() {
                                                 <td style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
                                                     {shift.closedAt ? new Date(shift.closedAt).toLocaleString('zh-TW') : '-'}
                                                 </td>
-                                                <td>${Number(shift.openingCash ?? 0).toLocaleString()}</td>
-                                                <td>{shift.closingCash != null ? `$${Number(shift.closingCash).toLocaleString()}` : '-'}</td>
+                                                <td>${amount.format(Number(shift.openingCash ?? 0))}</td>
+                                                <td>{shift.closingCash != null ? `$${amount.format(Number(shift.closingCash))}` : '-'}</td>
                                                 <td>{shift._count?.orders ?? '-'}</td>
                                                 <td style={{ textAlign: 'right' }}>
                                                     {shift.status === 'OPEN' && (
@@ -321,19 +334,21 @@ export default function ShiftListPage() {
                         <button className="btn btn-ghost" onClick={() => { setCalculateShiftId(''); setCalculateResult(null); setShowCalculate(true); }}>
                             試算日結
                         </button>
-                        <button className="btn btn-primary" onClick={() => { setSettlementForm(emptySettlementForm); setShowCreateSettlement(true); }}>
+                        <button className="btn btn-primary" onClick={() => { setSettlementForm({ ...emptySettlementForm, date: new Date().toISOString().slice(0, 10) }); setShowCreateSettlement(true); }}>
                             + 建立日結
                         </button>
                     </div>
 
                     <div className="card table-container shift-table-scroll" role="region" aria-label="日結紀錄，可水平捲動" tabIndex={0}>
-                        {settlementsLoading ? (
+                        {settlementRead.isError ? <div role="alert">
+                            無法核對舊日結紀錄。<button type="button" disabled={settlementRead.isFetching} onClick={() => void settlementRead.refetch()}>重新查詢舊日結</button>
+                        </div> : settlementRead.isLoading ? (
                             <div className="card"><p>Loading...</p></div>
                         ) : (
                             <table className="table">
                                 <thead>
                                     <tr>
-                                        <th>日期</th>
+                                        <th>日期（UTC）</th>
                                         <th>班別</th>
                                         <th>總銷售</th>
                                         <th>訂單數</th>
@@ -355,16 +370,16 @@ export default function ShiftListPage() {
                                         settlements.map((s) => (
                                             <tr key={s.id}>
                                                 <td style={{ fontWeight: 600 }}>
-                                                    {new Date(s.date).toLocaleDateString('zh-TW')}
+                                                    {new Date(s.date).toLocaleDateString('zh-TW', { timeZone: 'UTC' })}
                                                 </td>
                                                 <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                                     {s.shift?.staff?.fullName || s.shiftId.slice(0, 8)}
                                                 </td>
-                                                <td style={{ fontWeight: 700 }}>${Number(s.totalSales).toLocaleString()}</td>
+                                                <td style={{ fontWeight: 700 }}>${amount.format(Number(s.totalSales))}</td>
                                                 <td>{s.totalOrders}</td>
-                                                <td>${Number(s.cashAmount).toLocaleString()}</td>
-                                                <td>${Number(s.cardAmount).toLocaleString()}</td>
-                                                <td>${Number(s.linePayAmount).toLocaleString()}</td>
+                                                <td>${amount.format(Number(s.cashAmount))}</td>
+                                                <td>${amount.format(Number(s.cardAmount))}</td>
+                                                <td>${amount.format(Number(s.linePayAmount))}</td>
                                                 <td>
                                                     <span className={`badge ${s.confirmedAt ? 'badge-success' : 'badge-warning'}`}>
                                                         {s.confirmedAt ? '已確認' : '待確認'}
@@ -494,7 +509,8 @@ export default function ShiftListPage() {
                                 <select
                                     className="input-field"
                                     value={calculateShiftId}
-                                    onChange={(e) => setCalculateShiftId(e.target.value)}
+                                    disabled={calculating}
+                                    onChange={(e) => { setCalculateResult(null); setCalculateShiftId(e.target.value); }}
                                 >
                                     <option value="">選擇班別</option>
                                     {shifts.map((s) => (
@@ -512,7 +528,7 @@ export default function ShiftListPage() {
                             >
                                 {calculating ? '計算中...' : '試算'}
                             </button>
-                            {calculateResult && (
+                            {calculateResult && calculateResult.shiftId === calculateShiftId && (
                                 <div className="card" style={{ marginTop: '16px', background: 'var(--bg-secondary)', padding: '16px' }}>
                                     <h3 style={{ marginBottom: '12px', fontWeight: 700 }}>試算結果</h3>
                                     <pre style={{ fontSize: '13px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
@@ -552,7 +568,7 @@ export default function ShiftListPage() {
                                     </select>
                                 </div>
                                 <div className="input-group">
-                                    <label className="input-label">日期</label>
+                                    <label className="input-label">舊日結日期（UTC 零時）</label>
                                     <input
                                         className="input-field"
                                         type="date"

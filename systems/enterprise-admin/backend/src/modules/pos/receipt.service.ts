@@ -38,7 +38,6 @@ export class ReceiptService {
           include: { product: { select: { name: true } } },
         },
         salesStaff: { select: { fullName: true } },
-        customer: { select: { name: true, phone: true } },
       },
     });
 

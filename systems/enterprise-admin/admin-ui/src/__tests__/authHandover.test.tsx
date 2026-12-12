@@ -13,8 +13,11 @@ function deferred<T>() {
     const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
     return { promise, resolve, reject };
 }
-const profile = (id: string) => ({ data: { data: { id, email: `${id}@example.test`, fullName: id, roles: [], permissions: ['read:reports'] } } });
-const pair = (id: string) => ({ data: { data: { accessToken: `synthetic-access-${id}`, refreshToken: `synthetic-refresh-${id}` } } });
+const person = (id: string) => ({ id, email: `${id}@example.test`, fullName: id });
+const profile = (id: string) => ({ status: 200, data: { success: true, data: { ...person(id), status: 'active',
+    lastLoginAt: null, createdAt: '2026-01-01T00:00:00.000Z', roles: [], permissions: ['read:reports'] } } });
+const pair = (id: string) => ({ status: 200, data: { success: true, data: { accessToken: `synthetic-access-${id}`,
+    refreshToken: `synthetic-refresh-${id}`, user: person(id) } } });
 function Harness() {
     const { user, loading, login, logout } = useAuth();
     return <><output aria-label="identity">{user?.id ?? 'anonymous'}</output><output aria-label="loading">{String(loading)}</output>
@@ -25,6 +28,23 @@ beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clea
 afterEach(() => cleanup());
 
 describe('real AuthProvider identity generation', () => {
+    for (const mode of ['login-version', 'profile-version', 'different-profile'] as const) {
+        it(`${mode} cannot install credentials or erase an unrelated pending intent`, async () => {
+            const login = pair('reader-b');
+            const me = profile(mode === 'different-profile' ? 'reader-c' : 'reader-b');
+            post.mockResolvedValue(mode === 'login-version' ? { status: 200, data: { ...login.data, version: 2 } } : login);
+            get.mockResolvedValue(mode === 'profile-version' ? { status: 200, data: { ...me.data, schemaVersion: 2 } } : me);
+            localStorage.setItem('pending-fixture', 'pending');
+            render(<AuthProvider><Harness /></AuthProvider>);
+            await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Login B' })); });
+            expect(post).toHaveBeenCalledTimes(1);
+            expect(get).toHaveBeenCalledTimes(mode === 'login-version' ? 0 : 1);
+            expect(screen.getByLabelText('identity')).toHaveTextContent('anonymous');
+            expect(localStorage.getItem('accessToken')).toBeNull();
+            expect(localStorage.getItem('refreshToken')).toBeNull();
+            expect(localStorage.getItem('pending-fixture')).toBe('pending');
+        });
+    }
     it('late initial profile cannot resurrect a logged-out actor', async () => {
         localStorage.setItem('accessToken', 'synthetic-access-reader-a');
         const old = deferred<ReturnType<typeof profile>>(); get.mockReturnValue(old.promise);
@@ -46,7 +66,8 @@ describe('real AuthProvider identity generation', () => {
         expect(screen.getByLabelText('identity')).toHaveTextContent('reader-b');
     });
     it('late login reply cannot install credentials after logout', async () => {
-        const old = deferred<ReturnType<typeof pair>>(); post.mockImplementation((path: string) => path === '/auth/login' ? old.promise : Promise.resolve({ data: {} }));
+        const old = deferred<ReturnType<typeof pair>>(); post.mockImplementation((path: string) => path === '/auth/login'
+            ? old.promise : Promise.resolve({ status: 200, data: { success: true, data: { message: 'Logged out successfully' } } }));
         get.mockResolvedValue(profile('reader-b'));
         render(<AuthProvider><Harness /></AuthProvider>);
         fireEvent.click(screen.getByRole('button', { name: 'Login B' }));

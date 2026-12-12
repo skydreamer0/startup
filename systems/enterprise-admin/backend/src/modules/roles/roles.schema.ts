@@ -1,18 +1,5 @@
-import { z } from 'zod';
-
-export const createRoleSchema = z.object({
-    name: z.string().min(1).max(50).toUpperCase(),
-    description: z.string().max(255).optional(),
-    permissionIds: z.array(z.string().uuid()).optional(),
-});
-
-export const updateRolePermissionsSchema = z.object({
-    permissionIds: z.array(z.string().uuid()),
-});
-
-export const roleIdParamSchema = z.object({
-    id: z.string().uuid('Invalid role ID format'),
-});
-
-export type CreateRoleInput = z.infer<typeof createRoleSchema>;
-export type UpdateRolePermissionsInput = z.infer<typeof updateRolePermissionsSchema>;
+// Keep the existing router and service imports on the shared v1 definition.
+export {
+    createRoleSchema, updateRolePermissionsSchema, roleIdParamSchema,
+    type CreateRoleInput, type UpdateRolePermissionsInput,
+} from '../../kernel/v1/identity.generated';

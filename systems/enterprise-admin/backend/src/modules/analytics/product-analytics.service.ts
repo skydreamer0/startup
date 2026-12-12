@@ -9,6 +9,10 @@ import type {
     ReorderUrgency,
 } from './analytics.types';
 
+function compareId(a: string, b: string) {
+    return a === b ? 0 : a < b ? -1 : 1;
+}
+
 /**
  * Product-domain analytics: ABC quadrant analysis and Supplier ranking.
  *
@@ -113,7 +117,7 @@ export class ProductAnalyticsService {
 
             const aDays = a.estimatedDaysUntilStockout ?? Number.POSITIVE_INFINITY;
             const bDays = b.estimatedDaysUntilStockout ?? Number.POSITIVE_INFINITY;
-            return aDays - bDays;
+            return aDays === bDays ? compareId(a.productId, b.productId) : aDays - bDays;
         });
 
         return forecasts.slice(0, boundedLimit);
@@ -140,11 +144,13 @@ export class ProductAnalyticsService {
                 },
                 product: { tenantId },
             },
-            include: {
+            select: {
+                productId: true, quantity: true, unitPrice: true,
                 product: {
-                    include: {
-                        category: true,
-                        supplier: true,
+                    select: {
+                        id: true, name: true, sku: true, costPrice: true,
+                        category: { select: { tenantId: true, name: true } },
+                        supplier: { select: { tenantId: true, name: true } },
                     },
                 },
             },
@@ -223,7 +229,7 @@ export class ProductAnalyticsService {
         });
 
         // Sort by revenue descending
-        products.sort((a, b) => b.totalRevenue - a.totalRevenue);
+        products.sort((a, b) => b.totalRevenue - a.totalRevenue || compareId(a.id, b.id));
 
         const summary: Record<AbcQuadrant, number> = { star: 0, cash_cow: 0, hidden_gem: 0, underperformer: 0 };
         for (const p of products) {
@@ -246,11 +252,14 @@ export class ProductAnalyticsService {
      */
     static async getSupplierRanking(startDate: Date, endDate: Date): Promise<RankedSupplier[]> {
         const tenantId = requireTenantId();
-        const suppliers = await prisma.supplier.findMany();
+        const suppliers = await prisma.supplier.findMany({
+            where: { tenantId },
+            select: { id: true, name: true, deliveryReliability: true, defectRate: true },
+        });
         const [productCounts, revenueRows] = await Promise.all([
             prisma.product.groupBy({
                 by: ['supplierId'],
-                where: { supplierId: { not: null } },
+                where: { tenantId, supplierId: { not: null } },
                 _count: { id: true },
             }),
             prisma.$queryRaw<Array<{
@@ -340,7 +349,7 @@ export class ProductAnalyticsService {
         });
 
         // Sort by composite score descending
-        results.sort((a, b) => b.compositeScore - a.compositeScore);
+        results.sort((a, b) => b.compositeScore - a.compositeScore || compareId(a.id, b.id));
 
         return results;
     }

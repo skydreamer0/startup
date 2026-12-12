@@ -1,38 +1,16 @@
-import api from './client';
+import {
+    providerResult, readCustomerWire, readSynced, readSyncStatus, syncExpenseParams, syncOrderParams, syncQuery,
+    type AccountingProviderInfo, type AccountingSyncLog, type AccountingSyncResult, type AccountingSyncStatus,
+} from '../../../packages/contracts/src/v1/customer';
+import {
+    readAccountingProviderV1, readAccountingSyncStatusV1, syncAccountingExpenseV1, syncAccountingOrderV1,
+} from './contract-client.generated';
 
-export interface AccountingProviderInfo {
-    name: 'mock' | 'quickbooks' | 'xero';
-    configured: boolean;
-}
-
-export interface AccountingSyncLog {
-    id: string;
-    provider: string;
-    entityType: 'order' | 'expense';
-    entityId: string;
-    externalId: string | null;
-    status: 'pending' | 'synced' | 'failed';
-    errorMessage: string | null;
-    syncedAt: string | null;
-    createdAt: string;
-}
-
-export interface AccountingSyncStatus {
-    total: number;
-    page: number;
-    limit: number;
-    data: AccountingSyncLog[];
-}
-
-export interface AccountingSyncResult {
-    log: AccountingSyncLog;
-    alreadySynced: boolean;
-}
+export type { AccountingProviderInfo, AccountingSyncLog, AccountingSyncResult, AccountingSyncStatus };
 
 export const accountingApi = {
     getProviderInfo: async (): Promise<AccountingProviderInfo> => {
-        const { data } = await api.get('/accounting/provider');
-        return data.data;
+        return readCustomerWire(providerResult, await readAccountingProviderV1()).data;
     },
     getSyncStatus: async (params?: {
         entityType?: 'order' | 'expense';
@@ -40,15 +18,17 @@ export const accountingApi = {
         page?: number;
         limit?: number;
     }): Promise<AccountingSyncStatus> => {
-        const { data } = await api.get('/accounting/sync/status', { params });
-        return data.data;
+        const query = syncQuery.parse({
+            ...params, page: params?.page?.toString(), limit: params?.limit?.toString(),
+        });
+        return readSyncStatus(await readAccountingSyncStatusV1({ params: query }), query);
     },
     syncOrder: async (orderId: string): Promise<AccountingSyncResult> => {
-        const { data } = await api.post(`/accounting/sync/orders/${orderId}`);
-        return data.data;
+        syncOrderParams.parse({ orderId });
+        return readSynced(await syncAccountingOrderV1({ orderId }, undefined, { _retry: true }), 'order', orderId);
     },
     syncExpense: async (expenseId: string): Promise<AccountingSyncResult> => {
-        const { data } = await api.post(`/accounting/sync/expenses/${expenseId}`);
-        return data.data;
+        syncExpenseParams.parse({ expenseId });
+        return readSynced(await syncAccountingExpenseV1({ expenseId }, undefined, { _retry: true }), 'expense', expenseId);
     },
 };

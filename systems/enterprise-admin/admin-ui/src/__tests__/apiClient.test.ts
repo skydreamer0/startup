@@ -47,15 +47,15 @@ describe('admin api client', () => {
         expect(config.headers.Authorization).toBe('Bearer admin-token');
     });
 
-    it('refreshes an expired access token and retries the original request', async () => {
+    it('refreshes an expired access token and retries the original GET', async () => {
         localStorage.setItem('refreshToken', 'refresh-token');
-        axiosPost.mockResolvedValue({ data: { data: { accessToken: 'new-token' } } });
+        axiosPost.mockResolvedValue({ status: 200, data: { success: true, data: { accessToken: 'new-token' } } });
         await import('../api/client');
         const onRejected = responseUse.mock.calls[0][1] as (error: {
             config: { headers: Record<string, string>; _retry?: boolean };
             response?: { status: number };
         }) => Promise<unknown>;
-        const originalRequest: { headers: Record<string, string>; _retry?: boolean } = { headers: {} };
+        const originalRequest: { method: string; headers: Record<string, string>; _retry?: boolean } = { method: 'get', headers: {} };
 
         // Error handlers receive the configuration already stamped by the real request interceptor.
         requestUse.mock.calls[0][0](originalRequest);
@@ -65,6 +65,7 @@ describe('admin api client', () => {
         expect(axiosPost).toHaveBeenCalledWith('/api/v1/admin/auth/refresh', { refreshToken: 'refresh-token' }, { signal: undefined });
         expect(localStorage.getItem('accessToken')).toBe('new-token');
         expect(originalRequest.headers.Authorization).toBe('Bearer new-token');
+        expect(createdClient).toHaveBeenCalledTimes(1);
         expect(createdClient).toHaveBeenCalledWith(originalRequest);
     });
 

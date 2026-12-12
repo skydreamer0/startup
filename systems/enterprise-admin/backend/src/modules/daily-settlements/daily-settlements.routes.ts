@@ -1,3 +1,4 @@
+import { noRegisterBody, noRegisterQuery, registerId } from '../../kernel/v1/register.generated';
 import { Router } from 'express';
 import storeDayRoutes from './store-day.routes';
 import { DailySettlementController } from './daily-settlements.controller';
@@ -21,7 +22,7 @@ router.get(
   validate(getDailySettlementsSchema),
   DailySettlementController.getAll,
 );
-router.get('/:id', requirePermission('read:shifts'), DailySettlementController.getById);
+router.get('/:id', requirePermission('read:shifts'), validate({ params: registerId, query: noRegisterQuery }), DailySettlementController.getById);
 router.post(
   '/calculate',
   requirePermission('manage:shifts'),
@@ -34,6 +35,6 @@ router.post(
   validate(createDailySettlementSchema),
   DailySettlementController.create,
 );
-router.post('/:id/confirm', requirePermission('manage:shifts'), DailySettlementController.confirm);
+router.post('/:id/confirm', requirePermission('manage:shifts'), validate({ params: registerId, query: noRegisterQuery, body: noRegisterBody }), DailySettlementController.confirm);
 
 export default router;

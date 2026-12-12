@@ -5,6 +5,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { validate } from '../../middleware/validate.middleware';
 import { createCustomerSchema, updateCustomerSchema, createInteractionSchema } from './crm.schema';
+import { customerPageQuery, customerParams, noCustomerQuery } from '../../kernel/v1/customer.generated';
 
 const router = Router();
 
@@ -12,24 +13,24 @@ const router = Router();
 router.use(authMiddleware);
 
 // CRM Metrics
-router.get('/metrics', requirePermission('read:crm'), CrmController.getMetrics);
+router.get('/metrics', requirePermission('read:crm'), validate({ query: noCustomerQuery }), CrmController.getMetrics);
 
 // Customers
-router.get('/customers', requirePermission('read:crm'), CrmController.getCustomers);
-router.post('/customers', requirePermission('manage:crm'), validate({ body: createCustomerSchema }), CrmController.createCustomer);
+router.get('/customers', requirePermission('read:crm'), validate({ query: customerPageQuery }), CrmController.getCustomers);
+router.post('/customers', requirePermission('manage:crm'), validate({ query: noCustomerQuery, body: createCustomerSchema }), CrmController.createCustomer);
 
-router.get('/customers/:id', requirePermission('read:crm'), CrmController.getCustomerById);
-router.put('/customers/:id', requirePermission('manage:crm'), validate({ body: updateCustomerSchema }), CrmController.updateCustomer);
+router.get('/customers/:id', requirePermission('read:crm'), validate({ params: customerParams, query: noCustomerQuery }), CrmController.getCustomerById);
+router.put('/customers/:id', requirePermission('manage:crm'), validate({ params: customerParams, query: noCustomerQuery, body: updateCustomerSchema }), CrmController.updateCustomer);
 
 // Interactions
 router.post(
     '/customers/:id/interactions',
     requirePermission('manage:crm'),
-    validate({ body: createInteractionSchema }),
+    validate({ params: customerParams, query: noCustomerQuery, body: createInteractionSchema }),
     CrmController.addInteraction
 );
 
 // CSV Export
-router.get('/customers/export/csv', requirePermission('read:crm'), CsvController.exportCustomers);
+router.get('/customers/export/csv', requirePermission('read:crm'), validate({ query: noCustomerQuery }), CsvController.exportCustomers);
 
 export default router;

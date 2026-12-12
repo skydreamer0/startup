@@ -1,6 +1,7 @@
 // Compare the published baseline to each current v1 operation. A route can add
 // optional properties or operations without weakening the established contract.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -49,6 +50,23 @@ export function compatible(previous, current, path = []) {
   }
 }
 
+// For newly described operations retain compact per-method pins outside
+// generation. Any edit to an existing operation needs an intentional review.
+// This includes documentation changes and compatible additions to that row.
+export function compareOperations(frozen, document, expectedCount = 20) {
+  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  assert.equal(frozen.format, 'operations/1');
+  assert.equal(document.openapi, '3.1.0');
+  assert.equal(digest(document.components), frozen.components, 'Changed operation components');
+  assert.equal(Object.keys(frozen.operations).length, expectedCount, 'Incomplete operation baseline');
+  for (const [key, expected] of Object.entries(frozen.operations)) {
+    const [method, path] = key.split(' ');
+    const op = document.paths[path]?.[method.toLowerCase()];
+    assert(op, 'Missing ' + key);
+    assert.equal(digest(op), expected, 'Changed ' + key);
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const baseline = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/checkout-read-compatibility-baseline.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(baseline.contracts).sort(), [...contracts].sort());
@@ -68,5 +86,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     compatible(previous.paths, current.paths, [name, 'paths']);
     compatible(previous.components, current.components, [name, 'components']);
   }
+  const frozen = new URL('../../systems/enterprise-admin/infrastructure/api/operations-compatibility.json', import.meta.url);
+  compareOperations(JSON.parse(readFileSync(frozen, 'utf8')),
+    JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v2/operations.openapi.json', 'utf8')));
+  const routes = new URL('../../systems/enterprise-admin/infrastructure/api/admin-compatibility.json', import.meta.url);
+  compareOperations(JSON.parse(readFileSync(routes, 'utf8')),
+    JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', 'utf8')), 121);
+  console.log('Administrative, checkout support, receiving and probe fingerprints passed.');
   console.log('Published checkout, reconciliation, stock workspace and package checkout contract compatibility passed.');
+  console.log('Inventory, order and refund operation fingerprints passed.');
 }

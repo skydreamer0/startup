@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuditLogsService } from './audit-logs.service';
 import type { ListAuditLogsQuery } from './audit-logs.schema';
+import { identityWire, auditLogsResponse } from '../../kernel/v1/identity.generated';
 
 const auditLogsService = new AuditLogsService();
 
@@ -10,11 +11,7 @@ export class AuditLogsController {
             const query = (req.validatedQuery || req.query) as unknown as ListAuditLogsQuery;
             const result = await auditLogsService.list(query);
 
-            res.json({
-                success: true,
-                data: result.logs,
-                meta: result.meta,
-            });
+            res.json(identityWire(auditLogsResponse, result.logs, result.meta));
         } catch (error) {
             next(error);
         }

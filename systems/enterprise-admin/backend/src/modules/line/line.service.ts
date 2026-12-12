@@ -1,9 +1,14 @@
-import { messagingApi, webhook } from '@line/bot-sdk';
-import { Prisma } from '@prisma/client';
+import { messagingApi } from '@line/bot-sdk';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { env } from '../../config/env';
+
+const broadcastFields = {
+    id: true, tenantId: true, title: true, content: true, targetSegment: true,
+    sentCount: true, status: true, sentAt: true, createdAt: true, createdBy: true,
+} satisfies Prisma.MessageBroadcastSelect;
 
 type SegmentKey = 'all' | 'vip' | 'first_time' | 'at_risk';
 
@@ -67,6 +72,7 @@ export class LineService {
 
         const customer = await prisma.customer.findFirst({
             where: { id: customerId, tenantId },
+            select: { lineUserId: true },
         });
 
         if (!customer) {
@@ -125,8 +131,8 @@ export class LineService {
                         messages: [{ type: 'text', text: `${title}\n\n${content}` }],
                     });
                     sentCount += batch.length;
-                } catch (err) {
-                    console.error('[LINE] multicast batch failed:', err);
+                } catch {
+                    console.error('[LINE] multicast batch failed');
                     status = sentCount > 0 ? 'partial' : 'failed';
                 }
             }
@@ -134,6 +140,7 @@ export class LineService {
 
         const broadcast = await prisma.messageBroadcast.create({
             data: {
+                tenantId,
                 title,
                 content,
                 targetSegment: segment,
@@ -141,25 +148,15 @@ export class LineService {
                 status,
                 sentAt: status === 'failed' ? null : new Date(),
                 createdBy: userId,
-            } as Prisma.MessageBroadcastUncheckedCreateInput,
+            },
+            select: broadcastFields,
         });
 
         return broadcast;
     }
 
-    /**
-     * Handle inbound LINE webhook events. For MVP we just log follow events.
-     * Future: link a user back to a Customer row using their displayName/phone.
-     */
-    static async handleWebhookEvents(events: webhook.Event[]) {
-        for (const event of events) {
-            if (event.type === 'follow') {
-                const userId = event.source?.type === 'user' ? event.source.userId : undefined;
-                // For MVP, just log. A future flow will attempt to link this userId
-                // to an existing Customer by phone number or display name.
-                console.log('[LINE] follow event received', { userId });
-            }
-        }
+    // No provider user IDs, reply tokens or message content enter the log.
+    static async handleWebhookEvents(events: readonly { type: string }[]) {
         return { processed: events.length };
     }
 
@@ -167,20 +164,22 @@ export class LineService {
      * List past broadcasts ordered by createdAt desc.
      */
     static async listBroadcasts(pagination: { page?: string; limit?: string } = {}) {
-        requireTenantId();
+        const where = { tenantId: requireTenantId() };
 
         const page = Math.max(parseInt(pagination.page || '1'), 1);
         const limit = Math.min(Math.max(parseInt(pagination.limit || '20'), 1), 100);
         const skip = (page - 1) * limit;
 
-        const [total, data] = await Promise.all([
-            prisma.messageBroadcast.count(),
+        const [total, data] = await prisma.$transaction([
+            prisma.messageBroadcast.count({ where }),
             prisma.messageBroadcast.findMany({
-                orderBy: { createdAt: 'desc' },
+                where,
+                select: broadcastFields,
+                orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
                 skip,
                 take: limit,
             }),
-        ]);
+        ], { isolationLevel: 'RepeatableRead' });
 
         return { total, page, limit, data };
     }

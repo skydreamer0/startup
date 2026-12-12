@@ -1,16 +1,14 @@
 import {useState} from 'react';
-import api from '../api/client';
+import { identityApi, type PolicyHistory as State } from '../api/identity';
 import {useAuth} from '../hooks/authContext';
 import {useGuardedRead} from '../hooks/useGuardedRead';
 
-interface Rules {schema:1; refund:{windowDays:number; afterWindow:'DENY'|'OWNER_WITH_REASON';partial:boolean;authority:'SUPERVISOR';tender:'SINGLE_ORIGINAL';physicalReturn:'SEPARATE'}; closing:Record<string,unknown>; returns:Record<string,unknown>}
-interface Event {id:string; revision:number; kind:'PROPOSE'|'ACTIVATE'|'REVOKE';actor_id:string;recorded_at:string;reason:string;rules:Rules|null}
-interface State {defaults:Rules;active:{id:string;rules:Rules}|null;office:'OWNER'|'SUPERVISOR';events:Event[]}
-const path='/organization/operating-policy';
+type Rules = State['defaults'];
+type Event = State['events'][number];
 const eventName={PROPOSE:'提案',ACTIVATE:'核准啟用',REVOKE:'停用'};
 export default function StorePolicyPage(){
  const {user}=useAuth();
- const q=useGuardedRead<State>({queryKey:['single-store-policy'],retry:false,queryFn:async({signal})=>(await api.get(path,{signal})).data.data});
+ const q=useGuardedRead<State>({queryKey:['single-store-policy'],retry:false,queryFn:({signal})=>identityApi.policyHistory(signal)});
  if(!q.data||q.isError)return <main><h1>門市營運政策</h1><p>{q.isFetching?'讀取中…':'無法讀取。請用獲委任的主管或負責人帳號及密碼登入。'}</p><button onClick={()=>q.refetch()}>重新讀取</button></main>;
  return <Editor key={user?.id+':'+(q.data.events[0]?.revision??0)} data={q.data} reload={()=>q.refetch()}/>;
 }
@@ -24,7 +22,7 @@ function Editor({data,reload}:{data:State;reload:()=>unknown}){
   const ref=kind==='ACTIVATE'?draft?.id:data.active?.id;
   const payload={kind,id:crypto.randomUUID(),expectedRevision:latest?.revision??0,reason:reason.trim(),
    ...(kind==='PROPOSE'?{rules:{...source,refund:{...source.refund,windowDays:Number(days),afterWindow:after,partial}}}:{proposalId:ref})};
-  try{await api.post(path,payload);await reload();}catch{setNotice('未確認變更。請重新讀取異動紀錄，不要重複送出。');}finally{setBusy(false);}
+  try{await identityApi.changePolicy(payload);await reload();}catch{setNotice('未確認變更。請重新讀取異動紀錄，不要重複送出。');}finally{setBusy(false);}
  }
  return <main><h1>門市營運政策</h1>
  <p>{data.active?'已啟用：'+data.active.id:'尚未啟用。預設值不會自動授權營運。'}</p>

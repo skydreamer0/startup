@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { TenantsService } from './tenants.service';
+import { identityWire, tenantPlanResponse } from '../../kernel/v1/identity.generated';
 
 export class TenantsController {
     /**
@@ -9,7 +10,7 @@ export class TenantsController {
     static async getMyPlan(_req: Request, res: Response, next: NextFunction) {
         try {
             const data = await TenantsService.getCurrentPlan();
-            res.json({ success: true, data });
+            res.json(identityWire(tenantPlanResponse, data));
         } catch (err) {
             next(err);
         }

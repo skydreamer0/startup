@@ -9,6 +9,8 @@ import { gs1Proposal } from '../services/gs1Proposal';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 
+const labelLookup = vi.hoisted(() => vi.fn());
+vi.mock('../api/productLookup', () => ({ lookupProduct: labelLookup }));
 const apiMock = vi.hoisted(() => ({ lookup: vi.fn(), resolve: vi.fn() }));
 vi.mock('../api/productPackages', () => ({ productPackagesApi: apiMock }));
 
@@ -45,6 +47,42 @@ beforeEach(() => { vi.resetAllMocks(); apiMock.lookup.mockResolvedValue([candida
 afterEach(() => { cleanup(); document.querySelectorAll('button').forEach(button => { if (button.textContent === 'opener') button.remove(); }); });
 
 describe('package lookup POS confirmation dialog', () => {
+  it.each(['manual', 'image', 'camera'] as const)('reads a %s product label without exposing package confirmation', async source => {
+    labelLookup.mockResolvedValue({ data: { data: [{ ...product, sku: '00007' }] } });
+    setup(vi.fn(), { ...scan, literal: 'P1:00007', source });
+    await userEvent.setup().click(screen.getByRole('button', { name: '核對店內商品' }));
+    expect(await screen.findByText(/合成商品 · SKU 00007/)).toHaveTextContent('未加入購物車');
+    expect(labelLookup).toHaveBeenCalledWith('00007', expect.any(AbortSignal));
+    expect(apiMock.lookup).not.toHaveBeenCalled();
+    expect(apiMock.resolve).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /確認加入/ })).toBeNull();
+    expect(useCartStore.getState().items).toEqual([]);
+  });
+
+  it.each(['B1:lot', 'P1:abc ', 'P9:abc', 'https://example.invalid'])(
+    'blocks the Enter shortcut and button for unverified codes %s', literal => {
+      const { input } = setup(vi.fn(), { ...scan, literal });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByRole('button', { name: '查找完全相符包裝' })).toBeDisabled();
+      expect(apiMock.lookup).not.toHaveBeenCalled();
+      expect(labelLookup).not.toHaveBeenCalled();
+      expect(useCartStore.getState().items).toEqual([]);
+    });
+
+  it('discards a label response after editing back to a literal manufacturer code', async () => {
+    let finish!: (value: unknown) => void;
+    labelLookup.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { input } = setup(vi.fn(), { ...scan, literal: 'P1:SKU-001' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.change(input, { target: { value: 'Maker:part' } });
+    expect(labelLookup.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => { finish({ data: { data: [product] } }); });
+    expect(screen.queryByText(/店內商品標籤 · 合成商品/)).toBeNull();
+    await findOne();
+    expect(apiMock.lookup).toHaveBeenCalledWith({ namespace: 'MANUFACTURER', value: 'Maker:part' }, expect.any(AbortSignal));
+    expect(useCartStore.getState().items).toEqual([]);
+  });
+
   it('does not infer GS1 from unknown metadata, even for GS1-looking data or ASCII 29', () => {
     const raw = `01${'09504000059118'}17${'270101'}10LOT\x1d21SERIAL`;
     expect(gs1Proposal({ ...scan, literal: raw, gs1: { status: 'unknown' } })).toEqual({ status: 'unknown' });

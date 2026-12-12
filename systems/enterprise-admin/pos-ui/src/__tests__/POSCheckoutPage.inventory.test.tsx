@@ -267,7 +267,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     const { client } = renderPage(); await screen.findByText('帳面 3 件');
     await openRefund();
     fireEvent.click(screen.getByRole('button', { name: '確認退款' }));
-    expect(await screen.findByText('退款登記失敗，請稍後再試')).toBeInTheDocument();
+    expect(await screen.findByText('未能核對退款結果，請先重查原單，勿重複登記。')).toBeInTheDocument();
     expect(screen.queryByText('退款已登記，庫存不變')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '確認退款' })).toBeEnabled();
     expect(posApi.getProducts).toHaveBeenCalledTimes(1);
@@ -302,7 +302,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     expect(screen.getByText(action === 'checkout' ? '已確認的收據' : '退款已登記，庫存不變')).toBeInTheDocument();
     expect(useCheckoutRecoveryStore.getState().pending).toBeNull();
     expect(useCartStore.getState().items).toHaveLength(action === 'checkout' ? 0 : 1);
-    expect(screen.queryByText('退款登記失敗，請稍後再試')).not.toBeInTheDocument();
+    expect(screen.queryByText('未能核對退款結果，請先重查原單，勿重複登記。')).not.toBeInTheDocument();
     vi.mocked(posApi.getProducts).mockResolvedValue(response([{ ...product, stockQuantity: action === 'checkout' ? 2 : 3 }]) as Awaited<ReturnType<typeof posApi.getProducts>>);
     fireEvent.click(screen.getByRole('button', { name: '重新整理庫存' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());

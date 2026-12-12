@@ -1,3 +1,4 @@
+import { useReaderSession } from '../../hooks/useReaderSession';
 import BatchAuditPanel from './BatchAuditPanel';
 import BatchTraceDialog from './BatchTraceDialog';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -58,6 +59,13 @@ function getExpiryStatus(expiryDate: string): { label: string; badgeClass: strin
 }
 
 export default function BatchListPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user) return <p role="alert">請先登入以查詢批次。</p>;
+    return <BatchCatalogue key={scope} scope={scope} permissions={user.permissions} />;
+}
+
+function BatchCatalogue({ scope, permissions }: { scope: string; permissions: readonly string[] }) {
     const { user, loading: authLoading, hasPermission } = useAuth();
     const canTrace = !authLoading && !!user && hasPermission('read:products');
     const canReceive = !authLoading && hasPermission('create:products');
@@ -100,16 +108,16 @@ export default function BatchListPage() {
     const queryClient = useQueryClient();
 
     const { data: batchesData, isLoading: loading, isError: batchError, error: batchFailure, isFetching: batchesFetching, refetch: refetchBatches } = useQuery({
-        queryKey: ['batches', expiringSoon],
-        queryFn: () => batchesApi.getAll({ expiringSoon: expiringSoon || undefined }),
+        queryKey: ['batches', expiringSoon, scope], gcTime: 0, enabled: canTrace,
+        queryFn: () => batchesApi.getAll({ expiringSoon: expiringSoon || undefined }, permissions),
     });
 
     const { data: products, isError: productError, isPending: productsPending, error: productFailure, isFetching: productsFetching, refetch: refetchProducts } = useQuery({
-        queryKey: ['inventory', 'products', 'batches'],
+        queryKey: ['inventory', 'products', 'batches', scope], gcTime: 0, enabled: canTrace,
         queryFn: loadReceiptProductChoices,
     });
 
-    const batches: ProductBatch[] = batchesData?.data || [];
+    const batches: ProductBatch[] = canTrace && !batchError ? batchesData?.data || [] : [];
     const productList = products || [];
 
     function openCreate() {
@@ -236,13 +244,13 @@ export default function BatchListPage() {
                                                 <span className="badge">{batch.status === 'RELEASED' ? '已驗收' : batch.status === 'BLOCKED' ? '封鎖' : '待驗收隔離'}</span>
                                             </td>
                                             <td className="batch-numeric">{batch.quantity.toLocaleString()}</td>
-                                            <td className="batch-numeric">${Number(batch.costPrice).toLocaleString()}</td>
+                                            <td className="batch-numeric">{batch.costPrice == null ? '未提供' : '$' + Number(batch.costPrice).toLocaleString('zh-TW', { maximumFractionDigits: 4 })}</td>
                                             <td className="batch-row-actions">
                                                 <button type="button" className="btn btn-ghost" disabled={batchesFetching || !canTrace} onClick={() => { if (user) setTraceSelection({ batch, userId: user.id }); }}>來源／售出分攤</button>
                                                 <button type="button" className="btn btn-ghost" disabled={batchesFetching} onClick={() => setAuditBatchId(batch.id)}>更正／歷史</button>
                                                 <button
                                                     className="btn btn-danger btn-sm"
-                                                    disabled={batchesFetching}
+                                                    disabled={batchesFetching || !permissions.includes('update:products')}
                                                     onClick={() => handleDelete(batch.id, batch.batchNumber)}
                                                 >
                                                     刪除
@@ -256,7 +264,7 @@ export default function BatchListPage() {
                 )}
             </div>
 
-            {!batchError && auditBatchId && batches.find(batch => batch.id === auditBatchId) && <BatchAuditPanel key={auditBatchId} batch={batches.find(batch => batch.id === auditBatchId)!} onClose={() => setAuditBatchId(null)} />}
+            {!batchError && auditBatchId && batches.find(batch => batch.id === auditBatchId) && <BatchAuditPanel key={auditBatchId} scope={scope} permissions={permissions} batch={batches.find(batch => batch.id === auditBatchId)!} onClose={() => setAuditBatchId(null)} />}
 
             {traceSelection && canTrace && user?.id === traceSelection.userId && <BatchTraceDialog key={traceSelection.batch.id} batch={traceSelection.batch} onClose={() => setTraceSelection(null)} />}
 

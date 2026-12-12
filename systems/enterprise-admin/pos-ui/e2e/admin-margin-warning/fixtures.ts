@@ -79,7 +79,12 @@ export const test = base.extend<{ harness: Harness }>({
       if ((state.readerHandler || state.receivingHandler) && url.origin === origin && request.method() === 'POST'
         && ['/api/v1/admin/auth/login','/api/v1/admin/auth/logout','/api/v1/admin/auth/refresh'].includes(url.pathname)) {
         state.authWrites.push(url.pathname);
-        await route.fulfill({status:200,json:{success:true,data:{accessToken:'synthetic-reader-token',refreshToken:'synthetic-reader-refresh'}}}); return;
+        const accessToken = 'synthetic-reader-token';
+        const user = { id: state.readerId ?? 'synthetic-user', email: 'synthetic@example.invalid', fullName: '合成驗收使用者' };
+        const data = url.pathname.endsWith('/logout') ? { message: 'Logged out successfully' }
+          : url.pathname.endsWith('/refresh') ? { accessToken }
+          : { accessToken, refreshToken: 'synthetic-reader-refresh', user };
+        await route.fulfill({ status: 200, json: { success: true, data } }); return;
       }
       if (state.receivingHandler && url.origin === origin && request.method() === 'PUT'
         && /^\/api\/v1\/admin\/receiving-drafts\/[0-9a-f-]{36}$/.test(url.pathname) && !url.search) {
@@ -107,7 +112,7 @@ export const test = base.extend<{ harness: Harness }>({
       if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
       const endpoint = url.pathname.replace('/api/v1/admin', '');
       let reply: Reply;
-      if (endpoint === '/auth/me') reply = { status: 200, data: { id: state.readerId ?? 'synthetic-user', email: 'synthetic@example.invalid', fullName: '合成驗收使用者', roles: ['Admin'], permissions: ['*'] } };
+      if (endpoint === '/auth/me') reply = { status: 200, data: { id: state.readerId ?? 'synthetic-user', email: 'synthetic@example.invalid', fullName: '合成驗收使用者', roles: ['Admin'], permissions: ['*'], status: 'active', createdAt: '2026-10-01T00:00:00Z', lastLoginAt: null } };
       else if (endpoint === '/tenants/me/plan') reply = { status: 200, data: { plan: (state.readerHandler || state.receivingHandler) ? 'pro' : 'starter', features: [] } };
       else if (state.receivingHandler && (endpoint === '/inventory/products' || /^\/receiving-drafts(?:\/[0-9a-f-]{36}(?:\/history(?:\/[1-9][0-9]*)?)?)?$/.test(endpoint))) {
         reply = await state.receivingHandler(url, 'GET'); state.receivingRequests.push({endpoint:url.pathname,method:'GET',status:reply.status});

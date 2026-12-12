@@ -9,6 +9,11 @@ import { AuthContext } from '../../hooks/authContext';
 
 vi.mock('../../api/inventory', () => ({ inventoryApi: { getProducts: vi.fn() } }));
 vi.mock('../../api/batches', () => ({ batchesApi: { getAll: vi.fn(), create: vi.fn() } }));
+const lot = {
+  id: 'receipt', tenantId: 'tenant', storeId: 'tenant', productId: 'second',
+  batchNumber: 'LOT-2', expiryDate: '2099-02-01T00:00:00.000Z', receivedAt: '2026-10-01T00:00:00.000Z',
+  status: 'QUARANTINE' as const, costPrice: '40', quantity: 3,
+};
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
@@ -21,7 +26,7 @@ function setup() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(batchesApi.getAll).mockResolvedValue({ data: [] });
+  vi.mocked(batchesApi.getAll).mockResolvedValue({ success: true, data: [] });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('Batch receipt screen', () => {
@@ -29,7 +34,7 @@ describe('Batch receipt screen', () => {
     vi.mocked(inventoryApi.getProducts)
       .mockResolvedValueOnce({ total: 2, page: 1, limit: 1, data: [{ id: 'first', sku: 'FIRST', name: 'First', costPrice: 40, retailPrice: 100, stockQuantity: 0, safetyStock: 1 }] })
       .mockResolvedValueOnce({ total: 2, page: 2, limit: 1, data: [{ id: 'second', sku: 'SECOND', name: 'Second', costPrice: 40, retailPrice: 100, stockQuantity: 0, safetyStock: 1 }] });
-    vi.mocked(batchesApi.create).mockResolvedValue({ data: { id: 'receipt' } });
+    vi.mocked(batchesApi.create).mockResolvedValue({ success: true, data: lot });
     const invalidate = setup();
     fireEvent.click(screen.getByRole('button', { name: '+ 登記批次進貨' }));
     await screen.findByRole('option', { name: 'SECOND - Second' });
@@ -49,13 +54,16 @@ describe('Batch receipt screen', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-05T16:00:00Z'));
     vi.mocked(inventoryApi.getProducts).mockResolvedValue({ total: 0, page: 1, limit: 50, data: [] });
-    vi.mocked(batchesApi.getAll).mockResolvedValue({ data: [
-      { id: 'expiry', batchNumber: 'EXPIRY', expiryDate: '2026-10-06T00:00:00Z', quantity: 1, costPrice: 40, status: 'RELEASED' },
-      { id: 'quarantine', batchNumber: 'UNREVIEWED', expiryDate: '2099-02-01T00:00:00Z', quantity: 3, costPrice: 40, status: 'QUARANTINE' },
+    vi.mocked(batchesApi.getAll).mockResolvedValue({ success: true, data: [
+      { ...lot, id: 'expiry', batchNumber: 'EXPIRY', expiryDate: '2026-10-06T00:00:00.000Z', quantity: 1, status: 'RELEASED' },
+      { ...lot, id: 'quarantine', batchNumber: 'UNREVIEWED' },
     ] });
     setup();
     expect(await screen.findByText('到期不可出庫')).toBeVisible();
     expect(screen.getByText('待驗收隔離')).toBeVisible();
+    expect(batchesApi.getAll).toHaveBeenCalledWith({ expiringSoon: undefined }, ['read:products', 'create:products']);
+    expect(screen.getAllByText('$40')).toHaveLength(2);
+    expect(batchesApi.create).not.toHaveBeenCalled();
   });
   it('reports a failed batch query instead of claiming empty inventory', async () => {
     vi.mocked(inventoryApi.getProducts).mockResolvedValue({ total: 0, page: 1, limit: 50, data: [] });

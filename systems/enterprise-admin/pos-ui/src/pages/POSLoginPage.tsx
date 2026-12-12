@@ -1,6 +1,8 @@
 import { posLocation } from '../posLocation';
 import { useEffect, useRef, useState } from 'react';
-import api from '../api/client';
+import { loginAdminV1, loginPosStaffV1 } from '../api/contract-client.generated';
+import { decodeIdentity, identityPayloadV1, loginSchema, readAdminLoginV1 } from '../../../packages/contracts/src/v1/identity';
+import { readStaffLogin, staffLoginBody } from '../../../packages/contracts/src/v1/till';
 import brandMarkLight from '../assets/brand/flow-capsule-v1/mark-light.svg?no-inline';
 
 export default function POSLoginPage() {
@@ -39,16 +41,19 @@ export default function POSLoginPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await api.post<{ success: boolean; data: { accessToken: string } }>(
-        manager ? '/auth/login' : '/pos/staff-login',
-        manager ? {email:employeeCode.trim(),password} : { employeeCode: employeeCode.trim() },
-        { signal: request.controller.signal },
-      );
-      if (!ownsResult()) return;
-      const token = res.data?.data?.accessToken;
-      if (res.data?.success !== true || typeof token !== 'string' || token.trim().length === 0) {
-        throw new Error('Invalid staff-login response');
+      const subject = employeeCode.trim();
+      const options = { signal: request.controller.signal };
+      // A kiosk never owns or persists a manager's refresh token.
+      let token: string;
+      if (manager) {
+        const body = decodeIdentity(loginSchema, { email: subject, password });
+        token = readAdminLoginV1(identityPayloadV1(await loginAdminV1(body, options)), subject).accessToken;
+      } else {
+        const body = staffLoginBody.parse({ employeeCode: subject });
+        token = readStaffLogin(identityPayloadV1(await loginPosStaffV1(body, options))).accessToken;
       }
+      if (!ownsResult()) return;
+      if (!/^\S+$/.test(token)) throw new Error('Invalid login response');
       localStorage.setItem('pos_accessToken', token);
       window.location.href = posLocation('/');
     } catch {

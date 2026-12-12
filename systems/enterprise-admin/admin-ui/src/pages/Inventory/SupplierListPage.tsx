@@ -3,6 +3,7 @@ import '../ReaderControls.css';
 import { useEffect, useState } from 'react';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useQueryClient } from '@tanstack/react-query';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { inventoryApi, Supplier } from '../../api/inventory';
 
@@ -37,6 +38,15 @@ const emptySupplierForm: SupplierForm = {
 };
 
 export default function SupplierListPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return null;
+    if (!user?.permissions.includes('read:suppliers')) return <p role="alert">無法讀取供應商，請確認權限。</p>;
+    return <ScopedSuppliers key={scope} scope={scope} permissions={user.permissions} />;
+}
+
+function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: readonly string[] }) {
+    const canCreate = permissions.includes('create:suppliers');
+    const canUpdate = permissions.includes('update:suppliers');
     const readerFocus = useReaderFocusReveal();
     const [showCreate, setShowCreate] = useState(false);
     const [editSupplier, setEditSupplier] = useState<Supplier | null>(null);
@@ -48,7 +58,7 @@ export default function SupplierListPage() {
     const {
         data: suppliersData, isPending: loading, isFetching, isError: failed, error, refetch, readerId,
     } = useGuardedRead({
-        queryKey: ['inventory', 'suppliers'],
+        queryKey: ['inventory', 'suppliers', scope],
         queryFn: ({ signal }) => inventoryApi.getSuppliers(signal),
         retry: false,
     });
@@ -67,6 +77,7 @@ export default function SupplierListPage() {
     }, [readerId]);
 
     function openCreate() {
+        if (!canCreate || accessDenied) return;
         setDraftOwner(readerId);
         setEditSupplier(null);
         setSupplierForm(emptySupplierForm);
@@ -74,6 +85,7 @@ export default function SupplierListPage() {
     }
 
     function openEdit(supplier: Supplier) {
+        if (!canUpdate || accessDenied) return;
         setDraftOwner(readerId);
         setShowCreate(false);
         setEditSupplier(supplier);
@@ -96,6 +108,7 @@ export default function SupplierListPage() {
 
     async function saveSupplier(e: React.FormEvent) {
         e.preventDefault();
+        if (saving || accessDenied || draftOwner !== readerId || (editSupplier ? !canUpdate : !canCreate)) return;
         setSaving(true);
         const payload: Partial<Supplier> = {
             name: supplierForm.name.trim(),
@@ -116,7 +129,7 @@ export default function SupplierListPage() {
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'suppliers'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to save supplier';
+            const message = (err as ApiError).response?.data?.error?.message || '無法確認儲存結果，請先重新查詢供應商，避免重複建立。';
             alert(message);
         } finally {
             setSaving(false);
@@ -136,7 +149,7 @@ export default function SupplierListPage() {
                             : loading ? 'Loading suppliers...' : 'Supplier list unavailable'}
                     </p>
                 </div>
-                <button className="btn btn-primary" onClick={openCreate} disabled={accessDenied}>Add Supplier</button>
+                <button className="btn btn-primary" onClick={openCreate} disabled={accessDenied || !canCreate}>Add Supplier</button>
             </header>
 
             <ReportReadNotice label="供應商清單" isError={failed} error={error}
@@ -188,7 +201,7 @@ export default function SupplierListPage() {
                                             ) : <span className="text-muted">--</span>}
                                         </td>
                                         <td style={{ textAlign: 'right' }}>
-                                            <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
+                                            <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)} disabled={!canUpdate}>Edit</button>
                                         </td>
                                     </tr>
                                 ))

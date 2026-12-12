@@ -2,7 +2,10 @@ import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
 import { useState } from 'react';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
-import api from '../../api/client';
+import { readProductAbcV1, readSupplierRankingV1 } from '../../api/contract-client.generated';
+import {
+    analyticsPeriod, productAbcResult, readCustomerWire, supplierRankingResult,
+} from '../../../../packages/contracts/src/v1/customer';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 
 type AbcQuadrant = 'star' | 'cash_cow' | 'hidden_gem' | 'underperformer';
@@ -60,16 +63,18 @@ export default function InventoryAnalyticsPage() {
     const abcQuery = useGuardedRead({
         queryKey: ['analytics', 'product-abc', period],
         queryFn: async ({ signal }) => {
-            const res = await api.get<{ success: boolean; data: AbcResult }>(`/analytics/product-abc?period=${period}`, { signal });
-            return res.data.data;
+            const params = analyticsPeriod.parse({ period });
+            const res = await readProductAbcV1({ signal, params });
+            return readCustomerWire(productAbcResult, res).data satisfies AbcResult;
         },
     });
 
     const supplierQuery = useGuardedRead({
         queryKey: ['analytics', 'supplier-ranking', period],
         queryFn: async ({ signal }) => {
-            const res = await api.get<{ success: boolean; data: RankedSupplier[] }>(`/analytics/supplier-ranking?period=${period}`, { signal });
-            return res.data.data;
+            const params = analyticsPeriod.parse({ period });
+            const res = await readSupplierRankingV1({ signal, params });
+            return readCustomerWire(supplierRankingResult, res).data satisfies RankedSupplier[];
         },
     });
 

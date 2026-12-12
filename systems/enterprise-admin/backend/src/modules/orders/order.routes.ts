@@ -1,19 +1,24 @@
+import { csvDateRange } from '../../kernel/v1/catalog.generated';
 import { Router } from 'express';
 import { OrderController } from './order.controller';
 import { CsvController } from '../inventory/csv.controller';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
 
+import { validate } from '../../middleware/validate.middleware';
+import { orderFilter, createOrderBody, orderParams, updateOrderBody } from './order-contract.generated';
+
 const router = Router();
 
 router.use(authMiddleware);
+router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
 
-router.post('/', requirePermission('create:orders'), OrderController.create);
-router.get('/', requirePermission('read:orders'), OrderController.list);
-router.get('/:id', requirePermission('read:orders'), OrderController.getById);
-router.patch('/:id/status', requirePermission('update:orders'), OrderController.updateStatus);
+router.post('/', requirePermission('create:orders'), validate({ body: createOrderBody }), OrderController.create);
+router.get('/', requirePermission('read:orders'), validate({ query: orderFilter }), OrderController.list);
+router.get('/:id', requirePermission('read:orders'), validate({ params: orderParams }), OrderController.getById);
+router.patch('/:id/status', requirePermission('update:orders'), validate({ params: orderParams, body: updateOrderBody }), OrderController.updateStatus);
 
 // CSV Export
-router.get('/export/csv', requirePermission('read:orders'), CsvController.exportOrders);
+router.get('/export/csv', requirePermission('read:orders'), validate({ query: csvDateRange }), CsvController.exportOrders);
 
 export default router;

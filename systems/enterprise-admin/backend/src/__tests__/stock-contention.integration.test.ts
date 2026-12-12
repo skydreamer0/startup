@@ -18,6 +18,7 @@ const race = vi.hoisted(() => ({
   beforeBatchDebit: () => Promise.resolve(),
   failAllocationAfter: -1,
   allocationWrites: 0,
+  afterAllocation: (): void => {},
   refundOrderId: '',
 }));
 
@@ -54,7 +55,9 @@ vi.mock('../lib/prisma', async (importOriginal) => {
         saleBatchAllocation: {
           async createMany({ args, query }) {
             if (race.failAllocationAfter === race.allocationWrites++) throw new Error('Injected allocation persistence failure');
-            return query(args);
+            const saved = await query(args);
+            race.afterAllocation();
+            return saved;
           },
         },
         order: {
@@ -122,6 +125,18 @@ function order(f: Fixture, quantities = [1]) {
   }));
 }
 
+async function saleState(f: Fixture) {
+  const where = { tenantId: f.tenantId };
+  return Promise.all([
+    basePrisma.product.findMany({ where }), basePrisma.productBatch.findMany({ where }),
+    basePrisma.stockBalance.findMany({ where }), basePrisma.stockEntry.findMany({ where }),
+    basePrisma.inventoryTransaction.findMany({ where }), basePrisma.saleBatchAllocation.findMany({ where }),
+    basePrisma.order.findMany({ where, include: { items: true } }), basePrisma.orderPayment.findMany({ where }),
+    basePrisma.orderNumberCounter.findMany({ where }), basePrisma.checkoutCommand.findMany({ where }),
+    basePrisma.customer.findMany({ where }), basePrisma.interaction.findMany({ where }),
+  ]);
+}
+
 afterEach(async () => {
   race.release();
   race.productId = '';
@@ -129,12 +144,73 @@ afterEach(async () => {
   race.beforeBatchDebit = () => Promise.resolve();
   race.failAllocationAfter = -1;
   race.allocationWrites = 0;
+  race.afterAllocation = () => {};
   race.refundOrderId = '';
   vi.useRealTimers();
 
 });
 
 describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
+  it.each(['POS', 'order'] as const)('rolls back %s after the last allocation crosses the local expiry boundary', async writer => {
+    const f = await fixture(2);
+    await basePrisma.productBatch.update({ where: { id: f.batch.id },
+      data: { expiryDate: new Date('2026-10-06T04:00:00.000Z') } });
+    const before = await saleState(f);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-05T15:59:59.999Z'));
+    race.afterAllocation = () => { vi.setSystemTime(new Date('2026-10-05T16:00:00.000Z')); };
+    const outcome = writer === 'POS' ? checkout(f) : order(f);
+    await expect(outcome).rejects.toMatchObject({
+      statusCode: 409, errorCode: writer === 'POS' ? 'SHIFT_CROSSED_MIDNIGHT' : 'SALE_BATCH_EXPIRED',
+    });
+    expect(race.allocationWrites).toBe(1);
+    expect(await saleState(f)).toEqual(before);
+  });
+
+  it('retains the original POS response when replayed on the expiry day', async () => {
+    const f = await fixture(2);
+    await basePrisma.productBatch.update({ where: { id: f.batch.id },
+      data: { expiryDate: new Date('2026-10-06T04:00:00.000Z') } });
+    const commandId = randomUUID();
+    const submit = () => inTenant(f, () => CheckoutService.checkout({
+      commandId, shiftId: f.shift.id, paymentMethod: 'CASH',
+      cartItems: [{ productId: f.product.id, quantity: 1 }],
+    }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-05T15:59:59.999Z'));
+    const original = await submit();
+    const before = await saleState(f);
+    vi.setSystemTime(new Date('2026-10-05T16:00:00.000Z'));
+    expect(await submit()).toEqual(original);
+    expect(await saleState(f)).toEqual(before);
+    expect(race.allocationWrites).toBe(1);
+  });
+
+  it.each(['totalSpent', 'purchaseCount'] as const)('bounds the CRM %s increment inside the stock transaction', async field => {
+    const f = await fixture(2);
+    await basePrisma.customer.update({ where: { id: f.customer.id }, data: { [field]: 2_147_483_647 } });
+    const before = await saleState(f);
+    await expect(order(f)).rejects.toMatchObject({ statusCode: 422, errorCode: 'ORDER_AMOUNT_UNREPRESENTABLE' });
+    expect(await saleState(f)).toEqual(before);
+  });
+
+  it('keeps the four-place sale exact or rolls back every write when an integer CRM aggregate cannot represent it', async () => {
+    const f = await fixture(12);
+    const where = { tenantId: f.tenantId };
+    await basePrisma.product.update({ where: { id: f.product.id }, data: { retailPrice: '0.1000' } });
+    const before = await saleState(f);
+    await expect(order(f, [1, 2])).rejects.toMatchObject({ statusCode: 422, errorCode: 'ORDER_AMOUNT_UNREPRESENTABLE' });
+    expect(await saleState(f)).toEqual(before);
+    const saved = await order(f, [1, 2, 7]);
+    expect(saved.totalAmount.toString()).toBe('1');
+    expect(saved.items.map(row => row.unitPrice.toString())).toEqual(['0.1','0.1','0.1']);
+    expect((await basePrisma.customer.findUniqueOrThrow({ where: { id: f.customer.id } })))
+      .toMatchObject({ totalSpent: 1, purchaseCount: 1 });
+    expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(2);
+    expect((await basePrisma.productBatch.findUniqueOrThrow({ where: { id: f.batch.id } })).quantity).toBe(2);
+    expect(await basePrisma.order.count({ where })).toBe(1);
+    expect(await basePrisma.interaction.count({ where })).toBe(1);
+  });
   it.each(['POS', 'order'] as const)('persists an actual two-lot split for %s and reads it through a fresh DB client', async (writer) => {
     const f = await fixture(4);
     await basePrisma.productBatch.update({ where: { id: f.batch.id }, data: { quantity: 2 } });

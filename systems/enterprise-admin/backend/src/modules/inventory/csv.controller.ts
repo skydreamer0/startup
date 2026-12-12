@@ -1,3 +1,6 @@
+import { exportProjection, exportProjectionHeader } from '../../kernel/v1/catalog.generated';
+import { csvDateRange, csvImportResponse, emptyQuery } from '../../kernel/v1/catalog.generated';
+import { AppError } from '../../lib/errors';
 import { Request, Response, NextFunction } from 'express';
 import { CsvService } from './csv.service';
 import { importProductMetadata } from './import-product-metadata';
@@ -6,8 +9,12 @@ import { requireTenantId } from '../../lib/tenant.context';
 export class CsvController {
   static async exportProducts(req: Request, res: Response, next: NextFunction) {
     try {
-      const csv = await CsvService.exportProducts();
+      if (!emptyQuery.safeParse(req.query).success) throw new AppError(400, 'Invalid export request');
+      const csv = await CsvService.exportProducts(req.user?.permissions);
       const filename = `products-${new Date().toISOString().slice(0, 10)}.csv`;
+      res.setHeader(exportProjectionHeader, exportProjection('products', 'csv'));
+      res.setHeader('Access-Control-Expose-Headers', exportProjectionHeader);
+      res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.send('﻿' + csv); // BOM for Excel UTF-8
@@ -44,7 +51,7 @@ export class CsvController {
         else skipped++;
       }
 
-      return res.json({ success: true, data: { created, skipped, errors: [], warnings: ['CSV 僅匯入商品資料，不匯入庫存數量；新商品從零庫存開始，請另行登記批次進貨。'] } });
+      return res.set('Cache-Control', 'private, no-store').json(csvImportResponse.parse({ success: true, data: { created, skipped, errors: [], warnings: ['CSV 僅匯入商品資料，不匯入庫存數量；新商品從零庫存開始，請另行登記批次進貨。'] } }));
     } catch (err) {
       next(err);
     }
@@ -52,11 +59,16 @@ export class CsvController {
 
   static async exportOrders(req: Request, res: Response, next: NextFunction) {
     try {
-      const { start, end } = req.query;
-      const startDate = start ? new Date(start as string) : undefined;
-      const endDate = end ? new Date(end as string) : undefined;
-      const csv = await CsvService.exportOrders(startDate, endDate);
+      const range = csvDateRange.safeParse(req.query);
+      if (!range.success) throw new AppError(400, 'Invalid export date range');
+      const { start, end } = range.data;
+      const startDate = start ? new Date(start) : undefined;
+      const endDate = end ? new Date(end) : undefined;
+      const csv = await CsvService.exportOrders(startDate, endDate, req.user?.permissions);
       const filename = `orders-${new Date().toISOString().slice(0, 10)}.csv`;
+      res.setHeader(exportProjectionHeader, exportProjection('orders', 'csv'));
+      res.setHeader('Access-Control-Expose-Headers', exportProjectionHeader);
+      res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.send('﻿' + csv);
@@ -67,8 +79,12 @@ export class CsvController {
 
   static async exportCustomers(req: Request, res: Response, next: NextFunction) {
     try {
+      if (!emptyQuery.safeParse(req.query).success) throw new AppError(400, 'Invalid export request');
       const csv = await CsvService.exportCustomers();
       const filename = `customers-${new Date().toISOString().slice(0, 10)}.csv`;
+      res.setHeader(exportProjectionHeader, exportProjection('customers', 'csv'));
+      res.setHeader('Access-Control-Expose-Headers', exportProjectionHeader);
+      res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.send('﻿' + csv);

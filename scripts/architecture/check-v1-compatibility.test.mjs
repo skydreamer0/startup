@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compatible } from './check-v1-compatibility.mjs';
+import { compatible, compareOperations } from './check-v1-compatibility.mjs';
 
 const legacy = { type: 'object', required: ['amount'], properties: { amount: { type: 'string' } } };
 test('allows optional extensions and descriptions', () => {
@@ -97,4 +97,52 @@ test('the CI command reads the current package contract against the independent 
   const changed = run();
   assert.equal(changed.status, 1);
   assert.match(changed.stderr, /package-checkout\/paths\/.*package-checkouts\/\{commandId\}/);
+});
+
+const pin = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/operations-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const operations = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/packages/contracts/src/v2/operations.openapi.json', import.meta.url), 'utf8'));
+
+test('uses a separately reviewed operation inventory, independent of generation', () => {
+  assert.equal(createHash('sha256').update(pin).digest('hex'), '38deb3310adf9c1389bd7f2d81023c280f090c02eb683acb9a2cc967e3b8ff2d');
+  compareOperations(JSON.parse(pin), operations);
+});
+
+test('protects each read, write and request/response shape, including distinct methods on one URL', () => {
+  const baseline = JSON.parse(pin);
+  for (const entry of Object.keys(baseline.operations)) {
+    const [method, path] = entry.split(' ');
+    const name = method.toLowerCase();
+    const candidate = structuredClone(operations);
+    delete candidate.paths[path][name].security;
+    assert.throws(() => compareOperations(baseline, candidate), { message: /Changed/ });
+    delete candidate.paths[path][name];
+    assert.throws(() => compareOperations(baseline, candidate), { message: /Missing/ });
+  }
+  const changed = structuredClone(operations);
+  delete changed.components.schemas.Failure.properties.error.properties.command;
+  assert.throws(() => compareOperations(baseline, changed), /components/);
+});
+
+const adminPin = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/admin-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const adminSurface = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/packages/contracts/src/v1/admin.openapi.json', import.meta.url), 'utf8'));
+
+test('freezes the 121 additional contracts independently of the generator outputs', () => {
+  assert.equal(createHash('sha256').update(adminPin).digest('hex'), 'd2505fb20ebf64688fcbc26a0b9559bf9fe76ce65f87be621a127408f75511b5');
+  const policy = JSON.parse(adminPin);
+  compareOperations(policy, adminSurface, 121);
+  // Change a single registration at a time without copying the whole document 121 times.
+  for (const entry of Object.keys(policy.operations)) {
+    const [method, path] = entry.split(' ');
+    const name = method.toLowerCase();
+    const target = adminSurface.paths[path];
+    const changed = { ...adminSurface, paths: { ...adminSurface.paths, [path]: {
+      ...target, [name]: { ...target[name], operationId: 'incompatibleReplacement' },
+    } } };
+    assert.throws(() => compareOperations(policy, changed, 121), /Changed/);
+    delete changed.paths[path][name];
+    assert.throws(() => compareOperations(policy, changed, 121), /Missing/);
+  }
+  const changed = structuredClone(adminSurface);
+  delete changed.components.securitySchemes.lineSignature;
+  assert.throws(() => compareOperations(policy, changed, 121), /components/);
 });

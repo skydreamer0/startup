@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOrderDialog } from '../hooks/useOrderDialog';
 import './OrderDialogs.css';
-import type { ApiSuccess } from '@pharmasaas/types';
+import { readRefundOriginal, refundOriginalQuery } from '../../../packages/contracts/src/v2/refund';
 import { checkoutDisplayAmount, receiptLineAmount } from '../lib/checkoutDisplayAmount';
 import type { PosOrderSummary } from '../api/pos';
-import api from '../api/client';
+import { readRefundOriginalV2 } from '../api/contract-client.generated';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 import PendingRefundRecovery from './PendingRefundRecovery';
 import { useTodayOrders } from '../hooks/useTodayOrders';
@@ -40,7 +40,7 @@ function HistoricalReceipt({ scope, onOpen }: { scope: string; onOpen: (order: P
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const pending = useRef<AbortController | null>(null);
-  const valid = /^POS-[0-9]{8}-[0-9]{5}$/.test(number);
+  const valid = refundOriginalQuery.safeParse({ orderNumber: number }).success;
   useEffect(() => {
     const clear = () => { pending.current?.abort(); pending.current = null; setBusy(false); setNotice(''); setNumber(''); setShown(false); };
     const unwatch = useCheckoutRecoveryStore.subscribe((next, previous) => { if (next.scope !== previous.scope) clear(); });
@@ -55,13 +55,12 @@ function HistoricalReceipt({ scope, onOpen }: { scope: string; onOpen: (order: P
     const owns = () => !ctrl.signal.aborted && pending.current===ctrl && useCheckoutRecoveryStore.getState().scope===scope
       && localStorage.getItem('pos_accessToken')===token;
     try {
-      const response=await api.get<ApiSuccess<PosOrderSummary>>('/pos/refund-original', {
+      const response=await readRefundOriginalV2({
         params:{orderNumber:number}, signal:ctrl.signal, headers:{'Cache-Control':'no-store'},
       });
       if(!owns())return;
-      const order=response.data?.data;
-      if(!response.data.success || order?.orderNumber!==number || !order.id || !Array.isArray(order.items))throw new Error();
-      onOpen(order);
+      if(response.status !== 200) throw new Error('Unconfirmed original order');
+      onOpen(readRefundOriginal(response.data, number).data);
     }catch { if(owns())setNotice('查不到可核對的原單。請確認完整單號、目前門市及主管權限；未送出退款。'); }
     finally { if(pending.current===ctrl){pending.current=null;if(!ctrl.signal.aborted)setBusy(false);} }
   }

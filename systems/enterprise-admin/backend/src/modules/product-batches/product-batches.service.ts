@@ -44,7 +44,7 @@ export class ProductBatchService {
       include: {
         product: { select: { id: true, name: true, sku: true } },
       },
-      orderBy: { expiryDate: 'asc' },
+      orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -61,7 +61,7 @@ export class ProductBatchService {
           include: { order: { select: { id: true, orderNumber: true, createdAt: true } } },
         },
         _count: { select: { saleAllocations: true } },
-        receiptMovements: { where: { tenantId, type: 'IN' }, orderBy: { createdAt: 'asc' } },
+        receiptMovements: { where: { tenantId, type: 'IN' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       },
     });
     if (!batch) throw new AppError(404, 'Product batch not found');

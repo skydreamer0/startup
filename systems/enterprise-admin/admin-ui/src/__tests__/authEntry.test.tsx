@@ -35,7 +35,10 @@ it('real login form stays mounted while pending and shows the actual denial afte
     expect(document.querySelector('#login-email')).toBe(email); expect(localStorage.getItem('accessToken')).toBeNull();
 });
 it('logout cancels real QueryClient work and removes old unscoped cache before the next login', async () => {
-    localStorage.setItem('accessToken', 'synthetic-A'); get.mockResolvedValue({ data: { data: { id: 'reader-A', permissions: [] } } }); post.mockResolvedValue({ data: {} }); setup();
+    localStorage.setItem('accessToken', 'synthetic-A');
+    get.mockResolvedValue({ status: 200, data: { success: true, data: { id: 'reader-A', email: 'reader@example.test', fullName: 'Reader',
+        status: 'active', lastLoginAt: null, createdAt: '2026-01-01T00:00:00.000Z', roles: [], permissions: [] } } });
+    post.mockResolvedValue({ status: 200, data: { success: true, data: { message: 'Logged out successfully' } } }); setup();
     await screen.findByText('reader-A'); client.setQueryData(['dashboard', 'kpis'], { privateActor: 'A' });
     let signal!: AbortSignal; let release!: (value: string) => void;
     const pending = client.fetchQuery({ queryKey: ['pending-A'], queryFn: ({ signal: current }) => { signal = current; return new Promise<string>(resolve => { release = resolve; }); } }).catch(() => null);

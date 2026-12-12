@@ -3,11 +3,12 @@ import { runCommandTransaction, isConfirmedTransactionAbort } from '../../platfo
 import { claimAndPost } from '../../platform/commands/result-repository';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { tenantContext } from '../../lib/tenant.context';
+import { verifyStoredSale } from './stored-sale';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 import { AppError } from '../../lib/errors';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { requireCapability } from '../../platform/access/capabilities';
-import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { checkoutSchema, packageCheckoutSchema, type CheckoutDto } from './pos.schema';
 
 export const CHECKOUT_COMMAND_KIND = 'POS_CHECKOUT';
@@ -40,7 +41,9 @@ type CheckoutTransaction = Omit<typeof prisma, '$connect' | '$disconnect' | '$on
 
 export class CheckoutCommandService {
   // post must use only the supplied tx: no provider transfers, printing or notifications.
-  static async execute<T extends { id: string }>(input: CheckoutDto, post: (tx: CheckoutTransaction, dto: CheckoutDto) => Promise<T>): Promise<JsonResult<T>> {
+  static async execute<T extends { id: string }>(input: CheckoutDto,
+    post: (tx: CheckoutTransaction, dto: CheckoutDto, beforeCommit: (check: () => void) => void) => Promise<T>,
+  ): Promise<JsonResult<T>> {
     const tenant = tenantPersistence();
     const parsed = (input.payloadVersion === 2 ? packageCheckoutSchema : checkoutSchema).body.safeParse(input);
     if (!parsed.success) throw new AppError(400, 'Invalid checkout command', 'VALIDATION_FAILED');
@@ -48,36 +51,55 @@ export class CheckoutCommandService {
     const payloadHash = checkoutPayloadHash(dto);
     const key = tenant.where({ kind: CHECKOUT_COMMAND_KIND, commandId: dto.commandId });
 
-    const scope = dto.payloadVersion === 2 ? requireRequestScope() : undefined;
+    const scope = dto.payloadVersion === 2 || tenantContext.getStore()?.actorId ? requireRequestScope() : undefined;
     const attempt = () => prisma.$transaction(async tx => {
-      if (scope) await requireCapability(tx, scope, 'manage:pos');
-      const version = scope ? {storeId:scope.storeId, actorId:scope.actorId, payloadVersion:2, resultVersion:1, expectedRevision:0} : {};
+      const authorize = () => scope ? requireCapability(tx, scope, 'manage:pos') : Promise.resolve();
+      await authorize();
+      const version = dto.payloadVersion === 2 && scope ? {
+        storeId: scope.storeId, actorId: scope.actorId, payloadVersion: 2, resultVersion: 1, expectedRevision: 0,
+      } : {};
+      // This closure belongs to one transaction attempt. An aborted attempt
+      // cannot revalidate the day of a saved receipt on a later retry.
+      const checks: (() => void)[] = [];
       const result = await claimAndPost(tx, { ...key, ...version, payloadHash }, async () => {
-        const order = await post(tx, dto);
+        const order = await post(tx, dto, check => { checks.push(check); });
         return { result: JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject, orderId: order.id };
-      });
+      }, authorize, (receipt, orderId) => verifyStoredSale(receipt, { orderId, tenantId: tenant.tenantId, payloadHash }, dto));
+      // The product, number and shift writes can also wait for locks.
+      await authorize();
+      for (const check of checks) check();
       return result as JsonResult<T>;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
     return runCommandTransaction(attempt, isConfirmedTransactionAbort);
   }
 
-  static async getPackageResult(commandId: string) {
-    const scope = requireRequestScope();
-    return withScopedTransaction(scope, async tx => {
-      await requireCapability(tx, scope, 'manage:pos');
-      const row = await tx.checkoutCommand.findFirst({where:{...scope, kind:CHECKOUT_COMMAND_KIND,
-        commandId, payloadVersion:2, resultVersion:1, status:'SUCCEEDED'},select:{payloadHash:true,result:true}});
-      return row ? {commandId,status:'SUCCEEDED',...row} : {commandId,status:'UNKNOWN'};
-    });
+  static getPackageResult(commandId: string) {
+    return this.readSale(commandId.toLowerCase(), 2);
   }
 
-  static async getResult(commandId: string) {
-    const tenant = tenantPersistence();
-    const command = await prisma.checkoutCommand.findFirst({
-      where: tenant.where({ kind: CHECKOUT_COMMAND_KIND, commandId: commandId.toLowerCase(), payloadVersion: null }),
-    });
-    if (!command || command.status !== 'SUCCEEDED') return { commandId, status: 'UNKNOWN' as const };
-    return { commandId: command.commandId, status: 'SUCCEEDED' as const, payloadHash: command.payloadHash, result: command.result };
+  static getResult(commandId: string) {
+    return this.readSale(commandId.toLowerCase(), 1);
+  }
+
+  private static readSale(commandId: string, requestVersion: 1 | 2) {
+    const { tenantId } = tenantPersistence();
+    const scope = requestVersion === 2 || tenantContext.getStore()?.actorId ? requireRequestScope() : undefined;
+    const identity = requestVersion === 2 && scope ? {
+      ...scope, payloadVersion: 2, resultVersion: 1, expectedRevision: 0,
+    } : {
+      tenantId, storeId: tenantId, actorId: null, payloadVersion: null, resultVersion: null, expectedRevision: null,
+    };
+    return prisma.$transaction(async tx => {
+      if (scope) await requireCapability(tx, scope, 'manage:pos');
+      const row = await tx.checkoutCommand.findFirst({
+        where: { ...identity, commandId, kind: CHECKOUT_COMMAND_KIND, status: 'SUCCEEDED' },
+        select: { orderId: true, payloadHash: true, result: true },
+      });
+      if (scope) await requireCapability(tx, scope, 'manage:pos');
+      if (!row) return { commandId, status: 'UNKNOWN' as const };
+      verifyStoredSale(row.result, { orderId: row.orderId, tenantId, payloadHash: row.payloadHash });
+      return { commandId, status: 'SUCCEEDED' as const, payloadHash: row.payloadHash, result: row.result };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 }

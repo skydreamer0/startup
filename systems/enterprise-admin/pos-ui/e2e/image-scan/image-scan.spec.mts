@@ -32,7 +32,7 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 
       if (request.method() === 'POST' && url.pathname === '/api/v1/admin/pos/staff-login' && !loginUsed
         && request.postDataJSON().employeeCode === 'SYNTHETIC-CASHIER') {
         loginUsed = true;
-        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-image-only-token' } } }); return;
+        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-image-only-token', user: { id: 'synthetic-cashier', fullName: '合成收銀員' } } } }); return;
       }
       if (request.method() !== 'GET') { unexpected.push(`${request.method()} ${url.pathname}`); await route.abort(); return; }
       if (url.pathname.startsWith('/api/')) {

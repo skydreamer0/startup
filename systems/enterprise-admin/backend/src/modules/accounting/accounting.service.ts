@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
 import { AppError } from '../../lib/errors';
@@ -9,6 +10,10 @@ import type {
 } from './providers/types';
 
 type EntityType = 'order' | 'expense';
+const logFields = {
+    id: true, provider: true, entityType: true, entityId: true, externalId: true,
+    status: true, errorMessage: true, syncedAt: true, createdAt: true,
+} satisfies Prisma.AccountingSyncLogSelect;
 
 interface SyncStatusFilters {
     entityType?: EntityType;
@@ -32,23 +37,31 @@ interface SyncStatusFilters {
 export class AccountingService {
     /** Sync an order to the tenant's configured accounting provider. */
     static async syncOrder(orderId: string) {
-        requireTenantId();
+        const tenantId = requireTenantId();
 
         // Idempotency check first — cheap exit if already synced.
         const existing = await prisma.accountingSyncLog.findFirst({
-            where: { entityType: 'order', entityId: orderId, status: 'synced' },
-            orderBy: { createdAt: 'desc' },
+            where: { tenantId, entityType: 'order', entityId: orderId, status: 'synced' },
+            select: logFields,
+            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         });
         if (existing) {
             return { log: existing, alreadySynced: true };
         }
 
         const order = await prisma.order.findUnique({
-            where: { id: orderId },
-            include: {
+            // A legacy relation must not mix another tenant's contact or SKU
+            // into the payload. Decline the whole sync, never send partial lines.
+            where: {
+                id: orderId, tenantId, customer: { tenantId },
+                items: { every: { tenantId, product: { tenantId } } },
+            },
+            select: {
+                id: true, orderNumber: true, totalAmount: true, discountAmount: true, paymentMethod: true, createdAt: true,
                 customer: { select: { name: true, phone: true } },
                 items: {
-                    include: { product: { select: { sku: true, name: true } } },
+                    select: { quantity: true, unitPrice: true, product: { select: { sku: true, name: true } } },
+                    orderBy: { id: 'asc' },
                 },
             },
         });
@@ -78,17 +91,21 @@ export class AccountingService {
 
     /** Sync an expense to the tenant's configured accounting provider. */
     static async syncExpense(expenseId: string) {
-        requireTenantId();
+        const tenantId = requireTenantId();
 
         const existing = await prisma.accountingSyncLog.findFirst({
-            where: { entityType: 'expense', entityId: expenseId, status: 'synced' },
-            orderBy: { createdAt: 'desc' },
+            where: { tenantId, entityType: 'expense', entityId: expenseId, status: 'synced' },
+            select: logFields,
+            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         });
         if (existing) {
             return { log: existing, alreadySynced: true };
         }
 
-        const expense = await prisma.expense.findUnique({ where: { id: expenseId } });
+        const expense = await prisma.expense.findUnique({
+            where: { id: expenseId, tenantId },
+            select: { id: true, type: true, amount: true, description: true, period: true },
+        });
         if (!expense) throw new AppError(404, 'Expense not found');
 
         const payload: ExpenseSyncPayload = {
@@ -107,25 +124,26 @@ export class AccountingService {
 
     /** List sync logs for the current tenant, with optional filters. */
     static async getSyncStatus(filters: SyncStatusFilters) {
-        requireTenantId();
+        const tenantId = requireTenantId();
 
         const page = Math.max(1, parseInt(filters.page || '1'));
         const limit = Math.min(200, Math.max(1, parseInt(filters.limit || '50')));
         const skip = (page - 1) * limit;
 
-        const where: { entityType?: EntityType; status?: string } = {};
+        const where: Prisma.AccountingSyncLogWhereInput = { tenantId };
         if (filters.entityType) where.entityType = filters.entityType;
         if (filters.status) where.status = filters.status;
 
-        const [total, data] = await Promise.all([
+        const [total, data] = await prisma.$transaction([
             prisma.accountingSyncLog.count({ where }),
             prisma.accountingSyncLog.findMany({
                 where,
                 skip,
                 take: limit,
-                orderBy: { createdAt: 'desc' },
+                select: logFields,
+                orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
             }),
-        ]);
+        ], { isolationLevel: 'RepeatableRead' });
 
         return { total, page, limit, data };
     }
@@ -157,6 +175,7 @@ export class AccountingService {
         try {
             const result = await run();
             const log = await prisma.accountingSyncLog.create({
+                select: logFields,
                 data: {
                     tenantId,
                     provider: provider.name,

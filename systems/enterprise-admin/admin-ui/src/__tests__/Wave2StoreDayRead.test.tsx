@@ -20,9 +20,9 @@ it.each([401, 403])('evicts store-day records after %s through retry and remount
     let marker = 'PRIVATE-PAYMENT';
     get.mockImplementation(async (path: string) => {
         if (status !== 200) throw { response: { status } };
-        return { data: { success: true, data: {
+        return { status: 200, data: { success: true, data: {
             version: 2, date: path.split('/').pop(), storeId: 'synthetic-store', paid: '60', refunded: '20', netCash: '40',
-            unresolved: 0, fingerprint: 'synthetic-fingerprint', closedId: null, closedAt: null, changedAfterClose: false,
+            unresolved: 0, fingerprint: 'a'.repeat(64), closedId: null, closedAt: null, changedAfterClose: false,
             total: 1, page: 1, pageSize: 20, events: [{ kind: 'PAYMENT', id: marker, orderId: 'SYN-ORDER',
                 orderNumber: null, method: 'CASH', amount: '60', occurredAt: '2026-12-03T02:00:00.000Z' }],
         } } };
@@ -67,8 +67,11 @@ it.each([401, 403])('evicts store-day records after %s through retry and remount
     status = 200;
     // Neither an HTTP 200 failure envelope nor a different page reauthorizes the cache.
     for (const invalid of [
-      { data: { success: false, data: stalePage } },
-      { data: { success: true, data: { ...(stalePage as object), page: 99 } } },
+      { status: 200, data: { success: false, data: stalePage } },
+      { status: 200, data: { success: true, data: { ...(stalePage as object), page: 99 } } },
+      { status: 200, data: { success: true, data: { ...(stalePage as object), version: 1 } } },
+      { status: 200, data: { success: true, data: { ...(stalePage as object), fingerprint: 'not-a-fingerprint' } } },
+      { status: 200, data: { success: true, data: { ...(stalePage as object), unresolved: 1 } } },
     ]) {
       const previousFailures = previous.state.errorUpdateCount;
       get.mockResolvedValueOnce(invalid);
@@ -89,9 +92,9 @@ it.each([401, 403])('evicts store-day records after %s through retry and remount
 
 it('distinguishes refund and unknown methods without changing server money or close payload', async () => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    get.mockImplementation(async (path: string) => ({ data: { success: true, data: {
+    get.mockImplementation(async (path: string) => ({ status: 200, data: { success: true, data: {
         version: 2, date: path.split('/').pop(), storeId: 'synthetic-store', paid: '60.00', refunded: '20.00',
-        netCash: '40.00', unresolved: 1, fingerprint: 'synthetic-fingerprint',
+        netCash: null, unresolved: 1, fingerprint: 'a'.repeat(64),
         closedId: null, closedAt: null, changedAfterClose: false, total: 4, page: 1, pageSize: 20,
         events: [
             { kind: 'PAYMENT', id: 'synthetic-a', orderId: 'one', orderNumber: 'SYN-ONE', method: 'CASH', amount: '60.00', occurredAt: '2026-12-03T02:00:00.000Z' },
@@ -107,7 +110,8 @@ it('distinguishes refund and unknown methods without changing server money or cl
     expect(screen.getByText('未識別（FUTURE_METHOD）')).toBeVisible();
     expect(screen.getByText('60.00 元')).toBeVisible();
     expect(screen.getByText('20.00 元')).toBeVisible();
-    expect(screen.getByText('40.00 元')).toBeVisible();
+    expect(screen.getAllByText('待核對').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText('40.00 元')).not.toBeInTheDocument();
     expect(screen.getByRole('button', {name: '確認逐筆日結'})).toBeDisabled();
     expect(post).not.toHaveBeenCalled();
 });

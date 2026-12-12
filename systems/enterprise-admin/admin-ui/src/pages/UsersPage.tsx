@@ -1,19 +1,11 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '../api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { identityApi, IdentityContractError } from '../api/identity';
 import ReportReadNotice from '../components/ReportReadNotice';
+import { useAuth } from '../hooks/authContext';
+import { useGuardedRead } from '../hooks/useGuardedRead';
 
-interface Role { id: string; name: string; }
-interface RoleResponse { id: string; name: string; }
-interface User {
-    id: string;
-    email: string;
-    fullName: string;
-    status: string;
-    lastLoginAt: string | null;
-    createdAt: string;
-    roles: Role[];
-}
+type User = Awaited<ReturnType<typeof identityApi.users>>['data'][number];
 interface ApiError {
     response?: {
         data?: {
@@ -25,11 +17,17 @@ interface ApiError {
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
+    if (err instanceof IdentityContractError) return err.message;
     const apiError = err as ApiError;
     return apiError.response?.data?.error?.message || fallback;
 }
 
 export default function UsersPage() {
+    const { user } = useAuth();
+    return <ScopedUsers key={user?.id ?? ''} />;
+}
+
+function ScopedUsers() {
     const [search, setSearch] = useState('');
     const queryClient = useQueryClient();
 
@@ -38,39 +36,43 @@ export default function UsersPage() {
     const [createForm, setCreateForm] = useState({ email: '', password: '', fullName: '' });
 
     // Edit modal
-    const [editUser, setEditUser] = useState<User | null>(null);
+    const [selectedUser, setEditUser] = useState<User | null>(null);
     const [editForm, setEditForm] = useState({ fullName: '', status: '', roleIds: [] as string[] });
 
     const [saving, setSaving] = useState(false);
 
-    const usersQuery = useQuery({
+    const usersQuery = useGuardedRead({
         queryKey: ['users', search],
-        queryFn: async () => {
-            const params: Record<string, string> = {};
-            if (search) params.search = search;
-            const res = await api.get('/users', { params });
-            return { users: res.data.data as User[], total: res.data.meta?.total || 0 };
+        queryFn: async ({ signal }) => {
+            const result = await identityApi.users(search ? { search } : {}, signal);
+            return { users: result.data, total: result.meta.total };
         },
     });
 
-    const { data: rolesData } = useQuery({
+    const rolesQuery = useGuardedRead({
         queryKey: ['allRoles'],
-        queryFn: async () => {
-            const res = await api.get('/roles');
-            return (res.data.data as RoleResponse[]).map((r) => ({ id: r.id, name: r.name }));
+        queryFn: async ({ signal }) => {
+            const roles = await identityApi.roles(signal);
+            return roles.map(({ id, name }) => ({ id, name }));
         },
     });
 
     const usersData = usersQuery.data;
     const users = usersData?.users || [];
+    // Never reopen a stale editor when a reauthorized read excludes or
+    // changes the original subject. A new edit starts from the latest row.
+    const editUser = selectedUser && users.find(row => row.id === selectedUser.id
+        && row.email === selectedUser.email && row.fullName === selectedUser.fullName
+        && row.status === selectedUser.status && row.roles.length === selectedUser.roles.length
+        && row.roles.every(role => selectedUser.roles.some(previous => previous.id === role.id)));
     const total = usersData?.total || 0;
-    const allRoles = rolesData || [];
+    const allRoles = rolesQuery.isError ? [] : rolesQuery.data ?? [];
 
     async function createUser(e: React.FormEvent) {
         e.preventDefault();
         setSaving(true);
         try {
-            await api.post('/users', createForm);
+            await identityApi.createUser(createForm);
             setShowCreate(false);
             setCreateForm({ email: '', password: '', fullName: '' });
             queryClient.invalidateQueries({ queryKey: ['users'] });
@@ -95,7 +97,7 @@ export default function UsersPage() {
         if (!editUser) return;
         setSaving(true);
         try {
-            await api.put(`/users/${editUser.id}`, {
+            await identityApi.updateUser(editUser.id, {
                 fullName: editForm.fullName,
                 status: editForm.status,
                 roleIds: editForm.roleIds,
@@ -112,7 +114,7 @@ export default function UsersPage() {
     async function deleteUser(id: string, email: string) {
         if (!confirm(`Are you sure you want to deactivate ${email}?`)) return;
         try {
-            await api.delete(`/users/${id}`);
+            await identityApi.deleteUser(id);
             queryClient.invalidateQueries({ queryKey: ['users'] });
         } catch (err: unknown) {
             alert(getErrorMessage(err, 'Failed'));

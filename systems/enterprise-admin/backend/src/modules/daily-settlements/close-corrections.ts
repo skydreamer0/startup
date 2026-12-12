@@ -5,13 +5,10 @@ import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { requireCapability } from '../../platform/access/capabilities';
 import {activePolicy,guardPostingDay,policyOffice} from '../store-policy/public';
 
+import { correctionBody as correction } from '../../kernel/v1/register.generated';
 const action='STORE_DAY_CASH_COUNT_CORRECTION',resourceType='StoreDayClose';
-export const correction=z.strictObject({id:z.uuid(),expectedRevision:z.int().nonnegative(),
- // A corrected physical cash count is an independently attested value; it is
- // not a new sale or refund. Negative expected cash flow on refund-only days is valid.
- correctedCashNet:z.string().regex(/^-?(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?$/),
- evidenceRef:z.string().trim().min(1).max(120),reason:z.string().trim().min(1).max(300),
- closeId:z.uuid(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/)});
+export { correction };
+
 export async function closeCorrections(day:string,input?:unknown){
  const date=z.iso.date().parse(day),s=requireRequestScope(),req=input===undefined?null:correction.parse(input);
  return withScopedTransaction(s,async tx=>{
@@ -28,7 +25,7 @@ export async function closeCorrections(day:string,input?:unknown){
   const rows=await tx.auditLog.findMany({where:{tenantId:s.tenantId,storeId:s.storeId,action,resourceType,resourceId:close.id},
    select:{id:true,userId:true,commandId:true,oldValue:true,newValue:true,reason:true,createdAt:true}});
   const entries=rows.map(row=>({...row,version:JSON.parse(row.newValue!) as {revision:number;cashNet:string;evidenceRef:string;policyId:string}})).sort((a,b)=>a.version.revision-b.version.revision);
-  if(!req)return {entries,originalCashNet:close.net,amendedCashNet:entries[entries.length-1]?.version.cashNet??close.net};
+  if(!req)return {closeId:close.id,fingerprint:close.fingerprint,entries,originalCashNet:close.net,amendedCashNet:entries[entries.length-1]?.version.cashNet??close.net};
   if(req.closeId!==close.id || req.fingerprint!==close.fingerprint)throw new AppError(409,'結帳識別或內容不符');
   const prior=entries.find(r=>r.commandId===req.id),revision=req.expectedRevision+1;
   if(prior) {

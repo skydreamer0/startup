@@ -1,33 +1,27 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import api from '../api/client';
-
-interface AuditLog {
-    id: string;
-    action: string;
-    resourceType: string;
-    resourceId: string | null;
-    ipAddress: string | null;
-    createdAt: string;
-    user: { id: string; email: string; fullName: string } | null;
-}
+import { identityApi } from '../api/identity';
+import ReportReadNotice from '../components/ReportReadNotice';
+import { useGuardedRead } from '../hooks/useGuardedRead';
 
 export default function AuditLogsPage() {
     const [page, setPage] = useState(1);
     const [actionFilter, setActionFilter] = useState('');
 
-    const { data: logsData } = useQuery({
+    const query = useGuardedRead({
         queryKey: ['audit-logs', page, actionFilter],
-        queryFn: async () => {
-            const params: Record<string, string | number> = { page, limit: 20 };
-            if (actionFilter) params.action = actionFilter;
-            const res = await api.get('/audit-logs', { params });
-            return { logs: res.data.data as AuditLog[], total: res.data.meta?.total || 0 };
+        queryFn: async ({ signal }) => {
+            const result = await identityApi.auditLogs({ page, limit: 20, ...(actionFilter && { action: actionFilter }) }, signal);
+            return { logs: result.data, total: result.meta.total };
         },
     });
 
-    const logs = logsData?.logs || [];
-    const total = logsData?.total || 0;
+    if (query.isError) {
+        return <ReportReadNotice label="稽核紀錄" error={query.error} isError
+            hasData={false} isFetching={query.isFetching} onRetry={() => { void query.refetch(); }} />;
+    }
+    if (query.isPending) return <p role="status">正在讀取稽核紀錄…</p>;
+    const logs = query.data?.logs || [];
+    const total = query.data?.total || 0;
 
     function actionColor(action: string) {
         if (action.includes('LOGIN')) return 'var(--accent-green)';

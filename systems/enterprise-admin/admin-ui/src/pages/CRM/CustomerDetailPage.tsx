@@ -1,22 +1,32 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useReaderSession } from '../../hooks/useReaderSession';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link } from 'react-router-dom';
 import { crmApi, Customer } from '../../api/crm';
 
 export default function CustomerDetailPage() {
     const { id } = useParams<{ id: string }>();
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user?.permissions.includes('read:crm')) return <p role="alert">無法讀取顧客資料，請確認權限。</p>;
+    if (!id) return <p role="alert">缺少顧客編號。</p>;
+    return <Profile key={JSON.stringify([id, scope])} scope={scope} id={id} editable={user.permissions.includes('manage:crm')} />;
+}
+
+function Profile({ scope, id, editable }: { scope: string; id: string; editable: boolean }) {
     const [newInteraction, setNewInteraction] = useState({ type: 'STORE_VISIT', content: '' });
     const queryClient = useQueryClient();
 
-    const { data: customer, isLoading: loading } = useQuery<Customer | null>({
-        queryKey: ['crm', 'customer', id],
-        queryFn: () => id ? crmApi.getCustomerById(id) : Promise.resolve(null),
-        enabled: !!id,
+    const { data: customer, isPending: loading, isError, refetch } = useGuardedRead<Customer>({
+        queryKey: ['crm', 'customer', id, scope],
+        queryFn: ({ signal }) => crmApi.getCustomerById(id, signal),
+        retry: false,
     });
 
     const addInteractionMutation = useMutation({
         mutationFn: (data: { type: string; content: string }) =>
-            crmApi.addInteraction(id!, data),
+            crmApi.addInteraction(id, data),
         onSuccess: () => {
             setNewInteraction({ ...newInteraction, content: '' });
             queryClient.invalidateQueries({ queryKey: ['crm', 'customer', id] });
@@ -25,10 +35,13 @@ export default function CustomerDetailPage() {
 
     const handleAddInteraction = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!id || !newInteraction.content) return;
+        if (!editable || isError || addInteractionMutation.isPending || !newInteraction.content.trim()) return;
         addInteractionMutation.mutate(newInteraction);
     };
 
+    if (isError) return <div role="alert">無法確認顧客明細，請核對權限或連線。
+        <button type="button" className="btn btn-ghost" onClick={() => void refetch()}>重新查詢</button>
+    </div>;
     if (loading) return (
         <div className="p-20 flex justify-center">
             <div className="shimmer card" style={{ width: '100%', height: '400px' }}></div>
@@ -98,7 +111,7 @@ export default function CustomerDetailPage() {
 
                 {/* Right: Timeline & Activities */}
                 <main className="space-y-24">
-                    <section className="card" style={{ padding: '28px' }}>
+                    {editable && <section className="card" style={{ padding: '28px' }}>
                         <h3 style={{ fontSize: '18px', marginBottom: '20px' }}>Log New Interaction</h3>
                         <form onSubmit={handleAddInteraction} style={{ display: 'flex', gap: '12px' }}>
                             <select
@@ -122,14 +135,17 @@ export default function CustomerDetailPage() {
                             />
                             <button
                                 type="submit"
-                                disabled={addInteractionMutation.isPending || !newInteraction.content}
+                                disabled={addInteractionMutation.isPending || !newInteraction.content.trim()}
                                 className="btn btn-primary"
                                 style={{ padding: '0 24px' }}
                             >
                                 {addInteractionMutation.isPending ? 'Saving...' : 'Log Note'}
                             </button>
                         </form>
-                    </section>
+                        {addInteractionMutation.isError && <p role="alert">無法確認寫入結果，請先查回互動紀錄，避免重複登記。
+                            <button type="button" className="btn btn-ghost" onClick={() => void refetch()}>重新查詢</button>
+                        </p>}
+                    </section>}
 
                     <section className="card" style={{ padding: '28px' }}>
                         <h3 style={{ fontSize: '18px', marginBottom: '24px' }}>Engagement History</h3>

@@ -1,12 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import api from '../api/client';
+import { identityApi, type CurrentPlan } from '../api/identity';
 
-export type PlanName = 'free' | 'starter' | 'pro';
-
-export interface PlanInfo {
-    plan: PlanName;
-    features: string[];
-}
+export type PlanName = CurrentPlan['plan'];
+export type PlanInfo = CurrentPlan;
 
 const PLAN_HIERARCHY: Record<PlanName, number> = {
     free: 0,
@@ -15,8 +11,7 @@ const PLAN_HIERARCHY: Record<PlanName, number> = {
 };
 
 async function fetchPlan(): Promise<PlanInfo> {
-    const res = await api.get<{ success: boolean; data: PlanInfo }>('/tenants/me/plan');
-    return res.data.data;
+    return identityApi.plan();
 }
 
 /**

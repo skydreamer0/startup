@@ -1,49 +1,50 @@
-import api from './client';
-import { downloadBlob } from '../lib/downloadBlob';
-import type { ApiSuccess } from '@pharmasaas/types';
+import { exportProjection, exportProjectionHeader, type ExportSubject, importedResponse, previewResponse, readCatalog, xlsxDateRange } from '../../../packages/contracts/src/v1/catalog';
+import {
+    exportProductsWorkbookV1, exportCustomersWorkbookV1, exportOrdersWorkbookV1,
+    exportInventoryWorkbookV1, previewProductImportV1, confirmProductImportV1,
+} from './contract-client.generated';
+import { confirmed } from './confirmed';
+import { saveBlob } from './requestLifecycle';
 
-const BASE = '/excel';
+const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-function todayStamp(): string {
-    return new Date().toISOString().slice(0, 10);
+async function workbook(response: Promise<{ status: number; data: unknown; headers?: unknown }>, name: ExportSubject) {
+    const { data, headers } = confirmed(await response);
+    if (!headers || typeof headers !== 'object' || Reflect.get(headers, exportProjectionHeader) !== exportProjection(name, 'xlsx')) {
+        throw new Error('無法核對匯出檔的欄位權限版本，請改用支援此格式的系統');
+    }
+    if (!(data instanceof Blob) || data.size < 1 || data.type.split(';')[0].toLowerCase() !== mime) {
+        throw new Error('回應並非可下載的 Excel 工作簿，請重新查詢');
+    }
+    saveBlob(data, name + '-' + new Date().toISOString().slice(0, 10) + '.xlsx');
 }
 
 export const excelApi = {
-    exportProducts: () =>
-        downloadBlob(`${BASE}/export/products`, `products-${todayStamp()}.xlsx`),
-    exportCustomers: () =>
-        downloadBlob(`${BASE}/export/customers`, `customers-${todayStamp()}.xlsx`),
+    exportProducts: () => workbook(exportProductsWorkbookV1({ responseType: 'blob' }), 'products'),
+    exportCustomers: () => workbook(exportCustomersWorkbookV1({ responseType: 'blob' }), 'customers'),
     exportOrders: (from?: string, to?: string) => {
-        const qs = new URLSearchParams();
-        if (from) qs.set('from', from);
-        if (to) qs.set('to', to);
-        const suffix = qs.toString() ? `?${qs.toString()}` : '';
-        return downloadBlob(`${BASE}/export/orders${suffix}`, `orders-${todayStamp()}.xlsx`);
+        const params = xlsxDateRange.parse({ from, to });
+        return workbook(exportOrdersWorkbookV1({ responseType: 'blob', params }), 'orders');
     },
-    exportInventory: () =>
-        downloadBlob(`${BASE}/export/inventory`, `inventory-${todayStamp()}.xlsx`),
+    exportInventory: () => workbook(exportInventoryWorkbookV1({ responseType: 'blob' }), 'inventory'),
 
     previewImportProducts: async (file: File): Promise<ImportPreview> => {
         const fd = new FormData();
         fd.append('file', file);
-        const res = await api.post<ApiSuccess<ImportPreview>>(
-            '/excel/import/products/preview',
-            fd,
-            { headers: { 'Content-Type': 'multipart/form-data' } },
-        );
-        return res.data.data;
+        const res = confirmed(await previewProductImportV1(fd, {
+            headers: { 'Content-Type': 'multipart/form-data' }, _retry: true,
+        }));
+        return readCatalog(previewResponse, res.data).data;
     },
 
     confirmImportProducts: async (file: File, previewToken: string): Promise<ImportSummary> => {
         const fd = new FormData();
         fd.append('file', file);
         fd.append('previewToken', previewToken);
-        const res = await api.post<ApiSuccess<ImportSummary>>(
-            '/excel/import/products/confirm',
-            fd,
-            { headers: { 'Content-Type': 'multipart/form-data' } },
-        );
-        return res.data.data;
+        const res = confirmed(await confirmProductImportV1(fd, {
+            headers: { 'Content-Type': 'multipart/form-data' }, _retry: true,
+        }));
+        return readCatalog(importedResponse, res.data).data;
     },
 };
 

@@ -54,11 +54,11 @@ function useDashboardRead<T>(scope: readonly unknown[], report: string, permitte
 function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalytics }: {
     actorId: string; canReadDashboard: boolean; canReadCrm: boolean; canReadAnalytics: boolean;
 }) {
-    const scope = ['dashboard', actorId, currentAuthGeneration()] as const;
+    const scope = ['dashboard', actorId, currentAuthGeneration(), canReadCrm] as const;
     const queryClient = useQueryClient();
     const toast = useToast();
 
-    const kpiRead = useDashboardRead(scope, 'kpis', canReadDashboard, dashboardApi.getKPIs);
+    const kpiRead = useDashboardRead(scope, 'kpis', canReadDashboard, () => dashboardApi.getKPIs(canReadCrm));
     const crmRead = useDashboardRead(scope, 'crm', canReadCrm, dashboardApi.getCrmMetrics);
     const analyticsRead = useDashboardRead(scope, 'analytics', canReadAnalytics, () => dashboardApi.getAnalyticsKpis());
     const trendRead = useDashboardRead(scope, 'trends', canReadAnalytics, () => dashboardApi.getAnalyticsTrends());
@@ -383,14 +383,16 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {kpis && <section className="card section-card">
                     <h3 className="section-title"><WorkstationIcon name="time" /> Recent Interactions</h3>
                     <div className="flex flex-col gap-12">
-                        {kpis?.recentInteractions.length === 0 ? (
+                        {!canReadCrm || !kpis.interactionsReadable ? (
+                            <p role="status">目前帳號沒有顧客互動紀錄的檢視權限。</p>
+                        ) : kpis.recentInteractions.length === 0 ? (
                             <div className="empty-state">
                                 <div className="empty-state-icon"><WorkstationIcon name="info" /></div>
                                 <div className="empty-state-title">No Activity</div>
                                 <div className="empty-state-text">No recent customer interactions recorded.</div>
                             </div>
                         ) : (
-                            kpis?.recentInteractions.map((i) => (
+                            kpis.recentInteractions.map((i) => (
                                 <div key={i.id} className="interaction-item">
                                     <div className="interaction-avatar">
                                         <WorkstationIcon name={i.type === 'STORE_VISIT' ? 'shop' : i.type === 'LINE_MESSAGE' ? 'message' : 'info'} />

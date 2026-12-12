@@ -1,34 +1,27 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '../api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { identityApi } from '../api/identity';
 import ReportReadNotice from '../components/ReportReadNotice';
+import { useGuardedRead } from '../hooks/useGuardedRead';
 
-interface Permission { id: string; action: string; resource: string; }
-interface Role {
-    id: string;
-    name: string;
-    description: string | null;
-    isSystem: boolean;
-    permissions: Permission[];
-}
+type Role = Awaited<ReturnType<typeof identityApi.roles>>[number];
+type Permission = Role['permissions'][number];
 
 export default function RolesPage() {
-    const [selectedRole, setSelectedRole] = useState<Role | null>(null);
+    const [selectedId, setSelectedId] = useState<string | null>(null);
     const queryClient = useQueryClient();
 
-    const rolesQuery = useQuery({
+    const rolesQuery = useGuardedRead({
         queryKey: ['roles'],
-        queryFn: async () => {
-            const [rolesRes, permsRes] = await Promise.all([
-                api.get('/roles'),
-                api.get('/roles/permissions'),
-            ]);
-            return { roles: rolesRes.data.data as Role[], permissions: permsRes.data.data as Permission[] };
+        queryFn: async ({ signal }) => {
+            const [roles, permissions] = await Promise.all([identityApi.roles(signal), identityApi.permissions(signal)]);
+            return { roles, permissions };
         },
     });
 
     const rolesData = rolesQuery.data;
     const roles = rolesData?.roles || [];
+    const selectedRole = roles.find(role => role.id === selectedId);
     const allPermissions = rolesData?.permissions || [];
 
     function isAssigned(role: Role, perm: Permission) {
@@ -49,12 +42,17 @@ export default function RolesPage() {
             newIds = [...currentIds, permMatch.id];
         }
 
-        await api.put(`/roles/${role.id}/permissions`, { permissionIds: newIds });
-        queryClient.invalidateQueries({ queryKey: ['roles'] });
+        try {
+            await identityApi.replacePermissions(role.id, newIds);
+            await queryClient.invalidateQueries({ queryKey: ['roles'] });
+        } catch {
+            // Do not replay a replacement when its acknowledgement is unknown.
+            alert('無法確認權限異動，請重新讀取紀錄後再核對。');
+        }
     }
 
     // Group permissions by resource
-    const groupedPerms: Record<string, Permission[]> = {};
+    const groupedPerms: Record<string, Permission[]> = Object.create(null);
     allPermissions.forEach((p) => {
         if (!groupedPerms[p.resource]) groupedPerms[p.resource] = [];
         groupedPerms[p.resource].push(p);
@@ -84,7 +82,7 @@ export default function RolesPage() {
                     {roles.map((role) => (
                         <div
                             key={role.id}
-                            onClick={() => setSelectedRole(role)}
+                            onClick={() => setSelectedId(role.id)}
                             className={`role-list-item ${selectedRole?.id === role.id ? 'active' : ''}`}
                         >
                             <div style={{ fontWeight: 500, fontSize: 14 }}>{role.name}</div>

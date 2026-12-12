@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readStockWorkspace } from '../../../packages/contracts/src/v2/stock-workspace';
 import { stockWorkspace as legacyReader } from '../../../packages/contracts/test/fixtures/stock-workspace-535e64b';
 import { freezePost } from '../../../packages/contracts/src/v2/browser-command';
+import { loadStockWorkspace } from '../api/stockWorkspace';
 import StockOperationsPage from '../pages/Receiving/StockOperationsPage';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -24,7 +25,7 @@ const current = { ...older, schemaVersion: 2, observedAt: '2026-12-31T16:00:00.0
   hasMore: { purchaseLines: false, returns: false, costLayers: false, movements: false, allocations: false, balances: false },
   balances: [{ ...balance, expiryDay: '2099-01-01' }] };
 const parse = (data: object) => readStockWorkspace({ success: true, data }, scope.actorId, { productId });
-const reply = (data: object) => ({ data: { success: true, data } });
+const reply = (data: object) => ({ status: 200, data: { success: true, data } });
 let actorId = scope.actorId;
 vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: actorId }, hasPermission: (right: string) => right === 'read:products' }) }));
 vi.mock('../api/client', () => ({ default: { get, post } }));
@@ -69,6 +70,81 @@ it('rejects mismatched requests, draft owner, receipt scopes, malformed versions
     expect(() => readStockWorkspace({ success: true, data }, actorId, { productId: other })).toThrow();
   }
 });
+it('binds both workspace generations to the same read and rejects mixed wire markers', async () => {
+  const filter = { productId }, signal = new AbortController().signal;
+  const load = () => loadStockWorkspace(filter, actorId, signal, scope.tenantId);
+  for (const data of [current, older]) {
+    get.mockResolvedValueOnce(reply(data));
+    await expect(load()).resolves.toEqual(parse(data));
+    expect(get).toHaveBeenLastCalledWith('/inventory/operations/workspace', { signal, params: filter, timeout: 15000 });
+    const body = reply(data).data;
+    for (const mixed of [{ ...body, version: 99 }, { ...body, payloadVersion: '2' }, { ...body, error: { code: 'NOT_FOUND' } },
+      { ...body, data: { ...data, resultVersion: 99 } }]) {
+      get.mockResolvedValueOnce({ status: 200, data: mixed });
+      await expect(load()).rejects.toThrow();
+    }
+  }
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([202, 204])('suppresses an apparently valid workspace on HTTP %i and retains the frozen command', async status => {
+  const key = JSON.stringify(['store-stock-command', scope.tenantId, scope.storeId, scope.actorId]);
+  freezePost(key, ['deliveries'], 'deliveries', { approvalId: crypto.randomUUID() });
+  const initial = sessionStorage.getItem(key);
+  get.mockResolvedValueOnce({ ...reply(current), status });
+  await open();
+  expect(await screen.findByRole('alert')).toHaveTextContent('待確認命令仍保留');
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('作業')).not.toBeInTheDocument();
+  expect(sessionStorage.getItem(key)).toBe(initial);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('compares the selected product by GET, retaining precision on old and v2 ledger responses', async () => {
+  const data = { productId, matches: false, rows: [{
+    stockLocationId: 'bin', batchId: 'lot', disposition: 'QUARANTINE',
+    stored: '9007199254740992', rebuilt: '9007199254740993', difference: '-1',
+  }] };
+  const next = { ...data, schemaVersion: 2, rows: [{ ...data.rows[0], rebuilt: '9007199254740994', difference: '-2' }] };
+  get.mockResolvedValueOnce(reply(current)).mockResolvedValueOnce(reply(data)).mockResolvedValueOnce(reply(next));
+  await open();
+  const compare = await screen.findByRole('button', { name: '比對此商品流水' });
+  expect(get).toHaveBeenCalledTimes(1);
+  for (const [index, observation] of [data, next].entries()) {
+    fireEvent.click(compare);
+    expect(await screen.findByText(observation.rows[0].rebuilt)).toBeVisible();
+    expect(screen.getByText('各筆帳存與流水重建數量有差異。')).toBeVisible();
+    expect(screen.getByText(observation.rows[0].difference)).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(index + 2);
+    expect(get).toHaveBeenLastCalledWith('/inventory/operations/ledger-replay/' + productId, {
+      signal: expect.any(AbortSignal),
+    });
+  }
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each(['202', '204', 'version', 'resultVersion', 'error'])('discards a previously matched ledger on %s', async fault => {
+  const data = { productId, schemaVersion: 2, matches: true, rows: [{
+    stockLocationId: 'bin', batchId: 'lot', disposition: 'QUARANTINE', stored: '2', rebuilt: '2', difference: '0',
+  }] };
+  const body = reply(data).data;
+  const status = fault === '202' || fault === '204' ? Number(fault) : 200;
+  const invalid = fault === 'version' ? { ...body, version: 99 }
+    : fault === 'resultVersion' ? { ...body, data: { ...data, resultVersion: 99 } }
+    : fault === 'error' ? { ...body, error: { code: 'NOT_FOUND' } } : body;
+  get.mockResolvedValueOnce(reply(current)).mockResolvedValueOnce(reply(data)).mockResolvedValueOnce({ status, data: invalid });
+  await open();
+  const compare = await screen.findByRole('button', { name: '比對此商品流水' });
+  fireEvent.click(compare);
+  await screen.findByText('各筆帳存與流水重建數量相符。');
+  fireEvent.click(compare);
+  expect(await screen.findByText('讀取流水比對失敗，請重新查詢。')).toBeVisible();
+  expect(screen.queryByText('各筆帳存與流水重建數量相符。')).not.toBeInTheDocument();
+  expect(screen.queryByText(/尚無此商品的流水/)).not.toBeInTheDocument();
+  expect(get).toHaveBeenCalledTimes(3);
+  expect(post).not.toHaveBeenCalled();
+});
+
 it('shows the older-server caveat without synthesizing a watermark or a Taipei calendar day', async () => {
   get.mockResolvedValueOnce(reply({ ...older, balances: [{ ...balance, expiryDay: '2098-12-31' }] }));
   await open();

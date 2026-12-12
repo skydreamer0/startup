@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/authContext';
 import type { User } from '../../hooks/authContext';
-import api from '../../api/client';
+import { inventoryApi } from '../../api/inventory';
 import { receivingDraftsApi, isDraftId, draftPayload, restoreDraft, payloadKey } from '../../api/receivingDrafts';
 import type { SavedReceivingDraft, ReceivingDraftList } from '../../api/receivingDrafts';
 import { createDraft } from '../../domain/receiptDraft';
@@ -31,10 +31,11 @@ export default function ReceivingDraftPage() {
   if (loading) return <p role="status">確認登入中…</p>;
   if (!user || !hasPermission('read:products')) return <p role="alert">無權限讀取收貨草稿。</p>;
   // A new authenticated profile is a new owner generation, including same-user re-login.
-  return <ReceivingSession key={sessionKey(user)} ownerId={user.id} canOperate={hasPermission('update:products') || hasPermission('create:products')} editable={hasPermission('create:products')} />;
+  const canReadCost = hasPermission('create:products') || hasPermission('update:products') || hasPermission('read:reports');
+  return <ReceivingSession key={JSON.stringify([sessionKey(user), canReadCost, user.permissions])} canReadCost={canReadCost} ownerId={user.id} canOperate={hasPermission('update:products') || hasPermission('create:products')} editable={hasPermission('create:products')} />;
 }
 
-function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; editable: boolean; canOperate: boolean }) {
+function ReceivingSession({ ownerId, editable, canOperate, canReadCost }: { ownerId: string; canReadCost: boolean; editable: boolean; canOperate: boolean }) {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('draft');
   const [page, setPage] = useState(1);
@@ -100,10 +101,8 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
   }, [ownerId, page, retry]);
   useEffect(() => {
     const controller = new AbortController(); setProductState('loading');
-    api.get('/inventory/products', { params: { page: String(productPage) }, signal: controller.signal }).then(response => {
+    inventoryApi.getProducts({ page: String(productPage) }, controller.signal).then(data => {
       if (controller.signal.aborted) return;
-      const data = response.data.data;
-      if (!Array.isArray(data.data) || typeof data.total !== 'number') throw new Error('Product response invalid');
       setProducts(data.data); setProductTotal(data.total); setProductState('ready');
     }).catch(error => { if (!controller.signal.aborted) { setProducts([]); setProductState('error'); if ([401, 403].includes(status(error) ?? 0)) { setBlocked(true); setView(null); setRemote(null); } } });
     return () => controller.abort();
@@ -131,7 +130,7 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
     }
     const controller = new AbortController();
     setPending(true);
-    receivingDraftsApi.get(selectedId, controller.signal).then(result => {
+    receivingDraftsApi.get(selectedId, controller.signal, canReadCost).then(result => {
       if (controller.signal.aborted || current !== generation.current) return;
       if (result.ownerId !== ownerId || result.tenantId !== list.tenantId) throw { response: { status: 403 } };
       const opened = workspace.current.open(workspace.current.getSnapshot(), { tenantId: result.tenantId, actorId: ownerId }, restoreDraft(result));
@@ -143,7 +142,7 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setPending(false); });
     return () => controller.abort();
   // List page reloads must not erase unsaved work. Only its authenticated scope controls opening.
-  }, [selectedId, list?.tenantId, ownerId, blocked, openRetry]);
+  }, [selectedId, list?.tenantId, ownerId, blocked, openRetry, canReadCost]);
 
   function install(result: SavedReceivingDraft) {
     if (!scope || result.ownerId !== ownerId || result.tenantId !== scope.tenantId) throw { response: { status: 403 } };
@@ -195,7 +194,7 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
     if (!view || pending || blocked) return;
     const current = generation.current; setPending(true); setRemote(null);
     try {
-      const result = await receivingDraftsApi.get(view.draft.id, new AbortController().signal);
+      const result = await receivingDraftsApi.get(view.draft.id, new AbortController().signal, canReadCost);
       if (!live.current || current !== generation.current) return;
       if (!scope || result.ownerId !== ownerId || result.tenantId !== scope.tenantId) throw { response: { status: 403 } };
       if (payloadKey(result.payload) === payloadKey(draftPayload(title, view.draft))) {
@@ -245,7 +244,7 @@ function ReceivingSession({ ownerId, editable, canOperate }: { ownerId: string; 
       {discarding && <section role="dialog" aria-label="確認放棄未保存內容"><p>只放棄本頁未保存內容，已保存版本保留。</p><button type="button" onClick={() => { allowNavigation.current = true; setParams({}); }}>確認放棄未保存內容</button><button type="button" onClick={() => setDiscarding(false)}>繼續編輯</button></section>}
       {serverRevision > 0 && scope && selectedId===view.draft.id && !dirty && !pending && !uncertain && !remote &&
         <ReceiptOriginals handoff={handoff} tenant={scope.tenantId} owner={ownerId} draft={view.draft.id} revision={serverRevision} onDenied={deny} />}
-      {serverRevision > 0 && scope && selectedId === view.draft.id && <ReceiptDraftHistory key={JSON.stringify([scope.tenantId, ownerId, view.draft.id])} id={view.draft.id} ownerId={ownerId} tenantId={scope.tenantId} revision={serverRevision} onDenied={deny} />}
+      {serverRevision > 0 && scope && selectedId === view.draft.id && <ReceiptDraftHistory canReadCost={canReadCost} key={JSON.stringify([scope.tenantId, ownerId, view.draft.id])} id={view.draft.id} ownerId={ownerId} tenantId={scope.tenantId} revision={serverRevision} onDenied={deny} />}
       <label className="receipt-draft-title">草稿名稱<input value={title} maxLength={120} disabled={!editable || pending || uncertain} onChange={event => setTitle(event.target.value)} /></label>
       <section className="receipt-draft-save-panel" aria-label="草稿保存">
         <p>伺服器版本 {serverRevision} · {uncertain ? (pending ? '查回保存結果中' : '保存結果待確認') : pending ? '保存中' : dirty ? '有未保存變更' : '已保存'}</p>

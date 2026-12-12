@@ -50,3 +50,7 @@
   .stock-workspace-view td:nth-child(-n+2) { grid-column: 1 / -1; width: auto; }
   .stock-workspace-view td span { display: block; font-size: .875rem; color: #475873; }
 }
+
+.stock-command-recovery, .stock-operations [aria-label="庫存命令結果"] { overflow-wrap: anywhere; }
+.stock-command-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.stock-command-actions button { white-space: normal; overflow-wrap: anywhere; min-width: 0; }

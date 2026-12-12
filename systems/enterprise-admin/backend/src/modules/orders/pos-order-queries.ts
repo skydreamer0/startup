@@ -13,10 +13,10 @@ export async function getTodayPosOrders(shiftId?: string, clock: Clock = systemC
     }),
     include: {
       items: {
-        include: { product: { select: { id: true, name: true, sku: true } } },
+        include: { product: { select: { tenantId: true, id: true, name: true, sku: true } } },
       },
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 200,
   });
 }
@@ -28,10 +28,10 @@ export async function getPosOrderById(orderId: string) {
     include: {
       items: {
         include: {
-          product: { select: { id: true, name: true, sku: true } },
+          product: { select: { tenantId: true, id: true, name: true, sku: true } },
           batchAllocations: {
             where: tenant.where(),
-            include: { batch: { select: { id: true, batchNumber: true, expiryDate: true } } },
+            include: { batch: { select: { tenantId: true, storeId: true, productId: true, id: true, batchNumber: true, expiryDate: true } } },
           },
         },
       },

@@ -61,7 +61,27 @@ const baseDto: CheckoutDto = {
   shiftId: '22222222-2222-4222-8222-222222222222',
 };
 
+function saleReceipt(id: string, staff: string, unitPrice: string, totalAmount: string, discountAmount = '0') {
+  return { id, tenantId: 'tenant-1', orderNumber: 'POS-20260516-00001', totalAmount, customerId: 'walk-in-id',
+    status: 'completed', paymentStatus: 'paid', businessDate: '2026-05-16T00:00:00.000Z', orderType: 'WALK_IN',
+    paymentMethod: 'CASH', shippingAddress: null, discountAmount, discountNote: null, salesStaffId: staff,
+    shiftId: baseDto.shiftId, createdAt: '2026-05-16T03:00:00.000Z', updatedAt: '2026-05-16T03:00:00.000Z',
+    items: [{ id: 'line-1', orderId: id, ...baseDto.cartItems[0], unitPrice, finalUnitPrice: unitPrice }],
+    payments: [{ id: 'payment-1', orderId: id, tenantId: 'tenant-1', method: 'CASH', amount: totalAmount }] };
+}
+
 describe('CheckoutService.checkout', () => {
+  it('rejects missing-version package and reserved commands before a transaction can claim inventory', async () => {
+    for (const patch of [{ reservationId: 'r' }, { expectedAmount: '100' }, { expectedRevision: 0 },
+      { cartItems: [{ ...baseDto.cartItems[0], packageRevisionId: baseDto.commandId, packageCount: 1 }] }]) {
+      await expect(CheckoutService.checkout({ ...baseDto, ...patch } as CheckoutDto)).rejects.toMatchObject({
+        statusCode: 400, errorCode: 'VALIDATION_FAILED',
+      });
+    }
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(mockTx.checkoutCommand.createMany).not.toHaveBeenCalled();
+    expect(mockTx.product.updateMany).not.toHaveBeenCalled();
+  });
   it('throws 400 when shift is not OPEN', async () => {
     mockTx.shift.findFirst.mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222', status: 'CLOSED', staffId: 'staff-1' });
     await expect(CheckoutService.checkout(baseDto)).rejects.toMatchObject({ statusCode: 400 });
@@ -84,7 +104,7 @@ describe('CheckoutService.checkout', () => {
       { id: 'batch-1', quantity: 10, expiryDate: new Date('2027-01-01') },
     ]);
     mockTx.order.findFirst.mockResolvedValue(null);
-    const createdOrder = { id: 'order-1', orderNumber: 'POS-20260516-00001', totalAmount: 180 };
+    const createdOrder = saleReceipt('order-1', shift.staffId, '100', '180', '20');
     mockTx.order.create.mockResolvedValue(createdOrder);
     mockTx.inventoryTransaction.create.mockResolvedValue({});
 
@@ -106,7 +126,7 @@ describe('CheckoutService.checkout', () => {
     mockTx.product.findFirst.mockResolvedValue({ id: '11111111-1111-4111-8111-111111111111', stockQuantity: 5, retailPrice: 50, name: 'Item' });
     mockTx.productBatch.findMany.mockResolvedValue([{ id: 'b1', quantity: 5, expiryDate: new Date('2027-01-01') }]);
     mockTx.order.findFirst.mockResolvedValue(null);
-    mockTx.order.create.mockResolvedValue({ id: 'o1' });
+    mockTx.order.create.mockResolvedValue(saleReceipt('o1', shift.staffId, '50', '100'));
     mockTx.inventoryTransaction.create.mockResolvedValue({});
 
     await CheckoutService.checkout(baseDto);

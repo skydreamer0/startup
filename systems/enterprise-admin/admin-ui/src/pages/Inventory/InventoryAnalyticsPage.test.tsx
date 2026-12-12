@@ -26,10 +26,24 @@ async function refresh(key: string[]) { await act(async () => { await client.ref
 const failure = (status: number) => ({ response: { status } });
 
 const products = { summary: { star: 1, cash_cow: 0, hidden_gem: 0, underperformer: 0 }, medianRevenue: 9, medianMargin: 2,
-    products: [{ id: 'p', name: 'SYNTHETIC_PRODUCT', sku: 'TEST', quadrant: 'star', totalQuantity: 1, totalRevenue: 9, marginPct: 2 }] };
-const suppliers = [{ id: 's', name: 'SYNTHETIC_RANKING', totalRevenue: 9, revenueShare: 100, avgMarginPct: 2, deliveryReliability: null, compositeScore: 4, productCount: 1 }];
-function success(url: string) { return Promise.resolve({ data: { data: url.includes('product-abc') ? products : suppliers } }); }
+    products: [{ id: 'p', name: 'SYNTHETIC_PRODUCT', sku: 'TEST', quadrant: 'star', totalQuantity: 1, totalRevenue: 9,
+        marginPct: 2, categoryName: null, supplierName: null }] };
+const suppliers = [{ id: 's', name: 'SYNTHETIC_RANKING', totalRevenue: 9, revenueShare: 100, avgMarginPct: 2, deliveryReliability: null,
+    defectRate: null, compositeScore: 4, productCount: 1 }];
+function envelope(data: unknown) { return { status: 200, data: { success: true, data } }; }
+function success(url: string) { return Promise.resolve(envelope(url.includes('product-abc') ? products : suppliers)); }
 describe('inventory analytics read state with real QueryClient', () => {
+    it('rejects a future version and a missing supplier field without treating either as empty', async () => {
+        api.get.mockImplementation(async (url: string) => url.includes('product-abc')
+            ? envelope({ ...products, schemaVersion: 9 }) : envelope([{ ...suppliers[0], defectRate: undefined }]));
+        mount();
+        await until(() => expect(host.textContent).toContain('重試商品分析'));
+        expect(host.textContent).not.toContain('SYNTHETIC_PRODUCT');
+        await click('🏢 Supplier Ranking');
+        await until(() => expect(host.textContent).toContain('重試供應商排行'));
+        expect(host.textContent).not.toContain('SYNTHETIC_RANKING');
+        expect(host.textContent).not.toContain('No supplier data found');
+    });
     it('offers independently scoped retry after initial errors on both tabs', async () => {
         api.get.mockRejectedValue(failure(500)); mount();
         await until(() => expect(host.textContent).toContain('重試商品分析'));
@@ -56,10 +70,10 @@ describe('inventory analytics read state with real QueryClient', () => {
     });
     it('distinguishes successful empty from loading and keeps late replies in their query owner', async () => {
         let resolveProduct!: (value: unknown) => void;
-        api.get.mockImplementation((url: string) => url.includes('product-abc') ? new Promise(resolve => { resolveProduct = resolve; }) : Promise.resolve({data:{data:[]}}));
+        api.get.mockImplementation((url: string) => url.includes('product-abc') ? new Promise(resolve => { resolveProduct = resolve; }) : Promise.resolve(envelope([])));
         mount(); expect(host.textContent).not.toContain('No Data');
         await click('🏢 Supplier Ranking'); await until(() => expect(host.textContent).toContain('No supplier data found'));
-        await act(async () => { resolveProduct({data:{data:products}}); });
+        await act(async () => { resolveProduct(envelope(products)); });
         expect(host.textContent).not.toContain('SYNTHETIC_PRODUCT');
         await click('📦 ABC Product Analysis'); await until(() => expect(host.textContent).toContain('SYNTHETIC_PRODUCT'));
     });

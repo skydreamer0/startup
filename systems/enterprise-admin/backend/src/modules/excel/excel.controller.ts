@@ -1,10 +1,15 @@
+import { exportProjection, exportProjectionHeader, type ExportSubject, importedResponse, previewResponse } from '../../kernel/v1/catalog.generated';
 import { Request, Response, NextFunction } from 'express';
 import { ExcelService } from './excel.service';
 import { AppError } from '../../lib/errors';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-function sendBuffer(res: Response, buffer: Buffer, filename: string) {
+function sendBuffer(res: Response, buffer: Buffer, subject: ExportSubject) {
+    const filename = subject + '-' + todayStamp() + '.xlsx';
+    res.setHeader(exportProjectionHeader, exportProjection(subject, 'xlsx'));
+    res.setHeader('Access-Control-Expose-Headers', exportProjectionHeader);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Type', XLSX_MIME);
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', String(buffer.length));
@@ -16,10 +21,10 @@ function todayStamp(): string {
 }
 
 export class ExcelController {
-    static async exportProducts(_req: Request, res: Response, next: NextFunction) {
+    static async exportProducts(req: Request, res: Response, next: NextFunction) {
         try {
-            const buf = await ExcelService.exportProducts();
-            sendBuffer(res, buf, `products-${todayStamp()}.xlsx`);
+            const buf = await ExcelService.exportProducts(req.user?.permissions);
+            sendBuffer(res, buf, 'products');
         } catch (err) {
             next(err);
         }
@@ -28,7 +33,7 @@ export class ExcelController {
     static async exportCustomers(_req: Request, res: Response, next: NextFunction) {
         try {
             const buf = await ExcelService.exportCustomers();
-            sendBuffer(res, buf, `customers-${todayStamp()}.xlsx`);
+            sendBuffer(res, buf, 'customers');
         } catch (err) {
             next(err);
         }
@@ -36,19 +41,18 @@ export class ExcelController {
 
     static async exportOrders(req: Request, res: Response, next: NextFunction) {
         try {
-            const from = typeof req.query.from === 'string' ? req.query.from : undefined;
-            const to = typeof req.query.to === 'string' ? req.query.to : undefined;
-            const buf = await ExcelService.exportOrders(from, to);
-            sendBuffer(res, buf, `orders-${todayStamp()}.xlsx`);
+            const { from, to } = req.validatedQuery as { from?: string; to?: string };
+            const buf = await ExcelService.exportOrders(from, to, req.user?.permissions);
+            sendBuffer(res, buf, 'orders');
         } catch (err) {
             next(err);
         }
     }
 
-    static async exportInventory(_req: Request, res: Response, next: NextFunction) {
+    static async exportInventory(req: Request, res: Response, next: NextFunction) {
         try {
-            const buf = await ExcelService.exportInventory();
-            sendBuffer(res, buf, `inventory-${todayStamp()}.xlsx`);
+            const buf = await ExcelService.exportInventory(req.user?.permissions);
+            sendBuffer(res, buf, 'inventory');
         } catch (err) {
             next(err);
         }
@@ -60,7 +64,7 @@ export class ExcelController {
                 throw new AppError(400, 'No file uploaded (expected field "file")');
             }
             const summary = await ExcelService.previewImport(req.file.buffer);
-            res.json({ success: true, data: summary });
+            res.set('Cache-Control', 'private, no-store').json(previewResponse.parse({ success: true, data: summary }));
         } catch (err) {
             next(err);
         }
@@ -73,7 +77,7 @@ export class ExcelController {
             }
             const previewToken = typeof req.body?.previewToken === 'string' ? req.body.previewToken : '';
             const summary = await ExcelService.importProducts(req.file.buffer, previewToken);
-            res.json({ success: true, data: summary });
+            res.set('Cache-Control', 'private, no-store').json(importedResponse.parse({ success: true, data: summary }));
         } catch (err) {
             next(err);
         }

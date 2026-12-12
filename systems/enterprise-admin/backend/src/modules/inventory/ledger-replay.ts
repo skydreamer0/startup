@@ -1,3 +1,4 @@
+import { readStockLedgerReplay } from './stock-ledger-replay.generated';
 import { AppError } from '../../lib/errors';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
@@ -25,6 +26,8 @@ export function replayProduct(productId: string) {
         SUM(delta)::text AS rebuilt, SUM(stored)::text AS stored, (SUM(stored)-SUM(delta))::text AS difference
       FROM amounts GROUP BY stock_location_id, batch_id, disposition
       ORDER BY stock_location_id NULLS LAST, batch_id NULLS LAST, disposition`;
-    return { productId, matches: rows.every(row => row.difference === '0'), rows };
+    return readStockLedgerReplay({ success: true, data: {
+      productId, matches: rows.every(row => row.difference === '0'), rows,
+    } }, productId);
   });
 }

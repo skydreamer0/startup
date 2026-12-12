@@ -1,5 +1,23 @@
-import { checkoutRecoveryPathV2 } from '../../../packages/contracts/src/v2/checkout-recovery';
-import api from './client';
+import { parseCheckoutContextV1 } from '../../../packages/contracts/src/v1/checkout-context';
+import { parseCommandId } from '../../../packages/contracts/src/common/command-metadata';
+import {
+  closeShiftV1, getCheckoutCommandV1, getCheckoutContextV1, getPackageCheckoutV2, openShiftV1,
+  postCheckoutV1, postPackageCheckoutV2, readShiftReportV1, registerLegacyRefundV1,
+  createPosCustomerV1, listPosCategoriesV1, listPosProductsV1, listPosStaffV1, lookupPosCustomerV1,
+  readActivePosShiftV1, readDueProductsV1, readHotProductsV1, readPosOrderV1, readPosReceiptV1,
+  readPosReorderForecastV1, readTodayOrdersV1,
+} from './contract-client.generated';
+import {
+  closeShiftBody, openShiftBody, readClosedShift, readOpenedShift, readShiftReport, registerId,
+} from '../../../packages/contracts/src/v1/register';
+import {
+  createPosCustomerSchema, customerLookupSchema, customerRecommendationsSchema, forecastQuery, posProductsSchema,
+  readTill, receiptParams, tillCompat, tillResponses,
+} from '../../../packages/contracts/src/v1/till';
+import { readCatalog, requireV1Reply } from '../../../packages/contracts/src/v1/catalog';
+import { posOrderResponse, readTodayOrders, readSameOrder, verifyOrderJoins } from '../../../packages/contracts/src/v1/orders';
+import { checkoutCommandQuerySchema, checkoutIntent, checkoutSchema, packageCheckoutSchema, readRefundOrder, refundOrderSchema } from '../../../packages/contracts/src/v1/checkout-command';
+import { checkoutResponseDataV1, readCheckoutCommandV1, readCheckoutSaleV1 } from '../../../packages/contracts/src/v1/checkout-result';
 import type {
   PosProduct,
   PosStaff,
@@ -19,72 +37,174 @@ import type {
 
 export type { PosProduct, PosStaff, ActiveShift, CheckoutPayload, CheckoutResult, PosOrderSummary, ShiftReport, PosCustomerLookup, PosRecommendation, ReorderForecastItem, ReorderUrgency };
 
+// Validate routing only. The backend still owns full request validation and
+// normalization. A replay sends the original object, including its key order.
+const checkoutVersion = checkoutSchema.body.pick({
+  commandId: true, version: true, resultVersion: true, payloadVersion: true, schemaVersion: true,
+});
+function checkoutCart(payload: CheckoutPayload) {
+  if (![undefined, 1, 2].includes(payload.payloadVersion) || 'reservationId' in payload) throw new Error('Unsupported cart checkout');
+  checkoutIntent.parse(payload);
+  payload.payments?.forEach(entry => checkoutIntent.parse(entry));
+  if (payload.payloadVersion === 2) {
+    checkoutCommandQuerySchema.params.parse(payload);
+    packageCheckoutSchema.body.shape.cartItems.parse(payload.cartItems);
+  } else {
+    checkoutVersion.parse(payload);
+    for (const line of payload.cartItems) checkoutIntent.parse(line);
+  }
+  const send = payload.payloadVersion === 2 ? postPackageCheckoutV2 : postCheckoutV1;
+  return send(payload).then(response => {
+    if (response.status !== 200 && response.status !== 201) throw new Error('Unconfirmed checkout');
+    const data: ApiSuccess<CheckoutResult> = readCheckoutSaleV1(response.data, payload.payloadVersion ?? 1);
+    return { ...response, data };
+  });
+}
+
+async function readCheckout(commandId: string, requestVersion: 1 | 2) {
+  const id = checkoutCommandQuerySchema.params.parse({ commandId }).commandId;
+  const response = requestVersion === 2
+    ? await getPackageCheckoutV2({ commandId: id })
+    : await getCheckoutCommandV1({ commandId: parseCommandId(id) });
+  if (response.status !== 200) throw new Error('Unconfirmed checkout lookup');
+  const data: ApiSuccess<CheckoutCommandResult> = readCheckoutCommandV1(response.data, id, requestVersion);
+  return { ...response, data };
+}
+
 export const posApi = {
-  getCategories: () =>
-    api.get<ApiSuccess<NonNullable<PosProduct['category']>[]>>('/pos/categories'),
+  getCategories: async () => {
+    const response = await listPosCategoriesV1();
+    return { ...response, data: readTill(tillResponses.categories, response) };
+  },
 
-  getProducts: (q?: string, categoryId?: string, inStockOnly = true) =>
-    api.get<ApiSuccess<PosProduct[]>>('/pos/products', {
-      params: { q, categoryId, inStockOnly: inStockOnly ? 'true' : 'false' },
-    }),
+  getProducts: async (q?: string, categoryId?: string, inStockOnly = true) => {
+    const params = posProductsSchema.query.parse({ q, categoryId, inStockOnly: inStockOnly ? 'true' : 'false' });
+    const response = await listPosProductsV1({ params });
+    const data: ApiSuccess<PosProduct[]> = readTill(tillCompat.products, response);
+    if (data.data.some(row => (params.categoryId && row.category?.id !== params.categoryId)
+        || (inStockOnly && row.stockQuantity <= 0))) throw new Error('商品與查詢範圍不符');
+    return { ...response, data };
+  },
 
-  getStaff: () =>
-    api.get<ApiSuccess<PosStaff[]>>('/pos/staff'),
+  getStaff: async (signal?: AbortSignal) => {
+    const response = await listPosStaffV1(signal ? { signal } : undefined);
+    const data: ApiSuccess<PosStaff[]> = readTill(tillCompat.staff, response);
+    return { ...response, data };
+  },
 
-  lookupCustomer: (q: string) =>
-    api.get<ApiSuccess<PosCustomerLookup | null>>('/pos/customer-lookup', {
-      params: { q },
-    }),
+  lookupCustomer: async (q: string) => {
+    const params = customerLookupSchema.query.parse({ q });
+    const response = await lookupPosCustomerV1({ params });
+    const data: ApiSuccess<PosCustomerLookup | null> = readTill(tillResponses.customer, response);
+    if (data.data && data.data.id !== params.q && !data.data.phone?.includes(params.q)) {
+      throw new Error('查回會員與識別碼或電話不符');
+    }
+    return { ...response, data };
+  },
 
-  createCustomer: (payload: { phone: string; name?: string }) =>
-    api.post<ApiSuccess<PosCustomerLookup>>('/pos/customers', payload),
+  createCustomer: async (payload: { phone: string; name?: string }) => {
+    const requested = createPosCustomerSchema.body.parse(payload);
+    const response = await createPosCustomerV1(requested);
+    const data: ApiSuccess<PosCustomerLookup> = readTill(tillResponses.created, response, 201);
+    if (data.data.phone !== requested.phone || (requested.name && data.data.name !== requested.name)) {
+      throw new Error('新增會員回條與送出內容不符，請先查詢');
+    }
+    return { ...response, data };
+  },
 
-  getRecommendations: (customerId: string) =>
-    api.get<ApiSuccess<PosRecommendation[]>>(`/pos/recommendations/${customerId}`),
+  getRecommendations: async (customerId: string) => {
+    const params = customerRecommendationsSchema.params.parse({ customerId });
+    const response = await readDueProductsV1(params);
+    const data: ApiSuccess<PosRecommendation[]> = readTill(tillResponses.due, response);
+    return { ...response, data };
+  },
 
-  getHotRecommendations: () =>
-    api.get<ApiSuccess<PosRecommendation[]>>('/pos/recommendations'),
+  getHotRecommendations: async () => {
+    const response = await readHotProductsV1();
+    const data: ApiSuccess<PosRecommendation[]> = readTill(tillResponses.hot, response);
+    return { ...response, data };
+  },
 
-  getReorderForecast: (limit = 20) =>
-    api.get<ApiSuccess<ReorderForecastItem[]>>('/pos/reorder-forecast', {
-      params: { limit },
-    }),
+  getReorderForecast: async (limit = 20) => {
+    forecastQuery.parse({ limit: String(limit) });
+    const response = await readPosReorderForecastV1({ params: { limit } });
+    const data: ApiSuccess<ReorderForecastItem[]> = readTill(tillResponses.forecast, response);
+    if (data.data.length > limit) throw new Error('補貨筆數超過查詢上限');
+    return { ...response, data };
+  },
 
-  getActiveShift: () =>
-    api.get<ApiSuccess<ActiveShift | null>>('/pos/shift/active'),
+  getActiveShift: async () => {
+    const response = await readActivePosShiftV1({ timeout: 15000 });
+    const data: ApiSuccess<ActiveShift | null> = readTill(tillResponses.active, response);
+    return { ...response, data };
+  },
 
-  checkout: (payload: CheckoutPayload) =>
-    api.post<ApiSuccess<CheckoutResult>>(payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', payload),
+  checkout: checkoutCart,
 
-  getPackageCheckoutCommand: (commandId: string) =>
-    api.get<ApiSuccess<CheckoutCommandResult>>('/pos/package-checkouts/' + encodeURIComponent(commandId)),
+  getPackageCheckoutCommand: (commandId: string) => readCheckout(commandId, 2),
 
-  getCheckoutCommand: (commandId: string) =>
-    api.get<ApiSuccess<CheckoutCommandResult>>(checkoutRecoveryPathV2({ resultVersion: 1, commandId })),
+  getCheckoutCommand: (commandId: string) => readCheckout(commandId, 1),
 
-  getCheckoutContext: () =>
-    api.get<ApiSuccess<CheckoutContext>>('/pos/checkout-context'),
+  getCheckoutContext: async () => {
+    const response = await getCheckoutContextV1();
+    const raw = response.data;
+    if (response.status !== 200 || !raw || typeof raw !== 'object' || !('success' in raw)
+        || raw.success !== true || !('data' in raw)) throw new Error('Unconfirmed checkout identity');
+    const context = checkoutResponseDataV1({ ...raw, success: true, data: raw.data }, 1);
+    const data: ApiSuccess<CheckoutContext> = { success: true, data: parseCheckoutContextV1(context) };
+    return { ...response, data };
+  },
 
-  getReceipt: (orderId: string) =>
-    api.get<ApiSuccess<{ buffer: string }>>(`/pos/receipt/${orderId}`),
+  getReceipt: async (orderId: string) => {
+    const response = await readPosReceiptV1(receiptParams.parse({ orderId }));
+    return { ...response, data: readTill(tillResponses.receipt, response) };
+  },
 
-  getTodayOrders: (shiftId?: string) =>
-    api.get<ApiSuccess<PosOrderSummary[]>>('/pos/orders/today', {
-      params: shiftId ? { shiftId } : undefined,
-    }),
+  getTodayOrders: async (shiftId?: string) => {
+    const response = await readTodayOrdersV1({ params: shiftId ? { shiftId } : undefined });
+    if (response.status !== 200) throw new Error('今日訂單查詢未確認');
+    requireV1Reply(response.data);
+    verifyOrderJoins((response.data as { data: unknown }).data);
+    const data: ApiSuccess<PosOrderSummary[]> = readTodayOrders(response.data, shiftId);
+    return { ...response, data };
+  },
 
-  getOrderById: (orderId: string, signal?: AbortSignal) =>
-    api.get<ApiSuccess<PosOrderSummary>>(`/pos/orders/${encodeURIComponent(orderId)}`, { signal, headers: { 'Cache-Control': 'no-store' } }),
+  getOrderById: async (orderId: string, signal?: AbortSignal) => {
+    const response = await readPosOrderV1({ orderId }, { signal, headers: { 'Cache-Control': 'no-store' } });
+    if (response.status !== 200) throw new Error('訂單查詢未確認');
+    const data: ApiSuccess<PosOrderSummary> = readSameOrder(readCatalog(posOrderResponse, response.data), orderId);
+    verifyOrderJoins((response.data as { data: unknown }).data);
+    return { ...response, data };
+  },
 
-  refundOrder: (orderId: string, reason?: string) =>
-    api.post<ApiSuccess<PosOrderSummary>>(`/pos/orders/${orderId}/refund`, { reason }),
+  refundOrder: async (orderId: string, reason?: string) => {
+    const id = refundOrderSchema.params.parse({ orderId }).orderId;
+    const body = refundOrderSchema.body.parse({ reason });
+    const response = await registerLegacyRefundV1({ orderId: id }, body);
+    if (response.status !== 200) throw new Error('Unconfirmed refund');
+    return { ...response, data: readRefundOrder(response.data, id) };
+  },
 
-  openShift: (staffId: string, openingCash = 0) =>
-    api.post<ApiSuccess<ActiveShift>>('/shifts', { staffId, openingCash }),
+  openShift: async (staffId: string, openingCash = 0) => {
+    const body = openShiftBody.parse({ staffId, openingCash });
+    const response = await openShiftV1(body, { timeout: 15000 });
+    const data: ApiSuccess<ActiveShift> = readOpenedShift(response, body);
+    return { ...response, data };
+  },
 
-  closeShift: (shiftId: string, closingCash = 0) =>
-    api.patch<ApiSuccess<ActiveShift>>(`/shifts/${shiftId}/close`, { closingCash }),
+  closeShift: async (shiftId: string, closingCash = 0) => {
+    const { id } = registerId.parse({ id: shiftId });
+    const body = closeShiftBody.parse({ closingCash });
+    const response = await closeShiftV1({ id }, body, { timeout: 15000 });
+    // The close route returns the drawer and no staff relation.
+    const data: ApiSuccess<Pick<ActiveShift, 'id' | 'status' | 'openedAt'>> = readClosedShift(response, id, body);
+    return { ...response, data };
+  },
 
-  getShiftReport: (shiftId: string) =>
-    api.get<ApiSuccess<ShiftReport>>(`/shifts/${shiftId}/report`),
+  getShiftReport: async (shiftId: string) => {
+    const { id } = registerId.parse({ id: shiftId });
+    const response = await readShiftReportV1({ id });
+    const data: ApiSuccess<ShiftReport> = readShiftReport(response, id);
+    return { ...response, data };
+  },
 };

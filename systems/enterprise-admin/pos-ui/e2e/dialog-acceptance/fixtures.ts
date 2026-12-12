@@ -38,7 +38,7 @@ export const test = base.extend<{ fixture: Fixture }>({
       if (method === 'POST' && url.pathname === '/api/v1/admin/pos/staff-login' && !url.search && !loginUsed
         && JSON.stringify(request.postDataJSON()) === JSON.stringify({ employeeCode: 'SYNTHETIC-CASHIER' })) {
         loginUsed = true; fixture.expectedWrites.push({ method, path: url.pathname, body: request.postDataJSON() });
-        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-ui-only-token' } } }); return;
+        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-ui-only-token', user: { id: 'synthetic-cashier', fullName: '合成收銀員' } } } }); return;
       }
       if (method === 'POST' && url.pathname === '/api/v1/admin/pos/checkout' && !url.search && fixture.allowCheckout) {
         fixture.expectedWrites.push({ method, path: url.pathname, body: request.postDataJSON() });
