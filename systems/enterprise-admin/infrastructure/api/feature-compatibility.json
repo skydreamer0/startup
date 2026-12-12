@@ -38,9 +38,9 @@
       "GET /api/v1/admin/inventory/operations/reservation-replay/{productId}": "938e2f58ecbc94b1ea767871f7be6a38237a61ce4d5f2801b7a65550cdff9c1e",
       "GET /api/v1/admin/inventory/operations/reservations": "33dd678f1c41fd93c4fb047bfa385ad9eaa0742cfd8d3a660dc1edc36b7f951a",
       "GET /api/v1/admin/inventory/operations/reservations/{reservationId}": "d2cda0be8a9f11632d50952aa87abf9dcef09d7c04d6fcb440e9ceb6cf5ce519",
-      "GET /api/v1/admin/pos/reserved-checkouts/{commandId}": "9f1f0598c412cf675f710d4bf81186c26177d2c4b5b63a2ddc864f9fb2f1be9f",
+      "GET /api/v1/admin/pos/reserved-checkouts/{commandId}": "84d96982b853934f2feec3b5e6e5f66cab2ae4698e067388dadbba02c11b0a13",
       "POST /api/v1/admin/inventory/operations/reservations": "cbf751b5d4e3d8a5e2b9f667883bbf99eca61e361fedfd03fd2f118ef1b71c2d",
-      "POST /api/v1/admin/pos/reserved-checkouts": "135a5be64f0b40b74f8857da76b9742743cf18eacd5d3521d7a4ffe9f36b6412"
+      "POST /api/v1/admin/pos/reserved-checkouts": "39600e74d8a775e21ea1c747008e9396063ce18eea30e68b8d32a1c9e99a1228"
     }
   }
 }
