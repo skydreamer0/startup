@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { replenishmentPreviewResponse } from '../platform/extensions/replenishment-preview.generated';
 import { expiryAssistantResponse } from '../platform/extensions/near-expiry-assistant.generated';
 import type { Manifest } from '../platform/extensions/manifest';
 import { inventoryReaderRoutes } from './inventory-readers';
@@ -15,7 +15,7 @@ const expiry = {
 const replenishment = {
   ...workbench, id: 'replenishment-preview', route: '/replenishment-preview',
   // No installed target, store threshold, conversion or purchasing policy.
-  configSchema: z.strictObject({}),
+  configSchema: replenishmentPreviewResponse.shape.data.shape.config.unwrap(),
 } as const satisfies Manifest;
 
 export default inventoryReaderRoutes([

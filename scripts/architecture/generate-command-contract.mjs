@@ -55,6 +55,7 @@ const refund = (await read('packages/contracts/src/v2/refund.ts'))
   .replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
 const artifacts = [
   ['backend/src/platform/extensions/near-expiry-assistant.generated.ts', '// Generated from packages/contracts/src/v2/near-expiry-assistant.ts.\n' + await read('packages/contracts/src/v2/near-expiry-assistant.ts')],
+  ['backend/src/platform/extensions/replenishment-preview.generated.ts', '// Generated from packages/contracts/src/v2/replenishment-preview.ts.\n' + await read('packages/contracts/src/v2/replenishment-preview.ts')],
   ['backend/src/application/refund/refund.schema.generated.ts', '// Generated from packages/contracts/src/v2/refund.ts.\n' + refund],
   ['backend/src/platform/commands/command-metadata.generated.ts', "// Generated compatibility export.\nexport { parseUtcInstant, parseBusinessDate, parseRevision, parseCommandId } from '../../kernel/common/command-metadata.generated';\n"],
   ['backend/src/kernel/common/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],

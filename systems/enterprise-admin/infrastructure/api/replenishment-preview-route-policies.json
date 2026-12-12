@@ -1,0 +1,3 @@
+{
+  "GET /api/v1/admin/extensions/replenishment-preview": {"auth":true,"guards":["permission:read:products"],"validation":true}
+}
