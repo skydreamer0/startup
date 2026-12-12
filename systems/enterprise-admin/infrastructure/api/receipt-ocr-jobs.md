@@ -1,6 +1,6 @@
 # 本機收貨辨識工作（候選）
 
-共同路徑為 `/api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId/ocr`。沿用 Admin 登入、後端租戶、主要門市、草稿擁有者、`read:products` 與 `read:receipt_originals` 的即時授權及憑證上限。來源限本人 READY PNG。成功回應 HTTP 200、`Cache-Control: no-store`，資料在 `{success:true,data}` 的 `data` 內。無路徑、命令、模型或指定擁有者參數。
+共同路徑為 `/api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId/ocr`。沿用 Admin 登入、後端租戶、主要門市、草稿擁有者、`read:products` 與 `read:receipt_originals` 的即時授權及憑證上限。來源限本人 READY PNG。成功回應 HTTP 200、`Cache-Control: private, no-store`，資料在 `{success:true,data}` 的 `data` 內。無路徑、命令、模型或指定擁有者參數。`packages/contracts/src/v2/receipt-ocr.ts` 定義各方法的請求與回覆，`receipt-ocr.openapi.json` 保存公開欄位。四個方法均拒絕額外查詢參數。
 
 | 方法與相對路徑 | 內容與結果 |
 |---|---|

@@ -100,7 +100,7 @@ async function verify() {
       });
       const text=await result.text();
       assert.equal(result.status,expected,'Unexpected HTTP status '+result.status+' for '+method+' '+path+' '+text.slice(0,80));
-      if(path.includes('/ocr') && expected===200)assert.equal(result.headers.get('cache-control'),'no-store');
+      if(path.includes('/ocr') && expected===200)assert.equal(result.headers.get('cache-control'),'private, no-store');
       return JSON.parse(text).data;
     }
     const save=(draftId:string,expectedRevision=0,token=a.token)=>http(draftId,'PUT',{expectedRevision,payload:{
