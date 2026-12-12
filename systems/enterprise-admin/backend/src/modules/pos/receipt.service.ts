@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { matchesPostedAmounts } from '../../kernel/money/posted-sale';
 import { AppError } from '../../lib/errors';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
@@ -71,12 +72,8 @@ export class ReceiptService {
     }
     const paid = order.payments.reduce((sum, p) => sum.plus(p.amount), new Prisma.Decimal(0));
     const paymentDifference = paid.minus(order.totalAmount);
-    if (order.financePolicyVersion) {
-      const net = order.items.reduce((sum, item) => sum.plus(item.netAmount ?? 0), new Prisma.Decimal(0));
-      if (!order.payments.length || !paymentDifference.isZero() || !net.equals(order.totalAmount)
-          || order.items.some(item => item.netAmount === null || item.netAmount.isNegative())) {
-        throw new AppError(409, '請先核對原單淨額與逐筆付款');
-      }
+    if (order.financePolicyVersion && !matchesPostedAmounts(order)) {
+      throw new AppError(409, '請先核對原單淨額與逐筆付款');
     }
     const storeName = label(order.tenant.name) || '藥局';
     const lines: string[] = [];

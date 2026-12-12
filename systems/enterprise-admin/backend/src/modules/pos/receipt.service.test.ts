@@ -20,7 +20,7 @@ const D = Prisma.Decimal;
 const sale = () => ({
   ...original, id: 'sample', orderNumber: 'O-1', createdAt: new Date(0), paymentMethod: 'CASH',
   items: [{ ...scope, product: { tenantId: 't', name: '長藥名測試共二十一個字請勿截斷尾端成份與劑量' },
-    unitPrice: new D('10'), finalUnitPrice: null, quantity: 1, discountRate: 0, netAmount: new D(10) }],
+    unitPrice: new D('10'), finalUnitPrice: new D('10'), quantity: 1, discountRate: 0, discountRateExact: new D(0), netAmount: new D(10) }],
   discountAmount: new D(0), totalAmount: new D(10),
   payments: [{ ...scope, method: 'CASH', amount: new D('4.0001') }, { ...scope, method: 'CARD', amount: new D('5.9999') }],
 });
@@ -121,6 +121,11 @@ describe('scoped original tender details', () => {
       { payments: [{ ...row.payments[0], method: 'future' }] },
       { financePolicyVersion: 'TEST', payments: row.payments.slice(1) },
       { financePolicyVersion: 'TEST', items: [{ ...row.items[0], netAmount: null }] },
+      { financePolicyVersion: 'TEST', items: [{ ...row.items[0], discountRateExact: new D('0.01') }] },
+      { financePolicyVersion: 'TEST', items: [
+        { ...row.items[0], unitPrice: new D(3), finalUnitPrice: new D(3), netAmount: new D(7) },
+        { ...row.items[0], unitPrice: new D(7), finalUnitPrice: new D(7), netAmount: new D(3) },
+      ] },
       { financePolicyVersion: 'TEST', items: [{ ...row.items[0], finalUnitPrice: new D('99') }] },
       { financePolicyVersion: 'TEST', discountAmount: new D('0.0001') },
     ]) {

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { matchesPostedAmounts } from '../../kernel/money/posted-sale';
 import type { prisma } from '../../lib/prisma';
 import { v1OrderReceiptSelect, v1PaymentReceiptSelect } from './v1-order-receipt';
 import { AppError } from '../../lib/errors';
@@ -82,7 +83,7 @@ export async function confirmPostedSale(tx: Pick<typeof prisma, 'order'>, raw: u
       id: true, tenantId: true, storeId: true, customerId: true, orderNumber: true, businessDate: true,
       createdAt: true, orderType: true, paymentMethod: true, shiftId: true, salesStaffId: true,
       totalAmount: true, discountAmount: true, financePolicyVersion: true,
-      items: { select: { ...v1OrderReceiptSelect.items.select, tenantId: true, storeId: true, netAmount: true } },
+      items: { select: { ...v1OrderReceiptSelect.items.select, tenantId: true, storeId: true, netAmount: true, discountRateExact: true } },
       payments: { select: { ...v1PaymentReceiptSelect, storeId: true } },
     },
   });
@@ -96,30 +97,19 @@ export async function confirmPostedSale(tx: Pick<typeof prisma, 'order'>, raw: u
       || order.items.length !== raw.items.length || order.payments.length !== raw.payments.length) unverified();
 
   const items = new Map(raw.items.map(row => [row.id, row]));
-  let net = new Prisma.Decimal(0);
-  let subtotal = new Prisma.Decimal(0);
   for (const item of order.items) {
     const line = items.get(item.id);
     if (!line || outside(item) || item.orderId !== raw.id || item.productId !== line.productId
         || item.quantity !== line.quantity || item.discountRate !== line.discountRate
         || !item.unitPrice.equals(line.unitPrice) || !item.finalUnitPrice?.equals(line.finalUnitPrice)) unverified();
     items.delete(item.id);
-    if (order.financePolicyVersion) {
-      if (!item.netAmount || item.netAmount.isNegative()) unverified();
-      net = net.plus(item.netAmount);
-      subtotal = subtotal.plus(item.finalUnitPrice.times(item.quantity));
-    }
   }
   const payments = new Map(raw.payments.map(row => [row.id, row]));
-  let total = new Prisma.Decimal(0);
   for (const payment of order.payments) {
     const original = payments.get(payment.id);
     if (!original || outside(payment) || payment.orderId !== raw.id || payment.method !== original.method
         || !payment.amount.equals(original.amount)) unverified();
     payments.delete(payment.id);
-    total = total.plus(payment.amount);
   }
-  if (items.size || payments.size || (order.financePolicyVersion
-      && (!total.equals(order.totalAmount) || !net.equals(order.totalAmount)
-        || !subtotal.minus(order.discountAmount).equals(order.totalAmount)))) unverified();
+  if (items.size || payments.size || (order.financePolicyVersion && !matchesPostedAmounts(order))) unverified();
 }

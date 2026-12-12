@@ -1,3 +1,4 @@
+import { matchesPostedAmounts } from '../../kernel/money/posted-sale';
 import { addExactDecimals } from '../../kernel/common/exact-decimal.generated';
 import { allocateAmount, remainingAfterRefund } from '../../kernel/money/amounts';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
@@ -40,14 +41,20 @@ async function balances(tx: CommandTransaction, scope: CommandScope, orderId: st
   if (!locked.length) throw new AppError(404, '找不到訂單');
   const where = { tenantId, storeId };
   const order = await tx.order.findFirstOrThrow({ where: { ...where, id: orderId }, select: {
-    businessDate: true, status: true, paymentStatus: true, totalAmount: true, financePolicyVersion: true,
-    items: { where, select: { id: true, productId: true, quantity: true, netAmount: true }, orderBy: { id: 'asc' } },
+    businessDate: true, status: true, paymentStatus: true, totalAmount: true, discountAmount: true, financePolicyVersion: true,
+    items: { where, select: { id: true, productId: true, quantity: true, netAmount: true,
+      unitPrice: true, finalUnitPrice: true, discountRate: true, discountRateExact: true }, orderBy: { id: 'asc' } },
     payments: { where, select: { id: true, method: true, amount: true }, orderBy: { id: 'asc' } },
   } });
   const mode=await postingPolicy(tx,scope);
   const version=order.financePolicyVersion;
   if (!version || (mode.test ? version!==POLICY_VERSION : !/^RC1:/.test(version)) || order.items.some(i => i.netAmount === null)) {
     throw new AppError(409, '缺少已過帳的退款政策或明細金額', 'REFUND_POLICY_UNAVAILABLE');
+  }
+  // A restored order can balance in aggregate yet overstate a line's
+  // refundable amount. Check its distribution before deducting prior refunds.
+  if (!matchesPostedAmounts(order)) {
+    throw new AppError(409, '原單折讓、分攤或收款不符，請先核對', 'REFUND_SOURCE_UNSUPPORTED');
   }
   if (order.status !== 'completed' || !['paid', 'partially_refunded', 'refunded'].includes(order.paymentStatus)) {
     throw new AppError(409, '此交易狀態無法登記退款', 'REFUND_INELIGIBLE');
