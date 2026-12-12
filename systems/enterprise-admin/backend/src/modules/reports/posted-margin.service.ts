@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { systemClock, taipeiBusinessDay } from '../../lib/business-day';
 import { AppError } from '../../lib/errors';
-import { ledgerQuery } from '../../lib/store-day-query';
+import { inconsistentRefundStatus, ledgerQuery } from '../../lib/store-day-query';
 import { CURRENCY, POLICY_VERSION, testFinanceEnabled } from '../../lib/test-finance-policy';
 import { requireTenantId } from '../../lib/tenant.context';
 import { requireCapability } from '../../platform/access/capabilities';
@@ -175,9 +175,13 @@ function financialFacts({ tenantId, storeId }: RequestScope) {
       SELECT p.order_id,sum(p.amount) AS amount,bool_and(p.amount>=0) AS valid
       FROM order_payments p JOIN relevant o ON o.id=p.order_id
       WHERE p.tenant_id=${tenantId} AND p.store_id=${storeId} GROUP BY p.order_id
+    ), refund_history AS (
+      SELECT f.order_id,sum(f.amount) AS total FROM refund_facts f JOIN relevant o ON o.id=f.order_id
+      WHERE f.tenant_id=${tenantId} AND f.store_id=${storeId} GROUP BY f.order_id
     ), verified AS (
       SELECT o.id,r.this_month,o.finance_policy_version,o.business_date,
         (o.status='completed' AND o.payment_status IN ('paid','partially_refunded','refunded')
+          AND NOT (${inconsistentRefundStatus})
           AND o.business_date IS NOT NULL AND o.shift_id IS NOT NULL
           AND ((${testFinanceEnabled()} AND o.finance_policy_version=${POLICY_VERSION}) OR EXISTS (
             SELECT FROM store_policy_events p JOIN store_policy_events a
@@ -187,6 +191,7 @@ function financialFacts({ tenantId, storeId }: RequestScope) {
           AND i.valid AND i.amount=o.total_amount AND t.valid AND t.amount=o.total_amount) IS TRUE AS valid
       FROM relevant r JOIN orders o ON o.id=r.id AND o.tenant_id=${tenantId} AND o.store_id=${storeId}
       LEFT JOIN line_totals i ON i.order_id=o.id LEFT JOIN tender t ON t.order_id=o.id
+      LEFT JOIN refund_history refund ON refund.order_id=o.id
     ), events AS (
       SELECT i.product_id,CASE WHEN v.valid THEN i.quantity END AS qty,CASE WHEN v.valid THEN i.net_amount END AS sales,
         0::numeric AS refunded, CASE WHEN s.qty=i.quantity THEN s.cost END AS cost,0::numeric AS reversal

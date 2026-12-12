@@ -50,7 +50,7 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
     <header className="page-header">
       <div>
         <h1 className="page-title">已過帳毛利與庫存</h1>
-        <p className="page-subtitle">依原單、付款及批次成本核對 · 台北營業月 · 金額以元表示</p>
+        <p className="page-subtitle">台北營業月 · 依原單與批次成本試算（金額單位為元）</p>
       </div>
       <div className="reader-toolbar">
         <input className="input-field" type="month" aria-label="核對月份" value={period} min="1000-01" max={current}

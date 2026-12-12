@@ -24,7 +24,7 @@ export async function verifyPostedMargin(api, email, password, revoke) {
   web.use('/api',(req,res) => { req.url = '/api' + req.url; api(req,res); });
   web.use(rateLimit({ windowMs:10_000, limit:240, standardHeaders:'draft-8', legacyHeaders:false }));
   web.use(express.static(dist));
-  web.get(/.*/u, (_req,res) => res.sendFile(join(dist,'index.html')));
+  web.get(/.*/u, (_req,res) => res.sendFile('index.html',{root:dist}));
   const server = web.listen(0,'127.0.0.1');
   await once(server,'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -48,7 +48,9 @@ export async function verifyPostedMargin(api, email, password, revoke) {
       await page.screenshot({ path, animations:'disabled' });
       report.artifacts.push({name,sha256:createHash('sha256').update(await readFile(path)).digest('hex')});
     }
-    await page.goto(origin+'/login');
+    const loginPage = await page.goto(origin+'/login');
+    assert.equal(loginPage?.status(),200);
+    assert.deepEqual(errors,[]);
     await page.locator('#login-email').fill(email);
     await page.locator('#login-password').fill(password);
     await page.locator('#login-submit').click();
@@ -85,6 +87,7 @@ export async function verifyPostedMargin(api, email, password, revoke) {
     report.checks.push('keyboard mode switch','unknown costs','Taipei leap month','inactive sort','disclosures');
     for (const [width,height] of [[1440,900],[1024,768],[768,1024],[390,844],[320,850]]) {
       await page.setViewportSize({ width,height });
+      await button('返回目前成本估算').focus();
       await button('返回目前成本估算').scrollIntoViewIfNeeded();
       await page.evaluate(async () => {
         await globalThis.document.fonts.ready;
@@ -104,13 +107,17 @@ export async function verifyPostedMargin(api, email, password, revoke) {
       await capture('report-'+width);
       assert(geom.root<=width+1 && geom.dims.every(x => x.scroll<=x.width+1),'overflow at '+width+': '+JSON.stringify(geom));
       assert(geom.minHeight>=43.9,'tap target too short at '+width+': '+geom.minHeight);
+      if (width===1440) assert(geom.tableScroll<=geom.table+1,'desktop table unnecessarily clipped');
       await grid.focus();
+      await grid.scrollIntoViewIfNeeded();
+      await expect(grid).toBeFocused();
+      await expect(grid).toBeInViewport({ratio:1});
       await page.keyboard.press('ArrowRight');
       if (geom.tableScroll>geom.table+1) {
         await expect.poll(() => grid.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
       }
       await grid.evaluate(el => { el.scrollLeft=0; });
-      if (width===390 || width===1440) await capture('table-'+width);
+      if (width===320 || width===390 || width===1440) await capture('table-'+width);
       report.results.push({ width,height,...geom });
     }
     await page.setViewportSize({ width: 1024, height:768 });

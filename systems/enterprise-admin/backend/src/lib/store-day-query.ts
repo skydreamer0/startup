@@ -1,5 +1,12 @@
 import { Prisma } from '@prisma/client';
 
+// Both readers bind o to the original order and refund.total to ALL of its
+// monetary facts, even when the actual payout belongs to a later month.
+export const inconsistentRefundStatus = Prisma.sql`
+  (o.payment_status = 'partially_refunded' AND (refund.total IS NULL OR refund.total <= 0 OR refund.total >= o.total_amount)) OR
+  (o.payment_status = 'refunded' AND refund.total IS DISTINCT FROM o.total_amount) OR
+  (o.payment_status = 'paid' AND coalesce(refund.total,0) <> 0)`;
+
 // The original sale business date and the date of the actual refund are independent.
 // A legacy refunded flag has no timestamp or tender evidence. Keep that uncertainty visible.
 export function ledgerQuery(tenantId: string, storeId: string, day: string | Prisma.Sql) {
@@ -30,9 +37,7 @@ export function ledgerQuery(tenantId: string, storeId: string, day: string | Pri
         (SELECT sum(p.amount) FROM order_payments p WHERE p.order_id = o.id AND p.tenant_id = ${tenantId} AND p.store_id = ${storeId})
           IS DISTINCT FROM o.total_amount OR
         o.status = 'refunded' OR
-        (o.payment_status = 'partially_refunded' AND (refund.total IS NULL OR refund.total <= 0 OR refund.total >= o.total_amount)) OR
-        (o.payment_status = 'refunded' AND refund.total IS DISTINCT FROM o.total_amount) OR
-        (o.payment_status = 'paid' AND coalesce(refund.total,0) <> 0)
+        (${inconsistentRefundStatus})
     ), summary AS (
       SELECT coalesce(jsonb_agg(jsonb_build_object('kind',kind,'id',id,'orderId',order_id,
         'orderNumber',order_number,'method',method,'amount',trim_scale(amount)::text,

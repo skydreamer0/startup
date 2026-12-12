@@ -1,5 +1,5 @@
 .admin-reader-page .posted-margin-switch {
-  margin-block: 0 18px;
+  align-self: flex-start;
 }
 
 .admin-reader-page .posted-margin {
@@ -15,16 +15,25 @@
 
 .admin-reader-page .posted-margin .input-field { width: auto; }
 .admin-reader-page .posted-margin .card { padding: 18px; margin-block: 16px; }
-.admin-reader-page .posted-margin .reader-summary-grid { margin-block: 16px; }
+.admin-reader-page .posted-margin .reader-summary-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 16px;
+}
+.admin-reader-page .posted-margin .stat-label { font-size: 13px; letter-spacing: normal; }
+.admin-reader-page .posted-margin .stat-card { padding: 16px; }
+.admin-reader-page .posted-margin .stat-value { font-size: 24px; }
+.admin-reader-page .posted-margin .page-subtitle { text-wrap: balance; }
 .admin-reader-page .posted-margin h2 { font-size: 1.1rem; margin: 0 0 10px; }
 .admin-reader-page .posted-margin p { margin-block: 6px; }
 .admin-reader-page .posted-margin summary { min-height: 44px; cursor: pointer; padding-block: 10px; }
 .admin-reader-page .posted-margin summary:focus-visible { outline: 3px solid var(--text-primary); outline-offset: 3px; }
 .admin-reader-page .posted-margin__source { color: var(--text-secondary); }
 .admin-reader-page .posted-margin__attention { border-inline-start: 4px solid var(--warning); padding: 8px 12px; }
-.admin-reader-page .posted-margin .table { min-width: 1100px; font-variant-numeric: tabular-nums; }
-.admin-reader-page .posted-margin .table :is(th,td) { text-align: end; white-space: nowrap; }
-.admin-reader-page .posted-margin .table th:first-child { text-align: start; min-width: 12rem; max-width: 18rem; white-space: normal; }
+.admin-reader-page .posted-margin .table { min-width: 980px; font-variant-numeric: tabular-nums; }
+.admin-reader-page .posted-margin .table :is(th,td) { text-align: end; white-space: nowrap; padding-inline: 10px; }
+.admin-reader-page .posted-margin .table th:first-child { text-align: start; min-width: 10rem; max-width: 18rem; white-space: normal; }
+.admin-reader-page .posted-margin .table th { font-size: 13px; text-transform: none; letter-spacing: normal; }
 .admin-reader-page .posted-margin .table th span { display: block; font-weight: 400; color: var(--text-secondary); }
 .admin-reader-page .posted-margin .reader-toolbar { margin-block: 10px; }
 
@@ -40,4 +49,13 @@
 .admin-reader-page .posted-margin__stock:focus-visible {
   outline: 3px solid var(--text-primary);
   outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .admin-reader-page .posted-margin-switch { align-self: stretch; }
+  .admin-reader-page .posted-margin .reader-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-reader-page .posted-margin .stat-card { padding: 12px; gap: 6px; }
+  .admin-reader-page .posted-margin .stat-value { font-size: 21px; }
+  .admin-reader-page .posted-margin .card { padding: 14px; }
+  .admin-reader-page .posted-margin .table th:first-child { min-width: 8rem; }
 }

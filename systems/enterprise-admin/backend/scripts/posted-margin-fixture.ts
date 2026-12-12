@@ -145,6 +145,14 @@ async function fixture() {
     const item = original.items[0];
     assert.deepEqual([item.sales, item.saleCost, item.margin, item.capital], ['57.0003', '30.0003', '27', '70.0007']);
     assert.deepEqual([original.summary.paid, original.summary.netCash, original.summary.reconciled], ['57.0003','57.0003',true]);
+    for (const paymentStatus of ['refunded','partially_refunded']) {
+      await owner.order.update({where:{id:sale.id},data:{paymentStatus}});
+      const orphaned = await report();
+      assert.deepEqual([orphaned.summary.paid,orphaned.summary.unresolvedOrders,orphaned.summary.margin,
+        orphaned.items[0].sales,orphaned.items[0].margin],['57.0003',1,null,null,null]);
+    }
+    await owner.order.update({where:{id:sale.id},data:{paymentStatus:'paid'}});
+    assert.deepEqual((await report()).items,original.items);
     await owner.product.update({where:{id:product.id},data:{costPrice: '99.9999', retailPrice: '300.0002'}});
     await owner.productBatch.update({where:{id:allocation.batchId},data:{costPrice:'999.99'}});
     assert.deepEqual((await report()).items, original.items);
@@ -161,6 +169,12 @@ async function fixture() {
     const cashOnly = await report();
     assert.deepEqual([cashOnly.summary.revenue,cashOnly.summary.cogs,cashOnly.summary.margin,
       cashOnly.summary.returnCost,cashOnly.summary.capital],['38.0002','30.0003','7.9999','0','130.0012']);
+    await owner.order.update({where:{id:sale.id},data:{paymentStatus:'paid'}});
+    const staleStatus = await report();
+    assert.deepEqual([staleStatus.summary.paidBack,staleStatus.summary.unresolvedOrders,
+      staleStatus.items[0].revenue,staleStatus.items[0].margin],['19.0001',1,null,null]);
+    await owner.order.update({where:{id:sale.id},data:{paymentStatus:'partially_refunded'}});
+    assert.deepEqual((await report()).items,cashOnly.items);
     const back = {commandId:randomUUID(),allocationId:allocation.id,stockLocationId:bin.id,observedBatchId:allocation.batchId,
       quantity:1,reason:'Synthetic physical return'};
     const returned = await ops('returns',back);
@@ -259,7 +273,7 @@ async function fixture() {
     console.log('POSTED_SOURCE_CONTROLS',JSON.stringify({missing:missing.saleCost, legacySplitPaid:may.summary.paid,
       legacySplitCash:may.summary.netCash, legacySplitMargin:may.summary.margin}));
     console.log('POSTED_TURNOVER',JSON.stringify(feb.summary));
-    console.log('POSTED_NEGATIVES', 'mixed costs, ambiguous partial return, legacy refund, changed tender, projection drift, three revoked grants, scope, pagination');
+    console.log('POSTED_NEGATIVES', 'mixed costs, ambiguous partial return, legacy refund, both orphan refund flags, stale paid flag, changed tender, projection drift, three revoked grants, scope, pagination');
     if (process.env.POSTED_BROWSER) {
       const browserScript = './posted-margin-browser.mjs';
       const { verifyPostedMargin } = await import(browserScript);
