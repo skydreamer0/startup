@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import type { AccessDenied } from '../lib/route-policy';
 import { tenantContext } from '../lib/tenant.context';
 
 const PLAN_HIERARCHY = {
@@ -14,7 +15,7 @@ type PlanLevel = keyof typeof PLAN_HIERARCHY;
  * Restricts route access based on the tenant's current subscription plan.
  * Must be used AFTER `setTenantContext`.
  */
-export function requirePlan(requiredPlan: PlanLevel) {
+export function requirePlan(requiredPlan: PlanLevel, onDenied?: AccessDenied) {
     return (req: Request, res: Response, next: NextFunction) => {
         const context = tenantContext.getStore();
 
@@ -29,13 +30,14 @@ export function requirePlan(requiredPlan: PlanLevel) {
         const requiredPlanLevel = PLAN_HIERARCHY[requiredPlan] ?? 99;
 
         if (currentPlanLevel < requiredPlanLevel) {
-            return res.status(403).json({
+            const reject = () => res.status(403).json({
                 success: false,
                 error: {
                     code: 'PLAN_UPGRADE_REQUIRED',
                     message: `This feature requires the '${requiredPlan}' plan or higher. Your current plan is '${context.plan}'.`
                 }
             });
+            return onDenied ? onDenied(req).then(reject, next) : reject();
         }
 
         next();
