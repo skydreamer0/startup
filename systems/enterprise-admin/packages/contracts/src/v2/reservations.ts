@@ -15,6 +15,8 @@ export const reservationCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...change, action: z.literal('EXPIRE') }),
   z.strictObject({ ...change, action: z.literal('ACK'), orderId: uuid }),
 ]);
+export const reservationEmptyQuery = z.strictObject({});
+export const reservationReplayParams = z.strictObject({ productId: uuid });
 export const reservationParams = z.strictObject({ reservationId: uuid });
 export const reservationCommandParams = z.strictObject({ commandId: uuid });
 export const reservationCommandQuery = z.strictObject({
