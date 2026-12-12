@@ -508,6 +508,21 @@ idempotent report projection: one row per receipt, not a second stock/finance
 ledger. `receipt_posted_events.state = 'DEAD'` records exhaustion after five
 claims; do not delete or replay it as a business command.
 
+The consumer accepts the original `receipt.posted.v1` event backed by a
+succeeded scoped `RECEIPT_DELIVERY` v2 command. It checks the canonical
+payload, approval, exact result and physical movement (or explicit full
+rejection) against that delivery. It never compares to the latest purchase
+line revision or the original actor's current grants. A later delivery on
+the same line can finish first. Missing or unknown versions leave the lease
+to expire under the same five-attempt policy. No original or user content
+is included in diagnostics. An expired claim cannot complete after a wait.
+
+Use `node scripts/receipt-outbox-native.mjs --index-order` with the same
+isolated setup below to exercise a killed publisher, out-of-order delivery,
+two consumers, the actual worker CLI, revoked grants during waits, unsupported
+command evidence and a healthy sibling alongside exhausted work. Run
+`--local-jobs` separately for the OCR and print guards.
+
 Run `node scripts/receipt-outbox-native.mjs` from backend with `PG_BINDIR` for
 native PostgreSQL 15 and optional `PSQL`. It creates a password-protected fresh
 loopback database, applies all migrations + runtime grants and uses synthetic

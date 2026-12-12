@@ -37,7 +37,9 @@ async function run() {
           if (!await runOcrOnce(scope,ocr,stop.signal)) await wait(1_000);
         } else {
           const claim = await claimReceipt(scope);
-          if (claim.status === 'CLAIMED' && !stop.signal.aborted) await indexReceipt(scope, claim.lease);
+          if (claim.status === 'CLAIMED' && !stop.signal.aborted && !await indexReceipt(scope, claim.lease)) {
+            console.warn('Receipt projection skipped; check the lease and original delivery');
+          }
           if (claim.status === 'DEAD') console.warn('Receipt projection reached its attempt limit; inspect the scoped queue');
           if (claim.status === 'IDLE') await wait(1_000);
         }
