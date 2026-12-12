@@ -61,6 +61,9 @@ export async function executeScopedCommand<R extends Prisma.InputJsonObject>(
   return runCommandTransaction(() => withScopedTransaction(scope, async tx => {
     await authorize(tx, scope, capability);
     const result = await claimAndPost(tx, { ...identity, payloadHash }, async () => ({ result: await post(tx) }));
+    // A duplicate key can wait behind the original commit. Never return the
+    // receipt, or commit fresh effects, under a grant revoked during that wait.
+    await authorize(tx, scope, capability);
     return { commandId, status: 'SUCCEEDED' as const, payloadHash, resultVersion, result: result as R };
   }), isConfirmedTransactionAbort);
 }

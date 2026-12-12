@@ -64,7 +64,7 @@ export function listReservations(filter: ReservationFilter, tokenPermissions: re
         ${filter.state !== 'all' ? Prisma.sql`AND last.remaining>0` : Prisma.empty}
         ${filter.state === 'due' ? Prisma.sql`AND last.expires_at<=${at}` : Prisma.empty}
       ORDER BY r.id LIMIT 26`;
-    return { schemaVersion: 2, observedAt: at.toISOString(),
+    return { availabilityVersion: 2, observedAt: at.toISOString(),
       filter: { productId: filter.productId ?? null, state: filter.state, after: filter.after ?? null },
       scope, policy, items: rows.slice(0, 25), after: rows.length > 25 ? rows[24].reservationId : null };
   }, 'RepeatableRead');
