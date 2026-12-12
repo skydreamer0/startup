@@ -301,13 +301,17 @@ After unknown PUT response, GET the same ID. Identical payload confirms saved co
 | --- | --- |
 | `POST ops/reservations` | 每次含全新 `commandId`、穩定需求行 `reservationId`、`action`、1–500 字 `reason`。原意圖重送沿用同鍵。成功回 200 與凍結的 `commandId, reservationId, revision, action, units, remaining, delivered, expiresAt, orderId`。 |
 | `GET ops/reservation-commands/:commandId?action=RESERVE` | 原動作必填，讀取須有該動作權限。同人同店同動作才回 `SUCCEEDED`、`payloadHash`、`resultVersion=2` 和 `result`，否則 `UNKNOWN` 或拒絕。使用既有 `executeScopedCommand` 的排序 JSON 雜湊，含 scope、kind=STOCK_RESERVATION、版本、expectedRevision、commandId、payload，建立時 expectedRevision 為 0。 |
-| `GET ops/reservations` | 可傳 `productId`、`state=open\|due\|all`、`after`。預設所有仍占用的項目，含逾期未釋出。回 `scope`、`policy` 權限提示、最多 25 筆 `items` 及下一頁 `after` 或 null。列含商品、基本單位、當前牌價、顧客 ID、批次與效期、庫位、餘量、版本及 `due`。提交時再次核對。 |
-| `GET ops/reservations/:reservationId` | 回 `line, history, hasEarlier, beforeRevision`。版本倒序，最多 100 筆，以 `?beforeRevision=N` 查嚴格小於 N 的記錄。 |
+| `GET ops/reservations` | 可傳 `productId`、`state=open\|due\|all`、`after`。預設所有仍占用的項目，含逾期未釋出。回 `scope`、`policy` 權限提示、最多 25 筆 `items` 及下一頁 `after` 或 null。列含商品、基本單位、當前牌價、顧客 ID、批次與效期、庫位、餘量、版本及 `due`。第 2 版加上 `schemaVersion=2`、`observedAt`（UTC 毫秒）、`filter` 原條件及逐行 `stockEligible`。相同快照用保留 ID 升序及排他游標。 |
+| `GET ops/reservations/:reservationId` | 回 `line, history, hasEarlier, beforeRevision`。僅回顯示及逐單核對用欄位，排除操作人、自由文字原因、命令號與內部餘額鍵。版本倒序，最多 100 筆，以 `?beforeRevision=N` 查嚴格小於 N 的記錄。 |
 | `GET ops/reservation-replay/:productId` | 僅需 `read:products`。逐餘額回 `stored, rebuilt, difference` 整數字串及 `trailMatches`，不回顧客資料。不一致時 `matches=false`，不自動修復。 |
 | `POST /pos/reserved-checkouts` | 另需 `manage:pos`、`update:orders`。嚴格 `payloadVersion:3`、`commandId, reservationId, expectedRevision, customerId, shiftId, paymentMethod, expectedAmount`，`cartItems` 恰一筆 `{productId, quantity}`。金額字串最多整數 8 位、小數 4 位，去除小數尾零後比價及雜湊。無折扣、拆付或包裝換算。201 回原 POS 訂單、付款與 `reservation` 交付回執。 |
 | `GET /pos/reserved-checkouts/:commandId` | 同操作者、同門市、同版查回 `SUCCEEDED`、原雜湊與訂單，或 `UNKNOWN`。恢復暫停僅額外授權的 POS_CHECKOUT 原案可查。與 v1/v2 使用同一命令唯一鍵，禁止跨版取件。 |
 
 `RESERVE` 另需 `create:orders` 及 `customerId, productId, batchId, stockLocationId, quantity, expiresAt`。其餘操作另需 `update:orders` 和 `expectedRevision`。續期 `RENEW` 傳更晚的 `expiresAt`，釋放 `RELEASE` 傳 `quantity`，`CANCEL` 或 `EXPIRE` 僅釋放餘數。`ACK` 必須指向本行已交付的 `orderId`，只記收訖。`FULFILL` 僅由已付款的 v3 交易建立。新保留須有已啟用的第 2 代單一過帳機制。
+
+[保留專用 OpenAPI](../../packages/contracts/src/v2/reservations.openapi.json) 的七個操作取自 [庫存](../../packages/contracts/src/v2/reservations.ts)及 [v3 單次交付](../../packages/contracts/src/v2/reserved-checkout.ts) 的執行期契約。Admin 與 POS 共同讀取同一頁資料。查詢權限與欄位投影仍由後端決定。清單沒有授權過帳的效力。
+
+`stockEligible` 只代表該行未到期的保留在快照中仍有同店同批同庫位放行餘額、庫位及門店有效且尚未到台北效期日。它不計算一般可承諾量，也不代替交付授權。封存庫位仍可查歷史、釋放、取消、處理逾期及確認既有收訖。舊版頁面可查，但沒提供這項判定時不引導續期或新交付。查回原回執不再檢查當前庫位或售價。
 
 逾期或狀態衝突 409，權限不足 403，找不到本店明細 404，格式錯誤 400。逾時與不明結果只查原鍵，不能猜測未成交或換鍵。保留狀態改變不重寫已完成的出庫或付款。
 

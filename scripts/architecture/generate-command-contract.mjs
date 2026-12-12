@@ -53,7 +53,11 @@ const metadata = await read('packages/contracts/src/common/command-metadata.ts')
 const refund = (await read('packages/contracts/src/v2/refund.ts'))
   .replace("'../common/command-metadata'", "'../../kernel/common/command-metadata.generated'")
   .replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
+const reservations = await read('packages/contracts/src/v2/reservations.ts');
+const reservedCheckout = await read('packages/contracts/src/v2/reserved-checkout.ts');
 const artifacts = [
+  ['backend/src/modules/pos/reserved-checkout.generated.ts', '// Generated from packages/contracts/src/v2/reserved-checkout.ts.\n' + reservedCheckout],
+  ['backend/src/modules/inventory/reservations.schema.ts', '// Generated from packages/contracts/src/v2/reservations.ts.\n' + reservations],
   ['backend/src/application/refund/refund.schema.generated.ts', '// Generated from packages/contracts/src/v2/refund.ts.\n' + refund],
   ['backend/src/platform/commands/command-metadata.generated.ts', "// Generated compatibility export.\nexport { parseUtcInstant, parseBusinessDate, parseRevision, parseCommandId } from '../../kernel/common/command-metadata.generated';\n"],
   ['backend/src/kernel/common/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],

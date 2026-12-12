@@ -145,11 +145,15 @@ export async function getReservation(reservationId: string, beforeRevision?: num
   const scope = requireRequestScope();
   return withScopedTransaction(scope, async tx => {
     for (const name of read) await requireCapability(tx, scope, name);
-    const line = await tx.stockReservation.findFirst({ where: { ...store(scope), id: reservationId } });
+    const line = await tx.stockReservation.findFirst({ where: { ...store(scope), id: reservationId },
+      select: { id: true, tenantId: true, storeId: true, customerId: true, productId: true, batchId: true,
+        stockLocationId: true, disposition: true, quantity: true } });
     if (!line) throw notFound();
     const history = await tx.stockReservationEvent.findMany({ where: { ...store(scope), reservationId,
       ...(beforeRevision !== undefined && { revision: { lt: beforeRevision } }) },
-      orderBy: { revision: 'desc' }, take: 101 });
+      orderBy: { revision: 'desc' }, take: 101,
+      select: { tenantId: true, storeId: true, reservationId: true, revision: true, action: true, units: true,
+        remaining: true, delivered: true, occurredAt: true, expiresAt: true, orderId: true } });
     return { line, history: history.slice(0, 100), hasEarlier: history.length > 100,
       beforeRevision: history.length > 100 ? history[99].revision : null };
   });

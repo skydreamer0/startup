@@ -180,6 +180,11 @@ async function run() {
 
   async function compareViews(archived: boolean, occupied: number) {
     const gross = (await get('/inventory/stock-reconciliation')).data.find((p: { id: string }) => p.id === productId);
+    const page = await get(reservations + '?state=all&productId=' + productId);
+    const row = page.items.find((r: { reservationId: string }) => r.reservationId === hold.reservationId);
+    assert.equal(page.schemaVersion, 2);
+    assert.deepEqual(page.filter, { state: 'all', productId, after: null });
+    assert.equal(row.stockEligible, !archived && row.remaining > 0);
     const pos = (await get('/pos/products/lookup?code=' + sku))[0];
     const overview = (await get(ops + 'overview?q=' + sku)).items[0];
     assert.equal(pos.id, productId);
@@ -189,7 +194,7 @@ async function run() {
     assert.deepEqual([overview.bookQuantity, overview.reservedQuantity, overview.sellableQuantity,
       overview.reasonCodes.includes('LOCATION_UNKNOWN')], [9, occupied, archived ? null : 7 - occupied, archived]);
     console.log('RESERVATION_READS', JSON.stringify({ archived, occupied, gross: gross.eligibleReleasedQuantity,
-      physical: gross.physicalBatchQuantity, pos: pos.eligibleReleasedQuantity, workbench: overview.sellableQuantity,
+      physical: gross.physicalBatchQuantity, pos: pos.eligibleReleasedQuantity, workbench: overview.sellableQuantity, stockEligible: row.stockEligible,
       reasons: overview.reasonCodes }));
   }
 

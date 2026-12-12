@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { checkoutSchema, packageCheckoutSchema, reservedCheckoutSchema } from '../modules/pos/pos.schema';
+import { reservedReceipt, reservedCommand } from '../modules/pos/reserved-checkout.generated';
 import { checkoutPayloadHash } from '../modules/pos/checkout-command.service';
 
 const intent = { payloadVersion: 3, commandId: randomUUID(), reservationId: randomUUID(), shiftId: randomUUID(),
@@ -32,5 +33,33 @@ describe('reserved checkout has a separate, strict wire contract', () => {
       { cartItems: [{ ...intent.cartItems[0], packageRevisionId: randomUUID() }] }]) {
       expect(reservedCheckoutSchema.body.safeParse({ ...intent, ...extra }).success).toBe(false);
     }
+  });
+});
+
+describe('v3 result and lookup keep the original sale identity', () => {
+  const at = '2026-12-13T00:00:00.000Z';
+  const id = randomUUID(), tenantId = randomUUID();
+  const result = {
+    id, tenantId, customerId: intent.customerId, status: 'completed', totalAmount: '0.3', paymentStatus: 'paid',
+    shippingAddress: null, orderNumber: 'R0001', businessDate: at, orderType: 'WALK_IN', paymentMethod: 'CASH',
+    shiftId: intent.shiftId, discountAmount: '0', discountNote: null, salesStaffId: randomUUID(), createdAt: at, updatedAt: at,
+    items: [{ id: randomUUID(), orderId: id, productId: intent.cartItems[0].productId, quantity: 3,
+      unitPrice: '0.1', finalUnitPrice: '0.1000', discountRate: 0 }],
+    payments: [{ id: randomUUID(), orderId: id, tenantId, method: 'CASH', amount: '0.30' }],
+    reservation: { commandId: intent.commandId, reservationId: intent.reservationId, revision: 2, action: 'FULFILL',
+      units: 3, delivered: 3, remaining: 4, orderId: id, expiresAt: at },
+  };
+  it('preserves original decimal spellings, declines unknown versions and unrelated fields', () => {
+    expect(reservedReceipt.parse(result)).toEqual(result);
+    for (const patch of [
+      { tenantId: randomUUID() }, { totalAmount: '0.3001' }, { totalAmount: 0.3 }, { patient: 'private' },
+      { shippingAddress: 'private' }, { items: [{ ...result.items[0], costPrice: '1' }] }, { payments: [] },
+      { payments: [{ ...result.payments[0], orderId: randomUUID() }] },
+      { reservation: { ...result.reservation, units: 4 } }, { resultVersion: 3 },
+    ]) expect(reservedReceipt.safeParse({ ...result, ...patch }).success).toBe(false);
+    const response = { status: 'SUCCEEDED', commandId: intent.commandId, payloadHash: '1'.repeat(64), result };
+    expect(reservedCommand.parse(response)).toEqual(response);
+    expect(reservedCommand.safeParse({ ...response, commandId: randomUUID() }).success).toBe(false);
+    expect(reservedCommand.safeParse({ ...response, status: 'UNKNOWN' }).success).toBe(false);
   });
 });
