@@ -1,18 +1,10 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react';
-import { identityApi, IdentityContractError } from '../api/identity';
-import { advanceAuthGeneration, currentAuthGeneration } from '../api/authSession';
+import { identityApi } from '../api/identity';
+import { advanceAuthGeneration, clearAdminIdentity, currentAuthGeneration } from '../api/authSession';
 import { AuthContext, type User } from './authContext';
 import { createDemoUser, isDemoModeEnabled } from './authDemo';
 
 type AuthOperation = { generation: number; controller: AbortController };
-
-function clearFailedIdentity(error: unknown) {
-    if (error instanceof IdentityContractError) {
-        // A malformed login/profile must not erase unrelated pending work.
-        localStorage.removeItem('accessToken');
-        localStorage.removeItem('refreshToken');
-    } else localStorage.clear();
-}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
@@ -35,14 +27,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const subject = beginOperation();
         const demoActive = sessionStorage.getItem('demoMode') === 'true';
         if (demoActive && isDemoModeEnabled()) {
-            setUser(createDemoUser());
-            setLoading(false);
+            enterDemo();
         } else {
             sessionStorage.removeItem('demoMode');
             const token = localStorage.getItem('accessToken');
             if (token) {
                 void loadProfile(subject).catch(() => {});
             } else {
+                clearAdminIdentity();
                 setLoading(false);
             }
         }
@@ -60,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (isCurrent(subject)) setUser(profile);
         } catch (error) {
             if (!isCurrent(subject)) return;
-            clearFailedIdentity(error);
+            clearAdminIdentity();
             setUser(null);
             throw error;
         } finally {
@@ -83,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await loadProfile(subject, result.user);
         } catch (error) {
             if (!isCurrent(subject)) return;
-            clearFailedIdentity(error);
+            clearAdminIdentity();
             setUser(null);
             throw error;
         } finally {
@@ -91,21 +83,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     }
 
-    function demoLogin() {
-        if (!isDemoModeEnabled()) return;
-        beginOperation();
-        localStorage.clear();
+    function enterDemo() {
+        clearAdminIdentity();
         sessionStorage.setItem('demoMode', 'true');
         setUser(createDemoUser());
         setLoading(false);
+    }
+
+    function demoLogin() {
+        if (!isDemoModeEnabled()) return;
+        beginOperation();
+        enterDemo();
     }
 
     function logout() {
         beginOperation();
         // The client captures this identity synchronously before local credentials are cleared.
         void identityApi.logout().catch(() => {});
-        localStorage.clear();
-        sessionStorage.removeItem('demoMode');
+        clearAdminIdentity();
         setUser(null);
         setLoading(false);
     }

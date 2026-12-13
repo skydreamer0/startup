@@ -1,6 +1,6 @@
 import axios, { CanceledError, type AxiosError, type AxiosInstance, type AxiosRequestConfig } from 'axios';
-import { advanceAuthGeneration, currentAuthGeneration } from './authSession';
-import { decodeIdentity, IdentityContractError, identityPayloadV1, refreshResponse, refreshSchema } from '../../../packages/contracts/src/v1/identity';
+import { advanceAuthGeneration, clearAdminIdentity, currentAuthGeneration } from './authSession';
+import { decodeIdentity, identityPayloadV1, refreshResponse, refreshSchema } from '../../../packages/contracts/src/v1/identity';
 
 type RequestSession = { generation: number; accessToken: string | null; refreshToken: string | null };
 type RetryableRequestConfig = AxiosRequestConfig & { _retry?: boolean; _authGeneration?: number };
@@ -17,13 +17,10 @@ export interface BlobDownloadClient {
     get<T = unknown>(url: string, config?: AxiosRequestConfig): Promise<{ data: T }>;
 }
 
-function clearAuthAndRedirect(loginPath: string, invalidWire?: AdminJsonClientOptions): void {
+function clearAuthAndRedirect(options: AdminJsonClientOptions): void {
     advanceAuthGeneration();
-    if (invalidWire) {
-        localStorage.removeItem(invalidWire.accessTokenKey);
-        localStorage.removeItem(invalidWire.refreshTokenKey);
-    } else localStorage.clear();
-    window.location.href = loginPath;
+    clearAdminIdentity(options.accessTokenKey, options.refreshTokenKey);
+    window.location.href = options.loginPath;
 }
 
 function dispatchPlanUpgradeToast(error: AxiosError): void {
@@ -99,12 +96,12 @@ export function createAdminJsonApiClient(options: AdminJsonClientOptions): Axios
                         originalRequest.headers.Authorization = `Bearer ${newToken}`;
                         return api(originalRequest);
                     }
-                } catch (refreshError) {
+                } catch {
                     if (!isCurrent(originalRequest)) return Promise.reject(staleSession());
-                    clearAuthAndRedirect(options.loginPath, refreshError instanceof IdentityContractError ? options : undefined);
+                    clearAuthAndRedirect(options);
                     return Promise.reject(error);
                 }
-                if (isCurrent(originalRequest)) clearAuthAndRedirect(options.loginPath);
+                if (isCurrent(originalRequest)) clearAuthAndRedirect(options);
             }
 
             if (error.response?.status === 403) dispatchPlanUpgradeToast(error);

@@ -17,7 +17,24 @@ export interface PendingCheckout {
   status: 'pending' | 'unknown' | 'conflict';
 }
 
-function storageKey(scope: string) { return `pos-checkout-intent-v1:${scope}`; }
+export function storageKey(scope: string) { return `pos-checkout-intent-v1:${scope}`; }
+
+function saveNew(scope: string, intent: PendingCheckout) {
+  const key = storageKey(scope);
+  if (localStorage.getItem(key) !== null) throw Error('另一分頁已有交易待核對');
+  const value = JSON.stringify(intent);
+  localStorage.setItem(key, value);
+  if (localStorage.getItem(key) !== value) throw Error('無法保存結帳意圖');
+}
+
+function ownsRecord(scope: string, intent: PendingCheckout) {
+  const raw = localStorage.getItem(storageKey(scope));
+  if (!raw) return false;
+  const saved = JSON.parse(raw);
+  return saved && ['pending', 'unknown', 'conflict'].includes(saved.status)
+    && (saved.status !== 'conflict' || intent.status === 'conflict')
+    && JSON.stringify({ ...saved, status: intent.status }) === JSON.stringify(intent);
+}
 
 function safeDraft(draft: CheckoutDraft): CheckoutDraft {
   return {
@@ -123,7 +140,7 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     if (pending) return pending;
     const intent: PendingCheckout = JSON.parse(JSON.stringify({ payload: safePayload(payload), draft: safeDraft(draft), status: 'pending' }));
     // A storage exception must occur before the caller can send any request.
-    localStorage.setItem(storageKey(scope), JSON.stringify(intent));
+    saveNew(scope, intent);
     set({ pending: intent });
     return intent;
   },
@@ -136,11 +153,14 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     const next = { ...pending, status };
     set({ pending: next });
     // Even if this write fails, the pre-submit frozen intent remains recoverable.
-    try { localStorage.setItem(storageKey(scope), JSON.stringify(next)); } catch { /* retain prior intent */ }
+    try {
+      if (ownsRecord(scope, pending)) localStorage.setItem(storageKey(scope), JSON.stringify(next));
+    } catch { /* retain prior intent */ }
   },
   confirm: (commandId) => {
     const { scope, pending } = get();
     if (!scope || pending?.payload.commandId !== commandId) return false;
+    if (pending.status === 'conflict' || !ownsRecord(scope, pending)) return false;
     localStorage.removeItem(storageKey(scope));
     set({ pending: null });
     return true;

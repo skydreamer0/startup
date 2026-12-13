@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { posApi, type CheckoutResult } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
-import { useCheckoutRecoveryStore, type PendingCheckout } from '../store/checkoutRecoveryStore';
+import { storageKey, useCheckoutRecoveryStore, type PendingCheckout } from '../store/checkoutRecoveryStore';
 import type { PosToastMessage } from '../components/PosToast';
 import type { CheckoutPayload, PaymentEntry } from '@pharmasaas/types';
 import { buildCheckoutPayload } from '../services/checkoutIntent';
@@ -62,14 +62,30 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
   const pending = useCheckoutRecoveryStore((state) => checkoutScope && state.scope === checkoutScope ? state.pending : null);
   const mounted = useRef(false);
   const busy = useRef(false);
+  const session = useRef<string | null>(null);
+  const sessionValid = useRef(false);
   const submittedDraft = useRef<{ commandId: string; revision: number } | null>(null);
 
   useEffect(() => {
     let active = true;
     mounted.current = true;
+    let boundKey: string | null = null;
+    function invalidate(event: StorageEvent) {
+      if (event.key && event.key !== 'pos_accessToken' && event.key !== boundKey) return;
+      active = false;
+      sessionValid.current = false;
+      setContextReady(false);
+      setCheckoutScope(null);
+      setCheckoutResult(null);
+      setRecoveryError('其他分頁已變更登入或交易，請重新整理並查回原意圖。');
+    }
+    window.addEventListener('storage', invalidate);
+    try { session.current = localStorage.getItem('pos_accessToken'); } catch { session.current = null; }
     posApi.getCheckoutContext().then(({ data }) => {
       if (!active) return;
       const scope = checkoutScopeKeyV1(checkoutResponseDataV1(data));
+      if (localStorage.getItem('pos_accessToken') !== session.current) throw Error('Changed session');
+      boundKey = storageKey(scope);
       useCartStore.getState().bindCheckoutScope(scope);
       const restored = useCheckoutRecoveryStore.getState().hydrate(scope);
       if (restored) {
@@ -82,11 +98,15 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
         submittedDraft.current = { commandId: restored.payload.commandId, revision };
       }
       setCheckoutScope(scope);
+      sessionValid.current = true;
       setContextReady(true);
     }).catch(() => {
       if (active) setRecoveryError('無法確認結帳身分或讀取意圖紀錄，請重新登入後查回原意圖');
     });
-    return () => { active = false; mounted.current = false; };
+    return () => {
+      active = false; mounted.current = false; sessionValid.current = false;
+      window.removeEventListener('storage', invalidate);
+    };
   }, []);
 
   function confirmed(intent: PendingCheckout, scope: string | null, result: CheckoutResult) {
@@ -104,7 +124,10 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       && cart.orderDiscountNote === intent.draft.orderDiscountNote
       && cart.paymentMethod === intent.draft.paymentMethod
       && cart.currentSalesStaffId === intent.draft.currentSalesStaffId;
-    if (!recovery.confirm(intent.payload.commandId)) return;
+    if (!recovery.confirm(intent.payload.commandId)) {
+      setRecoveryError('原交易紀錄已變更，請保留紀錄並重新查回。');
+      return;
+    }
     if (sameDraft) useCartStore.getState().clearCart();
     setCheckoutResult(result);
     setRecoveryError(null);
@@ -116,7 +139,8 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     const scope = checkoutScope;
     const ownsIntent = () => {
       const current = useCheckoutRecoveryStore.getState();
-      return mounted.current && !!scope && current.scope === scope && current.pending?.payload.commandId === intent.payload.commandId;
+      return mounted.current && sessionValid.current && !!scope && current.scope === scope
+        && current.pending?.payload === intent.payload;
     };
     if (!ownsIntent()) return;
     try {
@@ -146,7 +170,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
         }
       } else {
         const { data } = await posApi.checkout(intent.payload);
-        confirmed(intent, scope, parseCheckoutReceiptV1(checkoutResponseDataV1(data)));
+        if (ownsIntent()) confirmed(intent, scope, parseCheckoutReceiptV1(checkoutResponseDataV1(data)));
       }
     } catch (err: unknown) {
       if (!ownsIntent()) return;
@@ -178,6 +202,25 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     }
   }
 
+  // One storage slot serves both wire versions. In browsers with Web
+  // Locks the read/check/write is exclusive across tabs, and a busy tab
+  // never queues a later submit. The HTTP round trip is outside the lock.
+  function claimCheckout<T>(scope: string, cart: ReturnType<typeof useCartStore.getState>, save: () => T) {
+    const claim = () => {
+      const state = useCheckoutRecoveryStore.getState();
+      if (!sessionValid.current || !mounted.current || state.scope !== scope || state.pending
+          || localStorage.getItem('pos_accessToken') !== session.current || useCartStore.getState() !== cart) {
+        throw Error('Changed checkout context');
+      }
+      return save();
+    };
+    if (!navigator.locks) return claim();
+    return navigator.locks.request(storageKey(scope), { ifAvailable: true }, lock => {
+      if (!lock) throw Error('Concurrent checkout');
+      return claim();
+    });
+  }
+
   async function handleCheckout(splitPayments?: PaymentEntry[]) {
     if (busy.current || !contextReady) return;
     busy.current = true;
@@ -193,7 +236,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
           showToast({ type: 'error', message: '請確認開啟班別及購物車商品' });
           return;
         }
-        intent = recovery.prepare({ commandId: crypto.randomUUID(), ...buildCheckoutPayload({
+        const saved = claimCheckout(checkoutScope, cart, () => recovery.prepare({ commandId: crypto.randomUUID(), ...buildCheckoutPayload({
           items: cart.items, paymentMethod: cart.paymentMethod, splitPayments,
           orderDiscountAmount: cart.orderDiscountAmount, orderDiscountNote: cart.orderDiscountNote,
           customerId: cart.customerId ?? undefined, shiftId, salesStaffId: cart.currentSalesStaffId,
@@ -201,7 +244,8 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
           items: cart.items, paymentMethod: cart.paymentMethod,
           orderDiscountAmount: cart.orderDiscountAmount, orderDiscountNote: cart.orderDiscountNote,
           currentSalesStaffId: cart.currentSalesStaffId,
-        });
+        }));
+        intent = saved instanceof Promise ? await saved : saved;
         submittedDraft.current = { commandId: intent.payload.commandId, revision: cart.draftRevision };
       }
       await recover(intent, mode);
