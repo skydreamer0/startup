@@ -14,7 +14,7 @@ export function ledgerQuery(tenantId: string, storeId: string, day: string | Pri
     WITH day_orders AS (
       SELECT o.id, o.order_number, o.total_amount, o.status, o.payment_status, o.business_date, o.created_at
       FROM orders o WHERE o.tenant_id = ${tenantId} AND o.store_id = ${storeId}
-        AND (o.payment_status IN ('paid','partially_refunded','refunded') OR EXISTS (
+        AND (o.status = 'refunded' OR o.payment_status IN ('paid','partially_refunded','refunded') OR EXISTS (
           SELECT 1 FROM order_payments p WHERE p.order_id=o.id AND p.tenant_id=o.tenant_id AND p.store_id=o.store_id)) AND (
           o.business_date = ${day}::date OR (o.business_date IS NULL
             AND o.created_at >= (${day}::date::timestamp - interval '8 hours')

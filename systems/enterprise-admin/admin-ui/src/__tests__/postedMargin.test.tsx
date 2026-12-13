@@ -299,7 +299,8 @@ describe('authorized, page-bound workbook', () => {
     setup(<SalesRankingPage />);
     switchReport();
     await screen.findByText(/沒有可列出的商品明細/);
-    expect(screen.getByText(/收款 20 · 退款 0 · 現金淨額 20/)).toBeVisible();
+    expect(screen.getByText(/收款 20 · 本機登記退款 0 · 現金淨額 20/)).toBeVisible();
+    expect(screen.getByText('收款與退款只加總本機已知分錄。實際退現與外部清算請另行核對。')).toBeVisible();
     fireEvent.click(screen.getByText(/查看逐日核對/));
     expect(screen.getByRole('region', { name: /逐日收付款/ })).toHaveTextContent('關帳後有差異');
     expect(screen.queryByRole('button', { name: '匯出本頁 Excel' })).toBeNull();

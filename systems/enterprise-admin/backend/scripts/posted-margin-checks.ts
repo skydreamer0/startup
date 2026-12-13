@@ -71,7 +71,7 @@ export async function compareWorkbook(bytes: Buffer, source: Report) {
   const labels = ['折後收入','退款','銷售淨額','出庫成本','實物退回沖銷','銷貨淨成本','毛利試算','期初資金','庫存占用資金','月周轉（次）','整月未售資金'];
   const metrics = ['sales','refunded','revenue','saleCost','returnCost','cogs','margin','openingCapital','capital','turnover','inactiveCapital'];
   metrics.forEach((key, n) => assert.equal(totals.get(labels[n]), source.summary[key]));
-  assert.deepEqual([totals.get('收款'),totals.get('實際退款'),totals.get('現金淨額')],
+  assert.deepEqual([totals.get('收款'),totals.get('本機登記退款'),totals.get('現金淨額')],
     [source.summary.paid,source.summary.paidBack,source.summary.netCash]);
   assert.equal(days.actualRowCount, source.days.length + 1);
   source.days.forEach((day, n) => {
