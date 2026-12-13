@@ -9,8 +9,8 @@ concurrency:
   group: pharmacy-rc2-317-four-runtime-cases
   cancel-in-progress: false
 env:
-  EXPECTED_SHA: 'eb8e8359b8428a58b8681ce60d1d389e180cef06'
-  EXPECTED_TREE: '790f4d762fb4ab661d757860755f7ab69d23cac1'
+  EXPECTED_SHA: '9984af9d91a6bc6cfca5de2209b788cd6a97cbb4'
+  EXPECTED_TREE: '8fc56ab666f525624c52fbd9598ef56b6a5815ad'
 jobs:
   native-receipts:
     name: RC.2 four owned PostgreSQL runtime cases
@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: skydreamer0/startup
-          ref: 'eb8e8359b8428a58b8681ce60d1d389e180cef06'
+          ref: '9984af9d91a6bc6cfca5de2209b788cd6a97cbb4'
           persist-credentials: false
           fetch-depth: 1
           path: candidate
@@ -92,7 +92,7 @@ jobs:
           )
           print_receipt() {
             python3 -I - "$1" "$2" "$sha" "$tree" <<'PY'
-          import hashlib, json, pathlib, sys
+          import hashlib, json, pathlib, re, sys
           scope, mode, sha, tree = sys.argv[1:]
           base = pathlib.Path("results") / scope
           files = list(base.glob(f"internal-{mode}-*/result.json"))
@@ -105,6 +105,65 @@ jobs:
           out = {"scope":scope, "mode":mode, "head":sha, "tree":tree,
                  "pass":r.get("passed") is True and r.get("sourceHead") == sha and r.get("mode") == mode and all(checks.values()), "cleanup":checks,
                  "result_sha256":hashlib.sha256(record.read_bytes()).hexdigest()}
+          # Keep failure evidence bounded to fixture-independent stages, statuses and source line numbers.
+          stage_names = ("schema-proof", "client-probe", "migrations", "new-gap-tests")
+          if not out["pass"]:
+              events = r.get("stages")
+              events = events if isinstance(events, list) else []
+              out["stages"] = {
+                  key: next((e["exitCode"] for e in events if isinstance(e, dict) and e.get("stage") == key
+                             and type(e.get("exitCode")) is int and -255 <= e["exitCode"] <= 255), None)
+                  for key in stage_names
+              }
+              code = r.get("testExitCode")
+              out["test_exit"] = code if type(code) is int and -255 <= code <= 255 else None
+              out["completed"] = r.get("completed") is True
+              error_class = str(r.get("error", "")).partition(":")[0]
+              out["failure_class"] = error_class if error_class in {
+                  "AssertionError", "RuntimeError", "FileNotFoundError", "JSONDecodeError", "SystemExit"
+              } else "unclassified"
+              expected_cases = {
+                  "private draft APIs reject other actors and tenants and read-only writes without persistence changes": "private-draft-isolation",
+                  "native close and confirm races preserve the first winner and reject cross-tenant and later writes": "close-confirm-race",
+              }
+              if scope == "extra" and mode == "test":
+                  out["cases"] = {code: "UNKNOWN" for code in expected_cases.values()}
+                  vitest = record.parent / "vitest.json"
+                  out["vitest_report"] = "missing"
+                  if vitest.is_file() and vitest.stat().st_size <= 1_000_000:
+                      out["vitest_sha256"] = hashlib.sha256(vitest.read_bytes()).hexdigest()
+                      out["vitest_report"] = "unparsed"
+                      try:
+                          v = json.loads(vitest.read_bytes())
+                          totals = [v.get(k) for k in ("numTotalTests", "numPassedTests", "numFailedTests", "numPendingTests")]
+                          if all(type(n) is int and 0 <= n <= 2 for n in totals):
+                              out["count"] = totals
+                          out["suite_status"] = [s.get("status") if s.get("status") in {"passed", "failed", "pending", "skipped"}
+                                                 else "UNKNOWN" for s in v.get("testResults", [])[:2]]
+                          out["source_lines"] = {}
+                          for suite in v.get("testResults", [])[:2]:
+                              for case in suite.get("assertionResults", [])[:4]:
+                                  key = expected_cases.get(case.get("title"))
+                                  if not key:
+                                      continue
+                                  status = case.get("status")
+                                  out["cases"][key] = status if status in {"passed", "failed", "pending", "skipped", "todo"} else "UNKNOWN"
+                                  raw = "\n".join(m[:16000] for m in case.get("failureMessages", [])[:3] if isinstance(m, str))
+                                  matches = re.findall(r"pharmacy-extra[.]native[.]test[.]ts:(\d{1,3}):\d{1,3}", raw)
+                                  lines = sorted({int(n) for n in matches if 1 <= int(n) <= 350})
+                                  if lines:
+                                      out["source_lines"][key] = lines[:4]
+                          out["vitest_report"] = "parsed"
+                      except (AttributeError, TypeError, ValueError):
+                          out["vitest_report"] = "unparsed"
+                  # A setup failure may only appear in the raw log. Extract source lines, never the log body.
+                  raw_log = record.parent / "new-gap-tests.log"
+                  if raw_log.is_file() and raw_log.stat().st_size <= 1_000_000:
+                      raw = raw_log.read_text(errors="replace")
+                      matches = re.findall(r"pharmacy-extra[.]native[.]test[.]ts:(\d{1,3}):\d{1,3}", raw)
+                      lines = sorted({int(n) for n in matches if 1 <= int(n) <= 350})
+                      if lines:
+                          out["fixture_lines"] = lines[:6]
           if mode == "test" and out["pass"]:
               assert r.get("testExitCode") == 0
               vitest = record.parent / "vitest.json"
