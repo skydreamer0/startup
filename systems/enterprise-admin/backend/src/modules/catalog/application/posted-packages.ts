@@ -1,4 +1,4 @@
-import type { prisma } from '../../../lib/prisma';
+import type { Prisma } from '@prisma/client';
 
 export type PackageAtSale = {
   productId: string;
@@ -9,10 +9,24 @@ export type PackageAtSale = {
   stockUnitAtSale: string | null;
 };
 
+const revisionSelect = {
+  tenantId: true, id: true, unitsPerPackage: true,
+  package: { select: { tenantId: true, productId: true, product: { select: { tenantId: true, stockUnitLabel: true } } } },
+} as const satisfies Prisma.ProductPackageRevisionSelect;
+
+// Both the scoped report and checkout must supply their own transaction.
+// Require only this projection, not the whole Prisma model or its extensions.
+type RevisionReader = {
+  productPackageRevision: {
+    findMany(args: { where: { tenantId: string; id: { in: string[] } }; select: typeof revisionSelect }):
+      PromiseLike<Prisma.ProductPackageRevisionGetPayload<{ select: typeof revisionSelect }>[]>;
+  };
+};
+
 // Reads only the revision named on the posted line. The original unit label
 // and package contents are immutable once reviewed. Retirement, future labels,
 // identifiers, current price and the current package head do not select it.
-export async function matchesPostedPackages(tx: Pick<typeof prisma, 'productPackageRevision'>,
+export async function matchesPostedPackages(tx: RevisionReader,
   tenantId: string, lines: readonly PackageAtSale[], requiresPackage: boolean) {
   const ids = new Set<string>();
   for (const line of lines) {
@@ -26,10 +40,7 @@ export async function matchesPostedPackages(tx: Pick<typeof prisma, 'productPack
   if (!ids.size) return !requiresPackage;
   const rows = await tx.productPackageRevision.findMany({
     where: { tenantId, id: { in: [...ids] } },
-    select: {
-      tenantId: true, id: true, unitsPerPackage: true,
-      package: { select: { tenantId: true, productId: true, product: { select: { tenantId: true, stockUnitLabel: true } } } },
-    },
+    select: revisionSelect,
   });
   if (rows.length !== ids.size) return false;
   const sources = new Map(rows.map(row => [row.id, row]));
