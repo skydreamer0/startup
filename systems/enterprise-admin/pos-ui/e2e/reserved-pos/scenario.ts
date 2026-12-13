@@ -252,9 +252,24 @@ export async function exerciseReservedSale(origin: string, evidence: string, sta
     assert(await page.getByTestId('product-search-input').isDisabled());
     assert.equal(await button('重送同一意圖').count(), 0);
     await state.revoke();
+    // A revoked GET tears down this cashier's page. It must not leave the
+    // previous receipt, cart or recovery controls visible to the next user.
+    const denied = page.waitForResponse(res => res.request().method() === 'GET'
+      && new URL(res.url()).pathname === sale + '/' + lostId);
     await query.click();
-    await recovery.getByText(/尚未確認保留交付/).waitFor();
+    const reply = await denied;
+    assert.equal(reply.status(), 403);
+    assert.equal((await reply.json()).error.code, 'FORBIDDEN');
+    await page.getByRole('heading', { name: '請重新確認登入身分' }).waitFor();
+    await page.getByText(/請由原收銀員登入後查回/).waitFor();
+    assert.equal(await recovery.count(), 0);
+    assert.equal(await page.getByTestId('product-search-input').count(), 0);
+    assert.equal(await query.count(), 0);
+    assert.equal(await submit.count(), 0);
+    assert.deepEqual(reads, [lostId]);
     assert.equal(await stored(), frozen);
+    await state.reconcile(3, [4]);
+    console.log('TILL_REVOKED forbidden lookup locks the page and preserves the frozen intent');
     await state.restore();
     await page.evaluate(() => localStorage.removeItem('pos_accessToken'));
     await page.reload();

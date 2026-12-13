@@ -300,6 +300,50 @@ describe('delivery through the real HTTP adapter', () => {
       }
     });
 
+  it.each(['ineligible', 'generic', 'lost', 'unknown', 'wrong command', 'wrong request', 'wrong status'])(
+    'handles the initial stock result without reissuing the delivery or falling back to checkout (%s)', async kind => {
+      const toast = vi.fn();
+      const h = await start(toast);
+      const ordinary = vi.spyOn(posApi, 'checkout');
+      const post = vi.spyOn(api, 'post').mockImplementationOnce(async (_url, data) => {
+        if (kind === 'lost') throw new Error('lost response');
+        const payload = data as ReservedIntent['payload'];
+        const intent = JSON.parse(localStorage.getItem(key)!);
+        const code = kind === 'generic' ? 'CONFLICT' : kind === 'unknown' ? 'COMMAND_UNKNOWN' : 'RESERVATION_INELIGIBLE';
+        const error = rejected(code, { ...intent, payload });
+        if (kind === 'wrong request') error.response.config.data = JSON.stringify({ ...payload, commandId: id(19) });
+        if (kind === 'wrong status' || kind === 'unknown') error.response.status = 503;
+        if (kind === 'wrong command' || kind === 'unknown') {
+          Object.assign(error.response.data.error.command,
+            { code: 'UNKNOWN', outcomeStatus: 'UNKNOWN', retryability: 'QUERY_SAME_COMMAND' });
+        }
+        throw error;
+      });
+      await act(async () => { await h.result.current.handleReservedCheckout(quote, 'CASH'); });
+      expect(post).toHaveBeenCalledOnce();
+      expect(post.mock.calls[0][0]).toBe('/pos/reserved-checkouts');
+      const payload = post.mock.calls[0][1];
+      if (kind === 'ineligible') {
+        expect(localStorage.getItem(key)).toBeNull();
+        expect(h.result.current.pending).toBeFalsy();
+        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('未收款') }));
+      } else {
+        const status = ['lost', 'unknown', 'wrong status'].includes(kind) ? 'unknown' : 'conflict';
+        expect(h.result.current.pending?.status).toBe(status);
+        const frozen = localStorage.getItem(key)!;
+        expect(JSON.parse(frozen)).toMatchObject({ payload, status });
+        expect(JSON.stringify(toast.mock.calls)).not.toContain('未收款');
+        await act(async () => {
+          await h.result.current.handleCheckout();
+          await h.result.current.handleReservedCheckout(quote, 'CARD');
+        });
+        expect(localStorage.getItem(key)).toBe(frozen);
+      }
+      expect(post).toHaveBeenCalledOnce();
+      expect(ordinary).not.toHaveBeenCalled();
+      expect(success).not.toHaveBeenCalled();
+    });
+
   it('retains a contradiction when HTTP 201 advertises an inconsistent receipt', async () => {
     const h = await start();
     const post = vi.spyOn(api, 'post').mockResolvedValueOnce(reply({ totalAmount: '0' }, 201));
