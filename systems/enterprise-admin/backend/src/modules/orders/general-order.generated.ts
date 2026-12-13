@@ -51,7 +51,11 @@ export function quotedOrderTotal(payload: GeneralOrderIntent) {
   let units = 0n;
   for (const row of payload.items) {
     const [integer, fraction = ''] = unitPrice.parse(row.expectedUnitPrice).split('.');
-    const significant = fraction.replace(/0+$/, '');
+    // unitPrice bounds the fractional part to four digits. Trim with a single
+    // bounded scan without regular-expression backtracking.
+    let end = fraction.length;
+    while (end > 0 && fraction.charCodeAt(end - 1) === 48) end--;
+    const significant = fraction.slice(0, end);
     const canonical = integer + (significant ? '.' + significant : '');
     units += scaledInteger(canonical, 4) * BigInt(row.quantity);
   }

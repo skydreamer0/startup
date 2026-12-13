@@ -81,6 +81,10 @@ describe('LineService.pushMessage', () => {
 
         const result = await LineService.pushMessage('cust-1', 'hi');
 
+        expect(mockCustomerFindFirst).toHaveBeenCalledWith({
+            where: { id: 'cust-1', tenantId: 'test-tenant-id' },
+            select: { id: true, lineUserId: true },
+        });
         expect(mockPushMessage).toHaveBeenCalledWith({
             to: 'U-abc',
             messages: [{ type: 'text', text: 'hi' }],

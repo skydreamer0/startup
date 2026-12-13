@@ -72,7 +72,7 @@ export class LineService {
 
         const customer = await prisma.customer.findFirst({
             where: { id: customerId, tenantId },
-            select: { lineUserId: true },
+            select: { id: true, lineUserId: true },
         });
 
         if (!customer) {
@@ -91,7 +91,8 @@ export class LineService {
             messages: [{ type: 'text', text }],
         });
 
-        return { customerId, sent: true };
+        // Acknowledge the tenant-scoped record, never echo the path argument.
+        return { customerId: customer.id, sent: true };
     }
 
     /**

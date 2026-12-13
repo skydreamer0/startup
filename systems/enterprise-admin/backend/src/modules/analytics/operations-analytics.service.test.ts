@@ -340,6 +340,12 @@ describe('Taipei analytics calendar', () => {
                 .toEqual({ startDate: first, endDate: next });
         },
     );
+    it('rejects an ambiguous or non-text period without choosing one value', () => {
+        for (const period of [['2026-01', '2026-02'], { value: '2026-02' }, 202602]) {
+            expect(() => parsePeriodFromRequest({ query: { period } } as never))
+                .toThrow('Request validation failed');
+        }
+    });
     it('uses the half-open month across every aggregate, keeping an inclusive v1 display field', async () => {
         vi.clearAllMocks();
         mockOrderItemFindMany.mockResolvedValue([]);

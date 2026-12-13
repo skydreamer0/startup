@@ -11,7 +11,11 @@ import express from 'express';
 const {chromium, expect}=createRequire(new URL('../../pos-ui/package.json',import.meta.url))('@playwright/test');
 async function site(api,dist){
     const web=express();web.use('/api',(req,res)=>{req.url='/api'+req.url;api(req,res);});
-    web.use(express.static(dist));web.get(/.*/u,(_req,res)=>res.sendFile('index.html',{root:dist}));
+    // The isolated browser listener serves a fixed build document; requests
+    // must not initiate individual filesystem reads of the SPA fallback.
+    const indexHtml=await readFile(join(dist,'index.html'),'utf8');
+    web.use(express.static(dist,{index:false}));
+    web.get(/.*/u,(_req,res)=>res.type('html').send(indexHtml));
     const server=web.listen(0,'127.0.0.1');await once(server,'listening');return [server,'http://127.0.0.1:'+server.address().port];
 }
 async function login(page,origin,{email,password}){

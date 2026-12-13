@@ -21,7 +21,10 @@ web.use((rq,rs,next)=>/^\/(?:api(?:\/|$)|ready$|health$)/.test(rq.path)?api(rq,r
 for(const [base,app] of [['/pos','pos-ui'],['/','admin-ui']]){
  const dir=join(root,app,'dist');
  const html=(await readFile(join(dir,'index.html'),'utf8')).replace(/<link\b[^>]*\bhref="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>/g,'');
- web.use(base,(rq,rs,next)=>{rs.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");next();});
+ // Only Admin can talk to the existing terminal-local medicine label helper.
+ // The helper still checks its origin and bearer token; POS keeps self only.
+ const connect=app==='admin-ui' ? "connect-src 'self' http://127.0.0.1:8765" : "connect-src 'self'";
+ web.use(base,(rq,rs,next)=>{rs.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "+connect+"; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");next();});
  web.get(base==='/'?'/index.html':base+'/index.html',(_,rs)=>rs.type('html').send(html));
  web.use(base,express.static(dir,{index:false,dotfiles:'deny',redirect:false}));
  web.get(base==='/'?/^(?!\/api(?:\/|$)).*/:/^\/pos(?:\/.*)?$/,(_,rs)=>rs.type('html').send(html));
