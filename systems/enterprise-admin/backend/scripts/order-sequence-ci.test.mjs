@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { assertConnection, assertReport, assertService, databaseName, databaseUrl, suites, nativeCases, commandCases, probeOriginalGuard } from './order-sequence-ci.mjs';
+import { assertConnection, assertReport, assertService, databaseName, databaseUrl, suites, caseTitles, probeOriginalGuard } from './order-sequence-ci.mjs';
 
 test('harness accepts only equal, exact synthetic URLs', () => {
   const env = { DATABASE_URL: databaseUrl, ORDER_SEQUENCE_DATABASE_URL: databaseUrl };
@@ -46,9 +46,15 @@ test('service guard rejects wildcard ports, other networks and external mounts',
   }
 });
 
+test('maintains all 92 reviewed cases and rejects duplication in the case manifest', () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(suites).map(([kind, suite]) => [kind, suite.count])), {
+    native: 11, command: 24, stock: 51, mock: 6,
+  });
+  for (const kind of Object.keys(suites)) assert.equal(new Set(caseTitles[kind]).size, suites[kind].count);
+});
+
 for (const kind of Object.keys(suites)) test(`${kind} report cannot accept skipped, omitted, failed or substituted cases`, () => {
-  const requiredCases = { native: nativeCases, command: commandCases }[kind];
-  const names = requiredCases ?? Array.from({ length: suites[kind].count }, (_, i) => `${kind}-${i}`);
+  const names = caseTitles[kind];
   const report = {
     success: true, numTotalTests: names.length, numPassedTests: names.length,
     numFailedTests: 0, numPendingTests: 0, numTodoTests: 0,
@@ -57,10 +63,13 @@ for (const kind of Object.keys(suites)) test(`${kind} report cannot accept skipp
   assert.equal(assertReport(report, kind).length, names.length);
   for (const mutate of [
     value => { value.numPendingTests = 1; },
+    value => { value.numFailedTests = 1; },
     value => { value.numTodoTests = 1; },
     value => { value.testResults[0].assertionResults.pop(); },
     value => { value.testResults[0].assertionResults[0].status = 'failed'; },
-    ...(requiredCases ? [value => { value.testResults[0].assertionResults[0].title = 'a different case'; }] : []),
+    value => { value.testResults[0].assertionResults[0].status = 'skipped'; },
+    value => { value.testResults[0].assertionResults[0].title = 'a different case'; },
+    value => { value.testResults[0].assertionResults[0].title = value.testResults[0].assertionResults[1].title; },
     value => { value.numTotalTests += 1; },
     value => { value.testResults[0].name = '/some/other.test.ts'; },
   ]) {
