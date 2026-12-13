@@ -77,6 +77,10 @@ describe('api client', () => {
 
   it.each([
     ['get', '/pos/recommendations/customer-1', 'FORBIDDEN', false, 1],
+    ['get', '/pos/packages/lookup', 'FORBIDDEN', false, 1],
+    ['get', '/pos/products/lookup', 'FORBIDDEN', false, 1],
+    ['get', '/orders/1', 'FORBIDDEN', false, 0],
+    ['get', '/pos/recommendations', 'UNKNOWN', false, 0],
     ['get', '/pos/checkout-context', 'FORBIDDEN', false, 1],
     ['get', '/pos/reorder-forecast?limit=8', 'PLAN_UPGRADE_REQUIRED', false, 0],
     ['post', '/pos/orders/1/refund', 'FORBIDDEN', false, 0],
