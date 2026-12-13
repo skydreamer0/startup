@@ -15,6 +15,9 @@ test('the twelve-source capture matches the dated register, without granting acc
 });
 
 for (const [name, mutate] of [
+  ['proposed record collides with reservation ADR', d=>{d.decisionFiles.push('adr_030_unrelated.md');}],
+  ['missing candidate record', d=>{d.draftRecords=d.draftRecords.filter(([id])=>id!=='036');}],
+  ['mismatched candidate record', d=>{d.draftRecords.push(['031','adr_032_scoped_receipt_jobs.md']);}],
   ['stack based on the wrong commit', d=>{d.assembly.sources[4].base=d.assembly.baseline;}],
   ['earlier ten-PR subject reused', d=>{d.work.snapshot=d.work.prior;}],
   ['one omitted operation', d=>{d.work.packages[2].checks.pop();}],

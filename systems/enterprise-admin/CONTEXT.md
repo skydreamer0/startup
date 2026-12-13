@@ -10,7 +10,7 @@ and PostgreSQL database. This is a modular monolith, not separate POS microservi
 
 ## Important sources
 
-The [Architecture V2 phase-two register](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) records each draft's base and head, the integration-only edits and outstanding acceptance conditions. See [proposed ADR-030](infrastructure/adr/adr_030_candidate_evidence_and_writers.md) for command recovery and the single-generation writer boundary. The decision workbench is offline and unapproved.
+The [Architecture V2 phase-two register](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) records each draft's base and head, the integration-only edits and outstanding acceptance conditions. See [proposed ADR-037](infrastructure/adr/adr_037_candidate_evidence_and_writers.md) for command recovery and the single-generation writer boundary. The decision workbench is offline and unapproved.
 
 | Question | Read and authority |
 | -------- | ------------------ |
