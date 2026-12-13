@@ -1,4 +1,4 @@
-import { test, expect, setup, screenshot, assertNoCheckout } from './fixtures';
+import { test, expect, setup, screenshot, assertNoCheckout, type Fixture } from './fixtures';
 import { viewports } from './cases.mjs';
 import type { Locator, Page } from '@playwright/test';
 const splitOpener = (page: Page) => page.getByRole('button', { name: '拆單', exact: true });
@@ -7,6 +7,24 @@ async function assertInside(dialog: Locator) { await expect.poll(() => dialog.ev
 async function assertCart(page: Page) {
   await expect(page.getByLabel('商品數量')).toHaveValue('1');
   await expect(page.getByRole('button', { name: /掛單.*1/ })).toHaveCount(0);
+}
+async function assertUnknownRecovery(page: Page, fixture: Fixture, upstreamMessage: string) {
+  const writes = fixture.expectedWrites.filter(write => write.path === '/api/v1/admin/pos/checkout');
+  expect(writes).toHaveLength(1);
+  const original = writes[0].body as { commandId: string };
+  expect(original.commandId).toEqual(expect.any(String));
+  const recovery = page.getByTestId('checkout-recovery');
+  await expect(recovery).toBeVisible();
+  await expect(recovery.getByText('尚未確認結帳結果', { exact: true })).toBeVisible();
+  await expect(recovery.getByText('尚未確認結帳結果，請查詢或重送同一意圖', { exact: true })).toBeVisible();
+  await expect(recovery).toContainText('原意圖 ' + original.commandId);
+  await expect(recovery.getByRole('button', { name: '查詢原訂單', exact: true })).toBeEnabled();
+  // Untrusted server free text is not the cashier status contract.
+  await expect(page.getByText(upstreamMessage, { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('cart-checkout-button')).toBeDisabled();
+  await assertCart(page);
+  expect(fixture.checkoutCalls).toHaveLength(1);
+  expect(fixture.expectedWrites.filter(write => write.path === '/api/v1/admin/pos/checkout')).toEqual(writes);
 }
 for (const viewport of viewports) {
   test(`split keyboard and cancel at ${viewport.width}x${viewport.height}`, async ({ page, fixture }) => {
@@ -79,8 +97,9 @@ test('ordinary payment native Enter selects CARD and submits exactly once', asyn
   await page.keyboard.press('Enter'); await page.keyboard.press('F4'); expect(fixture.checkoutCalls).toHaveLength(1);
   const write = fixture.expectedWrites[1]; expect(write.path).toBe('/api/v1/admin/pos/checkout');
   expect(write.body).toEqual({ commandId: expect.any(String), cartItems: [{ productId: 'synthetic-product', quantity: 1, discountRate: 0 }], paymentMethod: 'CARD', orderDiscountAmount: 0, shiftId: 'synthetic-shift', salesStaffId: 'synthetic-cashier' });
-  await fixture.checkoutCalls[0].fulfill({ status: 503, json: { success: false, error: { message: '合成回應，保留原意圖' } } });
-  await expect(page.getByText('合成回應，保留原意圖', { exact: true })).toBeVisible(); await assertCart(page);
+  const upstreamMessage = '合成回應，保留原意圖';
+  await fixture.checkoutCalls[0].fulfill({ status: 503, json: { success: false, error: { message: upstreamMessage } } });
+  await assertUnknownRecovery(page, fixture, upstreamMessage);
 });
 test('split native confirmation preserves payload and pending keyboard ownership', async ({ page, fixture }) => {
   await setup(page); fixture.allowCheckout = true; await splitOpener(page).click(); const dialog = splitDialog(page);
@@ -97,6 +116,7 @@ test('split native confirmation preserves payload and pending keyboard ownership
   await expect(page.getByTestId('checkout-recovery')).toBeVisible(); expect(fixture.checkoutCalls).toHaveLength(1);
   expect(fixture.expectedWrites[1].body).toEqual({ commandId: expect.any(String), cartItems: [{ productId: 'synthetic-product', quantity: 1, discountRate: 0 }], paymentMethod: 'CASH', payments: [{ method: 'CASH', amount: 750 }, { method: 'CARD', amount: 250 }], orderDiscountAmount: 0, shiftId: 'synthetic-shift', salesStaffId: 'synthetic-cashier' });
   await screenshot(page, test.info(), 'split-pending.png');
-  await fixture.checkoutCalls[0].fulfill({ status: 503, json: { success: false, error: { message: '合成拆單回應，保留原意圖' } } });
-  await expect(page.getByText('合成拆單回應，保留原意圖', { exact: true })).toBeVisible(); await assertCart(page);
+  const upstreamMessage = '合成拆單回應，保留原意圖';
+  await fixture.checkoutCalls[0].fulfill({ status: 503, json: { success: false, error: { message: upstreamMessage } } });
+  await assertUnknownRecovery(page, fixture, upstreamMessage);
 });

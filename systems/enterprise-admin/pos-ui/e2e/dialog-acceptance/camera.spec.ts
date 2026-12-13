@@ -74,7 +74,8 @@ for (const viewport of viewports) {
     page.on('response', response => {
       if (response.url().endsWith('.wasm')) wasm.push({ status: response.status(), mime: response.headers()['content-type'] ?? '' });
     });
-    const candidate = { packageId: 'synthetic-camera-package', revisionId: 'synthetic-camera-revision', revision: 1,
+    // The lookup reply reads compatible identifiers; the authoritative resolve input requires a UUID.
+    const candidate = { packageId: '00000000-0000-4000-8000-000000000077', revisionId: '00000000-0000-4000-8000-000000000078', revision: 1,
       label: '合成盒裝', contents: '每盒 2 顆', source: 'synthetic camera fixture',
       unitsPerPackage: 2, stockUnitLabel: '顆', validFrom: '2026-10-18T00:00:00Z', validUntil: null, product };
     let lookups = 0, resolves = 0;
@@ -136,7 +137,12 @@ for (const viewport of viewports) {
     await expect(page.getByLabel('商品數量')).toHaveValue('1');
     await pixels(page, choose, 'camera-package-choice');
     await choose.click(); await expect(page.getByLabel('商品數量')).toHaveValue('3');
-    expect(resolves).toBe(1); expect(fixture.checkoutCalls).toHaveLength(0);
+    expect(resolves).toBe(1);
+    expect(fixture.expectedWrites.filter(write => write.path === '/api/v1/admin/pos/packages/resolve')).toEqual([{
+      method: 'POST', path: '/api/v1/admin/pos/packages/resolve',
+      body: { identifier: { namespace: 'MANUFACTURER', value: cameraLiteral }, packageId: candidate.packageId, revision: 1 },
+    }]);
+    expect(fixture.checkoutCalls).toHaveLength(0);
     await lookup.getByRole('button', { name: '關閉包裝查找', exact: true }).click();
     await expect(opener(page)).toBeFocused();
     const media = await mediaReceipt(page);
