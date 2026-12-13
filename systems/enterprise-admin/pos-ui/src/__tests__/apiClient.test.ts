@@ -65,6 +65,25 @@ describe('api client', () => {
     expect(localStorage.getItem('pos_accessToken')).toBeNull();
   });
 
+  it('expires only the current POS login on 401, preserving other apps and pending sales', async () => {
+    const retained = {
+      accessToken: 'synthetic-admin',
+      refreshToken: 'synthetic-refresh',
+      'pos-checkout-intent-v1:tenant-1:cashier-1': 'pending-sale',
+      'pos-checkout-intent-v1:tenant-2:cashier-2': 'other-sale',
+    };
+    for (const [key, value] of Object.entries(retained)) localStorage.setItem(key, value);
+    localStorage.setItem('pos_accessToken', 'initial');
+    const { createPosJsonApiClient } = await import('../api/requestLifecycle');
+    createPosJsonApiClient({ baseURL: '/api/v1/admin', accessTokenKey: 'pos_accessToken', loginPath: '#pos-login' });
+    const config = requestUse.mock.calls[0][0]({ headers: {}, method: 'post', url: '/pos/checkout' });
+    const failure = { config, response: { status: 401 } };
+    await expect(responseUse.mock.calls[0][1](failure)).rejects.toBe(failure);
+    expect(window.location.hash).toBe('#pos-login');
+    expect(localStorage.getItem('pos_accessToken')).toBeNull();
+    for (const [key, value] of Object.entries(retained)) expect(localStorage.getItem(key)).toBe(value);
+  });
+
   it.each([true, false])('preserves a later login on a delayed 401 (first login present: %s)', async (signedIn) => {
     if (signedIn) localStorage.setItem('pos_accessToken', 'initial');
     await import('../api/client');

@@ -14,3 +14,11 @@ export function subscribeAuthGeneration(listener: () => void): () => void {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
 }
+
+// Admin and the till share an origin. Drop only Admin authentication, never
+// the till identity or a command awaiting reconciliation in either application.
+export function clearAdminIdentity(accessTokenKey = 'accessToken', refreshTokenKey = 'refreshToken'): void {
+    localStorage.removeItem(accessTokenKey);
+    localStorage.removeItem(refreshTokenKey);
+    sessionStorage.removeItem('demoMode');
+}

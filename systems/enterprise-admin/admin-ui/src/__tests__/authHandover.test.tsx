@@ -19,15 +19,53 @@ const profile = (id: string) => ({ status: 200, data: { success: true, data: { .
 const pair = (id: string) => ({ status: 200, data: { success: true, data: { accessToken: `synthetic-access-${id}`,
     refreshToken: `synthetic-refresh-${id}`, user: person(id) } } });
 function Harness() {
-    const { user, loading, login, logout } = useAuth();
+    const { user, loading, login, logout, demoLogin } = useAuth();
     return <><output aria-label="identity">{user?.id ?? 'anonymous'}</output><output aria-label="loading">{String(loading)}</output>
+        <button onClick={demoLogin}>Demo</button>
         <button onClick={logout}>Logout</button><button onClick={() => { void login('reader-b@example.test', 'synthetic-password').catch(() => {}); }}>Login B</button>
         <button onClick={() => { void login('reader-c@example.test', 'synthetic-password').catch(() => {}); }}>Login C</button></>;
 }
 beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); post.mockResolvedValue(pair('reader-b')); });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('real AuthProvider identity generation', () => {
+    it.each(['logout', 'login-denied', 'profile-denied', 'profile-error', 'orphan-refresh', 'demo', 'restore-demo'])(
+        'clears only Admin authentication on %s and keeps same-origin pending work', async mode => {
+            const demo = mode === 'demo' || mode === 'restore-demo';
+            vi.stubEnv('VITE_DEMO_MODE', demo ? 'true' : 'false');
+            const pendingKey = 'pos-checkout-intent-v1:synthetic-scope';
+            localStorage.setItem('pos_accessToken', 'synthetic-till');
+            localStorage.setItem(pendingKey, 'synthetic-pending');
+            localStorage.setItem('admin-ui-theme', 'dark');
+            sessionStorage.setItem('store-policy-command/v1/reader-a', 'synthetic-pointer');
+            if (mode !== 'orphan-refresh') localStorage.setItem('accessToken', 'synthetic-access');
+            localStorage.setItem('refreshToken', 'synthetic-refresh');
+            if (mode === 'restore-demo') sessionStorage.setItem('demoMode', 'true');
+            get.mockResolvedValue(profile('reader-a'));
+            if (mode === 'profile-denied' || mode === 'profile-error') {
+                get.mockRejectedValueOnce({ response: { status: mode === 'profile-denied' ? 403 : 503 } });
+            }
+            render(<AuthProvider><Harness /></AuthProvider>);
+            await waitFor(() => expect(screen.getByLabelText('loading')).toHaveTextContent('false'));
+            if (mode === 'logout' || mode === 'login-denied' || mode === 'demo') {
+                expect(screen.getByLabelText('identity')).toHaveTextContent('reader-a');
+                if (mode === 'login-denied') post.mockRejectedValueOnce({ response: { status: 401 } });
+                const name = mode === 'logout' ? 'Logout' : mode === 'demo' ? 'Demo' : 'Login B';
+                await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+            }
+            expect(get).toHaveBeenCalledTimes(mode === 'orphan-refresh' || mode === 'restore-demo' ? 0 : 1);
+            expect(post).toHaveBeenCalledTimes(mode === 'logout' || mode === 'login-denied' ? 1 : 0);
+            expect(screen.getByLabelText('identity')).toHaveTextContent(demo ? 'demo-user-local' : 'anonymous');
+            expect(screen.getByLabelText('loading')).toHaveTextContent('false');
+            expect(localStorage.getItem('accessToken')).toBeNull();
+            expect(localStorage.getItem('refreshToken')).toBeNull();
+            expect(sessionStorage.getItem('demoMode')).toBe(demo ? 'true' : null);
+            expect(localStorage.getItem('pos_accessToken')).toBe('synthetic-till');
+            expect(localStorage.getItem(pendingKey)).toBe('synthetic-pending');
+            expect(localStorage.getItem('admin-ui-theme')).toBe('dark');
+            expect(sessionStorage.getItem('store-policy-command/v1/reader-a')).toBe('synthetic-pointer');
+        },
+    );
     for (const mode of ['login-version', 'profile-version', 'different-profile'] as const) {
         it(`${mode} cannot install credentials or erase an unrelated pending intent`, async () => {
             const login = pair('reader-b');

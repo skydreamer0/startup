@@ -123,7 +123,7 @@ export class CheckoutCommandService {
         fresh = true;
         return { result: JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject, orderId: order.id };
       }, authorize, dto.payloadVersion === 3 ? undefined : (receipt, orderId) => confirmPostedSale(tx, receipt, {
-        orderId, tenantId: tenant.tenantId, storeId: version.storeId ?? tenant.tenantId, payloadHash,
+        orderId, tenantId: tenant.tenantId, storeId: dto.payloadVersion === 2 && scope ? scope.storeId : tenant.tenantId, payloadHash,
         packageCommand: dto.payloadVersion === 2 && scope ? { scope, commandId: dto.commandId, fresh } : undefined,
       }, dto));
       if (scope && dto.payloadVersion === 3) {

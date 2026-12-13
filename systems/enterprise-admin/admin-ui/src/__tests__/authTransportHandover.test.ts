@@ -1,7 +1,7 @@
 import axios, { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAdminJsonApiClient } from '../api/requestLifecycle';
-import { advanceAuthGeneration } from '../api/authSession';
+import { advanceAuthGeneration, currentAuthGeneration } from '../api/authSession';
 
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 const originalAdapter = axios.defaults.adapter;
@@ -13,6 +13,41 @@ afterEach(() => { axios.defaults.adapter = originalAdapter; localStorage.clear()
 
 describe('real Axios interceptor identity handover', () => {
     const options = { baseURL: '/api/v1/admin', accessTokenKey: 'accessToken', refreshTokenKey: 'refreshToken', refreshPath: '/api/v1/admin/auth/refresh', loginPath: '/login' };
+    it.each(['no-refresh', 'refresh-rejected', 'ordinary-forbidden'])(
+        'preserves the same-origin till after %s and redirects only a lost Admin identity', async mode => {
+            const forbidden = mode === 'ordinary-forbidden';
+            const generation = currentAuthGeneration();
+            const pendingKey = 'pos-checkout-intent-v1:synthetic-scope';
+            localStorage.setItem('pos_accessToken', 'synthetic-till');
+            localStorage.setItem(pendingKey, 'synthetic-pending');
+            localStorage.setItem('admin-ui-theme', 'light');
+            const keys = mode === 'refresh-rejected'
+                ? { accessTokenKey: 'synthetic-access-slot', refreshTokenKey: 'synthetic-refresh-slot' } : options;
+            localStorage.setItem(keys.accessTokenKey, 'synthetic-admin');
+            if (mode !== 'no-refresh') localStorage.setItem(keys.refreshTokenKey, 'synthetic-refresh');
+            sessionStorage.setItem('demoMode', 'true');
+            const api = createAdminJsonApiClient({ ...options, ...keys, loginPath: '#admin-scope-test' });
+            let calls = 0, refreshes = 0;
+            axios.defaults.adapter = async config => { refreshes++; throw failure(config); };
+            api.defaults.adapter = async config => { calls++; throw failure(config, forbidden ? 403 : 401); };
+            try {
+                await expect(api.get('/reports/cashflow')).rejects.toBeInstanceOf(AxiosError);
+                expect(calls).toBe(1);
+                expect(refreshes).toBe(mode === 'refresh-rejected' ? 1 : 0);
+                expect(currentAuthGeneration()).toBe(generation + (forbidden ? 0 : 1));
+                expect(window.location.hash).toBe(forbidden ? '' : '#admin-scope-test');
+                expect(localStorage.getItem(keys.accessTokenKey)).toBe(forbidden ? 'synthetic-admin' : null);
+                expect(localStorage.getItem(keys.refreshTokenKey)).toBe(forbidden ? 'synthetic-refresh' : null);
+                expect(sessionStorage.getItem('demoMode')).toBe(forbidden ? 'true' : null);
+                expect(localStorage.getItem('pos_accessToken')).toBe('synthetic-till');
+                expect(localStorage.getItem(pendingKey)).toBe('synthetic-pending');
+                expect(localStorage.getItem('admin-ui-theme')).toBe('light');
+            } finally {
+                sessionStorage.removeItem('demoMode');
+                window.history.replaceState({}, '', window.location.pathname);
+            }
+        },
+    );
     it.each(['version', 'http'])('an unsupported refresh %s cannot authenticate a replay or clear unrelated pending work', async mode => {
         setActor('A');
         localStorage.setItem('pending-fixture', 'pending');
