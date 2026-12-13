@@ -39,7 +39,7 @@ async function main() {
   if(process.env.AR14_CHROME){
     const {resolve}=await import('node:path'),dist=resolve('../admin-ui/dist');
     fixtureUi.use('/assets',express.static(resolve(dist,'assets')));
-    fixtureUi.get('/receiving',(_req,res)=>res.sendFile(resolve(dist,'index.html')));
+    fixtureUi.get('/receiving',(_req,res)=>res.sendFile('index.html',{root:dist}));
   }
   server=fixtureUi.use(app).listen(0,'127.0.0.1');
   await once(server,'listening');
