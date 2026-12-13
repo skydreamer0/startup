@@ -110,7 +110,8 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
         </div>}
       {(data.total > 0 || data.days.length > 0) && <section className="card" aria-label="收付款與日結">
           <h2>收付款與日結</h2>
-          <p>收款 {decimal(summary.paid)} · 退款 {decimal(summary.paidBack)} · 現金淨額 {decimal(summary.netCash)}</p>
+          <p>收款 {decimal(summary.paid)} · 本機登記退款 {decimal(summary.paidBack)} · 現金淨額 {decimal(summary.netCash)}</p>
+          <p>收款與退款只加總本機已知分錄。實際退現與外部清算請另行核對。</p>
           <p>日結相符 {summary.matchedDays} 天 · 有交易、尚未關帳 {summary.unclosedDays} 天 · 關帳後有差異 {summary.changedDays} 天</p>
           <p>實物退回沖銷 {decimal(summary.returnCost)} · 期初資金 {decimal(summary.openingCapital)}
             {' · '}月周轉 {data.complete ? decimal(summary.turnover,' 次') : '未結月'}
@@ -120,7 +121,7 @@ export default function PostedMargin({ period: selection, onPeriod, initialSort 
             <p>依台北營業日列出有收付款、待核對或已關帳的日期。關帳後的差異請到日結核對。</p>
             <div className="reader-table-scroll" tabIndex={0} role="region" aria-label="逐日收付款與關帳狀態，可左右捲動">
               <table className="table">
-                <thead><tr>{['營業日','收款','退款','現金淨額','待核對筆數','關帳狀態'].map(label =>
+                <thead><tr>{['營業日','收款','本機登記退款','現金淨額','待核對筆數','關帳狀態'].map(label =>
                   <th key={label} scope="col">{label}</th>)}</tr></thead>
                 <tbody>{data.days.map(day => <tr key={day.businessDate}>
                   <th scope="row">{day.businessDate}</th><td>{decimal(day.paid)}</td><td>{decimal(day.paidBack)}</td>

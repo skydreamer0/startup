@@ -371,6 +371,31 @@ async function fixture() {
       businessDate:new Date(day),items:{create:{productId:oldProduct.id,quantity:1,unitPrice:10}}}});
     const legacy = (await report()).items.find((i:{sku:string})=>i.sku==='LEGACY');
     assert.deepEqual([legacy.quantity,legacy.revenue,legacy.saleCost,legacy.margin],[null,null,null,null]);
+    // A v1 status-only refund may have the default unpaid marker and no tender.
+    // Report it on the original day, never as cash or an inferred refund payment.
+    const legacyDate = '2023-11-02';
+    const legacyPath = '/daily-settlements/v2/store-days/' + legacyDate;
+    const imported = { tenantId, storeId: tenantId, customerId: customer.id, totalAmount: 9 };
+    const statusOnly = await owner.order.create({data:{ ...imported, status:'refunded',
+      createdAt:new Date('2023-11-01T16:00:00.000Z') }});
+    const dated = await owner.order.create({data:{ ...imported, status:'refunded',
+      businessDate:new Date(legacyDate), createdAt:new Date('2023-11-01T15:59:59.999Z') }});
+    await owner.order.create({data:{ ...imported, status:'pending', businessDate:new Date(legacyDate) }});
+    assert.deepEqual([statusOnly.paymentStatus, statusOnly.businessDate, dated.paymentStatus], ['unpaid',null,'unpaid']);
+    const unresolved = await get(legacyPath);
+    assert.deepEqual([unresolved.paid,unresolved.refunded,unresolved.netCash,unresolved.unresolved,unresolved.total,
+      unresolved.closedId], ['0','0',null,2,2,null]);
+    assert.deepEqual(unresolved.events.map((event:{orderId:string})=>event.orderId).sort(),[dated.id,statusOnly.id].sort());
+    for (const event of unresolved.events) {
+      assert.deepEqual([event.kind,event.method,event.amount],['UNRECONCILED_ORDER',null,null]);
+    }
+    await post(legacyPath+'/close',{fingerprint:unresolved.fingerprint},409);
+    assert.deepEqual(await get(legacyPath),unresolved);
+    const historical = await get('/reports/posted-margin?period=2023-11');
+    assert.deepEqual(historical.days,[{businessDate:legacyDate,paid:'0',paidBack:'0',netCash:null,
+      unresolvedOrders:2,closeStatus:'UNCLOSED'}]);
+    assert.deepEqual([historical.summary.margin,historical.summary.netCash,historical.summary.reconciled],[null,null,false]);
+    console.log('POSTED_STATUS_ONLY_REFUND',JSON.stringify(historical.days));
     // Imported tender with no matching item rows must remain visible. Nothing
     // in the empty product list can prove a zero cost for that sale.
     const paidWithoutLines = (date: string) => owner.order.create({data:{tenantId,storeId:tenantId,

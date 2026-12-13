@@ -72,7 +72,7 @@ export async function postedPageWorkbook(report: Report) {
     `每頁 ${limit} 項，只含第 ${start + 1} 至 ${start + items.length} 項，共 ${total} 項`]);
   add(all, ['全店合計範圍', '含其他分頁', '逐日與摘要涵蓋全店，請勿將各頁摘要重複加總']);
   add(all, ['欄位格式', '原值以文字保存', '空白為待核對、未結月或不適用，明確的零另記為 0']);
-  add(all, ['原單與收付款', summary.reconciled ? '相符' : '待核對', '現金只計本地現金收付，外部支付清算另核']);
+  add(all, ['原單與收付款', summary.reconciled ? '相符' : '待核對', '收款與退款只加總本機已知分錄。實際退現與外部清算請另行核對。']);
   for (const [key, title] of measures) {
     const note = (key === 'turnover' || key === 'inactiveCapital') && !complete ? '未結月'
       : key === 'turnover' && summary.turnover === null ? '缺成本或平均資金不為正'
@@ -80,7 +80,7 @@ export async function postedPageWorkbook(report: Report) {
     add(all, [title, value(summary[key]), note]);
   }
   for (const [key, title] of [
-    ['paid', '收款'], ['paidBack', '實際退款'], ['netCash', '現金淨額'], ['unresolvedOrders', '收付款待核對（筆）'],
+    ['paid', '收款'], ['paidBack', '本機登記退款'], ['netCash', '現金淨額'], ['unresolvedOrders', '收付款待核對（筆）'],
     ['pendingUnpaidOrders', '已出庫待收款（筆）'], ['missingProducts', '缺少成本或金額（項）'],
     ['stockMismatches', '庫存差異（項）'], ['matchedDays', '日結相符（天）'],
     ['changedDays', '關帳後有差異（天）'], ['unclosedDays', '有交易且未關帳（天）'],
@@ -92,7 +92,7 @@ export async function postedPageWorkbook(report: Report) {
   add(all, ['整月未售判斷', '售出量只計可連回商品的明細', '當月有舊單缺少商品明細時，售出量為零仍不足以判定整月未售']);
 
   const daily = tab('全店日結', [20, 22, 22, 22, 22, 22],
-    ['台北營業日', '收款', '退款', '現金淨額', '收付款待核對（筆）', '日結狀態']);
+    ['台北營業日', '收款', '本機登記退款', '現金淨額', '收付款待核對（筆）', '日結狀態']);
   for (const day of days) {
     add(daily, [value(day.businessDate), value(day.paid), value(day.paidBack), value(day.netCash),
       count(day.unresolvedOrders), value(closeStatus[String(day.closeStatus)])]);
