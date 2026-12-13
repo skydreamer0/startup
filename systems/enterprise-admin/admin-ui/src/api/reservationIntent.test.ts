@@ -159,6 +159,42 @@ it.each(['digest', 'result', 'commandId', 'version'])('latches a mismatched %s a
     expect((await recoverReservation(scope, { ...saved, conflict: true }, signal, current)).kind).toBe('conflict');
     expect(get).toHaveBeenCalledTimes(1);
 });
+it.each(['RESERVE', 'RENEW'] as const)('releases only a confirmed initial %s stock rejection', async action => {
+    const draft: Draft = action === 'RESERVE' ? create : { action, line, expiresAt: '2098-06-26T08:25:00.000Z' };
+    const failure = reject(409, 'RESERVATION_INELIGIBLE');
+    Object.assign(failure.response.data.error, { message: '批次或庫位已失效，請重新確認' });
+    post.mockRejectedValueOnce(failure);
+    expect(await submitReservation(scope, draft, signal, current)).toEqual({
+        kind: 'rejected', message: '批次或庫位已失效，請重查庫存。',
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][1].action).toBe(action);
+    expect(get).not.toHaveBeenCalled();
+    expect(readIntent(scope)).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
+});
+it.each(['generic', 'unknown', 'contradictory', 'lost'])('retains a %s stock response and never treats GET as a new rejection', async kind => {
+    const failure = kind === 'generic' ? reject(409, 'CONFLICT')
+        : kind === 'unknown' ? reject(503, 'COMMAND_UNKNOWN') : reject(409, 'RESERVATION_INELIGIBLE');
+    if (kind === 'contradictory') Object.assign(failure.response.data, { data: { status: 'SUCCEEDED' } });
+    post.mockRejectedValueOnce(kind === 'lost' ? new Error('offline') : failure);
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('unknown');
+    const saved = readIntent(scope);
+    if (!saved || saved === 'invalid') throw new Error('missing original command');
+    const frozen = sessionStorage.getItem(key);
+    expect(saved.body.commandId).toBe(post.mock.calls[0][1].commandId);
+    get.mockRejectedValueOnce(reject(409, 'RESERVATION_INELIGIBLE'))
+        .mockResolvedValueOnce(ok({ commandId: saved.body.commandId, status: 'UNKNOWN' }));
+    for (let attempt = 0; attempt < 2; attempt++) {
+        expect((await recoverReservation(scope, saved, signal, current)).kind).toBe('unknown');
+        expect(readIntent(scope)).toEqual(saved);
+        expect(sessionStorage.getItem(key)).toBe(frozen);
+    }
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('storage');
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(key)).toBe(frozen);
+});
 it('only clears a definitive initial rejection and freezes malformed or ambiguous responses', async () => {
     post.mockRejectedValueOnce(reject(409, 'RESERVATION_CONFLICT')).mockResolvedValueOnce(ok({}));
     expect((await submitReservation(scope, create, signal, current)).kind).toBe('rejected');
