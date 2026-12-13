@@ -2,14 +2,13 @@ import axios, { type AxiosError, type AxiosInstance } from 'axios';
 
 export const checkoutAccessLost = 'pos:checkout-access-lost';
 
-// These reads are gated by manage:pos. A plan limitation has a different
-// machine code, as do denials for a specific refund, reservation or day.
+// The POS router gates reads with manage:pos. Treat a FORBIDDEN reply as
+// a lost checkout context. A plan limitation has a separate machine code.
 function lostCheckoutAccess(error: AxiosError) {
   if (error.response?.status !== 403 || error.config?.method?.toLowerCase() !== 'get') return false;
   const payload = error.response.data as { success?: unknown; error?: { code?: unknown } } | null;
   if (payload?.success !== false || payload.error?.code !== 'FORBIDDEN') return false;
-  const path = error.config.url?.split('?')[0] ?? '';
-  return /^\/pos\/(?:checkout-context|categories|products|staff|shift\/active|orders\/today|customer-lookup|recommendations(?:\/[^/]+)?|reorder-forecast)$/.test(path);
+  return error.config.url?.startsWith('/pos/') === true;
 }
 
 export interface PosJsonClientOptions {
