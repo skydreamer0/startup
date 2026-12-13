@@ -21,7 +21,10 @@ beforeEach(() => {
   db.batch.findFirstOrThrow.mockImplementation(async () => ({ ...current }));
   db.batch.updateMany.mockImplementation(async ({ data }) => { current = { ...current, ...data }; return { count: 1 }; });
   db.user.findFirst.mockResolvedValue({ id: 'staff' }); db.lock.mockResolvedValue([{ id: 'product' }]);
-  db.transaction.mockImplementation(async (work) => work({ productBatch: db.batch, productBatchChange: db.audit, stockBalance: { findFirst: vi.fn() }, user: db.user, $queryRaw: db.lock }));
+  db.transaction.mockImplementation(async (work) => work({
+    store: { findFirst: vi.fn().mockResolvedValue({ id: 'store' }) },
+    storeMembership: { findFirst: vi.fn().mockResolvedValue({ id: 'membership' }) },
+    productBatch: db.batch, productBatchChange: db.audit, stockBalance: { findFirst: vi.fn() }, user: db.user, $queryRaw: db.lock }));
 });
 afterEach(() => vi.useRealTimers());
 
@@ -80,5 +83,39 @@ describe('batch audit service and input boundary (mock persistence)', () => {
     { operation: 'COST' as const, costPrice: 22, reason: '   ' }])('rejects invalid corrections %j', async (change) => {
     await expect(run(() => BatchAuditService.change('lot', change, actor))).rejects.toMatchObject({ statusCode: 400 });
     expect(db.audit.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('scoped lot correction authority', () => {
+  const request = { tenantId: 'synthetic', actorId: actor.userId, storeId: 'store', plan: 'pro', requestPermissions: actor.permissions };
+  const release = () => BatchAuditService.change('lot', { operation: 'STATUS', status: 'RELEASED', reason: 'Inspection' }, actor);
+  const live = (actions: string[]) => ({ id: actor.userId, tenant: { plan: 'pro' }, userRoles: [{ role: {
+    rolePermissions: actions.map(action => ({ permission: { action, resource: action === 'release' ? 'product_batches' : 'products' } })),
+  } }] });
+
+  it.each(['update','release'])('rechecks %s after waiting on the product lock', async lost => {
+    db.user.findFirst.mockResolvedValue(live(['update','release']));
+    let waited = false;
+    db.lock.mockImplementation(async (parts: TemplateStringsArray) => {
+      if (parts.join('').includes('FOR UPDATE')) {
+        waited = true;
+        db.user.findFirst.mockResolvedValue(live(['update','release'].filter(action => action !== lost)));
+      }
+      return [{ id: 'product' }];
+    });
+    await expect(tenantContext.run(request, release)).rejects.toMatchObject({ statusCode: 403 });
+    expect(waited).toBe(true);
+    expect(db.batch.updateMany).not.toHaveBeenCalled();
+    expect(db.audit.create).not.toHaveBeenCalled();
+  });
+
+  it('allows an ordinary cost correction without release rights but rejects revocation before commit', async () => {
+    db.user.findFirst.mockResolvedValue(live(['update']));
+    const scope = { ...request, requestPermissions: ['update:products'] };
+    const correct = (costPrice: number) => BatchAuditService.change('lot', { operation: 'COST', costPrice, reason: 'Invoice' }, actor);
+    await expect(tenantContext.run(scope, () => correct(24))).resolves.toMatchObject({ quantity: 7 });
+    db.audit.create.mockImplementation(async () => { db.user.findFirst.mockResolvedValue(live([])); });
+    await expect(tenantContext.run(scope, () => correct(25))).rejects.toMatchObject({ statusCode: 403 });
+    expect(db.audit.create).toHaveBeenCalledTimes(2);
   });
 });

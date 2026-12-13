@@ -36,6 +36,12 @@ export async function currentAccess(tx: AccessReader, scope: RequestScope) {
 }
 
 export async function requireCapability(tx: AccessReader, scope: RequestScope, permission: string) {
+  await effectivePermissions(tx, scope, permission);
+}
+
+// Optional disclosure grants must come from the same live check as the
+// required grant and must also respect the original request's permission set.
+export async function effectivePermissions(tx: AccessReader, scope: RequestScope, permission: string) {
   // In a request, the signed token can narrow live DB grants. Re-reading roles
   // in the posting transaction must not restore a grant that HTTP suppressed.
   // Workers have no HTTP ceiling; their current identity/grants are still checked.
@@ -47,4 +53,6 @@ export async function requireCapability(tx: AccessReader, scope: RequestScope, p
   }
   const access = await currentAccess(tx, scope);
   if (!access.permissions.includes(permission)) throw new AppError(403, 'Permission denied');
+  const ceiling = request?.requestPermissions;
+  return ceiling === undefined ? access.permissions : access.permissions.filter(grant => ceiling.includes(grant));
 }
