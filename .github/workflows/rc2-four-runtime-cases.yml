@@ -1,0 +1,152 @@
+name: Pharmacy RC.2 four isolated runtime cases
+on:
+  push:
+    branches: [qa/rc2-317-gap-20261213]
+    paths: ['.github/workflows/rc2-four-runtime-cases.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pharmacy-rc2-317-four-runtime-cases
+  cancel-in-progress: false
+env:
+  EXPECTED_SHA: 'eb8e8359b8428a58b8681ce60d1d389e180cef06'
+  EXPECTED_TREE: '790f4d762fb4ab661d757860755f7ab69d23cac1'
+jobs:
+  native-receipts:
+    name: RC.2 four owned PostgreSQL runtime cases
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/rc2-317-gap-20261213'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout only the exact #317 candidate, not workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: skydreamer0/startup
+          ref: 'eb8e8359b8428a58b8681ce60d1d389e180cef06'
+          persist-credentials: false
+          fetch-depth: 1
+          path: candidate
+      - name: Use the runner's ephemeral Node.js, without remote cache
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.4'
+          package-manager-cache: false
+      - name: Verify immutable source and run only owned synthetic fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}"
+          test -S /var/run/docker.sock
+          sock_gid=$(stat -c %g /var/run/docker.sock)
+          # The normal runner must already have the socket group; no host permission changes.
+          if ! id -G | tr ' ' '\n' | grep -Fx "$sock_gid"; then
+            echo 'BLOCKED: runner does not already have local Docker access.'
+            exit 1
+          fi
+          repo="$GITHUB_WORKSPACE/candidate"
+          test "$(git -C "$repo" rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git -C "$repo" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C "$repo" status --porcelain)"
+          test "$(node --version)" = v22.23.4
+          node_dir=$(dirname "$(command -v node)")
+          docker --host unix:///var/run/docker.sock version --format '{{.Server.Version}}'
+          docker --host unix:///var/run/docker.sock pull \
+            'postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81'
+          docker --host unix:///var/run/docker.sock pull \
+            'node:22.23.4-bookworm@sha256:63538dfe497cc29dfafdda25ada09b46db68a3f4cc205abf1f5d6bf0913f3384'
+          task=$(mktemp -d "/tmp/rc2-owned-only.XXXXXXXX")
+          mkdir -m 700 "$task/home" "$task/tmp" "$task/source" "$task/pkg" "$task/results"
+          # These are new private paths on the public, single-job hosted runner. No other owner or group is changed.
+          git clone --local --no-hardlinks --no-checkout "$repo" "$task/repo"
+          git -C "$task/repo" remote remove origin
+          git -C "$task/repo" -c advice.detachedHead=false checkout --detach "$EXPECTED_SHA"
+          git -C "$task/repo" archive "$EXPECTED_SHA" systems/enterprise-admin/backend | tar -x -C "$task/source"
+          runner_uid=$(id -u)
+          runner_gid=$(id -g)
+          printf '| #317 candidate | Git tree |\n| --- | --- |\n| %s | %s |\n\n' "$EXPECTED_SHA" "$EXPECTED_TREE" >> "$GITHUB_STEP_SUMMARY"
+          # Do not print native fixture logs or environment values. Only the allowlisted receipt is retained.
+          cat > "$task/run.sh" <<'SCRIPT'
+          set -euo pipefail
+          umask 077
+          task=$1
+          sha=$2
+          tree=$3
+          test "$(id -u):$(id -g)" = 1000:1000
+          repo="$task/repo"
+          backend_copy="$task/source/systems/enterprise-admin/backend"
+          pkg="$task/pkg"
+          result_root="$task/results"
+          test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+          test "$(git -C "$repo" rev-parse 'HEAD^{tree}')" = "$tree"
+          test -z "$(git -C "$repo" status --porcelain)"
+          test -z "$(find "$backend_copy" -name '.env*' -print -quit)"
+          npm --prefix "$pkg" install --ignore-scripts --no-audit --no-fund --no-save npm@11.21.0
+          npm_cli="$pkg/node_modules/npm/bin/npm-cli.js"
+          (
+            cd "$backend_copy"
+            node "$npm_cli" ci --ignore-scripts --no-audit --no-fund
+            node "$npm_cli" run db:generate
+          )
+          print_receipt() {
+            python3 -I - "$1" "$2" "$sha" "$tree" <<'PY'
+          import hashlib, json, pathlib, sys
+          scope, mode, sha, tree = sys.argv[1:]
+          base = pathlib.Path("results") / scope
+          files = list(base.glob(f"internal-{mode}-*/result.json"))
+          if len(files) != 1:
+              raise SystemExit(f"{scope} {mode}: BLOCKED or FAIL: no unique result.json.")
+          record = files[0]
+          r = json.loads(record.read_text())
+          expected = ["clientAbsent", "databaseAbsent", "dbContainerAbsent", "volumesAbsent", "networkAbsent"]
+          checks = {k:r.get("cleanup", {}).get(k) is True for k in expected}
+          out = {"scope":scope, "mode":mode, "head":sha, "tree":tree,
+                 "pass":r.get("passed") is True and r.get("sourceHead") == sha and r.get("mode") == mode and all(checks.values()), "cleanup":checks,
+                 "result_sha256":hashlib.sha256(record.read_bytes()).hexdigest()}
+          if mode == "test" and out["pass"]:
+              assert r.get("testExitCode") == 0
+              vitest = record.parent / "vitest.json"
+              v = json.loads(vitest.read_text())
+              out["count"] = [v[k] for k in ["numTotalTests","numPassedTests","numFailedTests","numPendingTests"]]
+              out["vitest_sha256"] = hashlib.sha256(vitest.read_bytes()).hexdigest()
+              assert out["count"] == [2,2,0,0]
+              out["case_titles"] = [a["title"] for s in v["testResults"] for a in s["assertionResults"] if a["status"] == "passed"]
+              assert len(out["case_titles"]) == 2
+          print(json.dumps(out, ensure_ascii=False))
+          assert r.get("sourceHead") == sha and r.get("mode") == mode and all(checks.values()) and out["pass"]
+          PY
+          }
+          cd "$task"
+          for scope in gap extra; do
+            script="$repo/systems/enterprise-admin/backend/scripts/pharmacy-${scope}-native.py"
+            out="$result_root/$scope"
+            guard=(--expected-head "$sha" --prepared-backend "$backend_copy" --npm-prefix "$pkg" --output-root "$out")
+            probe_exit=0
+            timeout --signal=TERM --kill-after=60s 240s python3 -I "$script" probe "${guard[@]}" > "$task/${scope}-probe.private.log" 2>&1 || probe_exit=$?
+            print_receipt "$scope" probe
+            test "$probe_exit" -eq 0
+            shopt -s nullglob
+            receipt=("$out"/internal-probe-*/result.json)
+            test "${#receipt[@]}" -eq 1
+            test_exit=0
+            timeout --signal=TERM --kill-after=60s 420s python3 -I "$script" test "${guard[@]}" --probe-receipt "${receipt[0]}" > "$task/${scope}-test.private.log" 2>&1 || test_exit=$?
+            print_receipt "$scope" test
+            test "$test_exit" -eq 0
+          done
+          SCRIPT
+          target_env=( /usr/bin/env -i "HOME=$task/home" "TMPDIR=$task/tmp" "PATH=$node_dir:/usr/local/bin:/usr/bin:/bin" CI=true NPM_CONFIG_REGISTRY=https://registry.npmjs.org NPM_CONFIG_USERCONFIG=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null )
+          if [ "$runner_uid:$runner_gid" = 1000:1000 ]; then
+            "${target_env[@]}" /bin/bash "$task/run.sh" "$task" "$EXPECTED_SHA" "$EXPECTED_TREE"
+          else
+            test -x /usr/bin/setpriv
+            # Drop to the original harness-required numerical UID/GID only inside this step.
+            # The sole supplementary group was verified to belong to the normal runner above.
+            # No useradd, group membership change, setuid executable or daemon change.
+            sudo -n /bin/chown -R 1000:1000 "$task"
+            sudo -n /usr/bin/setpriv --reuid=1000 --regid=1000 --groups="$sock_gid" --no-new-privs \
+              "${target_env[@]}" /bin/bash "$task/run.sh" "$task" "$EXPECTED_SHA" "$EXPECTED_TREE"
+          fi
+          printf 'PASS: 4/4 exact opt-in native cases; both probes and both tests confirmed owned resource cleanup.\n' >> "$GITHUB_STEP_SUMMARY"
+
