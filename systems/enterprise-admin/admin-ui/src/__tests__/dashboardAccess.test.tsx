@@ -83,8 +83,15 @@ describe('Dashboard session and business estimates', () => {
         expect(await screen.findByText('First visitor')).toBeVisible();
         const read = report === 'kpis' ? api.getKPIs : api.getCrmMetrics;
         const key = ['dashboard', 'reader', currentAuthGeneration(), report];
-        const cached = client.getQueryCache().find({ queryKey: key });
-        expect(cached?.state.data).toBeDefined();
+        const matches = client.getQueryCache().findAll({ queryKey: key, exact: false, type: 'active' });
+        expect(matches).toHaveLength(1);
+        const [cached] = matches;
+        expect(cached.queryKey).toEqual([...key, expect.objectContaining({
+            readerScope: JSON.stringify(['reader', currentAuthGeneration(), grants]),
+            canReadDashboard: true, canReadCrm: true,
+        }), { readerId: 'reader' }]);
+        const authorized = cached.state.data;
+        expect(authorized).toEqual(report === 'kpis' ? kpis('First visitor') : metrics);
         read.mockRejectedValueOnce({ response: { status: 403 } }).mockRejectedValue({ response: { status: 503 } });
         refresh();
         expect(await screen.findByRole('alert')).toHaveTextContent('讀取失敗');
@@ -94,7 +101,11 @@ describe('Dashboard session and business estimates', () => {
         await waitFor(() => expect(client.isFetching()).toBe(0));
         expectHidden();
         // Resetting Query's last error must not reset the authorization decision.
-        act(() => { client.setQueryData(cached!.queryKey, cached!.state.data); });
+        act(() => { client.setQueryData(cached.queryKey, authorized); });
+        expect(client.getQueryState(cached.queryKey)?.status).toBe('success');
+        page.rerender(view());
+        expect(screen.getByRole('alert')).toHaveTextContent('讀取失敗');
+        expectHidden();
         page.rerender(view('reader', grants, false));
         page.rerender(view());
         expectHidden();

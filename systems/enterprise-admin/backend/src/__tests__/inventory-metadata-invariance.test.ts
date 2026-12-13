@@ -59,7 +59,9 @@ function fixture() {
   // no-DB test. The sibling integration suite creates them via real services.
   const at = new Date('2026-01-01T00:00:00Z');
   const product = { id: productId, tenantId, sku: 'EXISTING', name: 'Original metadata',
-    costPrice: 40, retailPrice: 100, stockQuantity: 6, safetyStock: 10, updatedAt: at };
+    englishName: null, description: null, strength: null, dosageForm: null, genericName: null, nhiCode: null,
+    licenseNumber: null, categoryId: null, supplierId: null, stockUnitLabel: null,
+    costPrice: 40, retailPrice: 100, stockQuantity: 6, safetyStock: 10, createdAt: at, updatedAt: at };
   const batches = [
     { id: 'lot-a', tenantId, productId, batchNumber: 'A', quantity: 2, status: 'RELEASED', expiryDate: new Date('2099-01-01'), costPrice: 35, receivedAt: at },
     { id: 'lot-b', tenantId, productId, batchNumber: 'B', quantity: 4, status: 'RELEASED', expiryDate: new Date('2099-02-01'), costPrice: 45, receivedAt: at },
@@ -83,7 +85,9 @@ function fixture() {
     expect(requireTenantId()).toBe(tenantId);
     expect(where).toEqual({ id: productId });
     Object.assign(product, data);
-    return structuredClone(product);
+    // Decimal fields are strings on the JSON wire. Retain the actual numeric
+    // update parameters and independent inventory snapshot below.
+    return { ...structuredClone(product), costPrice: String(product.costPrice), retailPrice: String(product.retailPrice) };
   });
   return { product, snapshot: () => structuredClone({ stockQuantity: product.stockQuantity, batches, movements, allocations, audit }) };
 }
@@ -118,7 +122,7 @@ describe('Inventory metadata routes: persistence-boundary regressions (no databa
     const res = await request(app).put(`/inventory/products/${productId}`)
       .set('Authorization', auth('update:products')).send(metadata);
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject(metadata);
+    expect(res.body.data).toMatchObject({ ...metadata, costPrice: '65', retailPrice: '100', stockQuantity: 6 });
     expect(f.product).toMatchObject(metadata);
     expect(f.snapshot()).toEqual(before);
     expectScopedActorRead();

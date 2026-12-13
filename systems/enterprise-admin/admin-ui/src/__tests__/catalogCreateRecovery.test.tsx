@@ -358,6 +358,7 @@ describe('manual reconciliation after an unkeyed creation', () => {
         await waitFor(() => expect(button('重新讀取供應商清單')).toBeEnabled());
         expect(acknowledge()).toBeDisabled();
         expect(screen.queryByText('Late result')).not.toBeInTheDocument();
+        expect(screen.getByText('重新讀取失敗，請確認權限與連線後再試。')).toBeVisible();
 
         http.get.mockRejectedValueOnce({ response: { status: 403 } });
         fireEvent.click(button('重新讀取供應商清單'));

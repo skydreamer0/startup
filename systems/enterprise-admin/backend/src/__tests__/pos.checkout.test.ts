@@ -75,6 +75,7 @@ function storedReceipt(row: ReturnType<typeof saleReceipt>) {
   return { ...row, storeId: row.tenantId, createdAt: new Date(row.createdAt), businessDate: new Date(row.businessDate),
     totalAmount: new Prisma.Decimal(row.totalAmount), discountAmount: new Prisma.Decimal(row.discountAmount),
     items: row.items.map(item => ({ ...item, tenantId: row.tenantId, storeId: row.tenantId,
+      packageRevisionId: null, packageCount: null, unitsPerPackage: null, stockUnitAtSale: null,
       unitPrice: new Prisma.Decimal(item.unitPrice), finalUnitPrice: new Prisma.Decimal(item.finalUnitPrice) })),
     payments: row.payments.map(p => ({ ...p, storeId: row.tenantId, amount: new Prisma.Decimal(p.amount) })) };
 }

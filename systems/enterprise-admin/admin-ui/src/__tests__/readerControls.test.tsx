@@ -13,7 +13,7 @@ import SupplierListPage from '../pages/Inventory/SupplierListPage';
 
 const state = vi.hoisted(() => ({ denied: false, fetching: false, refetch: vi.fn() }));
 vi.mock('../hooks/useReaderSession', () => ({ useReaderSession: () => ({
-    user: { id: 'synthetic-layout-reader', permissions: ['read:reports', 'read:analytics', 'read:products', 'read:suppliers'] },
+    user: { id: 'synthetic-layout-reader', permissions: ['read:reports', 'read:analytics', 'read:products', 'read:suppliers', 'create:suppliers'] },
     loading: false, scope: 'synthetic-layout-reader',
 }) }));
 vi.mock('../hooks/useGuardedRead', () => ({ useGuardedRead: ({ queryKey }: { queryKey: string[] }) => {
@@ -55,6 +55,7 @@ describe('five-reader scoped control contracts (CSS/DOM, not native geometry)', 
         it(`${subject.id}: keeps its actual primary read control at least 44px and wrappable`, () => {
             mount(subject.Component); const button = screen.getByRole('button', { name: subject.button });
             expect(button.closest('.admin-reader-page')).not.toBeNull();
+            expect(button).toBeEnabled();
             const style = getComputedStyle(button);
             expect(style.minHeight).toBe('44px'); expect(style.minWidth).toBe('44px');
             expect(style.maxWidth).toBe('100%'); expect(style.whiteSpace).toBe('normal'); expect(style.overflowWrap).toBe('anywhere');

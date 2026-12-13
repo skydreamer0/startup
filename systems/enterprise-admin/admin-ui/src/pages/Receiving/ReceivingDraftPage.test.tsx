@@ -14,7 +14,8 @@ function mount(value=auth(), url='/receiving') {
  const router=createMemoryRouter([{path:'/receiving',element:<AuthContext.Provider value={value}><Link to="/other">離開連結</Link><Page /></AuthContext.Provider>},{path:'/other',element:<p>其他頁</p>}],{initialEntries:['/other',url],initialIndex:1});
  return {...render(<RouterProvider router={router}/>),router};
 }
-beforeEach(() => { vi.resetAllMocks(); api.get.mockImplementation((url: string) => Promise.resolve(wrap(url === '/inventory/products' ? { data: [], total: 0 } : url === '/receiving-drafts' ? { tenantId: 'tenant-a', ownerId: 'actor-a', data: [], total: 0, page: 1, limit: 50 } : saved))); });
+const emptyProducts = { data: [], total: 0, page: 1, limit: 50 };
+beforeEach(() => { vi.resetAllMocks(); api.get.mockImplementation((url: string) => Promise.resolve(wrap(url === '/inventory/products' ? emptyProducts : url === '/receiving-drafts' ? { tenantId: 'tenant-a', ownerId: 'actor-a', data: [], total: 0, page: 1, limit: 50 } : saved))); });
 afterEach(cleanup);
 it('performs no reads before identity and permission are established', () => { mount({...auth(), loading:true}); expect(api.get).not.toHaveBeenCalled(); });
 it('denies unauthorized readers without exposing a list', () => { mount({...auth(), hasPermission:()=>false}); expect(screen.getByRole('alert').textContent).toContain('無權限'); expect(api.get).not.toHaveBeenCalled(); });
@@ -65,15 +66,43 @@ it('hides the private draft after save authorization denial', async () => {
  api.put.mockRejectedValue({response:{status:403}}); mount(auth(), '/receiving?draft='+id); fireEvent.change(await screen.findByDisplayValue('測試草稿'),{target:{value:'私人資料'}}); fireEvent.click(screen.getByText('保存草稿'));
  await screen.findByText('登入或權限已變更，已隱藏草稿。請重新登入後開啟。'); expect(screen.queryByDisplayValue('私人資料')).toBeNull();
 });
-it('does not expose a response belonging to another actor', async () => { api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url==='/receiving-drafts'?{tenantId:'tenant-a',ownerId:'actor-b',data:[],total:0,page:1,limit:50}: {data:[],total:0}))); mount(); await screen.findByRole('alert'); expect(screen.queryByText('新增私人草稿')).toBeNull(); });
+it('does not expose a response belonging to another actor', async () => {
+  const fallback = api.get.getMockImplementation()!;
+  api.get.mockImplementation((url, opts) => url === '/receiving-drafts'
+    ? Promise.resolve(wrap({ tenantId: 'tenant-a', ownerId: 'actor-b', data: [], total: 0, page: 1, limit: 50 }))
+    : fallback(url, opts));
+  mount();
+  expect((await screen.findByRole('alert')).textContent).toContain('登入或權限已變更，已隱藏草稿');
+  expect(screen.queryByText('新增私人草稿')).toBeNull();
+});
 it('compares conflicting content without overwriting either side until explicit choice', async () => {
  api.put.mockRejectedValue({response:{status:409}}); mount(auth(),'/receiving?draft='+id); fireEvent.change(await screen.findByDisplayValue('測試草稿'),{target:{value:'本頁版本'}}); fireEvent.click(screen.getByText('保存草稿')); await screen.findByText('查回保存結果');
  api.get.mockResolvedValue(wrap({...saved,revision:3,payload:{...payload,title:'遠端版本'}})); fireEvent.click(screen.getByText('查回保存結果')); await screen.findByRole('region',{name:'伺服器版本比較'}); expect(screen.getByDisplayValue('本頁版本')).toBeDefined(); expect(api.put).toHaveBeenCalledTimes(1);
  fireEvent.click(screen.getByText('保留本頁內容，準備另存下一版')); api.put.mockImplementation((_url:string,body:{payload:typeof payload})=>Promise.resolve(wrap({...saved,revision:4,payload:body.payload})));fireEvent.click(screen.getByText('保存草稿'));await waitFor(()=>expect(api.put).toHaveBeenCalledTimes(2));expect(api.put.mock.calls[1][1].expectedRevision).toBe(3);
 });
 it('shows historical content read-only without altering the current draft',async()=>{
- mount(auth(),'/receiving?draft='+id);await screen.findByDisplayValue('測試草稿');api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url.endsWith('/history')?[{revision:1,createdAt:saved.updatedAt}]:{...saved,payload:{...payload,title:'歷史內容'}})));
- fireEvent.click(screen.getByText('查看版本歷史'));fireEvent.click(await screen.findByText('版本 1 · 2026-10-18'));await screen.findByText('歷史版本 1，僅供核對，不會覆蓋目前草稿。');expect(screen.getByDisplayValue('測試草稿')).toBeDefined();expect(api.put).not.toHaveBeenCalled();
+ const base = '/receiving-drafts/' + id;
+ const latest = { ...saved, revision: 2, updatedAt: '2026-10-19T00:00:00Z' };
+ const fallback = api.get.getMockImplementation()!;
+ api.get.mockImplementation((url, opts) => {
+   if (url === base) return Promise.resolve(wrap(latest));
+   if (url === base + '/history') return Promise.resolve(wrap([
+     { revision: 2, createdAt: latest.updatedAt }, { revision: 1, createdAt: saved.updatedAt },
+   ]));
+   if (url === base + '/history/1') return Promise.resolve(wrap({ ...saved, payload: { ...payload, title: '歷史內容' } }));
+   return fallback(url, opts);
+ });
+ mount(auth(), '/receiving?draft=' + id);
+ await screen.findByDisplayValue('測試草稿');
+ fireEvent.click(screen.getByRole('button', { name: '查看版本歷史' }));
+ const history = within(screen.getByRole('region', { name: '私人草稿版本歷史' }));
+ fireEvent.click(await history.findByRole('button', { name: '版本 1 · ' + saved.updatedAt }));
+ await history.findByText('歷史版本 1，僅供核對，不會覆蓋目前草稿。');
+ expect(history.getByText(/歷史內容/)).toBeDefined();
+ expect(api.get).toHaveBeenCalledWith(base + '/history/1', { signal: expect.any(AbortSignal) });
+ expect(screen.getByDisplayValue('測試草稿')).toBeDefined();
+ expect(api.put).not.toHaveBeenCalled();
+ expect(api.post).not.toHaveBeenCalled();
 });
 describe('historical receipt originals', () => {
  const base = '/receiving-drafts/' + id + '/history';
@@ -173,7 +202,10 @@ describe('historical receipt originals', () => {
    fireEvent.click(newerVersion());
    expect(oldSignal.aborted).toBe(true);
    await screen.findByRole('heading', { name: '歷史原圖 · v2' });
+   expect(screen.queryByRole('alert')).toBeNull();
    await act(async () => rejectOld({ response: { status: 403 } }));
+   expect(screen.getByRole('heading', { name: '歷史原圖 · v2' })).toBeDefined();
+   expect(screen.queryByText(/第一版私人內容/)).toBeNull();
    expect(screen.getByDisplayValue(currentTitle)).toBeDefined();
    expect(olderVersion()).toBeDefined();
    expect(screen.queryByRole('alert')).toBeNull();
@@ -220,7 +252,7 @@ it('shows saving beside the disabled single action until the write settles', asy
 it('does not allow abandoning a pending or uncertain write via SPA navigation',async()=>{let reject!:(e:unknown)=>void;api.put.mockImplementation(()=>new Promise((_resolve,fail)=>{reject=fail;}));mount(auth(),'/receiving?draft='+id);fireEvent.change(await screen.findByDisplayValue('測試草稿'),{target:{value:'寫入中'}});fireEvent.click(screen.getByText('保存草稿'));fireEvent.click(screen.getByText('離開連結'));await screen.findByRole('dialog',{name:'離開草稿確認'});expect((screen.getByText('放棄未保存變更並離開') as HTMLButtonElement).disabled).toBe(true);reject(new Error('lost'));await screen.findByText('查回保存結果');expect((screen.getByText('放棄未保存變更並離開') as HTMLButtonElement).disabled).toBe(true);fireEvent.click(screen.getByText('留在草稿'));expect(screen.getByDisplayValue('寫入中')).toBeDefined();expect(api.put).toHaveBeenCalledTimes(1);});
 it('refreshes confirmed saved summaries so create-save-close-reopen works without browser reload',async()=>{
  let stored:typeof saved|undefined;
- api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url==='/inventory/products'?{data:[],total:0}:url==='/receiving-drafts'?{tenantId:'tenant-a',ownerId:'actor-a',data:stored?[{id:stored.id,title:stored.payload.title,revision:stored.revision,updatedAt:stored.updatedAt}]:[],total:stored?1:0,page:1,limit:50}:stored)));
+ api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url==='/inventory/products'?emptyProducts:url==='/receiving-drafts'?{tenantId:'tenant-a',ownerId:'actor-a',data:stored?[{id:stored.id,title:stored.payload.title,revision:stored.revision,updatedAt:stored.updatedAt}]:[],total:stored?1:0,page:1,limit:50}:stored)));
  api.put.mockImplementation((url:string,body:{payload:typeof payload})=>{stored={...saved,id:url.split('/').pop()!,payload:body.payload};return Promise.resolve(wrap(stored));});
  const {router}=mount();
  const fresh=screen.getByRole('button',{name:'新增私人草稿'});
@@ -249,7 +281,7 @@ it('refreshes confirmed saved summaries so create-save-close-reopen works withou
 });
 it('normalizes a new draft URL after unknown save recovery so reload opens the committed record',async()=>{
  let stored:typeof saved|undefined;
- api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url==='/inventory/products'?{data:[],total:0}:url==='/receiving-drafts'?{tenantId:'tenant-a',ownerId:'actor-a',data:[],total:0,page:1,limit:50}:stored)));
+ api.get.mockImplementation((url:string)=>Promise.resolve(wrap(url==='/inventory/products'?emptyProducts:url==='/receiving-drafts'?{tenantId:'tenant-a',ownerId:'actor-a',data:[],total:0,page:1,limit:50}:stored)));
  api.put.mockImplementation((url:string,body:{payload:typeof payload})=>{stored={...saved,id:url.split('/').pop()!,payload:body.payload};return Promise.reject(new Error('lost'));});
  const current=mount();await waitFor(()=>expect((screen.getByText('新增私人草稿') as HTMLButtonElement).disabled).toBe(false));fireEvent.click(screen.getByText('新增私人草稿'));fireEvent.change(await screen.findByLabelText('草稿名稱'),{target:{value:'保存失回應'}});fireEvent.click(screen.getByText('保存草稿'));fireEvent.click(await screen.findByText('查回保存結果'));await screen.findByText('查回內容與本次草稿完全一致，已確認保存，沒有再次送出。');await waitFor(()=>expect(current.router.state.location.search).toBe('?draft='+stored!.id));const url='/receiving'+current.router.state.location.search;current.unmount();mount(auth(),url);await screen.findByDisplayValue('保存失回應');expect(api.put).toHaveBeenCalledTimes(1);
 });

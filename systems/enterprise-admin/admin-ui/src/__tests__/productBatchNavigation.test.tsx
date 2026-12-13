@@ -264,7 +264,7 @@ describe('product → product-scoped batches → original product list', () => {
         await act(async () => old.resolve({ status: 200, data: envelope('product-a', 'OLD-IDENTITY') }));
         expect(screen.queryByText('OLD-IDENTITY')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Revoke permission' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('權限不足');
+        expect(await screen.findByRole('alert')).toHaveTextContent('無法讀取商品，請確認權限。');
         expect(screen.queryByText('LOT-A')).not.toBeInTheDocument();
         expect(batchRequest).toHaveBeenCalledTimes(2);
     });
@@ -272,7 +272,7 @@ describe('product → product-scoped batches → original product list', () => {
         setup('/inventory?productId=product-a');
         await screen.findByText('LOT-A');
         fireEvent.click(screen.getByRole('button', { name: 'Revoke permission' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('權限不足');
+        expect(await screen.findByRole('alert')).toHaveTextContent('無法讀取商品，請確認權限。');
         expect(screen.queryByText('LOT-A')).not.toBeInTheDocument();
         expect(batchRequest).toHaveBeenCalledTimes(1);
         const fresh = deferred<{ status: number; data: unknown }>();

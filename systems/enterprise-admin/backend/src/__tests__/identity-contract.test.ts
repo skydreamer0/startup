@@ -55,7 +55,11 @@ describe('Admin identity v1 transport', () => {
     it('ships a byte-identical generated kernel and accurate paths and response metadata for every route', () => {
         const source = readFileSync(resolve(__dirname, '../../../packages/contracts/src/v1/identity.ts'), 'utf8');
         const generated = readFileSync(resolve(__dirname, '../kernel/v1/identity.generated.ts'), 'utf8');
-        expect(generated).toBe('// Generated from packages/contracts/src/v1/identity.ts.\n' + source);
+        // The backend builds standalone. Only the local dependency's generated suffix may differ.
+        const dependency = "from './role-set'";
+        expect(source.split(dependency)).toHaveLength(2);
+        expect(generated).toBe('// Generated from packages/contracts/src/v1/identity.ts.\n'
+            + source.replace(dependency, "from './role-set.generated'"));
         expect(identityOperations.map(op => op.operationId).sort()).toEqual(Object.keys(dataByOperation).sort());
         expect(identityOperations.map(op => op.method + ' ' + op.path)).toEqual([
             'post /auth/login', 'post /auth/refresh', 'post /auth/logout', 'get /auth/me',
