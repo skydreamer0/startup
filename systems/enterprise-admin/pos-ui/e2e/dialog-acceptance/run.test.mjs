@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { assertReport, assertEvidence, runOwnedPhase, publishEvidenceIfQuiescent, completionOutcome, assertFontEvidence } from './run.mjs';
-import { expectedCases } from './cases.mjs';
+import { cameraLiteral, cameraPackageId, expectedCases } from './cases.mjs';
 import { brandAssets, brandRequest, assertBrandSources, assertBrandResponse, assertBrandEvidence } from './brand-assets.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -33,10 +33,15 @@ test('sealed ledgers reject omitted cases, extra writes, egress, wrong nonce and
     forwardedStatic: ['GET /', 'GET /assets/app.js'], verifiedBrand: [], browserVersion: '143.0.0.0', keyboardEvents: [{ key: 'Enter', trusted: true }],
     expectedWrites: [{ method: 'POST', path: '/api/v1/admin/pos/staff-login', body: { employeeCode: 'SYNTHETIC-CASHIER' } },
       ...(title.startsWith('camera local decode and explicit package handoff at ') ? [{ method: 'POST', path: '/api/v1/admin/pos/packages/resolve',
-        body: { identifier: { namespace: 'MANUFACTURER', value: '  001aBc\u001dhttps://example.invalid/camera  ' }, packageId: 'synthetic-camera-package', revision: 1 } }] : []),
+        body: { identifier: { namespace: 'MANUFACTURER', value: cameraLiteral }, packageId: cameraPackageId, revision: 1 } }] : []),
       ...(title.includes('submits exactly once') || title.includes('preserves payload') ? [{ method: 'POST', path: '/api/v1/admin/pos/checkout' }] : [])] }));
   assert.equal(assertEvidence(entries, nonce), expectedCases.length);
+  const cameraResolve = rows => rows.find(row => row.test.startsWith('camera local decode')).expectedWrites[1];
   for (const mutate of [
+    rows => { cameraResolve(rows).body.packageId = 'synthetic-camera-package'; },
+    rows => { cameraResolve(rows).body.packageId = '00000000-0000-4000-8000-000000000079'; },
+    rows => { cameraResolve(rows).body.identifier.value = cameraLiteral.trim(); },
+    rows => { cameraResolve(rows).body.revision++; },
     rows => rows.pop(), rows => rows.push(rows[0]), rows => { rows[0].nonce = 'old-run'; },
     rows => { rows[0].contextClosed = false; }, rows => { rows[0].keyboardEvents[0].trusted = false; },
     rows => { rows[0].forwardedStatic.push('GET /api/v1/admin/pos/checkout'); },

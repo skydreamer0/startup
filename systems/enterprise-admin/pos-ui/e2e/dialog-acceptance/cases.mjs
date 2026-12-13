@@ -1,4 +1,5 @@
 export const cameraLiteral = '  001aBc\u001dhttps://example.invalid/camera  ';
+export const cameraPackageId = '00000000-0000-4000-8000-000000000077';
 export const viewports = [{ width: 1366, height: 768 }, { width: 1024, height: 768 }, { width: 390, height: 520 }];
 export const cameraCases = [
   ...viewports.map(v => `camera local decode and explicit package handoff at ${v.width}x${v.height}`),

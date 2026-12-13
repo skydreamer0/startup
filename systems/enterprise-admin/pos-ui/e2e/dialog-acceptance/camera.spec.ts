@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, setup, screenshot, assertNoCheckout, product, origin } from './fixtures';
-import { viewports, cameraLiteral } from './cases.mjs';
+import { viewports, cameraLiteral, cameraPackageId } from './cases.mjs';
 
 declare global {
   interface Window {
@@ -75,7 +75,7 @@ for (const viewport of viewports) {
       if (response.url().endsWith('.wasm')) wasm.push({ status: response.status(), mime: response.headers()['content-type'] ?? '' });
     });
     // The lookup reply reads compatible identifiers; the authoritative resolve input requires a UUID.
-    const candidate = { packageId: '00000000-0000-4000-8000-000000000077', revisionId: '00000000-0000-4000-8000-000000000078', revision: 1,
+    const candidate = { packageId: cameraPackageId, revisionId: '00000000-0000-4000-8000-000000000078', revision: 1,
       label: '合成盒裝', contents: '每盒 2 顆', source: 'synthetic camera fixture',
       unitsPerPackage: 2, stockUnitLabel: '顆', validFrom: '2026-10-18T00:00:00Z', validUntil: null, product };
     let lookups = 0, resolves = 0;
