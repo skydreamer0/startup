@@ -76,7 +76,15 @@ export function scheduleOcr(s: RequestScope, key: Binding, predecessor: string |
     const [job] = await tx.$queryRaw<Status[]>`INSERT INTO receipt_ocr_jobs AS j
       (tenant_id,store_id,owner_id,asset_id,source_sha256,predecessor)
       VALUES (${s.tenantId},${s.storeId},${s.actorId},${key.assetId}::uuid,${key.sha256},${predecessor}::uuid)
-      RETURNING ${status}`;
+      RETURNING ${status}`.catch((error: unknown) => {
+      // A grant can be revoked while this INSERT waits for a database lock.
+      // Do not expose the policy or retry a rejected write outside the transaction.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2010'
+          && error.meta?.code === '42501') {
+        throw new AppError(403, 'Permission denied');
+      }
+      throw error;
+    });
     return job;
   });
 }

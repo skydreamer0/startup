@@ -178,7 +178,22 @@ async function execute(raw: unknown, submit: boolean) {
     const { tx, scope } = ctx;
     const { commandId, eventId } = input;
     const key = identity(scope, input);
-    if (submit) await claimAndPost(tx, key, () => project(ctx, input));
+    if (submit) await claimAndPost(tx, key, () => project(ctx, input), undefined, undefined, async () => {
+      // The shared replay key includes the envelope version and revision. A
+      // damaged copy can miss that key even though the original digest matches.
+      // Lock only an exact, successful match; never fetch another actor's result.
+      await ctx.recheck();
+      const [damaged] = await tx.$queryRaw<{ damaged: boolean }[]>`SELECT true AS damaged
+        FROM checkout_commands
+        WHERE tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND actor_id=${scope.actorId}
+          AND kind=${kind} AND command_id=${commandId} AND payload_hash=${key.payloadHash}
+          AND status='SUCCEEDED' AND result_version=${key.resultVersion}
+          AND (payload_version IS DISTINCT FROM ${key.payloadVersion}
+            OR expected_revision IS DISTINCT FROM ${key.expectedRevision})
+        FOR SHARE`;
+      await ctx.recheck();
+      if (damaged) throw inconsistent();
+    });
     const saved = await tx.checkoutCommand.findFirst({ where: { ...scope, kind, commandId },
       select: { status: true, payloadHash: true } });
     if (!saved || saved.status !== 'SUCCEEDED') {
