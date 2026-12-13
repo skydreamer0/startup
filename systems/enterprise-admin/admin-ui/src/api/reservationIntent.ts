@@ -145,10 +145,11 @@ const rollbacks: Record<string, string> = {
 };
 
 export async function submitReservation(scope: Scope, draft: Draft, signal: AbortSignal, active: () => boolean): Promise<Result> {
-    let saved: Saved, request;
+    let saved: Saved, request, wire: string;
     try {
         const commandId = crypto.randomUUID(), { body, expected } = command(draft);
         request = reservationCommand.parse({ commandId, ...body });
+        wire = JSON.stringify(request);
         const { commandId: id, ...normalized } = request;
         const digest = await reservationHash(scope, id, normalized);
         if (signal.aborted || !active()) return { kind: 'denied' };
@@ -175,6 +176,12 @@ export async function submitReservation(scope: Scope, draft: Draft, signal: Abor
                 // A 409/403 mixed with success, data or result is ambiguous. Do
                 // not discard the only local reference to the original command.
                 const uncertain: Result = { kind: denied(error) ? 'denied' : 'unknown' };
+                // The rejection has no command ID of its own. Both Axios
+                // configurations must identify this exact POST before it
+                // may release or change the original pending intent.
+                const matches = (config: typeof response.config | undefined) =>
+                    config?.method === 'post' && config.url === reservationsPath && config.data === wire;
+                if (!isAxiosError(error) || !matches(error.config) || !matches(response.config)) return uncertain;
                 const failure = response.data.error;
                 if (!unambiguous(response.data, ['success', 'error'], 1)
                     || !unambiguous(failure, ['code', 'message', 'details', 'command'], 1)

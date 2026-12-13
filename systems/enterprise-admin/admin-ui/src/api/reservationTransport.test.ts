@@ -14,6 +14,54 @@ const line: Line = {
     sku: 'TEST', name: 'Sample', unit: '顆',
 };
 
+it.each(['exact', 'wrong key', 'wrong path', 'same key changed body', 'wrong method', 'wrong error config'])(
+    'settles an initial reservation rejection only for its own Axios request (%s)', async kind => {
+        const previous = api.defaults.adapter;
+        const signal = new AbortController().signal;
+        const draft = { action: 'RENEW', line, expiresAt: '2098-06-26T08:25:00.000Z' } as const;
+        const seen: string[] = [];
+        const sent: { wire: unknown; pending: ReturnType<typeof readIntent> }[] = [];
+        try {
+            vi.stubGlobal('crypto', webcrypto);
+            api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+                seen.push(config.method + ' ' + config.url);
+                sent.push({ wire: config.data, pending: readIntent(scope) });
+                const body = JSON.parse(config.data);
+                // A mismatch on either copy of the configuration prevents settlement.
+                const reply = kind === 'exact' ? config : { ...config };
+                if (kind === 'wrong key') reply.data = JSON.stringify({ ...body, commandId: id(19) });
+                if (kind === 'wrong path') reply.url = '/inventory/operations/returns';
+                if (kind === 'same key changed body') reply.data = JSON.stringify({ ...body, expectedRevision: line.revision - 1 });
+                if (kind === 'wrong method') reply.method = 'get';
+                const source = kind === 'wrong error config' ? { ...config, data: '{}' } : config;
+                throw new AxiosError('synthetic stock rejection', 'ERR_BAD_REQUEST', source, {}, {
+                    status: 409, statusText: 'Conflict', headers: {}, config: reply,
+                    data: { success: false, error: { code: 'RESERVATION_INELIGIBLE', message: '批次或庫位已失效，請重新確認' } },
+                });
+            };
+            const result = await submitReservation(scope, draft, signal, () => true);
+            expect(seen).toEqual(['post /inventory/operations/reservations']);
+            const { wire, pending } = sent[0];
+            if (typeof wire !== 'string' || !pending || pending === 'invalid') throw new Error('missing wire or pending intent');
+            expect(JSON.parse(wire)).toMatchObject({ action: 'RENEW', commandId: pending.body.commandId,
+                reservationId: line.reservationId, expectedRevision: line.revision, expiresAt: draft.expiresAt });
+            if (kind === 'exact') {
+                expect(result).toEqual({ kind: 'rejected', message: '批次或庫位已失效，請重查庫存。' });
+                expect(readIntent(scope)).toBeNull();
+                return;
+            }
+            expect(result.kind).toBe('unknown');
+            expect(readIntent(scope)).toEqual(pending);
+            expect((await submitReservation(scope, draft, signal, () => true)).kind).toBe('storage');
+            expect(readIntent(scope)).toEqual(pending);
+            expect(seen).toEqual(['post /inventory/operations/reservations']);
+        } finally {
+            api.defaults.adapter = previous;
+            vi.unstubAllGlobals();
+            sessionStorage.clear();
+        }
+    });
+
 it('uses the real Admin interceptors once per manual operation even with a refresh token', async () => {
     const previous = api.defaults.adapter, refresh = axios.defaults.adapter;
     const seen: string[] = [];

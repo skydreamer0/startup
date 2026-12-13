@@ -18,6 +18,14 @@ const signal = new AbortController().signal;
 const current = () => true;
 const ok = (data: unknown) => ({ status: 200, data: { success: true, data } });
 const reject = (status: number, code: string) => ({ isAxiosError: true, response: { status, data: { success: false, error: { code } } } });
+// Include both Axios config copies so the body and error-shape cases
+// below exercise envelope validation after the request has been matched.
+function rejectedPost(error: { isAxiosError: boolean; response: object }) {
+    return async (url: string, body: unknown) => {
+        const config = { method: 'post', url, data: JSON.stringify(body) };
+        throw Object.assign(new Error('fixture rejection'), error, { config, response: { ...error.response, config } });
+    };
+}
 const key = 'admin.reservation.v2:' + [scope.tenantId, scope.storeId, scope.actorId].join(':');
 
 beforeEach(() => {
@@ -90,14 +98,14 @@ it.each([
     { error: { code: 'RESERVATION_CONFLICT', command: { code: 'UNKNOWN', requestId: 'abc', outcomeStatus: 'UNKNOWN', retryability: 'QUERY_SAME_COMMAND' } } },
     { error: { code: 'RESERVATION_CONFLICT', command: { code: 'CONFLICT' } } },
 ])('retains a command when rejection metadata cannot establish rollback', async data => {
-    post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { ...data, success: false } } });
+    post.mockImplementationOnce(rejectedPost({ isAxiosError: true, response: { status: 409, data: { ...data, success: false } } }));
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
     expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
 });
 it('hides a denied session without dropping a contradictory command', async () => {
     const denied = reject(403, 'FORBIDDEN');
     Object.assign(denied.response.data, { result: { status: 'SUCCEEDED' } });
-    post.mockRejectedValueOnce(denied);
+    post.mockImplementationOnce(rejectedPost(denied));
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('denied');
     expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
 });
@@ -112,7 +120,7 @@ it.each([
 ])('retains the reference on a 400 with inconsistent validation issues (%j)', async invalid => {
     const rejection = reject(400, 'VALIDATION_FAILED');
     Object.assign(rejection.response.data.error, invalid);
-    post.mockRejectedValueOnce(rejection);
+    post.mockImplementationOnce(rejectedPost(rejection));
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('unknown');
     expect(readIntent(scope)).toMatchObject({ body: { receipt: command(ack).expected } });
 });
@@ -122,7 +130,7 @@ it.each([
 ])('accepts a coherent validation rejection with issues and no success data (%j)', async detail => {
     const invalid = reject(400, 'VALIDATION_FAILED');
     Object.assign(invalid.response.data.error, { message: 'Request validation failed', details: [detail] });
-    post.mockRejectedValueOnce(invalid);
+    post.mockImplementationOnce(rejectedPost(invalid));
     expect((await submitReservation(scope, ack, signal, current)).kind).toBe('rejected');
     expect(readIntent(scope)).toBeNull();
 });
@@ -163,7 +171,7 @@ it.each(['RESERVE', 'RENEW'] as const)('releases only a confirmed initial %s sto
     const draft: Draft = action === 'RESERVE' ? create : { action, line, expiresAt: '2098-06-26T08:25:00.000Z' };
     const failure = reject(409, 'RESERVATION_INELIGIBLE');
     Object.assign(failure.response.data.error, { message: '批次或庫位已失效，請重新確認' });
-    post.mockRejectedValueOnce(failure);
+    post.mockImplementationOnce(rejectedPost(failure));
     expect(await submitReservation(scope, draft, signal, current)).toEqual({
         kind: 'rejected', message: '批次或庫位已失效，請重查庫存。',
     });
@@ -177,7 +185,8 @@ it.each(['generic', 'unknown', 'contradictory', 'lost'])('retains a %s stock res
     const failure = kind === 'generic' ? reject(409, 'CONFLICT')
         : kind === 'unknown' ? reject(503, 'COMMAND_UNKNOWN') : reject(409, 'RESERVATION_INELIGIBLE');
     if (kind === 'contradictory') Object.assign(failure.response.data, { data: { status: 'SUCCEEDED' } });
-    post.mockRejectedValueOnce(kind === 'lost' ? new Error('offline') : failure);
+    if (kind === 'lost') post.mockRejectedValueOnce(new Error('offline'));
+    else post.mockImplementationOnce(rejectedPost(failure));
     expect((await submitReservation(scope, create, signal, current)).kind).toBe('unknown');
     const saved = readIntent(scope);
     if (!saved || saved === 'invalid') throw new Error('missing original command');
@@ -195,8 +204,15 @@ it.each(['generic', 'unknown', 'contradictory', 'lost'])('retains a %s stock res
     expect(post).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem(key)).toBe(frozen);
 });
+it.each([409, 403])('retains an unbound initial rejection even with a known code (%i)', async status => {
+    post.mockRejectedValueOnce(reject(status, status === 403 ? 'FORBIDDEN' : 'RESERVATION_INELIGIBLE'));
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe(status === 403 ? 'denied' : 'unknown');
+    expect(readIntent(scope)).toMatchObject({ body: { commandId: post.mock.calls[0][1].commandId } });
+    expect((await submitReservation(scope, create, signal, current)).kind).toBe('storage');
+    expect(post).toHaveBeenCalledTimes(1);
+});
 it('only clears a definitive initial rejection and freezes malformed or ambiguous responses', async () => {
-    post.mockRejectedValueOnce(reject(409, 'RESERVATION_CONFLICT')).mockResolvedValueOnce(ok({}));
+    post.mockImplementationOnce(rejectedPost(reject(409, 'RESERVATION_CONFLICT'))).mockResolvedValueOnce(ok({}));
     expect((await submitReservation(scope, create, signal, current)).kind).toBe('rejected');
     expect(readIntent(scope)).toBeNull();
     expect((await submitReservation(scope, create, signal, current)).kind).toBe('conflict');
