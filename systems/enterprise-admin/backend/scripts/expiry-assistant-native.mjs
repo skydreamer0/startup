@@ -209,6 +209,11 @@ await isolated(bin, async ({ cluster, backend, base }) => {
       selectPreview(seed.otherStoreId, true);
       assert.equal((await preview().expect(200)).body.data.config, null);
       await preview().set('x-store-id', seed.otherStoreId).expect(403);
+      assert.deepEqual(await denials(), [denied('near-expiry-assistant')]);
+      selectPreview(seed.tenantId, false);
+      assert.equal((await preview().expect(200)).body.data.config, null);
+      assert.deepEqual(await denials(), [denied('near-expiry-assistant'), denied('replenishment-preview')]);
+      console.log('PASS disabled preview withheld settings and recorded one independent scoped denial');
       selectPreview(seed.tenantId, true);
       assert.deepEqual((await preview().expect(200)).body.data.config, {});
       assert.equal((await read().expect(200)).body.data.config.previewLimit, 3);
