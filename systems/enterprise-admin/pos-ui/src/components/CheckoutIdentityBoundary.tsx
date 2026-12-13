@@ -60,6 +60,7 @@ export default function CheckoutIdentityBoundary({ children }: { children: React
       <div role="alert">
         <h1>請重新確認登入身分</h1>
         <p>此頁已停止結帳。如有未確認的交易，請由原收銀員登入後查回，避免重複收款。</p>
+        <p>若瀏覽器已清除交易紀錄，請交由管理員核對原訂單與收款，勿重新結帳。</p>
       </div>
       <button type="button" style={{ minHeight: 48, padding: '0 16px' }} onClick={() => window.location.reload()}>
         重新載入收銀台

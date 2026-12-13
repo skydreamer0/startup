@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import api from '../api/client';
-import { advanceAuthGeneration, currentAuthGeneration } from '../api/authSession';
+import { advanceAuthGeneration, clearAdminIdentity, currentAuthGeneration } from '../api/authSession';
 import { AuthContext, type User } from './authContext';
 import { createDemoUser, isDemoModeEnabled } from './authDemo';
 
@@ -27,14 +27,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const subject = beginOperation();
         const demoActive = sessionStorage.getItem('demoMode') === 'true';
         if (demoActive && isDemoModeEnabled()) {
-            setUser(createDemoUser());
-            setLoading(false);
+            enterDemo();
         } else {
             sessionStorage.removeItem('demoMode');
             const token = localStorage.getItem('accessToken');
             if (token) {
                 void loadProfile(subject).catch(() => {});
             } else {
+                clearAdminIdentity();
                 setLoading(false);
             }
         }
@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (isCurrent(subject)) setUser(res.data.data);
         } catch (error) {
             if (!isCurrent(subject)) return;
-            localStorage.clear();
+            clearAdminIdentity();
             setUser(null);
             throw error;
         } finally {
@@ -75,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await loadProfile(subject);
         } catch (error) {
             if (!isCurrent(subject)) return;
-            localStorage.clear();
+            clearAdminIdentity();
             setUser(null);
             throw error;
         } finally {
@@ -83,21 +83,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     }
 
-    function demoLogin() {
-        if (!isDemoModeEnabled()) return;
-        beginOperation();
-        localStorage.clear();
+    function enterDemo() {
+        clearAdminIdentity();
         sessionStorage.setItem('demoMode', 'true');
         setUser(createDemoUser());
         setLoading(false);
+    }
+
+    function demoLogin() {
+        if (!isDemoModeEnabled()) return;
+        beginOperation();
+        enterDemo();
     }
 
     function logout() {
         beginOperation();
         // The client captures this identity synchronously before local credentials are cleared.
         void api.post('/auth/logout').catch(() => {});
-        localStorage.clear();
-        sessionStorage.removeItem('demoMode');
+        clearAdminIdentity();
         setUser(null);
         setLoading(false);
     }

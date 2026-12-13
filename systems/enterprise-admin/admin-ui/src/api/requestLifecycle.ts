@@ -1,5 +1,5 @@
 import axios, { CanceledError, type AxiosError, type AxiosInstance, type AxiosRequestConfig } from 'axios';
-import { advanceAuthGeneration, currentAuthGeneration } from './authSession';
+import { advanceAuthGeneration, clearAdminIdentity, currentAuthGeneration } from './authSession';
 
 type RequestSession = { generation: number; accessToken: string | null; refreshToken: string | null };
 type RetryableRequestConfig = AxiosRequestConfig & { _retry?: boolean; _authGeneration?: number };
@@ -16,10 +16,10 @@ export interface BlobDownloadClient {
     get<T = unknown>(url: string, config?: AxiosRequestConfig): Promise<{ data: T }>;
 }
 
-function clearAuthAndRedirect(loginPath: string): void {
+function clearAuthAndRedirect(options: AdminJsonClientOptions): void {
     advanceAuthGeneration();
-    localStorage.clear();
-    window.location.href = loginPath;
+    clearAdminIdentity(options.accessTokenKey, options.refreshTokenKey);
+    window.location.href = options.loginPath;
 }
 
 function dispatchPlanUpgradeToast(error: AxiosError): void {
@@ -94,10 +94,10 @@ export function createAdminJsonApiClient(options: AdminJsonClientOptions): Axios
                     }
                 } catch {
                     if (!isCurrent(originalRequest)) return Promise.reject(staleSession());
-                    clearAuthAndRedirect(options.loginPath);
+                    clearAuthAndRedirect(options);
                     return Promise.reject(error);
                 }
-                if (isCurrent(originalRequest)) clearAuthAndRedirect(options.loginPath);
+                if (isCurrent(originalRequest)) clearAuthAndRedirect(options);
             }
 
             if (error.response?.status === 403) dispatchPlanUpgradeToast(error);
