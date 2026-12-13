@@ -438,6 +438,40 @@ async function exercise(db: PrismaClient) {
   assert.deepEqual(await lookup(a, lost), confirmed);
   await totals(2);
   console.log('PASS audit and command content drift with all rows present', auditChanges.length, receiptChanges.length);
+  // Partial restore: the command and audit agree on the wrong delivery.
+  // Keep both original command identities and the original audit contents.
+  {
+    const evidence = async () => [
+      await db.receiptPostedIndex.findMany({ orderBy: { eventId: 'asc' } }),
+      await db.auditLog.findMany({ where: { action }, orderBy: { id: 'asc' } }),
+      await db.checkoutCommand.findMany({ where: { kind }, orderBy: { id: 'asc' } }),
+    ];
+    const intact = await evidence();
+    assert.deepEqual(await db.receiptPostedIndex.delete({ where: { eventId } }), originalIndex);
+    const redirected = { ...savedResult, eventId: race.eventId, sourceCommandId: race.sourceCommandId };
+    assert.deepEqual(await db.checkoutCommand.update({ where: { id: saved.id }, data: { result: redirected } }),
+      { ...saved, result: redirected });
+    assert.deepEqual(await db.auditLog.update({ where: { id: audit.id }, data: { resourceId: race.eventId } }),
+      { ...audit, resourceId: race.eventId });
+    const damaged = await evidence();
+    assert.deepEqual(damaged.map(rows => rows.length), [2, 2, 2]);
+    const outcome = async (op: Promise<{ status: string }>) =>
+      op.then(value => value.status, (error: { errorCode?: string }) => error.errorCode);
+    const states = [
+      await outcome(inspect(lost)), await outcome(lookup(a, lost)),
+      await outcome(run(a, lost)), await outcome(run(b, { ...lost, commandId: randomUUID() })),
+    ];
+    const after = await evidence();
+    console.log('RECOVERY_LINKED_DRIFT', JSON.stringify({ states, counts: after.map(rows => rows.length) }));
+    assert.deepEqual(states, Array(4).fill(inconsistent.errorCode));
+    assert.deepEqual(after, damaged);
+    assert.equal(await snapshot(), before);
+    await db.checkoutCommand.update({ where: { id: saved.id }, data: { result: savedResult } });
+    await db.auditLog.update({ where: { id: audit.id }, data: { resourceId: eventId } });
+    await db.receiptPostedIndex.create({ data: originalIndex });
+    assert.deepEqual(await evidence(), intact);
+    console.log('PASS misdirected receipt and audit cannot hide the original recovery or change either delivery');
+  }
   await db.auditLog.update({ where: { id: audit.id }, data: { reason: 'WRONG_REASON' } });
   await assert.rejects(inspect(lost), inconsistent);
   await assert.rejects(lookup(a, lost), inconsistent);
