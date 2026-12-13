@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { posApi, ActiveShift } from '../api/pos';
 import { PosToastMessage } from '../components/PosToast';
 
@@ -24,34 +24,76 @@ export function useShift(
   const [closingCash, setClosingCash] = useState(0);
   const [shiftClosing, setShiftClosing] = useState(false);
 
-  useEffect(() => {
-    posApi.getActiveShift().then((response) => {
+  const [shiftLookup, setShiftLookup] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const lookupSequence = useRef(0);
+  const reading = useRef(false);
+  const opening = useRef(false);
+
+  async function readActiveShift() {
+    if (reading.current || opening.current || activeShift) return;
+    const sequence = ++lookupSequence.current;
+    reading.current = true;
+    setShiftLookup('loading');
+    try {
+      const session = localStorage.getItem('pos_accessToken');
+      const response = await posApi.getActiveShift();
+      if (sequence !== lookupSequence.current) return;
       const shift = response.data.data;
+      if (session !== localStorage.getItem('pos_accessToken') ||
+          (shift !== null && (shift?.status !== 'OPEN' || !shift.staff?.id))) {
+        throw new Error('Unconfirmed active shift');
+      }
       setActiveShift(shift);
       if (shift) setSalesStaff(shift.staff.id);
-    });
+      setShiftLookup('ready');
+    } catch {
+      if (sequence === lookupSequence.current) setShiftLookup('failed');
+    } finally {
+      if (sequence === lookupSequence.current) reading.current = false;
+    }
+  }
+
+  useEffect(() => {
+    void readActiveShift();
+    return () => {
+      lookupSequence.current++;
+      reading.current = false;
+    };
+    // Initial read runs once per mounted session. A failed read needs an explicit retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleOpenShift() {
+    if (shiftLookup !== 'ready' || activeShift || opening.current || reading.current) return;
     const userId = getCurrentUserId();
     if (!userId) {
       showToast({ type: 'error', message: '找不到登入人員，請重新登入後再開班' });
       return;
     }
 
+    opening.current = true;
     setShiftOpening(true);
+    const sequence = lookupSequence.current;
     try {
+      const session = localStorage.getItem('pos_accessToken');
       const response = await posApi.openShift(userId, openingCash);
+      if (sequence !== lookupSequence.current) return;
+      if (session !== localStorage.getItem('pos_accessToken')) throw new Error('Session changed');
       const shift = response.data.data;
       setActiveShift(shift);
       setSalesStaff(shift.staff.id);
       showToast({ type: 'success', message: '班別已開啟' });
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
-      showToast({ type: 'error', message: msg ?? '開班失敗，請稍後再試' });
+      if (sequence !== lookupSequence.current) return;
+      const response = (err as { response?: { status?: number; data?: { error?: { message?: string } } } })?.response;
+      const rejected = response?.status !== undefined && response.status >= 400 && response.status < 500;
+      if (!rejected) setShiftLookup('failed');
+      showToast({ type: 'error', message: rejected
+        ? response?.data?.error?.message ?? '開班遭拒，請核對人員、權限及金額'
+        : '開班結果尚未確認，請先重新查回目前班別' });
     } finally {
-      setShiftOpening(false);
+      opening.current = false;
+      if (sequence === lookupSequence.current) setShiftOpening(false);
     }
   }
 
@@ -65,13 +107,15 @@ export function useShift(
       showToast({ type: 'success', message: '班別已關閉' });
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
-      showToast({ type: 'error', message: msg ?? '交班失敗，請稍後再試' });
+      showToast({ type: 'error', message: msg ?? '交班結果尚未確認，請先在班別管理核對原班別' });
     } finally {
       setShiftClosing(false);
     }
   }
 
   return {
+    shiftLookup,
+    readActiveShift,
     activeShift,
     setActiveShift,
     openingCash,

@@ -8,7 +8,7 @@ function describe(record: BatchChangeRecord, side: 'before' | 'after') {
     const value = record[side];
     if ('exists' in value) return '尚未收貨';
     if (record.operation === 'INITIAL_RELEASE') return labels[value.status];
-    return record.operation === 'STATUS' ? labels[value.status] : record.operation === 'EXPIRY' ? date(value.expiryDate) : `$${value.costPrice}`;
+    return record.operation === 'STATUS' ? labels[value.status] : record.operation === 'EXPIRY' ? date(value.expiryDate) : value.costPrice == null ? '未提供' : '$' + value.costPrice;
 }
 function errorMessage(error: unknown) {
     const response = (error as { response?: { status?: number; data?: { error?: { message?: string } } } }).response;
@@ -16,7 +16,10 @@ function errorMessage(error: unknown) {
     return response?.data?.error?.message || '未能確認更正成功。請先重新載入歷史與批次狀態，確認後再操作。';
 }
 
-export default function BatchAuditPanel({ batch, onClose }: { batch: ProductBatch; onClose: () => void }) {
+export default function BatchAuditPanel({ batch, onClose, scope, permissions }: {
+    batch: ProductBatch; onClose: () => void; scope: string; permissions: readonly string[];
+}) {
+    const canUpdate = permissions.includes('update:products');
     const client = useQueryClient();
     const [operation, setOperation] = useState<'STATUS' | 'EXPIRY' | 'COST'>('STATUS');
     const [status, setStatus] = useState<ProductBatch['status']>('QUARANTINE');
@@ -27,11 +30,12 @@ export default function BatchAuditPanel({ batch, onClose }: { batch: ProductBatc
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
     const [cursor, setCursor] = useState<string | undefined>();
-    const history = useQuery({ queryKey: ['batch-history', batch.id, cursor], queryFn: () => batchesApi.history(batch.id, cursor) });
+    const history = useQuery({ queryKey: ['batch-history', batch.id, cursor, scope], gcTime: 0,
+        queryFn: () => batchesApi.history(batch.id, cursor, permissions) });
 
     async function submit(event: React.FormEvent) {
         event.preventDefault();
-        if (saving) return;
+        if (saving || !canUpdate) return;
         setSaving(true); setError(''); setSuccess('');
         try {
             if (operation === 'STATUS') await batchesApi.changeStatus(batch.id, { status, reason: reason.trim() });
@@ -50,11 +54,11 @@ export default function BatchAuditPanel({ batch, onClose }: { batch: ProductBatc
         </div>
         <p>現況：{labels[batch.status]}。每次更正必填原因；放行需要獨立權限，到期當日不可售。更正不會變更庫存量或既有訂單成本。</p>
         <form onSubmit={submit}>
-            <fieldset disabled={saving} style={{ border: 0, padding: 0 }}>
+            <fieldset disabled={saving || !canUpdate} style={{ border: 0, padding: 0 }}>
                 <div className="input-group">
                     <label htmlFor="batch-audit-operation">更正項目</label>
                     <select id="batch-audit-operation" className="input-field" value={operation} onChange={e => { setOperation(e.target.value as typeof operation); setError(''); setSuccess(''); }}>
-                        <option value="STATUS">狀態轉換</option><option value="EXPIRY">效期更正</option><option value="COST">成本更正</option>
+                        <option value="STATUS">狀態轉換</option><option value="EXPIRY">效期更正</option>{batch.costPrice != null && <option value="COST">成本更正</option>}
                     </select>
                 </div>
                 {operation === 'STATUS' ? <div className="input-group">
@@ -83,7 +87,7 @@ export default function BatchAuditPanel({ batch, onClose }: { batch: ProductBatc
             {!history.data.items.length && <p>目前沒有更正紀錄</p>}
             <ol>{history.data.items.map(record => <li key={record.id} style={{ marginBottom: 16 }}>
                 <p>{date(record.createdAt)}（台北時間）・操作者 {record.actorId}・{record.operation === 'INITIAL_RELEASE' ? '初次放行' : record.operation === 'STATUS' ? '狀態' : record.operation === 'EXPIRY' ? '效期' : '成本'}</p>
-                <p>{describe(record, 'before')} → {describe(record, 'after')}</p><p>原因：{record.reason}</p>
+                <p>{describe(record, 'before')} → {describe(record, 'after')}</p><p>原因：{record.reason ?? '未提供'}</p>
             </li>)}</ol>
             {cursor && <button type="button" className="btn btn-ghost" onClick={() => setCursor(undefined)}>回到最新紀錄</button>}
             {history.data.nextCursor && <button type="button" className="btn btn-ghost" onClick={() => setCursor(history.data.nextCursor!)}>更早的紀錄</button>}

@@ -53,7 +53,41 @@ const metadata = await read('packages/contracts/src/common/command-metadata.ts')
 const refund = (await read('packages/contracts/src/v2/refund.ts'))
   .replace("'../common/command-metadata'", "'../../kernel/common/command-metadata.generated'")
   .replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
+// The final backend image is built from backend/ alone. The two SPAs
+// consume the same contract sources directly from packages/contracts.
+const v1Modules = ['catalog', 'customer', 'identity', 'identifier', 'probes', 'receipt-print', 'receiving', 'register', 'role-set', 'scan-input', 'till'];
+const standalone = [
+  ...v1Modules.map(name => ['v1/' + name, 'kernel/v1/' + name]),
+  ['v1/checkout-command', 'modules/pos/checkout-command'],
+  ['v1/orders', 'modules/orders/order-contract'],
+  ['v2/reserved-checkout', 'modules/pos/reserved-checkout'],
+  ['v2/general-order', 'modules/orders/general-order'],
+  ['v2/stock-operations', 'modules/inventory/operations.contract'],
+  ['v2/inventory-overview', 'modules/inventory/inventory-overview'],
+  ['v2/stock-ledger-replay', 'modules/inventory/stock-ledger-replay'],
+];
+const reservations = await read('packages/contracts/src/v2/reservations.ts');
 const artifacts = [
+  ...await Promise.all(standalone.map(async ([contract, target]) => {
+    const source = 'packages/contracts/src/' + contract + '.ts';
+    let contents = await read(source);
+    if (contract === 'v1/orders' || contract === 'v2/general-order') {
+      contents = contents.replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'");
+    }
+    if (target.startsWith('kernel/v1/')) {
+      contents = contents.replace(/from '\.\/([a-z-]+)'/g, (_, name) => {
+        assert(v1Modules.includes(name), 'Unregistered standalone dependency ' + name);
+        return "from './" + name + ".generated'";
+      });
+    }
+    return ['backend/src/' + target + '.generated.ts', '// Generated from ' + source + '.\n' + contents];
+  })),
+  ['backend/src/modules/inventory/reservations.schema.ts', '// Generated from packages/contracts/src/v2/reservations.ts.\n' + reservations],
+  ['backend/src/platform/extensions/near-expiry-assistant.generated.ts', '// Generated from packages/contracts/src/v2/near-expiry-assistant.ts.\n' + await read('packages/contracts/src/v2/near-expiry-assistant.ts')],
+  ['backend/src/platform/extensions/replenishment-preview.generated.ts', '// Generated from packages/contracts/src/v2/replenishment-preview.ts.\n' + await read('packages/contracts/src/v2/replenishment-preview.ts')],
+  ['backend/src/modules/reports/posted-margin.generated.ts', '// Generated from packages/contracts/src/v2/posted-margin.ts.\n' +
+    (await read('packages/contracts/src/v2/posted-margin.ts')).replace("'../common/exact-decimal'", "'../../kernel/common/exact-decimal.generated'")],
+  ['backend/src/platform/jobs/receipt-ocr.generated.ts', '// Generated from packages/contracts/src/v2/receipt-ocr.ts.\n' + await read('packages/contracts/src/v2/receipt-ocr.ts')],
   ['backend/src/application/refund/refund.schema.generated.ts', '// Generated from packages/contracts/src/v2/refund.ts.\n' + refund],
   ['backend/src/platform/commands/command-metadata.generated.ts', "// Generated compatibility export.\nexport { parseUtcInstant, parseBusinessDate, parseRevision, parseCommandId } from '../../kernel/common/command-metadata.generated';\n"],
   ['backend/src/kernel/common/command-metadata.generated.ts', '// Generated from packages/contracts/src/common/command-metadata.ts.\n' + metadata],

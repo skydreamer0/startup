@@ -28,13 +28,15 @@ export class CrmAnalyticsService {
      * - Dormant:  R 31–60d
      * - At Risk:  R > 60d
      */
-    static async getRfmSegmentation(): Promise<RfmResult> {
-        requireTenantId();
+    static async getRfmSegmentation(canReadCrm = false): Promise<RfmResult> {
+        const tenantId = requireTenantId();
         const customers = await prisma.customer.findMany({
+            where: { tenantId },
+            orderBy: { id: 'asc' },
             select: {
                 id: true,
-                name: true,
-                phone: true,
+                name: canReadCrm,
+                phone: canReadCrm,
                 totalSpent: true,
                 purchaseCount: true,
                 lastPurchaseDate: true,
@@ -90,8 +92,8 @@ export class CrmAnalyticsService {
 
             return {
                 id: c.id,
-                name: c.name,
-                phone: c.phone,
+                name: canReadCrm ? c.name : null,
+                phone: canReadCrm ? c.phone : null,
                 segment,
                 recencyDays,
                 frequency: c.purchaseCount,
@@ -117,21 +119,22 @@ export class CrmAnalyticsService {
      * 3. If daysSinceLastPurchase > 1.0 × avgInterval → medium risk.
      * 4. Otherwise → low risk.
      */
-    static async getChurnRisk(): Promise<ChurnRiskCustomer[]> {
-        requireTenantId();
+    static async getChurnRisk(canReadCrm = false): Promise<ChurnRiskCustomer[]> {
+        const tenantId = requireTenantId();
         // Fetch customers who have at least 2 completed orders
         const customers = await prisma.customer.findMany({
-            where: { purchaseCount: { gte: 2 } },
+            where: { tenantId, purchaseCount: { gte: 2 } },
+            orderBy: { id: 'asc' },
             select: {
                 id: true,
-                name: true,
-                phone: true,
+                name: canReadCrm,
+                phone: canReadCrm,
                 purchaseCount: true,
                 lastPurchaseDate: true,
                 orders: {
-                    where: { status: 'completed' },
+                    where: { tenantId, status: 'completed' },
                     select: { createdAt: true },
-                    orderBy: { createdAt: 'asc' },
+                    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
                 },
             },
         });
@@ -171,8 +174,8 @@ export class CrmAnalyticsService {
 
             results.push({
                 id: customer.id,
-                name: customer.name,
-                phone: customer.phone,
+                name: canReadCrm ? customer.name : null,
+                phone: canReadCrm ? customer.phone : null,
                 avgIntervalDays,
                 daysSinceLastPurchase,
                 riskLevel,

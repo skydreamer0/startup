@@ -9,6 +9,7 @@ const database = vi.hoisted(() => ({
 
 vi.mock('../../../lib/prisma', () => ({
     prisma: {
+        $transaction: (requests: Promise<unknown>[]) => Promise.all(requests),
         product: {
             count: database.count,
             findMany: database.findMany,

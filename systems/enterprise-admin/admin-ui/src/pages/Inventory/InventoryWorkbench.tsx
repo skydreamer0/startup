@@ -9,6 +9,7 @@ import { WorkstationIcon, type WorkstationIconName } from '../../components/Work
 import ProductBatchesView from './ProductBatchesView';
 import { InventoryDetails, quantity, statusText } from './InventoryWorkbenchDetails';
 import './InventoryWorkbench.css';
+import { InventoryExtensionSlot } from './InventoryExtensionSlot';
 
 const filters: [InventoryRisk,string][] = [['all','全部'],['reorder','待補貨'],['sellable-zero','可售缺貨'],['book-zero','帳面缺貨'],['near-expiry','30 天內到期'],['expired','到期當天及已過期'],['restricted','隔離／封鎖'],['review','待核對']];
 const cards: [InventoryRisk,keyof InventoryOverview['summary'],string,WorkstationIconName][] = [
@@ -26,13 +27,20 @@ export default function InventoryWorkbench() {
     const item=params.get('item'), batch=params.get('productId');
     const [draft,setDraft]=useState(q);
     const composing=useRef(false), focusReturn=useRef<string|null>(null);
+    const extensionOpener = useRef<HTMLButtonElement | null>(null);
+    const riskFilter = useRef<HTMLSelectElement>(null);
     useEffect(()=>setDraft(q),[q]);
     function change(values:Record<string,string|null>,replace=false) {
         const next=new URLSearchParams(params);
         for(const [k,v] of Object.entries(values)) { if(v)next.set(k,v);else next.delete(k); }
         setParams(next,{replace});
     }
-    function filter(values:Record<string,string|null>) {change({ page:null,item:null,productId:null,...values });}
+    function filter(values:Record<string,string|null>) {
+        // A new filter supersedes the pending return to the previous detail opener.
+        focusReturn.current = null;
+        extensionOpener.current = null;
+        change({ page:null,item:null,productId:null,...values });
+    }
     const query=useQuery({queryKey:['inventory-overview',user?.id,generation,{q,categoryId,risk,page}],
         queryFn:({signal})=>getInventoryOverview({q,categoryId,risk,page,limit:25},signal),
         enabled:allowed&&!batch,retry:false,staleTime:0,gcTime:0,placeholderData:()=>undefined});
@@ -55,9 +63,13 @@ export default function InventoryWorkbench() {
     },[recovering,pages,setParams]);
     const valid=data&&!recovering?data:undefined;
     const selected=valid?.items.find(row=>row.id===item);
+    // A fast refetch can return equal fields without ever painting the loading state.
+    const snapshotKey=JSON.stringify([user?.id,generation,valid?.storeId,q,categoryId,risk,page,valid?.observedAt,query.dataUpdatedAt]);
     useEffect(()=>{
         if (!batch && !selected && valid && focusReturn.current) {
-            (document.getElementById('iw-item-'+focusReturn.current)??document.getElementById('iw-title'))?.focus();
+            const opener = extensionOpener.current;
+            (opener?.isConnected ? opener : document.getElementById('iw-item-'+focusReturn.current)??document.getElementById('iw-title'))?.focus();
+            extensionOpener.current = null;
             focusReturn.current=null;
         }
     },[batch,selected,valid]);
@@ -86,19 +98,23 @@ export default function InventoryWorkbench() {
             <label>分類<select aria-label="分類" value={categoryId} onChange={e=>filter({categoryId:e.target.value})}>
                 <option value="">全部分類</option>{categoryId&&!valid?.categories.some(c=>c.id===categoryId)&&<option value={categoryId}>已選分類</option>}
                 {valid?.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <label>狀態<select aria-label="狀態" value={risk} onChange={e=>filter({risk:e.target.value==='all'?null:e.target.value})}>
+            <label>狀態<select ref={riskFilter} aria-label="狀態" value={risk} onChange={e=>filter({risk:e.target.value==='all'?null:e.target.value})}>
                 {filters.map(([key,label])=><option key={key} value={key} disabled={key==='reorder'&&valid?.summary.reorder===null}>{label}</option>)}</select></label>
             <button type="submit">搜尋</button>
         </form>
         {error?<div role="alert" className="iw-notice">庫存查詢失敗{status?'（HTTP '+status+'）':'，請確認連線'}。不能判定缺貨。 <button onClick={()=>void query.refetch()}>重新查詢</button></div>
             :!valid?<p role="status" className="iw-notice">正在讀取門市庫存…</p>:<>
+        <InventoryExtensionSlot key={snapshotKey}
+            snapshot={valid} recheckAccess={() => void query.refetch()}
+            select={(id, opener) => { extensionOpener.current = opener; focusReturn.current = id; change({ item: id }); }}
+            filter={status => { riskFilter.current?.focus(); filter({ risk: status }); }} />
         <div className="iw-caption"><h2>門市品項 <span>{valid.total.toLocaleString('zh-TW')}</span></h2>
             <span>台北 {new Intl.DateTimeFormat('zh-TW',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Taipei'}).format(new Date(valid.observedAt))} 更新</span></div>
         <div className={'iw-split'+(selected?' iw-open':'')}><div>
         {valid.items.length===0?<p role="status" className="iw-notice">沒有符合條件的品項。</p>:
         <table className="iw-table" role="table"><caption className="iw-sr">本店商品庫存，數字為門市快照</caption><thead role="rowgroup"><tr role="row">{['商品','帳面','可售','狀態','隔離','最近效期','庫位'].map((label,i)=><th role="columnheader" key={label} scope="col" className={i>=4?'iw-extra':''}>{label}</th>)}</tr></thead>
             <tbody role="rowgroup">{valid.items.map(row=><tr key={row.id} role="row" data-selected={row.id===selected?.id}>
-                <td role="cell"><button type="button" id={'iw-item-'+row.id} className="iw-product" onClick={()=>{focusReturn.current=row.id;change({item:row.id});}}><strong>{row.name}</strong><span>{row.sku} · {row.categoryName??'分類未確認'}{row.strength?' · '+row.strength:''}</span></button></td>
+                <td role="cell"><button type="button" id={'iw-item-'+row.id} className="iw-product" onClick={()=>{extensionOpener.current=null;focusReturn.current=row.id;change({item:row.id});}}><strong>{row.name}</strong><span>{row.sku} · {row.categoryName??'分類未確認'}{row.strength?' · '+row.strength:''}</span></button></td>
                 <td role="cell" data-label="帳面">{quantity(row.bookQuantity,row.stockUnitLabel)}</td><td role="cell" data-label="可售">{quantity(row.sellableQuantity,row.stockUnitLabel)}</td>
                 <td role="cell" data-label="狀態"><span className={'iw-state '+(row.dataQuality==='mismatch'||row.sellableStockoutState==='zero'?'iw-flag':'')}>{statusText(row)}</span><small className="iw-signals">{[
                     row.reasonCodes.includes('QUARANTINED')?'隔離':null,row.reasonCodes.includes('BLOCKED')?'封鎖':null,
@@ -110,7 +126,11 @@ export default function InventoryWorkbench() {
             </tr>)}</tbody></table>}
         <nav className="iw-pages" aria-label="庫存清單分頁"><button type="button" disabled={page<=1} onClick={()=>change({page:String(page-1),item:null})}>上一頁</button>
             <span>第 {page} / {pages} 頁</span><button type="button" disabled={!pages||page>=pages} onClick={()=>change({page:String(page+1),item:null})}>下一頁</button></nav></div>
-        {selected&&<InventoryDetails row={selected} close={()=>change({item:null})} batches={()=>change({productId:selected.id})}/>}</div>
+        {selected&&<InventoryDetails row={selected} close={()=>change({item:null})} batches={()=>change({productId:selected.id})}>
+            <InventoryExtensionSlot key={JSON.stringify([snapshotKey,selected])}
+                storeId={valid.storeId} observedAt={valid.observedAt} row={selected}
+                recheckAccess={() => void query.refetch()} />
+        </InventoryDetails>}</div>
         </>}</>}
     </section>;
 }

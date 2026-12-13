@@ -2,7 +2,9 @@
 
 單店藥局營運系統的程式工作區，包含管理後台、門市 POS、API 與共用型別。
 
-**開發設定與啟動步驟請從 [專案 README](../../README.md#快速開始) 開始。** 指令的工作目錄為本目錄 `systems/enterprise-admin`；後端使用獨立 npm，前端與共用型別使用 pnpm workspace。
+**Mac mini 合成試用請從 [原生主機操作手冊](scripts/recovery/NATIVE-HOST.md) 開始。**
+
+僅開發者需要 [Compose 開發範例](../../README.md#dev-compose)。指令的工作目錄為本目錄 `systems/enterprise-admin`；後端使用獨立 npm，前端與共用型別使用 pnpm workspace。
 
 目前仍在開發與驗收階段，尚未完成實店端到端驗收；歷史階段完成不等於目前需求全部完成。
 

@@ -2,18 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type BatchStockStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from './errors';
+import { reservationIneligible } from './stock-posting-error';
 import { markLedgerWriter } from '../platform/access/ledger-cutover';
 import { applyPostingScope, postingScope } from './stock-scope';
 import { deductSaleStock } from './sale-stock';
 import { eligibleSaleBatch, saleExpiryCutoff } from './batch-expiry';
+import { activeLocationIds } from './eligible-stock';
 import { systemClock, taipeiBusinessDay, type Clock } from './business-day';
 import {
-  changeBalance, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
+  changeBalance, changeReservation, checkLotProjection, incrementPhysical, lockProduct, writeMovement,
   type MovementSource, type StockKey, type StockTransaction,
 } from './stock-ledger';
 
 interface SaleLine { productId: string; quantity: number }
-interface DebitedLine extends SaleLine {
+export interface DebitedLine extends SaleLine {
   id: string;
   allocations: { batchId: string; quantity: number; expiryDateAtSale: Date }[];
   entries: { batchId: string; stockLocationId: string | null; disposition: 'RELEASED'; delta: number }[];
@@ -31,7 +33,7 @@ type Source = Omit<MovementSource, 'productId' | 'batchId'>;
 export class InventoryPostingService {
   static async receiveBatch(tx: StockTransaction,
     data: { productId: string; batchNumber: string; expiryDate: string; quantity: number; costPrice: number; status?: BatchStockStatus },
-    actorId?: string, reason?: string) {
+    actorId?: string, reason?: string, reauthorize?: () => Promise<void>) {
     if (!Number.isSafeInteger(data.quantity) || data.quantity <= 0 || data.quantity > 2_147_483_647) {
       throw new AppError(400, '進貨數量必須為有效正整數');
     }
@@ -45,6 +47,7 @@ export class InventoryPostingService {
     const status = data.status ?? 'QUARANTINE';
     const expiryDate = new Date(data.expiryDate);
     await incrementPhysical(tx, scope.tenantId, data.productId, data.quantity);
+    if (reauthorize) await reauthorize();
     if (status === 'RELEASED' && expiryDate < saleExpiryCutoff()) throw new AppError(400, '到期當日或過期批次不可驗收為可售');
     const batch = await tx.productBatch.create({
       data: { tenantId: scope.tenantId, storeId: scope.storeId, id: lotId, productId: data.productId, batchNumber: data.batchNumber,
@@ -97,14 +100,17 @@ export class InventoryPostingService {
     ], receipt.cost);
   }
 
-  static async debitSale(tx: StockTransaction, items: readonly SaleLine[], clock: Clock = systemClock) {
+  static async debitSale(tx: StockTransaction, items: readonly SaleLine[], clock: Clock = systemClock,
+    held?: { batchId: string; balanceId: string }) {
+    if (held && items.length !== 1) throw new AppError(400, '一次只可交付一筆保留明細');
     const { tenantId, storeId } = await applyPostingScope(tx);
     await markLedgerWriter(tx);
     const products = await deductSaleStock(tx, items);
     const lines: DebitedLine[] = [];
     for (const item of items) {
       const product = products.get(item.productId)!;
-      const batches = await tx.productBatch.findMany({ where: { tenantId, storeId, productId: item.productId, ...eligibleSaleBatch(clock()) },
+      const batches = await tx.productBatch.findMany({ where: { tenantId, storeId, productId: item.productId, ...eligibleSaleBatch(clock()),
+        ...(held && { id: held.batchId }) },
         orderBy: [{ expiryDate: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }] });
       const line: DebitedLine = { ...item, id: randomUUID(), allocations: [], entries: [] };
       let remaining = item.quantity;
@@ -112,10 +118,14 @@ export class InventoryPostingService {
         if (!remaining) break;
         await checkLotProjection(tx, { tenantId, storeId }, item.productId, batch.id, batch.quantity);
         const key = { tenantId, storeId, productId: item.productId, batchId: batch.id, disposition: 'RELEASED' as const };
-        const balances = await tx.stockBalance.findMany({ where: { ...key, quantity: { gt: 0 } },
+        const balances = await tx.stockBalance.findMany({ where: { ...key, quantity: { gt: 0 }, ...(held && { id: held.balanceId }) },
           orderBy: [{ stockLocationId: 'asc' }, { id: 'asc' }] });
+        // Legacy unassigned stock keeps the v1 rule. Never issue from a retired bin.
+        const binIds = balances.flatMap(b => b.stockLocationId ? [b.stockLocationId] : []);
+        const openBins = await activeLocationIds(tx, key, binIds);
         let allocated = 0;
         for (const balance of balances) {
+          if (balance.stockLocationId !== null && !openBins.has(balance.stockLocationId)) continue;
           const take = Math.min(remaining, balance.quantity - balance.reserved);
           if (take <= 0) continue;
           await changeBalance(tx, { ...key, stockLocationId: balance.stockLocationId }, -take);
@@ -125,13 +135,19 @@ export class InventoryPostingService {
           if (!remaining) break;
         }
         if (!allocated) continue;
-        const changed = await tx.productBatch.updateMany({ where: { id: batch.id, tenantId, productId: item.productId,
+        const changed = await tx.productBatch.updateMany({ where: { id: batch.id, tenantId, storeId, productId: item.productId,
           quantity: { gte: allocated }, status: 'RELEASED', expiryDate: { equals: batch.expiryDate, gte: saleExpiryCutoff(clock()) } },
         data: { quantity: { decrement: allocated } } });
-        if (changed.count !== 1) throw new AppError(400, `商品「${product.name}」批次庫存或效期狀態已變更，請重新確認`);
+        if (changed.count !== 1) {
+          if (held) throw reservationIneligible();
+          throw new AppError(400, `商品「${product.name}」批次庫存或效期狀態已變更，請重新確認`);
+        }
         line.allocations.push({ batchId: batch.id, quantity: allocated, expiryDateAtSale: batch.expiryDate });
       }
-      if (remaining > 0) throw new AppError(400, `商品「${product.name}」無足夠可出庫批次（到期當日、過期、隔離或封鎖批次不可出庫）`);
+      if (remaining > 0) {
+        if (held) throw reservationIneligible();
+        throw new AppError(400, `商品「${product.name}」無足夠可出庫批次（到期當日、過期、隔離或封鎖批次不可出庫）`);
+      }
       lines.push(line);
     }
     return { products, lines };
@@ -180,6 +196,53 @@ export class InventoryPostingService {
     return writeMovement(tx,source,'RETURN_DISPOSITION',-quantity,[entry]);
   }
 
+  /** Same store and released lot, one pair of opposite entries. No receipt,
+   * sale, reclassification or modification of either physical projection. */
+  static async moveReleasedStock(tx: StockTransaction, scope: { tenantId: string; storeId: string; actorId: string },
+    move: { commandId: string; productId: string; batchId: string; fromLocationId: string;
+      toLocationId: string; quantity: number; reason: string }, payloadHash: string,
+    afterLock: () => Promise<void>, beforeCommit: (check: () => void) => void) {
+    const { tenantId, storeId, actorId } = scope;
+    const { commandId, productId, batchId, fromLocationId, toLocationId, quantity, reason } = move;
+    if (!fromLocationId || !toLocationId || fromLocationId === toLocationId ||
+        !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 2_147_483_647 || !reason.trim()) {
+      throw new AppError(400, '移位庫位、數量或原因無效');
+    }
+    await markLedgerWriter(tx);
+    await lockProduct(tx, tenantId, productId);
+    // A revoked membership after a wait must not look like a missing bin.
+    await afterLock();
+    const locations = await activeLocationIds(tx, scope, [fromLocationId, toLocationId]);
+    if (locations.size !== 2) throw new AppError(404, '找不到此門店的有效庫位');
+    const [lot] = await tx.$queryRaw<{ quantity: number; expiryDate: Date }[]>`
+      SELECT quantity, expiry_date AS "expiryDate" FROM product_batches
+      WHERE tenant_id=${tenantId} AND store_id=${storeId} AND product_id=${productId}
+        AND id=${batchId} AND status='RELEASED' AND isfinite(expiry_date) FOR SHARE`;
+    if (!lot || lot.quantity < quantity) throw new AppError(409, '批次未放行或可移數量不足');
+    const checkExpiry = () => {
+      if (lot.expiryDate < saleExpiryCutoff()) throw new AppError(409, '到期當日或過期批次不可移入可售庫位');
+    };
+    checkExpiry();
+    await checkLotProjection(tx, scope, productId, batchId, lot.quantity);
+    const key = { tenantId, storeId, productId, batchId, disposition: 'RELEASED' as const };
+    // changeBalance keeps the source's entire reservation in place. The
+    // location triggers lock both bins, including a newly created balance.
+    await changeBalance(tx, { ...key, stockLocationId: fromLocationId }, -quantity);
+    await changeBalance(tx, { ...key, stockLocationId: toLocationId }, quantity);
+    const movementId = await writeMovement(tx, {
+      tenantId, storeId, actorId, productId, batchId, commandId, stockLocationId: fromLocationId,
+      sourceType: 'STOCK_MOVE', sourceId: commandId, sourceRevision: payloadHash, reason,
+    }, 'LOCATION_TRANSFER', quantity, [
+      { batchId, stockLocationId: fromLocationId, disposition: 'RELEASED', delta: -quantity },
+      { batchId, stockLocationId: toLocationId, disposition: 'RELEASED', delta: quantity },
+    ], undefined, toLocationId);
+    await checkLotProjection(tx, scope, productId, batchId, lot.quantity);
+    // A wait on either bin or the final authorization can cross midnight.
+    checkExpiry();
+    beforeCommit(checkExpiry);
+    return movementId;
+  }
+
   static async transferDisposition(tx: StockTransaction, source: MovementSource,
     from: BatchStockStatus, to: BatchStockStatus, quantity: number) {
     await markLedgerWriter(tx);
@@ -210,5 +273,6 @@ export class InventoryPostingService {
     }
   }
 
+  static changeReservation = changeReservation;
   static lockProduct = lockProduct;
 }

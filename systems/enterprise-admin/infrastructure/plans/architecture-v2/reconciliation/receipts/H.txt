@@ -1,0 +1,35 @@
+PTR H · AR-13 · Draft #313 · 耗盡重試的收貨報表索引人工復原
+Base   c9dc1199052ae806d973b37b8c52f347389754db
+Head   e320174a8006b058d6831fd5f84b2050e41a27a9
+Tree   9e0c74927ab68adbe9346db3b6b74817b399093d
+執行　索引復原　　獨立代理　擴充審查　　紀錄　2026-12-12T14:58:38Z
+
+範圍　沿用 #307 即時權限與恢復暫停。只對 DEAD 且重試耗盡的原始收貨事件補索引，原事件不變，稽核與命令同次提交。
+結果　單元 36，原生 PG 復原 12 組，既有 Worker 10 組。另驗 3 輪，原負例均未補索引，分批交貨、原人離任與整批拒收均符合預期。
+限制　內部操作，沒有增加 HTTP、CLI、介面或預設角色賦權。 限單一索引。外部傳送、列印或其他未知結果禁止套用本復原。
+歷程　055260e 被獨審擋下。原命令雜湊、版本及訂單關聯錯誤仍可寫索引。改為重建原輸入及逐欄比對，驗證提交前後共 14 種不一致均拒絕。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+PG_BINDIR="$PG_BIN" node scripts/receipt-index-recovery-native.mjs
+
+index-recovery.log  SHA-256 a3f3f39fb6bc02f44f75ec158b61d8206d18351f55416425da4717bc06948593
+PASS real posted events, READY, expired RUNNING and DONE refused, five leases, DEAD, healthy worker sibling
+PASS seven delivery mismatches (hash, revision, order, actor, result revision/type/shape) before recovery, no projection or receipt
+PASS password session, report reader alone, worker, narrowed request, cross-store, cross-tenant and source mismatch
+PASS hold committed during barrier wait, fresh blocked submission and lookup, no partial receipt
+PASS revocation at event row, projection write and audit write each rolls back everything
+PASS injected index, audit and final command write failures all leave zero recovery effects
+PASS seven delivery mismatches (hash, revision, order, actor, result revision/type/shape) after recovery, no successful lookup or replay
+PASS SIGKILL after commit, password login, original receipt, concurrent replay, hash and actor restrictions, stale fence
+PASS replay rechecks authority after command lock and current membership for every read and write
+PASS facts {"events":[{"state":"DEAD","fence":5},{"state":"DEAD","fence":5},{"state":"DONE","fence":1}],"recoveryCommands":2,"audits":2,"indices":3,"stockEntries":3,"payments":1,"originals":1,"snapshotBefore":"22b4e5b5d3b31a73e8a16e28f00de902637dcdbe88f1228d80a7a368b5b6c538","snapshotAfter":"22b4e5b5d3b31a73e8a16e28f00de902637dcdbe88f1228d80a7a368b5b6c538"}
+PASS two operators one winner, original commands, DEAD events, stock, sale, payment, draft and original bytes unchanged
+PASS missing audit, missing index or only the command after partial restore never recreates work
+PASS all-rejected delivery with null movement, one projection, no new stock or changed source data
+PASS index recovery complete
+PASS private PG and synthetic original removed
+
+私有檔案 SHA-256
+作者清單（直接比對 16 項）  fb54d0d0d43a789a0b7507a34ac4702a71ef91b9b0a711e7f9351736f4d9e05e
+作者驗收  0e4c1fd607e295b3868d5f5f9021ad37a5794cada65a0745b7b04ae06eb4ea28
+獨立複審  ebc5ca91430dab9310baf3c076380e425a49d8bbfa3dae85669adf24fbf9e3c4

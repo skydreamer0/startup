@@ -9,6 +9,10 @@ import type {
     ReorderUrgency,
 } from './analytics.types';
 
+function compareId(a: string, b: string) {
+    return a === b ? 0 : a < b ? -1 : 1;
+}
+
 /**
  * Product-domain analytics: ABC quadrant analysis and Supplier ranking.
  *
@@ -22,7 +26,7 @@ export class ProductAnalyticsService {
         const boundedLimit = Math.max(1, Math.min(Math.floor(limit), 100));
         const endDate = new Date();
         const startDate = new Date(endDate);
-        startDate.setDate(startDate.getDate() - 30);
+        startDate.setUTCDate(startDate.getUTCDate() - 30);
 
         const [products, orderItems] = await Promise.all([
             prisma.product.findMany({
@@ -37,6 +41,7 @@ export class ProductAnalyticsService {
             }),
             prisma.orderItem.findMany({
                 where: {
+                    tenantId,
                     order: {
                         tenantId,
                         status: 'completed',
@@ -113,7 +118,7 @@ export class ProductAnalyticsService {
 
             const aDays = a.estimatedDaysUntilStockout ?? Number.POSITIVE_INFINITY;
             const bDays = b.estimatedDaysUntilStockout ?? Number.POSITIVE_INFINITY;
-            return aDays - bDays;
+            return aDays === bDays ? compareId(a.productId, b.productId) : aDays - bDays;
         });
 
         return forecasts.slice(0, boundedLimit);
@@ -133,18 +138,21 @@ export class ProductAnalyticsService {
         const tenantId = requireTenantId();
         const orderItems = await prisma.orderItem.findMany({
             where: {
+                tenantId,
                 order: {
                     tenantId,
                     status: 'completed',
-                    createdAt: { gte: startDate, lte: endDate },
+                    createdAt: { gte: startDate, lt: endDate },
                 },
                 product: { tenantId },
             },
-            include: {
+            select: {
+                productId: true, quantity: true, unitPrice: true,
                 product: {
-                    include: {
-                        category: true,
-                        supplier: true,
+                    select: {
+                        id: true, name: true, sku: true, costPrice: true,
+                        category: { select: { tenantId: true, name: true } },
+                        supplier: { select: { tenantId: true, name: true } },
                     },
                 },
             },
@@ -223,7 +231,7 @@ export class ProductAnalyticsService {
         });
 
         // Sort by revenue descending
-        products.sort((a, b) => b.totalRevenue - a.totalRevenue);
+        products.sort((a, b) => b.totalRevenue - a.totalRevenue || compareId(a.id, b.id));
 
         const summary: Record<AbcQuadrant, number> = { star: 0, cash_cow: 0, hidden_gem: 0, underperformer: 0 };
         for (const p of products) {
@@ -246,11 +254,14 @@ export class ProductAnalyticsService {
      */
     static async getSupplierRanking(startDate: Date, endDate: Date): Promise<RankedSupplier[]> {
         const tenantId = requireTenantId();
-        const suppliers = await prisma.supplier.findMany();
+        const suppliers = await prisma.supplier.findMany({
+            where: { tenantId },
+            select: { id: true, name: true, deliveryReliability: true, defectRate: true },
+        });
         const [productCounts, revenueRows] = await Promise.all([
             prisma.product.groupBy({
                 by: ['supplierId'],
-                where: { supplierId: { not: null } },
+                where: { tenantId, supplierId: { not: null } },
                 _count: { id: true },
             }),
             prisma.$queryRaw<Array<{
@@ -267,11 +278,12 @@ export class ProductAnalyticsService {
                 INNER JOIN orders o ON o.id = oi.order_id
                 INNER JOIN suppliers s ON s.id = p.supplier_id
                 WHERE o.tenant_id = ${tenantId}
+                    AND oi.tenant_id = o.tenant_id AND oi.store_id = o.store_id
                     AND p.tenant_id = ${tenantId}
                     AND s.tenant_id = ${tenantId}
                     AND o.status = 'completed'
                     AND o.created_at >= ${startDate}
-                    AND o.created_at <= ${endDate}
+                    AND o.created_at < ${endDate}
                 GROUP BY p.supplier_id
             `,
         ]);
@@ -340,7 +352,7 @@ export class ProductAnalyticsService {
         });
 
         // Sort by composite score descending
-        results.sort((a, b) => b.compositeScore - a.compositeScore);
+        results.sort((a, b) => b.compositeScore - a.compositeScore || compareId(a.id, b.id));
 
         return results;
     }

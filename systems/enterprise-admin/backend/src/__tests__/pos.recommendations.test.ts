@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../lib/prisma', () => ({
   prisma: {
+    $transaction: vi.fn((work: (tx: object) => Promise<unknown>) => work({})),
     customer: { findFirst: vi.fn() },
     orderItem: { findMany: vi.fn() },
   },
@@ -11,12 +12,15 @@ vi.mock('../lib/tenant.context', () => ({
   requireTenantId: vi.fn(() => 'tenant-1'),
 }));
 
+vi.mock('../lib/eligible-stock', () => ({ eligibleStockByProduct: vi.fn() }));
+import { eligibleStockByProduct } from '../lib/eligible-stock';
 import { prisma } from '../lib/prisma';
 import { CheckoutService } from '../modules/pos/checkout.service';
 
 describe('CheckoutService.getRecommendations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(eligibleStockByProduct).mockResolvedValue(new Map([['prod-1', 1], ['prod-2', 4], ['prod-3', 2]]));
   });
 
   it('returns up to 3 tenant-scoped replenishment candidates from older in-stock purchases', async () => {
@@ -107,6 +111,14 @@ describe('CheckoutService.getRecommendations', () => {
         reason: 'REPLENISHMENT_DUE',
       },
     ]);
+  });
+
+  it('omits replenishment and hot sellers when every unit is held or ineligible', async () => {
+    vi.mocked(prisma.customer.findFirst).mockResolvedValue({ id: 'customer-1' });
+    vi.mocked(prisma.orderItem.findMany).mockResolvedValue([{ productId: 'prod-1', quantity: 2 }]);
+    vi.mocked(eligibleStockByProduct).mockResolvedValue(new Map([['prod-1', 0]]));
+    expect(await CheckoutService.getRecommendations('customer-1')).toEqual([]);
+    expect(await CheckoutService.getHotRecommendations()).toEqual([]);
   });
 
   it('returns hot seller recommendations when no customer is selected', async () => {

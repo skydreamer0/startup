@@ -1,6 +1,10 @@
-import api from './client';
-import type { ApiSuccess, PosProduct } from '@pharmasaas/types';
+import { productLookupSchema, readSku } from '../../../packages/contracts/src/v1/till';
+import { lookupPosProductV1 } from './contract-client.generated';
 
-/** Server lookup is exact SKU only until a barcode model is introduced. */
-export const lookupProduct = (code: string, signal?: AbortSignal) =>
-  api.get<ApiSuccess<PosProduct[]>>('/pos/products/lookup', { params: { code }, ...(signal && { signal }) });
+/** Preserve every character, even if it looks like a number or another namespace. */
+export async function lookupProduct(code: string, signal?: AbortSignal) {
+  const params = productLookupSchema.query.parse({ code });
+  const response = await lookupPosProductV1({ params, ...(signal && { signal }) });
+  if (response.status !== 200) throw new Error('未能確認商品代碼');
+  return { ...response, data: readSku(response.data, code) };
+}

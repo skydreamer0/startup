@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 /* ═══════════════════════════════════════════════════
@@ -69,7 +68,7 @@
 
 /* Global reset */
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; font-family: 'Inter', sans-serif; background: var(--bg-app); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
+body { margin: 0; font-family: 'Inter', system-ui, 'PingFang TC', 'Microsoft JhengHei', sans-serif; background: var(--bg-app); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
 button { font-family: inherit; }
 input { font-family: inherit; }
 

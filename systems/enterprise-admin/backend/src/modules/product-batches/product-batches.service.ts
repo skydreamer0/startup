@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { batchWriter } from './batch-write-access';
 import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import { BatchStockStatus, Prisma } from '@prisma/client';
@@ -44,7 +45,7 @@ export class ProductBatchService {
       include: {
         product: { select: { id: true, name: true, sku: true } },
       },
-      orderBy: { expiryDate: 'asc' },
+      orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -61,7 +62,7 @@ export class ProductBatchService {
           include: { order: { select: { id: true, orderNumber: true, createdAt: true } } },
         },
         _count: { select: { saleAllocations: true } },
-        receiptMovements: { where: { tenantId, type: 'IN' }, orderBy: { createdAt: 'asc' } },
+        receiptMovements: { where: { tenantId, type: 'IN' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       },
     });
     if (!batch) throw new AppError(404, 'Product batch not found');
@@ -77,20 +78,23 @@ export class ProductBatchService {
     }
     const reason = released ? data.reason?.trim() : undefined;
     if (released && (!reason || reason.length > 1000)) throw new AppError(400, '初次放行必須填寫原因（最多 1000 字）');
+    const authorize = batchWriter(actor, 'create:products', released);
     try {
       return await prisma.$transaction(async (tx) => {
+        await authorize(tx);
         if (released) {
           const user = await tx.user.findFirst({ where: { id: actor!.userId, tenantId, status: 'active', deletedAt: null }, select: { id: true } });
           if (!user) throw new AppError(403, '操作者不屬於此租戶或已停用');
         }
         // receiveBatch obtains the product lock and rechecks today's expiry.
-        const batch = await InventoryPostingService.receiveBatch(tx, data, actor?.userId, reason);
+        const batch = await InventoryPostingService.receiveBatch(tx, data, actor?.userId, reason, () => authorize(tx));
         if (released) await tx.productBatchChange.create({ data: {
           tenantId, batchId: batch.id, productId: batch.productId, actorId: actor!.userId,
           operation: 'INITIAL_RELEASE', before: { exists: false },
           after: { status: batch.status, expiryDate: batch.expiryDate.toISOString(), costPrice: batch.costPrice.toString() },
           reason: reason!,
         } });
+        await authorize(tx);
         return batch;
       });
     } catch (error) {

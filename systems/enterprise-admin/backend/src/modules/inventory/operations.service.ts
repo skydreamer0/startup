@@ -1,4 +1,4 @@
-import {activePolicy,policyOffice} from '../store-policy/public';
+import { requireDispositionOffice } from './disposition-policy';
 import { appendReceiptPosted } from '../../platform/events/receipt-posted';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -6,29 +6,37 @@ import type { z } from 'zod';
 import { AppError } from '../../lib/errors';
 import { InventoryPostingService } from '../../lib/inventory-posting';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
+import { activeLocationIds } from '../../lib/eligible-stock';
+import { rethrowStockPostingError } from '../../lib/stock-posting-error';
 import { requireRequestScope } from '../../platform/access/request-context';
-import { executeScopedCommand, type CommandTransaction, type CommandScope } from '../../platform/commands/unit-of-work';
+import {
+  executeScopedCommand, type CommandTransaction, type CommandScope, type CommandResultAssertion,
+} from '../../platform/commands/unit-of-work';
 import { resolvePackagePostingSnapshot } from '../catalog/public';
 import { checkReceiptSource } from './receipt-source';
+import { assertApprovalReceipt, assertDeliveryReceipt } from './receipt-command-proof';
 import * as schemas from './operations.schema';
 
 export const releasePolicyEnabled = () => process.env.NODE_ENV === 'test'
   && process.env.PHARMACY_RETURN_RELEASE_POLICY === 'TEST_ONLY_D05_V1';
 
 type Context = { tx: CommandTransaction; scope: CommandScope };
+
 function operation<T extends { commandId: string }, R extends Prisma.InputJsonObject>(kind: string,
-  capability: string | readonly string[], input: T, work: (ctx: Context) => Promise<R>, expectedRevision = 0) {
+  capability: string | readonly string[], input: T, work: (ctx: Context) => Promise<R>, expectedRevision = 0,
+  assertCommandResult?: CommandResultAssertion) {
   const scope = requireRequestScope();
   const { commandId, ...payload } = input;
-  return executeScopedCommand({ scope, capability, kind, commandId, expectedRevision,
+  return executeScopedCommand({ scope, capability, kind, commandId, expectedRevision, assertCommandResult,
+    assertReceiptAccess: kind === 'RETURN_DISPOSITION' ? requireDispositionOffice : undefined,
     payloadVersion: 2, resultVersion: 2, payload: payload as Prisma.InputJsonObject },
-  tx => work({ tx, scope })).then(receipt => ({ ...receipt.result, commandId: receipt.commandId }));
+  tx => work({ tx, scope })).then(receipt => ({ ...receipt.result, commandId: receipt.commandId })).catch(rethrowStockPostingError);
 }
 const keys = ({ tenantId, storeId }: CommandScope) => ({ tenantId, storeId });
 
 async function requireLocation({ tx, scope }: Context, stockLocationId: string) {
-  const location = await tx.stockLocation.findFirst({ where: { id: stockLocationId, ...keys(scope), archivedAt: null } });
-  if (!location) throw new AppError(404, '找不到此門店的有效庫位');
+  const bins = await activeLocationIds(tx, scope, [stockLocationId]);
+  if (!bins.has(stockLocationId)) throw new AppError(404, '找不到此門店的有效庫位');
 }
 
 async function receiptPackage({ tx, scope }: Context, productId: string, delivered: number,
@@ -74,7 +82,7 @@ export function approveReceipt(input: z.infer<typeof schemas.receiptApproval>) {
     const row = await tx.receiptApproval.create({ data: { ...keys(scope), ...data, ...pack, stockLocationId: line.stockLocationId,
       expiryDate: new Date(input.expiryDate), approvedBy: scope.actorId } });
     return { id: row.id, purchaseLineId: line.id, lineRevision: current.revision };
-  }, input.lineRevision);
+  }, input.lineRevision, assertApprovalReceipt(input));
 }
 
 export function postDelivery(input: z.infer<typeof schemas.delivery>) {
@@ -104,13 +112,13 @@ export function postDelivery(input: z.infer<typeof schemas.delivery>) {
       stockLocationId: line.stockLocationId, approvalId: approval.id, movementId } });
     await appendReceiptPosted(tx, scope, id, input.commandId);
     return { id, purchaseLineId: line.id, approvalId: approval.id, movementId, revision: approval.lineRevision + 1 };
-  });
+  }, 0, assertDeliveryReceipt(input));
 }
 
 export function postPhysicalReturn(input: z.infer<typeof schemas.physicalReturn>) {
   return operation('PHYSICAL_RETURN', ['create:products', 'read:orders'], input, async ctx => {
     const { tx, scope } = ctx;
-    const allocation = await tx.saleBatchAllocation.findFirst({ where: { id: input.allocationId, tenantId: scope.tenantId,
+    const allocation = await tx.saleBatchAllocation.findFirst({ where: { id: input.allocationId, ...keys(scope),
       movement: { storeId: scope.storeId, tenantId: scope.tenantId } } });
     if (!allocation) throw new AppError(404, '找不到此門店的銷售批次分配');
     await InventoryPostingService.lockProduct(tx, scope.tenantId, allocation.productId);
@@ -136,7 +144,7 @@ export function releaseReturn(input: z.infer<typeof schemas.returnRelease>) {
     if (!row) throw new AppError(404, '找不到隔離退回紀錄');
     await InventoryPostingService.lockProduct(tx, scope.tenantId, row.productId);
     await requireLocation(ctx, row.stockLocationId);
-    const lot = row.batchId && await tx.productBatch.findFirst({ where: { id: row.batchId, tenantId: scope.tenantId,
+    const lot = row.batchId && await tx.productBatch.findFirst({ where: { id: row.batchId, ...keys(scope),
       productId: row.productId, status: 'RELEASED', expiryDate: { gte: saleExpiryCutoff() } } });
     if (!lot) throw new AppError(409, '未驗明、封鎖、隔離或已到期批號不可再放行');
     const disposed=await disposedQuantity(tx,scope,row.id);
@@ -159,11 +167,11 @@ async function disposedQuantity(tx:CommandTransaction,scope:CommandScope,id:stri
 export function disposePhysicalReturn(input:z.infer<typeof schemas.returnDisposal>){
  return operation('RETURN_DISPOSITION',['read:orders','update:products'],input,async ctx=>{
   const {tx,scope}=ctx;
-  if(!await activePolicy(tx,scope)||!await policyOffice(tx,scope))throw new AppError(403,'實物處置須由門市主管核實');
   const source=await tx.physicalReturn.findFirst({where:{...keys(scope),id:input.returnId}});
   if(!source)throw new AppError(404,'找不到退回來源');
   await InventoryPostingService.lockProduct(tx,scope.tenantId,source.productId);
   const row=await tx.physicalReturn.findFirstOrThrow({where:{...keys(scope),id:input.returnId}});
+  await requireLocation(ctx,row.stockLocationId);
   const removed=await disposedQuantity(tx,scope,row.id);
   if(row.quantity-row.releasedQuantity-removed<input.quantity)throw new AppError(409,'超過此原單仍在隔離的數量');
   if(input.supplierId&&!await tx.supplier.findFirst({where:{tenantId:scope.tenantId,id:input.supplierId}}))throw new AppError(422,'供應商不屬本店');

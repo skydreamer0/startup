@@ -114,6 +114,33 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "reservationId": {
+                    "not": {}
+                  },
+                  "expectedRevision": {
+                    "not": {}
+                  },
+                  "expectedAmount": {
+                    "not": {}
+                  },
+                  "packageRevisionId": {
+                    "not": {}
+                  },
+                  "packageCount": {
+                    "not": {}
+                  },
+                  "packageId": {
+                    "not": {}
+                  },
+                  "storeId": {
+                    "not": {}
+                  },
+                  "actorId": {
+                    "not": {}
+                  },
+                  "tenantId": {
+                    "not": {}
+                  },
                   "payloadVersion": {
                     "type": "number",
                     "const": 2
@@ -129,21 +156,14 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "productId": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        "reservationId": {
+                          "not": {}
                         },
-                        "quantity": {
-                          "type": "integer",
-                          "minimum": 1,
-                          "maximum": 9007199254740991
+                        "expectedRevision": {
+                          "not": {}
                         },
-                        "discountRate": {
-                          "default": 0,
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 100
+                        "expectedAmount": {
+                          "not": {}
                         },
                         "packageRevisionId": {
                           "type": "string",
@@ -154,6 +174,34 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 2147483647
+                        },
+                        "packageId": {
+                          "not": {}
+                        },
+                        "storeId": {
+                          "not": {}
+                        },
+                        "actorId": {
+                          "not": {}
+                        },
+                        "tenantId": {
+                          "not": {}
+                        },
+                        "productId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "discountRate": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
                         }
                       },
                       "required": [
@@ -191,6 +239,33 @@
                     "items": {
                       "type": "object",
                       "properties": {
+                        "reservationId": {
+                          "not": {}
+                        },
+                        "expectedRevision": {
+                          "not": {}
+                        },
+                        "expectedAmount": {
+                          "not": {}
+                        },
+                        "packageRevisionId": {
+                          "not": {}
+                        },
+                        "packageCount": {
+                          "not": {}
+                        },
+                        "packageId": {
+                          "not": {}
+                        },
+                        "storeId": {
+                          "not": {}
+                        },
+                        "actorId": {
+                          "not": {}
+                        },
+                        "tenantId": {
+                          "not": {}
+                        },
                         "method": {
                           "type": "string",
                           "enum": [

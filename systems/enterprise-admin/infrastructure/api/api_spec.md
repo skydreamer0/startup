@@ -116,6 +116,16 @@ HTTP Status Code 需精確映射錯誤類別：
 | `POST` | `/inventory/suppliers`          | 新增供應商                                   | `suppliers:create`  |
 | `PUT`  | `/inventory/suppliers/:id`      | 更新供應商評比與狀態                         | `suppliers:update`  |
 
+#### 庫存工作台的效期助理
+
+`GET /api/v1/admin/extensions/near-expiry-assistant` 僅供已認證且具 `read:products` 的使用者讀取目前門市設定。無查詢參數。成功回應的 `data` 包含 `id`（`near-expiry-assistant`）、`slot`（`inventory.workbench`）、`version`（1）、`storeId` 和 `config`。啟用時 `config` 只有整數 `previewLimit`（1–25），未設定、停用或非該門市時為 `null`。回應禁止快取，省略庫存、設定原文及其他門市資訊。
+
+不合法的查詢回 400。驗證及授權錯誤沿用 401／403。設定或相容性驗證失敗回 503 `MODULE_UNAVAILABLE`。前端按[回應契約](../../packages/contracts/src/v2/near-expiry-assistant.ts)及當前門市驗證。清單只讀既有 `/inventory/operations/overview` 的當頁欄位，跨頁統計仍依搜尋及分類範圍。詳細啟停與驗收見 [ADR-033](../adr/adr_033_inventory_extension_slot.md)。
+
+#### 指定商品的補貨試算
+
+`GET /api/v1/admin/extensions/replenishment-preview` 共用上述 `read:products`、本店範圍、禁止快取與 400／401／403／503 契約。無查詢參數。成功回應的 `data` 僅含 `id`（`replenishment-preview`）、`slot`（`inventory.workbench`）、`version`（1）、`storeId` 及 `config`。啟用時 `config` 為空物件，未設定、停用或不同門市時為 `null`。開啟及每次按下試算皆讀取[描述契約](../../packages/contracts/src/v2/replenishment-preview.ts)。不傳入商品、目標或數量。試算沿用已選商品的現有快照，見 [ADR-036](../adr/adr_036_replenishment_preview.md)。
+
 ### 3.7 銷售批次追溯（2026-10-06 / ADR-014）
 
 既有路徑與 RBAC 維持，以下是新增的回應欄位及過帳約束：
@@ -174,6 +184,20 @@ HTTP Status Code 需精確映射錯誤類別：
 - `GET /pos/checkout-context` 同樣要求 auth + `manage:pos`，回當前 `{ tenantId, userId }`。UI 用此穩定身分隔離 browser 意圖，不能用輪替 token 作紀錄 key。v1 保留原 tenant:user 儲存鍵；名稱缺失、空白或含分隔符時不可建立／查回意圖。命令查回只在同一活動身分、原 commandId、原 payloadHash 全部符合時自動確認。其他 command 即使購物車完全相同也不能銷案，未支援的回應狀態應保持凍結。這是瀏覽器操作員邊界；既有 v1 API 的授權仍為 tenant + manage:pos，未宣稱同店後端逐收銀員擁有權。
 - UI 首次 POST 前必須成功保存 frozen payload／commandId；unknown 保留草稿與持續可見的恢復入口，refresh 後恢復為 unknown。409 保留證據。確認成功才清對應意圖；不得保存 PIN 或 token 到意圖紀錄。
 - 此片不承諾不同 command 的唯一單號、business date、精確金額、歷史成本或退款對帳；不完成 #30/#29/#31/#37 或 G1/G2/G4，也沒有正式部署。
+
+#### 原生 RC.2 交易查回與對帳
+
+原生主機以 `PHARMACY_POS_DURABLE_RECOVERY=1` 啟用以下契約。登入後的 `GET /pos/checkout-context` 回傳 `checkoutRecoveryVersion: 2`、`canReconcileCheckout` 和 `checkoutDraftWatermark`。草稿建立時取得的簽章值綁定店、操作員與 PostgreSQL 快照。客戶端凍結交易時須保存該值，以便發現另一台裝置在此草稿開啟後完成並已讀取的相同購物內容。
+
+| 路由 | 資料與結果 |
+| --- | --- |
+| `POST /pos/checkout-intents` | 送 `commandId, shiftId, payloadHash, payloadVersion, payload, draftWatermark`，可附 `observedTotal`。伺服器驗證本人班別與完整 payload 的既有正規化 hash。新保留成功才回 `canSubmit: true` 與一次性 `reservationToken`。結帳 POST 以 `X-Checkout-Reservation` 傳該值，body 沿用同一 UUID。查回、清單及重複保留只讀結果；伺服器僅保存票證摘要。第一個 POST 先持久標記 UNKNOWN，於銷售交易中一併提交原單與成功狀態。 |
+| `GET /pos/checkout-intents`、`GET /pos/checkout-intents/:commandId` | 僅本人、本店可讀。清除瀏覽器儲存後可列出待辦與未讀成功；成功結果取自原始命令的收據，沿用其 hash。 |
+| `POST /pos/checkout-intents/:commandId/identify` | 遇不同 UUID 的同內容候選，保留雙方 ID，回 `submittedCommandId, needsIdentification: true, canSubmit: false`。收銀員確認同一顧客時送 `originalCommandId`，別名成為唯讀連結。確認為另一筆新交易時，以原保留請求加 `distinctFrom`；伺服器再次核對候選集合。 |
+| `POST /pos/checkout-intents/:commandId/review`、`/ack` | 前者接受 `shiftId, payloadVersion, payloadHash, reason`，可附原 payload 及顯示金額，匯入遺留 UNKNOWN 或 CONFLICT。後者只接受匹配原單的 `payloadHash`，回下一筆草稿可用的快照。 |
+| `GET /pos/checkout-reviews`、`POST /pos/checkout-reviews/:commandId/resolve` | 本店受任主管／負責人以密碼登入，具 `manage:pos` 與 `manage:shifts`，逐案檢查實體付款、商品摘要及原單。送 `decision` 與必填 `note`。有原單時採 `ORIGINAL_VERIFIED`；無原單時可記錄 `NO_PAYMENT`（已確認未收款）或 `PAYMENT_VERIFIED`（已在外部核實收款，仍無系統原單）。三者均保留操作員、理由與原命令；對帳操作無收款、過帳、收據或庫存副作用。 |
+
+保留摘要記載當時的商品／數量、付款方式與金額來源。顯示金額、型錄估算及申報的付款分項均與伺服器原單分欄。舊分頁對新候選送出未保留交易時，伺服器留下可查回的疑義紀錄並要求重載。若舊 ID 已有同操作員的同內容原單，僅取回既存結果。已知衝突或查無原單時禁止自動重送。查回某筆交易不會凍結其他不同內容的交易。
 
 ## 4. API 開發防呆規範 (Best Practices)
 1. **輸入過濾 (Input Sanitization)**: 所有外部輸入 `body`, `query`, `params` 皆須經 Schema Validator (如 Zod, Class-Validator) 的過濾，防止 SQL Injection 與 XSS。
@@ -283,6 +307,8 @@ All routes below use the existing `/api/v1/admin` mount, authenticated active ac
 
 After unknown PUT response, GET the same ID. Identical payload confirms saved content without another PUT. Otherwise explicitly compare before saving against a newer revision. Only an unsaved expected0 draft with GET404 may retry the same ID. This API never posts receipts, releases stock, converts units or writes accounting entries. The additive schema remains a candidate; production migration is not part of this change.
 
+候選的 [本機辨識工作](receipt-ocr-jobs.md)沿用原圖路徑。由本人查詢、送出或取消，完成後手動開啟建議，所有核准與過帳維持獨立。
+
 
 ### POS 商品實體量與合格批次量
 
@@ -291,7 +317,29 @@ After unknown PUT response, GET the same ID. Identical payload confirms saved co
 `stockQuantity` 帳面實體量，以及同租戶、同商品、正數、已放行且晚於台北當日效期的批次餘量合計。
 清單的既有 `inStockOnly=true` 仍依帳面量篩選，因此全數隔離的正庫存商品可以被找到。
 櫃台可核對例如帳面 10 件、可出庫候選 0 件。掃碼或點選入車時，兩個已知數量取較小值。
-舊回應缺少新欄位時顯示合格批次量待查。候選量未扣保留，最後出庫仍在結帳交易內重驗。
+舊回應缺少新欄位時顯示合格批次量待查。候選量使用當店合格餘額減保留，排除已停用的庫位。結帳交易內重驗批次、效期、庫位與保留量。歷史無庫位仍依原 POS 規則，不能指派給新保留。
+
+### 單筆預訂保留與分次交付（#191，ADR-030）
+
+以下路徑以 `/api/v1/admin` 為根，`ops` 代表 `/inventory/operations`。UUID 正規化為小寫。每次核對當前使用者、租戶、門市、`read:products`、`read:orders`。數量為正整數基本單位，時間為 UTC 毫秒 ISO 字串。以伺服器的台北日期判斷批次，效期當日禁售。查詢只供目前使用者，不快取。
+
+| 路徑 | 輸入與結果 |
+| --- | --- |
+| `POST ops/reservations` | 每次含全新 `commandId`、穩定需求行 `reservationId`、`action`、1–500 字 `reason`。原意圖重送沿用同鍵。成功回 200 與凍結的 `commandId, reservationId, revision, action, units, remaining, delivered, expiresAt, orderId`。 |
+| `GET ops/reservation-commands/:commandId?action=RESERVE` | 原動作必填，讀取須有該動作權限。同人同店同動作才回 `SUCCEEDED`、`payloadHash`、`resultVersion=2` 和 `result`，否則 `UNKNOWN` 或拒絕。使用既有 `executeScopedCommand` 的排序 JSON 雜湊，含 scope、kind=STOCK_RESERVATION、版本、expectedRevision、commandId、payload，建立時 expectedRevision 為 0。 |
+| `GET ops/reservations` | 可傳 `productId`、`state=open\|due\|all`、`after`。預設所有仍占用的項目，含逾期未釋出。回 `scope`、`policy` 權限提示、最多 25 筆 `items` 及下一頁 `after` 或 null。列含商品、基本單位、當前牌價、顧客 ID、批次與效期、庫位、餘量、版本及 `due`。第 2 版加上 `availabilityVersion=2`（保留原 v1 傳輸版本欄位）、`observedAt`（UTC 毫秒）、`filter` 原條件及逐行 `stockEligible`。相同快照用保留 ID 升序及排他游標。 |
+| `GET ops/reservations/:reservationId` | 回 `line, history, hasEarlier, beforeRevision`。僅回顯示及逐單核對用欄位，排除操作人、自由文字原因、命令號與內部餘額鍵。版本倒序，最多 100 筆，以 `?beforeRevision=N` 查嚴格小於 N 的記錄。 |
+| `GET ops/reservation-replay/:productId` | 僅需 `read:products`。逐餘額回 `stored, rebuilt, difference` 整數字串及 `trailMatches`，不回顧客資料。不一致時 `matches=false`，不自動修復。 |
+| `POST /pos/reserved-checkouts` | 另需 `manage:pos`、`update:orders`。嚴格 `payloadVersion:3`、`commandId, reservationId, expectedRevision, customerId, shiftId, paymentMethod, expectedAmount`，`cartItems` 恰一筆 `{productId, quantity}`。金額字串最多整數 8 位、小數 4 位，去除小數尾零後比價及雜湊。無折扣、拆付或包裝換算。201 回原 POS 訂單、付款與 `reservation` 交付回執。 |
+| `GET /pos/reserved-checkouts/:commandId` | 同操作者、同門市、同版查回 `SUCCEEDED`、原雜湊與訂單，或 `UNKNOWN`。恢復暫停僅額外授權的 POS_CHECKOUT 原案可查。與 v1/v2 使用同一命令唯一鍵，禁止跨版取件。 |
+
+`RESERVE` 另需 `create:orders` 及 `customerId, productId, batchId, stockLocationId, quantity, expiresAt`。其餘操作另需 `update:orders` 和 `expectedRevision`。續期 `RENEW` 傳更晚的 `expiresAt`，釋放 `RELEASE` 傳 `quantity`，`CANCEL` 或 `EXPIRE` 僅釋放餘數。`ACK` 必須指向本行已交付的 `orderId`，只記收訖。`FULFILL` 僅由已付款的 v3 交易建立。新保留須有已啟用的第 2 代單一過帳機制。
+
+[保留專用 OpenAPI](../../packages/contracts/src/v2/reservations.openapi.json) 的七個操作取自 [庫存](../../packages/contracts/src/v2/reservations.ts)及 [v3 單次交付](../../packages/contracts/src/v2/reserved-checkout.ts) 的執行期契約。Admin 與 POS 共同讀取同一頁資料。查詢權限與欄位投影仍由後端決定。清單沒有授權過帳的效力。
+
+`stockEligible` 只代表該行未到期的保留在快照中仍有同店同批同庫位放行餘額、庫位及門店有效且尚未到台北效期日。它不計算一般可承諾量，也不代替交付授權。封存庫位仍可查歷史、釋放、取消、處理逾期及確認既有收訖。舊版頁面可查，但沒提供這項判定時不引導續期或新交付。查回原回執不再檢查當前庫位或售價。
+
+逾期或狀態衝突 409，權限不足 403，找不到本店明細 404，格式錯誤 400。逾時與不明結果只查原鍵，不能猜測未成交或換鍵。保留狀態改變不重寫已完成的出庫或付款。
 
 ### Checkout command version compatibility
 
@@ -319,11 +367,50 @@ Run `node scripts/architecture/generate-stock-reconciliation.mjs --write` from t
 For #182 this route directly uses Zod 4.6.7 (MIT), already used in the backend, for runtime validation and its JSON Schema export.
 The source is [colinhacks/zod at b500a2e, src/v4/classic/schemas.ts](https://github.com/colinhacks/zod/blob/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src/v4/classic/schemas.ts).
 
+### 庫存過帳工作區讀取
+
+`GET /api/v1/admin/inventory/operations/workspace` 保留原網址和成功外層 `{ success: true, data }`。以 [共用 Zod 來源](../../packages/contracts/src/v2/stock-workspace.ts) 產生 [OpenAPI 3.1](../../packages/contracts/src/v2/stock-workspace.openapi.json) 及後端獨立建置副本。使用現有 Zod 4.6.7（MIT），沒有新增外部移植碼。這次只遷移讀取，沿用 ADR-027 的身分與 ADR-029 的收貨來源及流水界線。
+
+僅接受各一次的選填 UUID `productId`、`orderId`，統一小寫。重複、未知鍵與無效值回 400。未登入回 401。以登入者所屬主店為限，使用同一個 Repeatable Read 快照重新核對有效成員、目前權限與登入憑證允許範圍。缺 `read:products` 或無訂單權限卻指定 `orderId` 回 403。成功回應為 private、no-store。投影不一致時停止回傳資料並回 500。
+
+- `schemaVersion: 2` 為此次讀取格式。`scope` 指明租戶、店與操作者，`filter` 回傳這次的兩個篩選，未指定為 null。`observedAt` 為資料庫交易開始的 UTC 時刻。這是查詢快照，不保證稍後仍能出庫。
+- 有效庫位依代碼、ID 由小到大。餘額依 ID 由小到大取前 200 筆。訂購行、出庫分攤、實物退回、成本層及過帳流水各依建立時間、ID 由新到舊取前 100 筆。`hasMore` 為這六組各自授權範圍內是否另有資料。多取的一筆不輸出。庫位全列，核准與交貨依可見訂購行全列，按建立時間與 ID 降冪。分錄依可見流水全列，按 ID 升冪。沒有下一頁參數。不可加總這些資料推估全店帳量或可售數。
+- `productId` 選商品及關聯單據。`orderId` 只限出庫分攤及可見分攤的退回紀錄。原分攤的已退數量採該分攤在本店的全部退回。若分攤還有其他資料，清單不涵蓋未顯示分攤的退回。
+- 無 `read:orders` 時分攤、退回為空，流水只列 RECEIPT_DELIVERY、INITIAL_RECEIPT、LOT_STATUS_CHANGE、OPENING。有 `create:products`、`update:products` 或 `read:reports` 才可見四位小數字串成本。其餘角色的核准成本為 null，成本層為空。受限制空清單不能視為無交易或零成本。
+- 既有 `expiryDate` 為 UTC 時刻，新增 `expiryDay` 為後端依台北日曆計出的日期，未知為 null。新版在兩端以 Asia/Taipei 時區核對時刻與日期是否相符，矛盾時整份拒絕。舊格式若附加效期日則忽略，仍保留原 UTC 欄位。`lotStatus` 與 `disposition` 分別表示批次狀態與餘額處置。保留餘額 ID、店別、批次與庫位代碼供既有窄讀者識別。沒有擴充可售量算法。
+- 核准 `sourceRevision` 沿用選填規格，只輸出本人核准的有效 `rd1` 草稿行連結。原核准的 posted 來自同一快照的交貨，未顯示不能用來判斷可再收貨。手輸來源、核准人、原因、註記、命令、其他內部欄位不向讀者轉傳。最後檢查仍在既有命令交易內。
+- 讀者丟棄新增的未知欄位。無版本的舊回應仍須通過原身分、篩選及欄位核對，缺少的時標和截斷狀態保持未知。未支援的版本、錯誤範圍與不一致資料不開啟提交，保留原待核命令。重現方式見[測試說明](../verification/stock-workspace/README.md)。
+
 ### 門店營業日明細與確認
 
 `GET /api/v1/admin/daily-settlements/v2/store-days/:day?page=1` 需要 read:shifts，從已驗證的門店 scope 選取付款與退款。day 是台北 YYYY-MM-DD；每頁 50 筆，依交易時間、事實種類及識別碼排序。金額為十進位字串，無法對帳的淨現金為 null。日期與篩選同時適用於統計及明細。已結算的查詢固定回傳原快照，changedAfterClose 指示後續差異。
 
 `POST /api/v1/admin/daily-settlements/v2/store-days/:day/close` 接受 `{fingerprint}`，需要 manage:shifts。只有明確啟用 TEST_ONLY_V1 的隔離測試環境可以過帳。資料已改變、先前確認的版本不同或待核對時回 409；相同指紋重送回原快照。庫存異動與日結為不同來源紀錄。
+
+### 已過帳毛利與庫存月報
+
+`GET /api/v1/admin/reports/posted-margin?period=2024-02&sort=margin&page=1&limit=25`
+
+沿用 starter 方案與伺服器已驗證的門市身分。需同時具備 `read:reports`、`read:products`、`read:shifts`。必填台北營業月 `period=YYYY-MM`，不得晚於當月。排序可用 `margin`、`revenue`、`quantity`、`capital` 或 `inactive`，預設毛利遞減，同值按 SKU 和商品 ID，缺值排最後。頁碼 1 至 1,000,000，每頁 1 至 100 項。重複參數、額外門市識別碼和不合法範圍回 400。缺授權回 401 或 403。回應標示 `private, no-store`。
+
+[回應契約](../../packages/contracts/src/v2/posted-margin.ts) 包含 `basis=POSTED_V1`、選取條件、`observedAt`、曆月是否已結束的 `complete`、商品總數、全選取範圍的 `summary` 及本頁 `items`。每次請求讀取一個交易快照。金額、數量、周轉及百分比使用十進位字串。金額精度至四位，毛利率至兩位，周轉至四位。缺證據、未結月指標或分母無效時相關欄位為 `null`。商品欄位只有合計，不回傳成本來源 ID 或外店資料。現行回應只標示 `basis=POSTED_V1`。消費端拒絕混入未約定的 `version`、`schemaVersion`、`resultVersion` 和 `payloadVersion`，也拒絕同時含有成功結果與錯誤的回應。
+
+`quantity` 僅計可連回商品的售出量。同店當月有原單缺少商品行時，無法從零筆可連結銷售判斷有期初期末存量的商品是否整月未售。這類商品及全店的 `inactiveCapital` 為 `null`，保留可確認的庫存資金。已知售出的商品仍可列未售資金 `"0"`。
+
+`store` 提供當前門市的 `name`、`code`。`days` 依台北日期遞增，至多 31 日，只列有交易、未核對原單或關帳的日期。各日提供 `businessDate`、`paid`、`paidBack`、`netCash`、`unresolvedOrders`、`closeStatus`。狀態為 `MATCHED`、`CHANGED` 或 `UNCLOSED`，收付款未解時現金淨額為 `null`。逐日合計和月摘要來自同一筆查詢，不傳日結原始事件。
+
+同一路徑、相同查詢參數可傳入以下兩個標頭，要求下載本頁 Excel。一般 JSON 讀取消費者不需傳入。
+
+```text
+Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+X-Posted-Page: <上次 JSON data.pageFingerprint 的 64 位小寫十六進位值>
+```
+
+下載每次重新檢查原讀取權限、重查報表。指紋比對同一讀者、租戶、門市、查詢、本頁商品與全店和逐日摘要，不含觀測時間。比對用途不賦予任何存取權限。缺漏或不合法的標頭組合回 400，資料或範圍改變、空頁回 409 `POSTED_PAGE_CHANGED`。欄位無法完整寫入時回 422。成功回 200、相同 `X-Posted-Page`、上述 XLSX 媒體類型及 `Content-Disposition: attachment`，檔名為 `posted-margin-YYYY-MM-排序-p頁碼.xlsx`。檔內金額與 SKU 以文字保存，未知數值空白，摘要與逐日涵蓋全店，商品只含所選頁面。
+
+`reconciled` 表示收付、原單及既有日結快照核對相符。另看 `matchedDays`、`changedDays`、`unclosedDays`、`unresolvedOrders`、`missingProducts` 和 `stockMismatches` 以區分已關帳、差異與缺證。毛利和資金口徑見 [ADR-031](../adr/adr_031_posted_margin_evidence.md)。舊 `/reports/margin`、`/reports/sales-ranking` 仍為目前成本估算。
+
+`summary.pendingUnpaidOrders` 單獨計算所選台北營業月、同店已出庫但尚無收款紀錄的待處理訂單數。同一張單跨商品、批次及分頁只算一次。此數字與日結的 `unresolvedOrders` 分開，沒有訂單明細、客戶資料或新的讀單權限。即使日結相符，只要仍有這類原單，`reconciled` 就是 `false`，全店收入及毛利為 `null`。
 
 ### Version 2 POS partial refunds
 
@@ -357,3 +444,5 @@ remain separate gates.
 ### 指定包裝的 POS 結帳與查回
 
 `POST /pos/package-checkouts` 使用 `payloadVersion=2`。選包裝的明細同時傳入 `packageRevisionId`、正整數 `packageCount` 與基本單位 `quantity`，同一購物車可包含獨立的散裝行。系統在結帳交易內核對換算並保存原版次、包數、單位及比例。已停用或數量不符的版本拒絕整筆交易。`GET /pos/package-checkouts/:commandId` 依原門店與操作員查回，收據沿用原有格式。相同命令重新傳送會回傳原始收據。契約見 `packages/contracts/src/v2/package-checkout.openapi.json`。
+
+包裝結帳與查回共用[獨立相容性基準](package-checkout-compatibility-baseline.json)，取自 [535e64b 的公開契約](https://github.com/skydreamer0/startup/blob/535e64b2703ff50d46bb77bc79241201bcb41ab6/systems/enterprise-admin/packages/contracts/src/v2/package-checkout.openapi.json)。從專案根目錄執行 `node scripts/architecture/check-v1-compatibility.mjs`，核對已發布的操作與元件。`checkout-openapi.ts` 只產生現行規格，不更新此基準。規格檢查無法驗證執行中的庫存換算、重送或跨版付款，需要另外實測。

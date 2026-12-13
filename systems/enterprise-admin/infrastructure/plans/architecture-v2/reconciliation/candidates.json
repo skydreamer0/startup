@@ -1,0 +1,939 @@
+[
+  {
+    "lane": "A",
+    "title": "指定批次、庫位的保留及分次過帳",
+    "pr": 308,
+    "state": "DRAFT",
+    "source": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+    "evidence": {
+      "id": "PTR-A-447e5f775fdc",
+      "taskId": "AR-11",
+      "checkIds": [
+        "AR-11-AC01",
+        "AR-11-AC02",
+        "AR-11-AC03"
+      ],
+      "subject": {
+        "sha": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+        "tree": "44321e4a8bbcda5d7068dbecc2a126cbf6ef6844",
+        "dirty": false
+      },
+      "command": "node scripts/reservation-native.mjs \"$PG_BIN\"",
+      "executor": "庫存總控",
+      "recordedAt": "2026-12-12T14:06:58Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture",
+      "scope": "共用可售量、過帳與原命令查回。單店單行，7 件分兩次出庫，另驗舊 POS、一般訂單、包裝與保留競爭、跨日失效、指定庫位及占用重播。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/A.txt",
+          "sha256": "fcf69e8af0fcc3a7a0bf1bac847aecd9a2052cd988207ee7598403be834156d6"
+        },
+        {
+          "uri": "urn:sha256:11d2946ef404cf922d8e5558971834af761301aab2e345a5daca68bb89f3d394",
+          "sha256": "11d2946ef404cf922d8e5558971834af761301aab2e345a5daca68bb89f3d394"
+        },
+        {
+          "uri": "urn:sha256:185a1dd672cbc376b3ac76c5233636a7068866f5e08e14aaa2111b8dd2bc758c",
+          "sha256": "185a1dd672cbc376b3ac76c5233636a7068866f5e08e14aaa2111b8dd2bc758c"
+        },
+        {
+          "uri": "urn:sha256:5853075758e60e4826c9878b7a40897be0f4c420f8d01321b4caae3c770b29e6",
+          "sha256": "5853075758e60e4826c9878b7a40897be0f4c420f8d01321b4caae3c770b29e6"
+        },
+        {
+          "uri": "urn:sha256:aa8342bcb1fb170f261871aae7eee7caa6741b3bb1ebbd936b6c9ac96d521b40",
+          "sha256": "aa8342bcb1fb170f261871aae7eee7caa6741b3bb1ebbd936b6c9ac96d521b40"
+        }
+      ],
+      "review": {
+        "reviewer": "擴充審查",
+        "sha": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+        "result": "PASS"
+      },
+      "limitations": [
+        "到期處理每次最多 25 筆，未安裝定時工作。完成釋放前仍占用。",
+        "沒有多行信用出貨、Rx 版次核准、設備與營運驗收。"
+      ]
+    },
+    "ci": {
+      "head": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48983471028",
+      "observed": "2026-12-12T14:35:45Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Analyze (actions)",
+        "Analyze (javascript-typescript)",
+        "Analyze (python)",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "CodeQL",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "B",
+    "title": "原單毛利與存貨資金核對",
+    "pr": 306,
+    "state": "DRAFT",
+    "source": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+    "evidence": {
+      "id": "PTR-B-cf00e347824f",
+      "taskId": "AR-12",
+      "checkIds": [
+        "AR-12-AC01",
+        "AR-12-AC02",
+        "AR-12-AC05"
+      ],
+      "subject": {
+        "sha": "cf00e347824f4fc18c5a2fcd9e8b76a201241071",
+        "tree": "3a1cd012b03653b6f4a8edd9125817219dd9bc15",
+        "dirty": false
+      },
+      "command": "POSTED_BROWSER=\"$CHROME\" POSTED_EVIDENCE=\"$OUT\" node scripts/posted-margin-native.mjs \"$PG_BIN\"",
+      "executor": "財務",
+      "recordedAt": "2026-12-12T14:08:49Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture · Chrome 158",
+      "scope": "新出庫保存原成本，核對商品及全店月報、金流、退款和實退、日結、整月未售及周轉。驗證後續改價、跨月、混合來源與未收款出庫。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/B.txt",
+          "sha256": "5e9bbf8ad1bf869692e41c2f1844e6247bcda4a55e7e964f06a05cc1f86c7e4e"
+        },
+        {
+          "uri": "urn:sha256:2f2778a3d0c072c8b4c97905e98dc3f8f078bc5509ac5470073f20f47dd3347b",
+          "sha256": "2f2778a3d0c072c8b4c97905e98dc3f8f078bc5509ac5470073f20f47dd3347b"
+        },
+        {
+          "uri": "urn:sha256:78084029c94dd522fd73048a0f883171d8a7fc31ef668ce66e820bda2819bf1f",
+          "sha256": "78084029c94dd522fd73048a0f883171d8a7fc31ef668ce66e820bda2819bf1f"
+        },
+        {
+          "uri": "urn:sha256:ab2f0db0a092c7b6d7962430bcafeaf965f48beefb133b5e69369dd4b6f74e03",
+          "sha256": "ab2f0db0a092c7b6d7962430bcafeaf965f48beefb133b5e69369dd4b6f74e03"
+        },
+        {
+          "uri": "urn:sha256:62af6a88a4016b3fcb5ca287e3db1b1da30181d7549cc707c20847b6d529da00",
+          "sha256": "62af6a88a4016b3fcb5ca287e3db1b1da30181d7549cc707c20847b6d529da00"
+        }
+      ],
+      "review": {
+        "reviewer": "背景任務審查",
+        "sha": "cf00e347824f4fc18c5a2fcd9e8b76a201241071",
+        "result": "PASS"
+      },
+      "limitations": [
+        "本分支合成政策為 TEST_ONLY_V1。混層不推補成本，未收款出庫會抑制相關毛利。",
+        "整月未售是指標。估值政策、正式滯銷期間、匯出、壓測及採購仍待確認。"
+      ]
+    },
+    "ci": {
+      "head": "cf00e347824f4fc18c5a2fcd9e8b76a201241071",
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48983715836",
+      "observed": "2026-12-12T14:35:46Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Analyze (actions)",
+        "Analyze (javascript-typescript)",
+        "Analyze (python)",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "CodeQL",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "C",
+    "title": "收貨報表、私人原圖辨識及列印交接",
+    "pr": 307,
+    "state": "DRAFT",
+    "source": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+    "evidence": {
+      "id": "PTR-C-c9dc1199052a",
+      "taskId": "AR-13",
+      "checkIds": [
+        "AR-13-AC01",
+        "AR-13-AC02",
+        "AR-13-AC03",
+        "AR-13-AC04",
+        "AR-13-AC05"
+      ],
+      "subject": {
+        "sha": "c9dc1199052ae806d973b37b8c52f347389754db",
+        "tree": "3ffd2bb769e548a1a0125fcaccd2f72f463f72a9",
+        "dirty": false
+      },
+      "command": "export PG_BINDIR=\"$PG_BIN\" && node scripts/receipt-outbox-native.mjs && AR13_CHROME=\"$CHROME\" AR13_BROWSER_EVIDENCE=\"$OUT\" node scripts/receipt-outbox-native.mjs --local-jobs && node scripts/receipt-original-native.mjs \"$PG_BIN\" \"$PG_BIN/psql\" \"$SHA\"",
+      "executor": "背景任務",
+      "recordedAt": "2026-12-12T14:08:25Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · disposable local clusters · Chrome 158",
+      "scope": "原生 PG 中斷回復、延遲重試、去重、取消、逾時、鎖後重查、單一 OCR 租約和私人建議，列印只驗內部交接。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/C.txt",
+          "sha256": "8c15927fd2897034102b7de59070b649b26ea8cdeb2bd740f002b94681a792d1"
+        },
+        {
+          "uri": "urn:sha256:af3e22a30d56f2e444fcca2f3163cc3b0dbe41695fedc62a909da7da334b7f62",
+          "sha256": "af3e22a30d56f2e444fcca2f3163cc3b0dbe41695fedc62a909da7da334b7f62"
+        },
+        {
+          "uri": "urn:sha256:d7d199e5b9d8f9334f141744dbae25d28b707c32044999e32c2748f94de54781",
+          "sha256": "d7d199e5b9d8f9334f141744dbae25d28b707c32044999e32c2748f94de54781"
+        },
+        {
+          "uri": "urn:sha256:e996edd8230baa471559dec1c4d6bcaaf54317a4937ecc9b5d68ffc05f8a311c",
+          "sha256": "e996edd8230baa471559dec1c4d6bcaaf54317a4937ecc9b5d68ffc05f8a311c"
+        },
+        {
+          "uri": "urn:sha256:35db7a02ba86f5b9fd173a19388e895ad03b426c99c5f726c75c943dc85eed6c",
+          "sha256": "35db7a02ba86f5b9fd173a19388e895ad03b426c99c5f726c75c943dc85eed6c"
+        },
+        {
+          "uri": "urn:sha256:604b5ba52adee60578f87d70d270881ab96fe7fb91851e2a858faf21315d230a",
+          "sha256": "604b5ba52adee60578f87d70d270881ab96fe7fb91851e2a858faf21315d230a"
+        },
+        {
+          "uri": "urn:sha256:0c1c03c8cad2fbf57374fd46b5191ae799b46adf969f8c36d94c50553f9a97fb",
+          "sha256": "0c1c03c8cad2fbf57374fd46b5191ae799b46adf969f8c36d94c50553f9a97fb"
+        }
+      ],
+      "review": {
+        "reviewer": "財務審查",
+        "sha": "c9dc1199052ae806d973b37b8c52f347389754db",
+        "result": "PASS"
+      },
+      "limitations": [
+        "辨識程序為合成替身，解析器實際執行。需人工核對、另行保存和授權核准，禁止自動過帳。",
+        "不啟動裝置、不自動重送 UNKNOWN。尚無真離線證明、辨識率及同機資源評測。"
+      ]
+    },
+    "ci": {
+      "head": "c9dc1199052ae806d973b37b8c52f347389754db",
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48984102146",
+      "observed": "2026-12-12T14:35:46Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Analyze (actions)",
+        "Analyze (javascript-typescript)",
+        "Analyze (python)",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "CodeQL",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "D",
+    "title": "預設停用的效期助理",
+    "pr": 305,
+    "state": "DRAFT",
+    "source": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+    "evidence": {
+      "id": "PTR-D-9cad3e61070f",
+      "taskId": "AR-16",
+      "checkIds": [
+        "AR-16-AC01",
+        "AR-16-AC02",
+        "AR-16-AC03"
+      ],
+      "subject": {
+        "sha": "9cad3e61070ff240e7d7d82970276163b4f6f885",
+        "tree": "248e31cda510f79f69ba8e16576fd5639d24a668",
+        "dirty": false
+      },
+      "command": "node --import tsx scripts/expiry-assistant-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\"",
+      "executor": "擴充",
+      "recordedAt": "2026-12-12T13:31:41Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture · Chrome 158",
+      "scope": "第一方編譯清單檢查版本、設定、依賴與門店。效期助理只讀原工作台當頁。驗證故障、撤權和關閉時的既有結帳。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/D.txt",
+          "sha256": "7dad2e4e016ff786f1ab401520bdf45a31908eaf7e7d0fb3bfa08bb815032ce7"
+        },
+        {
+          "uri": "urn:sha256:d40a2ae84721cf26077b2cda6f49b6817d0a64048f1705a3ee38997e3c7ff1ff",
+          "sha256": "d40a2ae84721cf26077b2cda6f49b6817d0a64048f1705a3ee38997e3c7ff1ff"
+        },
+        {
+          "uri": "urn:sha256:06d2afbaf5e911d81332b3a0967a99a1f55eedeebc6f84ae32b1deb5bc2cddaf",
+          "sha256": "06d2afbaf5e911d81332b3a0967a99a1f55eedeebc6f84ae32b1deb5bc2cddaf"
+        },
+        {
+          "uri": "urn:sha256:c8027653427edd5c857b4aabab9d8e9e568442a76b89adef8333a95fd9f3294d",
+          "sha256": "c8027653427edd5c857b4aabab9d8e9e568442a76b89adef8333a95fd9f3294d"
+        },
+        {
+          "uri": "urn:sha256:6ea9632ffdfd86b431c9ecfecafceeb129520cab841e9d1e132465eade3ac154",
+          "sha256": "6ea9632ffdfd86b431c9ecfecafceeb129520cab841e9d1e132465eade3ac154"
+        }
+      ],
+      "review": {
+        "reviewer": "總控審查",
+        "sha": "9cad3e61070ff240e7d7d82970276163b4f6f885",
+        "result": "PASS"
+      },
+      "limitations": [
+        "不載入第三方程式。當頁資料不可替代全店清單，沒有自動補貨。",
+        "明細開啟時直接篩選會失焦，額外對照 6/6 失敗。此版本保留缺陷。跨版升降、歷史工作、iPad、輔具未驗。"
+      ]
+    },
+    "ci": {
+      "head": "9cad3e61070ff240e7d7d82970276163b4f6f885",
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48980186006",
+      "observed": "2026-12-12T14:35:47Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Analyze (actions)",
+        "Analyze (javascript-typescript)",
+        "Analyze (python)",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "CodeQL",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "E",
+    "title": "既有訂單頁管理保留及逐單簽收",
+    "pr": 309,
+    "state": "DRAFT",
+    "source": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+    "evidence": {
+      "id": "PTR-E-1f4531efeb7d",
+      "taskId": "AR-11",
+      "checkIds": [
+        "AR-11-AC02",
+        "AR-11-AC03"
+      ],
+      "subject": {
+        "sha": "1f4531efeb7d714ff0e1dba1a2efb0e3097a3a3e",
+        "tree": "21e185f6997c8bb7584b2f1fa8ec57f337fe15b1",
+        "dirty": false
+      },
+      "command": "node --import tsx scripts/reservation-admin-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\"",
+      "executor": "後台",
+      "recordedAt": "2026-12-12T14:18:30Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture · Chrome 158",
+      "scope": "後台查詢、選批、保留、延長、部分釋放、取消、到期及人工簽收。雙擊和遺失成功回應後保留原命令，驗證換人撤權。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/E.txt",
+          "sha256": "32c171002adc979211d2e4a4e255bc451169b19037520ccfb470fab63f6dc6bb"
+        },
+        {
+          "uri": "urn:sha256:41ed5748140b3cf65dc111a6b9f35b17a8cb2413919fc0043417535a56ed19bb",
+          "sha256": "41ed5748140b3cf65dc111a6b9f35b17a8cb2413919fc0043417535a56ed19bb"
+        },
+        {
+          "uri": "urn:sha256:0cf52ce5f7b77d60688c9c16a3708490ecfeee2e102f5c0594c52f214e789ea2",
+          "sha256": "0cf52ce5f7b77d60688c9c16a3708490ecfeee2e102f5c0594c52f214e789ea2"
+        },
+        {
+          "uri": "urn:sha256:4803ec50204bbfeb0c9299365bda0999586a86d428e8c9c241d1849a9e983bd8",
+          "sha256": "4803ec50204bbfeb0c9299365bda0999586a86d428e8c9c241d1849a9e983bd8"
+        },
+        {
+          "uri": "urn:sha256:244c0144a5e6201cc82ea59e16e68cea03c7a732ad266652428d9f3bc49c9cae",
+          "sha256": "244c0144a5e6201cc82ea59e16e68cea03c7a732ad266652428d9f3bc49c9cae"
+        }
+      ],
+      "review": {
+        "reviewer": "財務審查",
+        "sha": "1f4531efeb7d714ff0e1dba1a2efb0e3097a3a3e",
+        "result": "PASS"
+      },
+      "limitations": [
+        "本分支用 v3 API 模擬領貨端。復原限定原瀏覽器分頁及身分。工作區上限 200 筆餘額。",
+        "未簽收不會自動再次出貨。跨裝置與實體操作未驗。"
+      ]
+    },
+    "ci": {
+      "head": "1f4531efeb7d714ff0e1dba1a2efb0e3097a3a3e",
+      "base": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48984833494",
+      "observed": "2026-12-12T14:38:48Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "F",
+    "title": "原 POS 分次交付、收款與失聯查回",
+    "pr": 310,
+    "state": "DRAFT",
+    "source": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+    "evidence": {
+      "id": "PTR-F-e045f2c7586a",
+      "taskId": "AR-11",
+      "checkIds": [
+        "AR-11-AC02",
+        "AR-11-AC03"
+      ],
+      "subject": {
+        "sha": "e045f2c7586a51e2699985c6896e19e971498192",
+        "tree": "aace337dab7d435bc721adbcfe7fd8727383a5ea",
+        "dirty": false
+      },
+      "command": "node scripts/reserved-pos-native.mjs \"$PG_BIN\" \"$OUT\"",
+      "executor": "收銀",
+      "recordedAt": "2026-12-12T14:25:35Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture · Chrome 158",
+      "scope": "同店本人開班、單一會員、單品基本單位及單一付款。四位小數、查價、最後確認、遺失 201 後按原鍵 GET、分交 4＋3、一般結帳回歸。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/F.txt",
+          "sha256": "ea8d87e21e265198deb18df111f30dc7f7ccd83b41c02956996c5e21f8e03290"
+        },
+        {
+          "uri": "urn:sha256:f8ad05867ba42002d15a609293169a70605c661e31e6d3576b448291983d0590",
+          "sha256": "f8ad05867ba42002d15a609293169a70605c661e31e6d3576b448291983d0590"
+        },
+        {
+          "uri": "urn:sha256:a064507b3d37972e897d2a0c314145d25135ea9b3f592fa4a48595290f5a9c6c",
+          "sha256": "a064507b3d37972e897d2a0c314145d25135ea9b3f592fa4a48595290f5a9c6c"
+        },
+        {
+          "uri": "urn:sha256:799d882b91834926eb653ea1c3c7bfd4ac4da628c47dda2efa5d9d944083a9b9",
+          "sha256": "799d882b91834926eb653ea1c3c7bfd4ac4da628c47dda2efa5d9d944083a9b9"
+        },
+        {
+          "uri": "urn:sha256:2bef14ad008826826e6aee3b4f55c556993e9bae87265d6270bfea3ddc1e9669",
+          "sha256": "2bef14ad008826826e6aee3b4f55c556993e9bae87265d6270bfea3ddc1e9669"
+        }
+      ],
+      "review": {
+        "reviewer": "總控審查",
+        "sha": "e045f2c7586a51e2699985c6896e19e971498192",
+        "result": "PASS"
+      },
+      "limitations": [
+        "無 Web Locks 時跨分頁原子性未證。未查清的 v3 原單需人工核對。",
+        "實際支付、硬體、原生縮放、Safari、冷啟動及跨裝置未驗。"
+      ]
+    },
+    "ci": {
+      "head": "e045f2c7586a51e2699985c6896e19e971498192",
+      "base": "447e5f775fdccc7af1fd306e8bd0c1e44b151690",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48985385902",
+      "observed": "2026-12-12T14:44:01Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "G",
+    "title": "庫存過帳工作區契約與截斷提示",
+    "pr": 311,
+    "state": "DRAFT",
+    "source": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+    "evidence": {
+      "id": "PTR-G-255d0f445139",
+      "taskId": "AR-02",
+      "checkIds": [
+        "AR-02-AC01",
+        "AR-02-AC02",
+        "AR-02-AC04"
+      ],
+      "subject": {
+        "sha": "255d0f44513902006011727807edd4d5d63fda16",
+        "tree": "51e23d7d5ba4e4ce45b80c1038a74fe96f80438f",
+        "dirty": false
+      },
+      "command": "node --import tsx scripts/stock-workspace-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\"",
+      "executor": "契約",
+      "recordedAt": "2026-12-12T14:47:25Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture · Chrome 158",
+      "scope": "本店庫存工作區欄位投影、草稿原行、台北效期日、100／200 筆截斷、舊新讀者互通與撤權。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/G.txt",
+          "sha256": "22cd5e78861edaa37c641d7aaed988cdc6a25a63a5a3ff33f3dcd0fd10b407d2"
+        },
+        {
+          "uri": "urn:sha256:20726073b7461e4347a30ef5e92f6c3aa81709c1a8a3a0c6ee22a222d2cc59cb",
+          "sha256": "20726073b7461e4347a30ef5e92f6c3aa81709c1a8a3a0c6ee22a222d2cc59cb"
+        },
+        {
+          "uri": "urn:sha256:07fa929dad393c6cf1ca1df5da7ccfa0af968ac66cb0fd312883950cd5f3e5b3",
+          "sha256": "07fa929dad393c6cf1ca1df5da7ccfa0af968ac66cb0fd312883950cd5f3e5b3"
+        },
+        {
+          "uri": "urn:sha256:a4c48429f53aaa9ce7c3c7049ad59216626d536b068996fb9cd3d95419588f02",
+          "sha256": "a4c48429f53aaa9ce7c3c7049ad59216626d536b068996fb9cd3d95419588f02"
+        },
+        {
+          "uri": "urn:sha256:1ec670b46ad9b6af5ca1bd37dae910bc3ab64fb6b8b151fbd919b4b457fd3795",
+          "sha256": "1ec670b46ad9b6af5ca1bd37dae910bc3ab64fb6b8b151fbd919b4b457fd3795"
+        }
+      ],
+      "review": {
+        "reviewer": "總控複審",
+        "sha": "255d0f44513902006011727807edd4d5d63fda16",
+        "result": "PASS"
+      },
+      "limitations": [
+        "單一 GET 入口。授權與命令語義沿用，沒有新增分頁。",
+        "全路由、跨版本完整矩陣、實機與輔具待驗。"
+      ]
+    },
+    "ci": {
+      "head": "255d0f44513902006011727807edd4d5d63fda16",
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48987511233",
+      "observed": "2026-12-12T15:06:11Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Analyze (actions)",
+        "Analyze (javascript-typescript)",
+        "Analyze (python)",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "CodeQL",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "H",
+    "title": "耗盡重試的收貨報表索引人工復原",
+    "pr": 313,
+    "state": "DRAFT",
+    "source": "c9dc1199052ae806d973b37b8c52f347389754db",
+    "evidence": {
+      "id": "PTR-H-e320174a8006",
+      "taskId": "AR-13",
+      "checkIds": [
+        "AR-13-AC03"
+      ],
+      "subject": {
+        "sha": "e320174a8006b058d6831fd5f84b2050e41a27a9",
+        "tree": "9e0c74927ab68adbe9346db3b6b74817b399093d",
+        "dirty": false
+      },
+      "command": "PG_BINDIR=\"$PG_BIN\" node scripts/receipt-index-recovery-native.mjs",
+      "executor": "索引復原",
+      "recordedAt": "2026-12-12T14:58:38Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture",
+      "scope": "沿用 #307 即時權限與恢復暫停。只對 DEAD 且重試耗盡的原始收貨事件補索引，原事件不變，稽核與命令同次提交。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/H.txt",
+          "sha256": "12fccfb80e2a5e0c5daa5df0741fd04cc92566171983f7149ad6398b326f719c"
+        },
+        {
+          "uri": "urn:sha256:fb54d0d0d43a789a0b7507a34ac4702a71ef91b9b0a711e7f9351736f4d9e05e",
+          "sha256": "fb54d0d0d43a789a0b7507a34ac4702a71ef91b9b0a711e7f9351736f4d9e05e"
+        },
+        {
+          "uri": "urn:sha256:0e4c1fd607e295b3868d5f5f9021ad37a5794cada65a0745b7b04ae06eb4ea28",
+          "sha256": "0e4c1fd607e295b3868d5f5f9021ad37a5794cada65a0745b7b04ae06eb4ea28"
+        },
+        {
+          "uri": "urn:sha256:ebc5ca91430dab9310baf3c076380e425a49d8bbfa3dae85669adf24fbf9e3c4",
+          "sha256": "ebc5ca91430dab9310baf3c076380e425a49d8bbfa3dae85669adf24fbf9e3c4"
+        },
+        {
+          "uri": "urn:sha256:a3f3f39fb6bc02f44f75ec158b61d8206d18351f55416425da4717bc06948593",
+          "sha256": "a3f3f39fb6bc02f44f75ec158b61d8206d18351f55416425da4717bc06948593"
+        }
+      ],
+      "review": {
+        "reviewer": "擴充審查",
+        "sha": "e320174a8006b058d6831fd5f84b2050e41a27a9",
+        "result": "PASS"
+      },
+      "limitations": [
+        "內部操作，沒有增加 HTTP、CLI、介面或預設角色賦權。",
+        "限單一索引。外部傳送、列印或其他未知結果禁止套用本復原。"
+      ]
+    },
+    "ci": {
+      "head": "e320174a8006b058d6831fd5f84b2050e41a27a9",
+      "base": "c9dc1199052ae806d973b37b8c52f347389754db",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48988633561",
+      "observed": "2026-12-12T15:18:59Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "I",
+    "title": "隔離還原複本原圖唯讀稽核",
+    "pr": 312,
+    "state": "DRAFT",
+    "source": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+    "evidence": {
+      "id": "PTR-I-003eed1c9066",
+      "taskId": "AR-14",
+      "checkIds": [
+        "AR-14-AC04"
+      ],
+      "subject": {
+        "sha": "003eed1c90663d102673888925618a6fa2c78626",
+        "tree": "69a4f907dd46493d5f4f8b18fa62adc8d1092827",
+        "dirty": false
+      },
+      "command": "node scripts/recovery/audit-originals-native.mjs \"$PG_BIN\" \"$SHA\"",
+      "executor": "原圖",
+      "recordedAt": "2026-12-12T14:51:00Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture",
+      "scope": "只在經對版的靜止隔離還原複本核對全庫原圖。異常分列，代次、對應及內容不穩定時不給局部計數。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/I.txt",
+          "sha256": "d03eebf04f8acd11299c16e199e1808353fe3b5656b4a421b7e6afded3f02ca8"
+        },
+        {
+          "uri": "urn:sha256:360fa64487e8b6be0a78ba0cc46f22e365094055665832608ac2065a89d0cc6c",
+          "sha256": "360fa64487e8b6be0a78ba0cc46f22e365094055665832608ac2065a89d0cc6c"
+        },
+        {
+          "uri": "urn:sha256:ab4b55b49eade8cc53d224f83cb70dd181de9e12b22eb1bdc4038a37824d1e0d",
+          "sha256": "ab4b55b49eade8cc53d224f83cb70dd181de9e12b22eb1bdc4038a37824d1e0d"
+        },
+        {
+          "uri": "urn:sha256:b6b7f5eeca29532fbfc44d80293fe9c22a877555ca6a902b7938bde2eb7f4939",
+          "sha256": "b6b7f5eeca29532fbfc44d80293fe9c22a877555ca6a902b7938bde2eb7f4939"
+        },
+        {
+          "uri": "urn:sha256:593b26582c23604e6edf179ca9bf8f32ab40ac2fe81bbc2aae08eb9cf173101e",
+          "sha256": "593b26582c23604e6edf179ca9bf8f32ab40ac2fe81bbc2aae08eb9cf173101e"
+        },
+        {
+          "uri": "urn:sha256:d6d7141d9dbd5e0962784dd2ed459f916b290499f99a192e38313737a794b714",
+          "sha256": "d6d7141d9dbd5e0962784dd2ed459f916b290499f99a192e38313737a794b714"
+        }
+      ],
+      "review": {
+        "reviewer": "背景任務審查",
+        "sha": "003eed1c90663d102673888925618a6fa2c78626",
+        "result": "PASS"
+      },
+      "limitations": [
+        "不推論備份未收錄的來源檔案，不能憑結果清理、復業、核准或過帳。",
+        "正式備援、Windows、營運演練及保留政策未驗。"
+      ]
+    },
+    "ci": {
+      "head": "003eed1c90663d102673888925618a6fa2c78626",
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48988002951",
+      "observed": "2026-12-12T15:13:11Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Analyze (actions)",
+        "Analyze (javascript-typescript)",
+        "Analyze (python)",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "CodeQL",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  },
+  {
+    "lane": "J",
+    "title": "庫存工作台的單品補貨試算及焦點修正",
+    "pr": 314,
+    "state": "DRAFT",
+    "source": "9cad3e61070ff240e7d7d82970276163b4f6f885",
+    "evidence": {
+      "id": "PTR-J-a45e044bab9d",
+      "taskId": "AR-16",
+      "checkIds": [
+        "AR-16-AC01",
+        "AR-16-AC02",
+        "AR-16-AC03",
+        "AR-16-AC04"
+      ],
+      "subject": {
+        "sha": "a45e044bab9dcddaa99ef1ea9e0c9db37eed93d4",
+        "tree": "6a6a8724dbc5c2e41ced2f1f256d01054e5410da",
+        "dirty": false
+      },
+      "command": "node --import tsx scripts/expiry-assistant-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\" --with-replenishment",
+      "executor": "財務",
+      "recordedAt": "2026-12-12T15:27:39Z",
+      "environment": "Mac mini · Node 22.23.4 · PostgreSQL 15.20 · synthetic Unix socket fixture · Chrome 158",
+      "scope": "以本次目標和查詢時可售量試算，僅傳送空白描述讀取。權限或資料不明時清除結果。沒有門檻推定、下單或庫存寫入。",
+      "result": "PASS",
+      "exitCode": 0,
+      "artifacts": [
+        {
+          "uri": "receipts/J.txt",
+          "sha256": "a3767157336ebd8ad6dc98ceea6870bcea89fb5ba410143fa5bf17420e698973"
+        },
+        {
+          "uri": "urn:sha256:9febfa3f6b4c5c39a902fcd75b9d494b61efc7d13977d88d848aac3edc497b34",
+          "sha256": "9febfa3f6b4c5c39a902fcd75b9d494b61efc7d13977d88d848aac3edc497b34"
+        },
+        {
+          "uri": "urn:sha256:7ef2268b0c54760c3ff941a4e6db20903e1b0a10365f22e4d736b5e6547d082d",
+          "sha256": "7ef2268b0c54760c3ff941a4e6db20903e1b0a10365f22e4d736b5e6547d082d"
+        },
+        {
+          "uri": "urn:sha256:4d184cda0124b47b81698e3167c25ae962194d6b9209a844334a396da4287aad",
+          "sha256": "4d184cda0124b47b81698e3167c25ae962194d6b9209a844334a396da4287aad"
+        },
+        {
+          "uri": "urn:sha256:787bcc81c75132b255f4ced3e0a2ccf42d6bfb06997ab2ab02c6fb3f06127712",
+          "sha256": "787bcc81c75132b255f4ced3e0a2ccf42d6bfb06997ab2ab02c6fb3f06127712"
+        },
+        {
+          "uri": "urn:sha256:dd48dc478b316b5c2a1bbb6f000e3339e54c3212642c568ad4c455cb83e7bcef",
+          "sha256": "dd48dc478b316b5c2a1bbb6f000e3339e54c3212642c568ad4c455cb83e7bcef"
+        }
+      ],
+      "review": {
+        "reviewer": "擴充複審",
+        "sha": "a45e044bab9dcddaa99ef1ea9e0c9db37eed93d4",
+        "result": "PASS"
+      },
+      "limitations": [
+        "使用查詢時庫存。未重新互動的分頁可能保留先前狀態。",
+        "實機、輔具、正式門檻、跨版遷移及採購流程未驗。"
+      ]
+    },
+    "ci": {
+      "head": "a45e044bab9dcddaa99ef1ea9e0c9db37eed93d4",
+      "base": "9cad3e61070ff240e7d7d82970276163b4f6f885",
+      "run": "https://github.com/skydreamer0/startup/actions/runs/48991516235",
+      "observed": "2026-12-12T15:44:40Z",
+      "passed": [
+        "Admin UI CI",
+        "Admin UI CI worker",
+        "Agent Context Validation",
+        "Backend CI",
+        "Backend CI worker",
+        "Batch audit PostgreSQL acceptance",
+        "CI change plan",
+        "Checkout abort retry PostgreSQL acceptance",
+        "Dependency Review",
+        "Exact SKU PostgreSQL and current POS browser acceptance",
+        "Exact-head POS dialog Chrome acceptance",
+        "GitGuardian Security Checks",
+        "Inventory FEFO trace PostgreSQL acceptance",
+        "Order sequence PostgreSQL acceptance",
+        "POS UI CI",
+        "POS UI CI worker",
+        "Private receiving PostgreSQL acceptance",
+        "Product pagination PostgreSQL acceptance"
+      ],
+      "skipped": [
+        "RC.1 archived source clean boot smoke",
+        "final-alpine"
+      ],
+      "other": []
+    }
+  }
+]

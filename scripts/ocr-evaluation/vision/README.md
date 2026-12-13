@@ -59,13 +59,11 @@ case-folding, O/0 correction, pharmacy lookup or unit/date conversion.
    profile and private temporary Swift build; no production reader/writer.
    One synthetic recognition can establish the path, **not** clinical accuracy,
    offline network containment, device certification or 8 GB p95.
-7. Next independently testable contract before automated OCR: a scoped job
-   carrying immutable store, owner, draft revision, asset ID/hash, page and
-   engine/model version; unique job intent, expiring and renewable lease,
-   cancellation and monotonic attempt fence. Outputs are immutable proposals
-   created only by the current lease holder, never posted receipts. Re-read
-   authorization, current revision and source at claim and result publication.
-   Freeze source evidence in backup and leave uncertain post-restore jobs held.
-   Verify stale leases, duplicates, revocation, manual-first edits, offline
-   cold start, memory ceilings, and POS checkout p95. Nothing in this pilot
-   changes ReceiptPostedEvent, DB schema or existing approval policies.
+7. The [opt-in worker candidate](../../../systems/enterprise-admin/infrastructure/adr/adr_032_scoped_receipt_jobs.md)
+   uses the same parser via `--proposal-stdin`. Only the worker sets
+   `PHARMACY_OCR_WORKER_PID` for a direct child. In this mode Vision exits on
+   parent death, requires CPU stages and reports `cpu_only: true`. Rebuild
+   from this source for the worker. Older manual binaries lack that assertion.
+   The original file-based command keeps its existing device selection.
+   The database and manual review checks use a synthetic recognizer. Offline
+   cold start, real memory ceilings and POS checkout p95 remain separate tests.

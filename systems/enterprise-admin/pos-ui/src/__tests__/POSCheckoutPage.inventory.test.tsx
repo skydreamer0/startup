@@ -58,7 +58,8 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
 }
 async function checkout() {
   fireEvent.click(screen.getByRole('button', { name: '開始結帳' }));
-  fireEvent.click(await screen.findByRole('button', { name: '確認結帳' }));
+  const confirm = await screen.findByRole('button', { name: '確認結帳' });
+  await act(async () => { fireEvent.click(confirm); });
 }
 async function openRefund() {
   fireEvent.click(screen.getByRole('button', { name: '📋 訂單 (F7)' }));
@@ -90,7 +91,287 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); vi.unstubAllGlobals(); });
 
+// jsdom has one document here. Mutate its storage first, then emulate the
+// notification a second document on the same origin would receive.
+function notifyStorage(key: string | null, oldValue: string | null = null, newValue: string | null = null) {
+  window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue, storageArea: localStorage }));
+}
+
+describe('cashier changes and advisory permissions', () => {
+  it.each(['storage', 'focus', 'pageshow', 'notice-only', 'revoked'])('isolates the page and keeps an unresolved receipt on %s', async (change) => {
+    localStorage.setItem('pos_accessToken', 'initial');
+    const pending = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
+    vi.mocked(posApi.checkout).mockImplementationOnce(() => pending.promise);
+    const { client } = renderPage();
+    await screen.findByText('帳面 3 件');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' })); });
+    await checkout();
+    const key = `pos-checkout-intent-v1:${scope}`;
+    await waitFor(() => expect(localStorage.getItem(key)).not.toBeNull());
+    const original = localStorage.getItem(key);
+    act(() => {
+      if (change === 'storage') {
+        // Both writes happened before this tab received the queued notifications.
+        localStorage.setItem('pos_accessToken', 'other');
+        localStorage.setItem('pos_accessToken', 'initial');
+        notifyStorage('pos_accessToken', 'initial', 'other');
+        notifyStorage('pos_accessToken', 'other', 'initial');
+      } else if (change === 'revoked') {
+        window.dispatchEvent(new Event('pos:checkout-access-lost'));
+      } else if (change === 'notice-only') {
+        // A notification by itself cannot establish which bytes still exist.
+        notifyStorage(null);
+      } else {
+        localStorage.setItem('pos_accessToken', 'other');
+        window.dispatchEvent(new Event(change));
+      }
+    });
+    expect(await screen.findByRole('heading', { name: '請重新確認登入身分' })).toBeInTheDocument();
+    expect(screen.queryByText('帳面 3 件')).not.toBeInTheDocument();
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(useCheckoutRecoveryStore.getState().scope).toBeNull();
+    expect(useCartStore.getState().draftScope).toBeNull();
+    await act(async () => pending.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>));
+    expect(screen.queryByText('已確認的收據')).not.toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBe(original);
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the original after Admin sign-out, POS sign-out and an authenticated return', async () => {
+    const key = `pos-checkout-intent-v1:${scope}`;
+    const other = `pos-checkout-intent-v1:${otherScope}`;
+    localStorage.setItem('pos_accessToken', 'initial');
+    localStorage.setItem('accessToken', 'synthetic-admin');
+    localStorage.setItem('refreshToken', 'synthetic-refresh');
+    localStorage.setItem(other, 'unrelated frozen bytes');
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('Lost response'));
+    const first = renderPage();
+    await screen.findByText('帳面 3 件');
+    await checkout();
+    await waitFor(() => expect(useCheckoutRecoveryStore.getState().pending?.status).toBe('unknown'));
+    const payload = vi.mocked(posApi.checkout).mock.calls[0][0];
+    const original = localStorage.getItem(key);
+    expect(original).toContain(payload.commandId);
+
+    act(() => {
+      for (const field of ['accessToken', 'refreshToken']) {
+        const previous = localStorage.getItem(field);
+        localStorage.removeItem(field);
+        notifyStorage(field, previous);
+      }
+    });
+    expect(localStorage.getItem('accessToken')).toBeNull();
+    expect(localStorage.getItem('refreshToken')).toBeNull();
+    expect(localStorage.getItem('pos_accessToken')).toBe('initial');
+    expect(screen.getByRole('button', { name: '查詢原訂單' })).toBeEnabled();
+    expect(localStorage.getItem(key)).toBe(original);
+    expect(localStorage.getItem(other)).toBe('unrelated frozen bytes');
+    act(() => {
+      localStorage.removeItem('pos_accessToken');
+      notifyStorage('pos_accessToken', 'initial');
+    });
+    await screen.findByRole('heading', { name: '請重新確認登入身分' });
+    expect(localStorage.getItem('pos_accessToken')).toBeNull();
+    expect(localStorage.getItem(key)).toBe(original);
+    expect(first.client.getQueryCache().getAll()).toHaveLength(0);
+    expect(useCheckoutRecoveryStore.getState().pending).toBeNull();
+    expect(screen.queryByRole('button', { name: '重送同一意圖' })).toBeNull();
+    first.unmount();
+
+    localStorage.setItem('pos_accessToken', 'same-cashier-again');
+    renderPage();
+    const lookup = await screen.findByRole('button', { name: '查詢原訂單' });
+    expect(useCheckoutRecoveryStore.getState().pending).toMatchObject({ payload, status: 'unknown' });
+    expect(posApi.getCheckoutCommand).not.toHaveBeenCalled();
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+    vi.mocked(posApi.getCheckoutCommand).mockResolvedValueOnce(response({
+      commandId: payload.commandId, status: 'SUCCEEDED', payloadHash: await checkoutPayloadHash(payload), result: checkoutResult,
+    }) as Awaited<ReturnType<typeof posApi.getCheckoutCommand>>);
+    fireEvent.click(lookup);
+    await screen.findByText('已確認的收據');
+    expect(posApi.getCheckoutCommand).toHaveBeenCalledTimes(1);
+    expect(posApi.getCheckoutCommand).toHaveBeenCalledWith(payload.commandId);
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(other)).toBe('unrelated frozen bytes');
+    expect(localStorage.getItem('pos_accessToken')).toBe('same-cashier-again');
+  });
+
+  it.each(['storage', 'focus'])('cannot restore erased commands after a real storage clear and %s', async (trigger) => {
+    const key = `pos-checkout-intent-v1:${scope}`;
+    localStorage.setItem('pos_accessToken', 'initial');
+    localStorage.setItem('accessToken', 'synthetic-admin');
+    const sale = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
+    vi.mocked(posApi.checkout).mockReturnValueOnce(sale.promise);
+    const first = renderPage();
+    await screen.findByText('帳面 3 件');
+    await checkout();
+    await waitFor(() => expect(posApi.checkout).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem(key)).toContain(vi.mocked(posApi.checkout).mock.calls[0][0].commandId);
+
+    act(() => {
+      localStorage.clear();
+      // The writing document does not receive its own storage event.
+      if (trigger === 'storage') notifyStorage(null);
+      else window.dispatchEvent(new Event('focus'));
+    });
+    await screen.findByRole('heading', { name: '請重新確認登入身分' });
+    expect(screen.getByText(/瀏覽器已清除交易紀錄.*勿重新結帳/)).toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+    expect(first.client.getQueryCache().getAll()).toHaveLength(0);
+    expect(useCheckoutRecoveryStore.getState()).toMatchObject({ scope: null, pending: null });
+    expect(useCartStore.getState().items).toHaveLength(0);
+    await act(async () => {
+      if (trigger === 'storage') sale.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>);
+      else sale.reject(new Error('Lost response after clear'));
+    });
+    expect(screen.queryByText('已確認的收據')).toBeNull();
+    expect(localStorage.length).toBe(0);
+    first.unmount();
+
+    localStorage.setItem('pos_accessToken', 'same-cashier-again');
+    renderPage();
+    await screen.findByText('帳面 3 件');
+    expect(useCheckoutRecoveryStore.getState()).toMatchObject({ scope, pending: null });
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(screen.queryByRole('button', { name: '查詢原訂單' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '重送同一意圖' })).toBeNull();
+    expect(posApi.getCheckoutCommand).not.toHaveBeenCalled();
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take a slot another tab filled after this page loaded, even before notification', async () => {
+    const key = `pos-checkout-intent-v1:${scope}`;
+    renderPage();
+    await screen.findByText('帳面 3 件');
+    localStorage.setItem(key, 'other tab owns these bytes');
+    await checkout();
+    await screen.findByText(/無法保存結帳意圖，尚未送出/);
+    expect(posApi.checkout).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).toBe('other tab owns these bytes');
+    expect(useCartStore.getState().items).toHaveLength(1);
+  });
+
+  it.each(['notice first', 'late success', 'lost response'])('never overwrites a newer sale in the same slot on %s', async (sequence) => {
+    const key = `pos-checkout-intent-v1:${scope}`;
+    const sale = deferred<Awaited<ReturnType<typeof posApi.checkout>>>();
+    vi.mocked(posApi.checkout).mockReturnValueOnce(sale.promise);
+    const first = renderPage();
+    await screen.findByText('帳面 3 件');
+    await checkout();
+    await waitFor(() => expect(posApi.checkout).toHaveBeenCalledTimes(1));
+    const original = localStorage.getItem(key);
+    if (!original) throw Error('Missing initial frozen intent');
+    const saved = JSON.parse(original);
+    const later = { ...saved.payload, commandId: crypto.randomUUID() };
+    const replacement = JSON.stringify({ ...saved, payload: later, status: 'unknown' });
+    // Another tab confirmed the first order, then opened a different sale.
+    localStorage.removeItem(key);
+    localStorage.setItem(key, replacement);
+    const publish = () => {
+      notifyStorage(key, original);
+      notifyStorage(key, null, replacement);
+    };
+    if (sequence === 'notice first') act(publish);
+    await act(async () => {
+      if (sequence === 'lost response') sale.reject(new Error('Lost original response'));
+      else sale.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>);
+    });
+    expect(localStorage.getItem(key)).toBe(replacement);
+    expect(screen.queryByText('已確認的收據')).toBeNull();
+    if (sequence !== 'notice first') act(publish);
+    await screen.findByText(/其他分頁已變更登入或交易/);
+    expect(screen.queryByRole('button', { name: '重送同一意圖' })).toBeNull();
+    expect(screen.getByRole('button', { name: '開始結帳' })).toBeDisabled();
+    first.unmount();
+
+    renderPage();
+    await screen.findByRole('button', { name: '查詢原訂單' });
+    expect(useCheckoutRecoveryStore.getState().pending).toMatchObject({ status: 'unknown', payload: later });
+    expect(localStorage.getItem(key)).toBe(replacement);
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+    expect(posApi.getCheckoutCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403])('hides both previous advisory snapshots after %i until authorized again', async (status) => {
+    const forecast = response([{ productId: product.id, name: 'Forecast fixture', sku: 'F', stockQuantity: 3,
+      safetyStock: 4, dailySalesVelocity: 2, estimatedDaysUntilStockout: 1.5, urgency: 'THIS_WEEK' as const }]);
+    const suggested = response([{ productId: product.id, name: 'Suggested fixture', sku: 'S', stockQuantity: 3,
+      retailPrice: 20, lastPurchasedAt: '2026-12-01T00:00:00Z', daysSincePurchase: 12, reason: 'REPLENISHMENT_DUE' as const }]);
+    const denied = { response: { status } };
+    const offline = new Error('offline');
+    vi.mocked(posApi.getReorderForecast).mockResolvedValue(forecast as Awaited<ReturnType<typeof posApi.getReorderForecast>>)
+      .mockResolvedValueOnce(forecast as Awaited<ReturnType<typeof posApi.getReorderForecast>>)
+      .mockRejectedValueOnce(offline).mockRejectedValueOnce(denied).mockRejectedValueOnce(offline);
+    vi.mocked(posApi.getHotRecommendations).mockResolvedValue(suggested as Awaited<ReturnType<typeof posApi.getHotRecommendations>>)
+      .mockResolvedValueOnce(suggested as Awaited<ReturnType<typeof posApi.getHotRecommendations>>)
+      .mockRejectedValueOnce(offline).mockRejectedValueOnce(denied).mockRejectedValueOnce(offline);
+    const { client } = renderPage();
+    const badge = () => screen.queryByRole('button', { name: /Reorder forecast/ });
+    const chip = () => screen.queryByRole('button', { name: 'Add Suggested fixture' });
+    const refresh = async () => {
+      await act(async () => {
+        for (const key of ['pos-reorder-forecast','pos-recommendations']) {
+          await client.invalidateQueries({ queryKey: [key, scope] });
+        }
+      });
+    };
+    await waitFor(() => { expect(badge()).toBeInTheDocument(); expect(chip()).toBeInTheDocument(); });
+    await refresh();
+    await screen.findByText(/顯示資訊可能已過期/);
+    expect(badge()).toBeInTheDocument();
+    expect(chip()).toBeInTheDocument();
+    await refresh();
+    await screen.findByText(/部分推薦或補貨資料無權查看/);
+    expect(badge()).toBeNull();
+    expect(chip()).toBeNull();
+    expect(client.getQueryData(['pos-reorder-forecast', scope])).toBeNull();
+    expect(client.getQueryData(['pos-recommendations', scope, undefined])).toBeNull();
+    await refresh();
+    await screen.findByText(/顯示資訊可能已過期/);
+    expect(badge()).toBeNull();
+    expect(chip()).toBeNull();
+    await refresh();
+    await waitFor(() => { expect(badge()).toBeInTheDocument(); expect(chip()).toBeInTheDocument(); });
+    expect(screen.queryByText(/部分推薦或補貨資料無權查看/)).toBeNull();
+  });
+});
+
 describe('POS inventory refresh after confirmed mutations (synthetic API, real query cache)', () => {
+  const planUnavailable = { isAxiosError: true, response: { status: 403, data: { error: { code: 'PLAN_UPGRADE_REQUIRED' } } } };
+
+  it('removes cached optional forecasts on plan denial while keeping the current catalog usable', async () => {
+    const key = ['pos-reorder-forecast', scope];
+    vi.mocked(posApi.getReorderForecast).mockResolvedValue(response([{
+      productId: product.id, name: product.name, sku: product.sku, stockQuantity: 3, safetyStock: 1,
+      dailySalesVelocity: 1, estimatedDaysUntilStockout: 3, urgency: 'SOON',
+    }]));
+    const { client } = renderPage();
+    await screen.findByRole('button', { name: /reorder forecast/i });
+    vi.mocked(posApi.getReorderForecast).mockRejectedValue(planUnavailable);
+    await act(async () => { await client.invalidateQueries({ queryKey: key }); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /reorder forecast/i })).not.toBeInTheDocument());
+    expect(client.getQueryData(key)).toEqual([]);
+    expect(screen.queryByText(/商品或庫存資料更新失敗/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('product-card-' + product.id)).toBeVisible();
+
+    vi.mocked(posApi.getProducts).mockRejectedValue(planUnavailable);
+    await act(async () => { await client.invalidateQueries({ queryKey: ['pos-products', scope] }); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('商品或庫存資料更新失敗');
+  });
+
+  it.each([
+    ['forecast forbidden without a plan code', 'getReorderForecast', { isAxiosError: true, response: { status: 403 } }],
+    ['forecast server error', 'getReorderForecast', { isAxiosError: true, response: { status: 500 } }],
+    ['forecast network error', 'getReorderForecast', new Error('Network unavailable')],
+    ['recommendations denied', 'getHotRecommendations', planUnavailable],
+  ] as const)('preserves the read failure warning for %s', async (_name, reader, error) => {
+    vi.mocked(posApi[reader]).mockRejectedValue(error);
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('商品或庫存資料更新失敗');
+    expect(screen.getByRole('button', { name: '重新整理庫存' })).toBeEnabled();
+  });
+
   it('refetches confirmed checkout stock and invalidates every same-scope search/category cache only', async () => {
     const { client } = renderPage();
     expect(await screen.findByText('帳面 3 件')).toBeInTheDocument();
@@ -210,6 +491,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     renderPage(); await screen.findByText('帳面 3 件');
     await checkout();
     const original = useCheckoutRecoveryStore.getState().pending!;
+    if (original.reserved) throw Error('Expected ordinary cart checkout');
     const replacement = { ...original, payload: { ...original.payload, commandId: 'replacement-command' } };
     act(() => { useCheckoutRecoveryStore.setState({ pending: replacement }); });
     await act(async () => { sale.resolve(response(checkoutResult) as Awaited<ReturnType<typeof posApi.checkout>>); });
@@ -255,24 +537,34 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     await waitFor(() => expect(posApi.getProducts).toHaveBeenCalledTimes(2));
     expect(within(screen.getByTestId('product-card-product-1')).getByText('帳面 3 件')).toBeInTheDocument();
     expect(client.getQueryState(productKey(scope, 'vitamin', 'category-1'))?.isInvalidated).toBe(true);
-    expect(client.getQueryState(todayOrdersKey(scope))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(todayOrdersKey(scope))).toBeUndefined();
     expect(client.getQueryState(productKey(otherScope))?.isInvalidated).toBe(false);
     expect(client.getQueryState(todayOrdersKey(otherScope))?.isInvalidated).toBe(false);
     expect(useCheckoutRecoveryStore.getState().pending).toEqual(pending);
     expect(useCartStore.getState().items).toEqual(draft.items);
   });
 
-  it.each([new Error('Lost response'), { response: { status: 400 } }, { response: { status: 409 } }])('does not refresh or claim a failed refund succeeded: %j', async (failure) => {
+  it.each([new Error('Lost response'), { response: { status: 400 } }, { response: { status: 409 } }])('requires a new order read after an unverified legacy refund without repeating the post: %j', async (failure) => {
     vi.mocked(posApi.refundOrder).mockRejectedValue(failure);
     const { client } = renderPage(); await screen.findByText('帳面 3 件');
     await openRefund();
     fireEvent.click(screen.getByRole('button', { name: '確認退款' }));
-    expect(await screen.findByText('退款登記失敗，請稍後再試')).toBeInTheDocument();
+    expect(await screen.findByText('未能核對退款結果，請先重查原單，勿重複登記。')).toBeInTheDocument();
     expect(screen.queryByText('退款已登記，庫存不變')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '確認退款' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '確認退款' })).toBeNull();
     expect(posApi.getProducts).toHaveBeenCalledTimes(1);
     expect(client.getQueryState(productKey())?.isInvalidated).toBe(false);
-    expect(client.getQueryState(todayOrdersKey(scope))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(todayOrdersKey(scope))).toBeUndefined();
+    vi.mocked(posApi.getTodayOrders).mockResolvedValueOnce(
+      response([{ ...order, status: 'refunded', paymentStatus: 'paid' }]) as Awaited<ReturnType<typeof posApi.getTodayOrders>>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '📋 訂單 (F7)' }));
+    fireEvent.click(await screen.findByText(order.orderNumber));
+    expect(posApi.getTodayOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('本機已登記退款')).toBeVisible();
+    expect(screen.getByText(/若為混合付款，請逐筆核對/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '退款此訂單' })).toBeNull();
+    expect(posApi.refundOrder).toHaveBeenCalledTimes(1);
     expect(useCartStore.getState().items).toHaveLength(1);
   });
 
@@ -302,7 +594,7 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     expect(screen.getByText(action === 'checkout' ? '已確認的收據' : '退款已登記，庫存不變')).toBeInTheDocument();
     expect(useCheckoutRecoveryStore.getState().pending).toBeNull();
     expect(useCartStore.getState().items).toHaveLength(action === 'checkout' ? 0 : 1);
-    expect(screen.queryByText('退款登記失敗，請稍後再試')).not.toBeInTheDocument();
+    expect(screen.queryByText('未能核對退款結果，請先重查原單，勿重複登記。')).not.toBeInTheDocument();
     vi.mocked(posApi.getProducts).mockResolvedValue(response([{ ...product, stockQuantity: action === 'checkout' ? 2 : 3 }]) as Awaited<ReturnType<typeof posApi.getProducts>>);
     fireEvent.click(screen.getByRole('button', { name: '重新整理庫存' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());

@@ -1,8 +1,13 @@
 import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
+import { currentTaipeiReportMonth } from '../Reports/report-month';
 import { useState } from 'react';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
-import api from '../../api/client';
+import { readProductAbcV1, readSupplierRankingV1 } from '../../api/contract-client.generated';
+import {
+    analyticsPeriod, productAbcResult, readCustomerWire, supplierRankingResult,
+} from '../../../../packages/contracts/src/v1/customer';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 
 type AbcQuadrant = 'star' | 'cash_cow' | 'hidden_gem' | 'underperformer';
@@ -55,26 +60,38 @@ const QUADRANT_DESCRIPTIONS: Record<AbcQuadrant, string> = {
 export default function InventoryAnalyticsPage() {
     const readerFocus = useReaderFocusReveal();
     const [activeTab, setActiveTab] = useState<'products' | 'suppliers'>('products');
-    const [period, setPeriod] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
+    const [period, setPeriod] = useState(currentTaipeiReportMonth);
+
+    const { user, loading, scope } = useReaderSession();
+    const can = (permission: string) => !loading && Boolean(user?.permissions.includes(permission));
+    const canReadMargin = can('read:analytics') && can('read:reports');
+    const canReadProducts = canReadMargin && can('read:products');
+    const canReadSuppliers = canReadMargin && can('read:suppliers');
 
     const abcQuery = useGuardedRead({
-        queryKey: ['analytics', 'product-abc', period],
+        enabled: canReadProducts,
+        queryKey: ['analytics', 'product-abc', period, scope],
         queryFn: async ({ signal }) => {
-            const res = await api.get<{ success: boolean; data: AbcResult }>(`/analytics/product-abc?period=${period}`, { signal });
-            return res.data.data;
+            const params = analyticsPeriod.parse({ period });
+            const res = await readProductAbcV1({ signal, params });
+            const rows = readCustomerWire(productAbcResult, res).data satisfies AbcResult;
+            // Older servers can include supplier names in the product ranking.
+            return canReadSuppliers ? rows : { ...rows, products: rows.products.map(row => ({ ...row, supplierName: null })) };
         },
     });
 
     const supplierQuery = useGuardedRead({
-        queryKey: ['analytics', 'supplier-ranking', period],
+        enabled: canReadSuppliers,
+        queryKey: ['analytics', 'supplier-ranking', period, scope],
         queryFn: async ({ signal }) => {
-            const res = await api.get<{ success: boolean; data: RankedSupplier[] }>(`/analytics/supplier-ranking?period=${period}`, { signal });
-            return res.data.data;
+            const params = analyticsPeriod.parse({ period });
+            const res = await readSupplierRankingV1({ signal, params });
+            return readCustomerWire(supplierRankingResult, res).data satisfies RankedSupplier[];
         },
     });
 
-    const abcData = isReportAccessDenied(abcQuery.error) ? undefined : abcQuery.data;
-    const supplierData = isReportAccessDenied(supplierQuery.error) ? undefined : supplierQuery.data;
+    const abcData = !canReadProducts || isReportAccessDenied(abcQuery.error) ? undefined : abcQuery.data;
+    const supplierData = !canReadSuppliers || isReportAccessDenied(supplierQuery.error) ? undefined : supplierQuery.data;
 
     function scorebadge(score: number) {
         if (score >= 80) return 'badge-success';
@@ -92,6 +109,7 @@ export default function InventoryAnalyticsPage() {
                 <div className="reader-toolbar">
                     <input
                         type="month"
+                        aria-label="台北營業月"
                         className="input-field"
                         value={period}
                         onChange={(e) => setPeriod(e.target.value)}
@@ -99,6 +117,15 @@ export default function InventoryAnalyticsPage() {
                     />
                 </div>
             </header>
+
+            <section role="note" aria-label="目前成本估算，非歷史實際毛利" className="card" style={{ padding: 16, marginBottom: 20 }}>
+                <strong>商品分群與供應商排行使用目前成本估算</strong>
+                <p style={{ marginTop: 8, lineHeight: 1.6 }}>
+                    依台北時間的建單月份篩選已完成訂單。收入取明細數量與單價，成本取商品目前進價。
+                    調整進價會改變過往月份的毛利率、分群與排行。
+                    這裡未核對原付款、折扣分攤、退款或出庫成本，請勿用於日結或核發獎金。
+                </p>
+            </section>
 
             {/* ── Tab Switcher ── */}
             <div className="flex gap-8" style={{ marginBottom: 28, flexWrap: 'wrap' }}>
@@ -117,7 +144,11 @@ export default function InventoryAnalyticsPage() {
             </div>
 
             {/* ══════════ Products Tab ══════════ */}
-            {activeTab === 'products' && (
+            {activeTab === 'products' && !canReadProducts && !loading &&
+                <p role="alert">商品分析需要分析、報表及商品讀取權限。</p>}
+            {activeTab === 'suppliers' && !canReadSuppliers && !loading &&
+                <p role="alert">供應商排行需要分析、報表及供應商讀取權限。</p>}
+            {activeTab === 'products' && canReadProducts && (
                 <div className="space-y-24">
                     <ReportReadNotice label="商品分析" isError={abcQuery.isError} error={abcQuery.error}
                         hasData={abcData !== undefined} isFetching={abcQuery.isFetching} onRetry={() => { void abcQuery.refetch({ cancelRefetch: false }); }} />
@@ -156,7 +187,7 @@ export default function InventoryAnalyticsPage() {
                                     <span className="section-icon">📊</span> Product Performance Matrix
                                 </h3>
                                 <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 20 }}>
-                                    Median Revenue: ${abcData?.medianRevenue?.toLocaleString() ?? 0} | Median Margin: {abcData?.medianMargin ?? 0}%
+                                    Median Revenue: ${abcData?.medianRevenue?.toLocaleString() ?? 0} | Median Margin（估算）: {abcData?.medianMargin ?? 0}%
                                 </p>
 
                                 <div className="table-container reader-table-scroll" role="region" aria-label="商品分析表" tabIndex={0}>
@@ -168,7 +199,7 @@ export default function InventoryAnalyticsPage() {
                                                 <th>Quadrant</th>
                                                 <th style={{ textAlign: 'right' }}>Units Sold</th>
                                                 <th style={{ textAlign: 'right' }}>Revenue</th>
-                                                <th style={{ textAlign: 'right' }}>Margin %</th>
+                                                <th style={{ textAlign: 'right' }}>Margin %（估算）</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -182,7 +213,7 @@ export default function InventoryAnalyticsPage() {
                                                         </td>
                                                         <td>
                                                             <div className="text-sm">{p.categoryName || '—'}</div>
-                                                            <div className="text-sm text-muted">{p.supplierName || '—'}</div>
+                                                            <div className="text-sm text-muted">{(canReadSuppliers && p.supplierName) || '—'}</div>
                                                         </td>
                                                         <td>
                                                             <span className={`badge ${quad.badge}`}>
@@ -216,7 +247,7 @@ export default function InventoryAnalyticsPage() {
             )}
 
             {/* ══════════ Suppliers Tab ══════════ */}
-            {activeTab === 'suppliers' && (
+            {activeTab === 'suppliers' && canReadSuppliers && (
                 <div className="space-y-24">
                     <ReportReadNotice label="供應商排行" isError={supplierQuery.isError} error={supplierQuery.error}
                         hasData={supplierData !== undefined} isFetching={supplierQuery.isFetching} onRetry={() => { void supplierQuery.refetch({ cancelRefetch: false }); }} />
@@ -244,7 +275,7 @@ export default function InventoryAnalyticsPage() {
                                             <th style={{ textAlign: 'right' }}>Products</th>
                                             <th style={{ textAlign: 'right' }}>Revenue</th>
                                             <th style={{ textAlign: 'right' }}>Share</th>
-                                            <th style={{ textAlign: 'right' }}>Avg Margin</th>
+                                            <th style={{ textAlign: 'right' }}>Avg Margin（估算）</th>
                                             <th style={{ textAlign: 'right' }}>Reliability</th>
                                             <th style={{ textAlign: 'right' }}>Score</th>
                                         </tr>

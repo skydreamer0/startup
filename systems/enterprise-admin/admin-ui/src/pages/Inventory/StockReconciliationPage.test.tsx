@@ -28,6 +28,10 @@ describe('stock reconciliation read states (synthetic SSR, not browser acceptanc
     it('shows physical discrepancy, bounded trace link and explicit unknowns', () => {
         const html = render();
         expect(html).toContain('需核對：5'); expect(html).toContain('未能追溯批次');
+        expect(html).toContain('到期前已放行 1');
+        expect(html).toContain('未扣除保留量或封存庫位');
+        expect(html).not.toContain('可出庫候選');
+        expect(html).toContain('/inventory?view=workbench');
         expect(html).toContain('保留量／可承諾量：未知'); expect(html).toContain('歷史完整性：未驗證');
         expect(html).toContain('/inventory?productId=synthetic%2Fid');
         expect(html).not.toContain('type="submit"');

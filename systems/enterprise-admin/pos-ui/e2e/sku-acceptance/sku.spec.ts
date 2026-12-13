@@ -272,6 +272,7 @@ test(names[7], async ({ page, guard }) => {
   await expect(page.getByText('找不到 SKU WAIT，請檢查代碼或使用人工搜尋', { exact: true })).toBeVisible();
   for (const [code, result, message] of [
     ['123', [product('A123B')], '沒有完全相符的商品，請使用人工搜尋'],
+    ['MIX', [product('MIX'), product('MIXED')], '查詢結果含不相符的代碼，未加入購物車，請使用人工搜尋'],
     ['ZERO', [product('ZERO', 'ZERO', 0)], '已找到 合成商品 ZERO，但庫存不足，未加入購物車'],
     ['DENY', 403, '沒有商品查詢權限，請聯絡管理員；草稿已保留'],
     ['ERR', 500, '查詢商品失敗，請保留草稿並重新掃描或使用人工搜尋'],

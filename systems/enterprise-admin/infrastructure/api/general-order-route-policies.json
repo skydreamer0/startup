@@ -1,0 +1,18 @@
+{
+  "GET /api/v1/admin/orders/v2/commands/:commandId": {
+    "auth": true,
+    "guards": [
+      "permission:read:orders",
+      "permission:create:orders"
+    ],
+    "validation": true
+  },
+  "POST /api/v1/admin/orders/v2/commands": {
+    "auth": true,
+    "guards": [
+      "permission:read:orders",
+      "permission:create:orders"
+    ],
+    "validation": true
+  }
+}

@@ -58,7 +58,7 @@ export class DailySettlementService {
             status: true,
             openedAt: true,
             closedAt: true,
-            staff: { select: { id: true, fullName: true, email: true } },
+            staff: { select: { id: true, fullName: true } },
           },
         },
       },
@@ -73,7 +73,7 @@ export class DailySettlementService {
       include: {
         shift: {
           include: {
-            staff: { select: { id: true, fullName: true, email: true } },
+            staff: { select: { id: true, fullName: true } },
           },
         },
       },
@@ -152,7 +152,7 @@ export class DailySettlementService {
             id: true,
             status: true,
             openedAt: true,
-            staff: { select: { id: true, fullName: true, email: true } },
+            staff: { select: { id: true, fullName: true } },
           },
         },
       },

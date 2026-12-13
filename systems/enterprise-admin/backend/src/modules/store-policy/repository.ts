@@ -41,11 +41,21 @@ export async function originalPolicy(tx:Tx,s:Scope,id:string){
 export async function history(scope:Scope){
  return withScopedTransaction(scope,async tx=>{
  const office=await policyOffice(tx,scope); if(!office) throw new AppError(403,'限本店任命人員查閱');
+ // Share the posting lock before taking either snapshot. An activation or
+ // revocation cannot land between the history and its active proposal.
+ const active=await activePolicy(tx,scope);
  const events=await tx.$queryRaw<Event[]>`SELECT * FROM store_policy_events WHERE tenant_id=${scope.tenantId}
  AND store_id=${scope.storeId} ORDER BY revision DESC`;
- return {events,office,defaults:proposalDefaults,active:await activePolicy(tx,scope)};
+ await recheckOffice(tx,scope,office);
+ return {events,office,defaults:proposalDefaults,active};
  });
 }
+async function recheckOffice(tx:Tx, scope:Scope, office:Office) {
+ if (await policyOffice(tx,scope)!==office) {
+   throw new AppError(403,'門市委任已變更，請重新核對','POLICY_OFFICE_REQUIRED');
+ }
+}
+
 export async function changePolicy(s:Scope,raw:unknown){
  const c=changeBody.parse(raw);
  return withScopedTransaction(s,async tx=>{
@@ -57,7 +67,11 @@ export async function changePolicy(s:Scope,raw:unknown){
  (actor_id=${s.actorId} AND revision=${c.expectedRevision+1} AND kind=${c.kind} AND reason=${c.reason}
  AND proposal_id IS NOT DISTINCT FROM ${proposal}::text AND rules IS NOT DISTINCT FROM ${rules}::jsonb) AS same
  FROM store_policy_events WHERE tenant_id=${s.tenantId} AND store_id=${s.storeId} AND id=${c.id}`;
- if(prior){if(prior.same)return {id:c.id,revision:prior.revision};throw new AppError(409,'操作識別碼已用於不同內容');}
+ if(prior){
+   if(!prior.same)throw new AppError(409,'操作識別碼已用於不同內容');
+   await recheckOffice(tx,s,office);
+   return {id:c.id,revision:prior.revision};
+ }
  const [last]=await tx.$queryRaw<{revision:number}[]>`SELECT revision FROM store_policy_events
  WHERE tenant_id=${s.tenantId} AND store_id=${s.storeId} ORDER BY revision DESC LIMIT 1`;
  if((last?.revision??0)!==c.expectedRevision)throw new AppError(409,'設定已更新，請重新讀取');
@@ -69,6 +83,7 @@ export async function changePolicy(s:Scope,raw:unknown){
  if(c.kind==='REVOKE'&&(await activePolicy(tx,s))?.id!==proposal)throw new AppError(409,'指定版本未啟用');
  await tx.$executeRaw`INSERT INTO store_policy_events(tenant_id,store_id,revision,id,actor_id,kind,proposal_id,rules,reason)
  VALUES(${s.tenantId},${s.storeId},${c.expectedRevision+1},${c.id},${s.actorId},${c.kind},${proposal},${rules}::jsonb,${c.reason})`;
+ await recheckOffice(tx,s,office);
  return {id:c.id,revision:c.expectedRevision+1};
  });
 }

@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { readStockLedgerReplay } from '../../../../packages/contracts/src/v2/stock-ledger-replay';
 import type { StockWorkspace } from '../../../../packages/contracts/src/v2/stock-workspace';
-import api from '../../api/client';
+import { confirmedRead } from '../../api/confirmed';
+import { readStockLedgerV2 } from '../../api/contract-client.generated';
 import { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useAuth } from '../../hooks/authContext';
 
@@ -18,7 +19,7 @@ export default function StockLedgerReplay({ ws, productId }: { ws: StockWorkspac
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
-      const response = await api.get('/inventory/operations/ledger-replay/' + encodeURIComponent(productId), { signal });
+      const response = confirmedRead(await readStockLedgerV2({ productId }, { signal }), 2);
       return readStockLedgerReplay(response.data, productId);
     },
   });

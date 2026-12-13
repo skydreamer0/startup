@@ -78,7 +78,10 @@ export async function collectIdentity({engine,model,cwd,configFiles,key}) {
       return value==null?entries.length===0:equal(entries,[name+'='+value]);
     }),'ENVIRONMENT');
     ensure(!runningEnv.some(x=>/^PHARMACY_(?:FINANCE_PROFILE|RETURN_RELEASE_POLICY|RECOVERY_GENERATION|RECOVERY_READ_GRANTS)=/.test(x)),'ENVIRONMENT');
-    selected.push({id:c.Id,active:c.State.Status==='running'});
+    const active=c.State.Status==='running', raw=c.State.Health?.Status;
+    const health=!active?'STOPPED':raw==null?'RUNNING_NO_PROBE':
+      raw==='healthy'?'HEALTHY':raw==='starting'?'STARTING':raw==='unhealthy'?'UNHEALTHY':'UNKNOWN';
+    selected.push({id:c.Id,active,health});
   }
   // Keep only a key-authenticated digest on disk. Inspect data (env, bind paths,
   // immutable container settings, network ID, volume metadata) stays in memory.
@@ -115,10 +118,24 @@ export async function readWitness(path){
     ensure(/^[0-9a-f]{64}\n$/.test(text));return text.trimEnd();
   }finally{await file.close();}
 }
-export async function resumeInstalled({collect,expected,engine,wait,timeout=75000}) {
+async function verifiedSelection(collect,expected) {
   const {selected,witness}=await collect();
   ensure(idPattern.test(expected)&&idPattern.test(witness)&&
     timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(witness,'hex')),'WITNESS');
+  return selected;
+}
+export async function hostHealth({collect,expected}){
+  const selected=await verifiedSelection(collect,expected);
+  return selected.map(x=>x.health);
+}
+export async function stopInstalled({collect,expected,engine}){
+  const selected=await verifiedSelection(collect,expected);
+  for(const {id,active} of selected.slice().reverse()){
+    if(active)engine(['stop','--time','10',id]);
+  }
+}
+export async function resumeInstalled({collect,expected,engine,wait,timeout=75000}) {
+  const selected=await verifiedSelection(collect,expected);
   const started=[];
   try{
     for(const {id,active} of selected){

@@ -1,9 +1,46 @@
 # Enterprise Admin Roadmap
 
+#303 原生主機相容更新核對以 [NATIVE-HOST.md](scripts/recovery/NATIVE-HOST.md) 與固定 SHA 收據為準；資料分離、人工切換與回退不等於商店部署、開機恢復或異機備援。
+
 > This is the engineering status and evidence index for `systems/enterprise-admin`.
 > Completed historical phase detail lives in git history, not in working-tree archive files.
 
+**2026-12-13 · Architecture V2 第二階段**　[十二支 Draft、來源及工作包](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) · [營運決策工作台](infrastructure/plans/architecture-v2/reconciliation/decision-workbench.html) · [版本與寫入隔離規則](infrastructure/adr/adr_037_candidate_evidence_and_writers.md)。#182 保留已關閉事實，AR-02 的四項差額由 [#37](https://github.com/skydreamer0/startup/issues/37#issuecomment-7662581592) 接續。十支及十二支合驗分列，任何候選均未授權正式啟用。
+
+**2026-12-12 · Architecture V2**　[七套開源對照](infrastructure/plans/architecture-v2/reconciliation/upstream.md) · [AR-00～23 與 106 項驗收](infrastructure/plans/architecture-v2/reconciliation/acceptance.md) · [候選依賴與下一批](infrastructure/plans/architecture-v2/reconciliation/README.md) · [合成交易對帳](infrastructure/plans/architecture-v2/reconciliation/integration.md)
+
+[總票 #37](https://github.com/skydreamer0/startup/issues/37) 及原 AR 工單維持唯一待辦。以 `535e64b` 核對，AR-00 與 AR-01 有主線完整軟體收據。#182 已關閉，仍需補跨路由驗收。保留與分交、已過帳毛利、背景工作、原圖稽核、效期與補貨試算各有獨立送審版本。詳見[合併與送審版追溯](infrastructure/plans/architecture-v2/reconciliation/history.md)。RC.2 依 [#303](https://github.com/skydreamer0/startup/pull/303) 分線，開發候選不切換服務。下方檢查點保留當時結論。
+
 ## Current Status
+
+### 2026-12-13｜主線、現役與候選分開核對
+
+| 版本 | 本次核對範圍 |
+| --- | --- |
+| `master`：`535e64b2` | 主線基準。下方既有紀錄以各自日期和提交為準。 |
+| 既有原生安裝：`19fe60d2` | 保持原套件及原資料。不可接手已寫入新版保留、對帳紀錄的資料庫。 |
+| [#303](https://github.com/skydreamer0/startup/pull/303)：`6465da76` | 包含 #300 與 #301。這支 PR 的檢查只涵蓋該版本，不代表整合候選已通過。 |
+| 原生整合候選：`3a8025fbaab0bc4f4ab37c618e2088427ccab389` | 保留獨立的 Git 與套件身分。含 #305 至 #316 的歷史；#303 並非其 Git 祖先。比主線多六份遷移，不能用相容切版替代試遷、核帳與核准。 |
+
+以表列主線為基準，#303 改動的 95 個路徑中，56 個在整合候選的內容和檔案模式相同，39 個有差異。直接試合有 26 個衝突路徑。這是差異清單，不代表功能缺失或完整承接。結帳防重、斷線復原、掃碼、交班與原生套件仍須逐項比對，保留原 PR 和收據。
+
+Architecture V2 維持凍結。原始清冊、演練與失敗紀錄留在原處，沒有新增營運授權。以 [#37](https://github.com/skydreamer0/startup/issues/37) 追蹤同一版本的 CI、原生實測、資料恢復與裝置缺口。舊版測試、文件修訂或備份校驗均不替新版放行。
+
+### 2026-12-13 財務與經營分析開發線（隔離候選）
+
+[#185](https://github.com/skydreamer0/startup/issues/185)、[#188](https://github.com/skydreamer0/startup/issues/188)、[#192](https://github.com/skydreamer0/startup/issues/192) 沿用原交易、退款及日結。候選新增可追溯出庫成本與已過帳月報，從毛利或排行切換，商品可連回庫存工作台。[#306](https://github.com/skydreamer0/startup/pull/306) 再補逐日收付、舊單缺明細處理及同頁 Excel 匯出。匯出先重驗門市權限與報表內容。請按[驗收矩陣](infrastructure/verification/posted-margin/README.md)核對同一提交。混價估值、全月明細匯出、投影重建、跨模組整合、負載與裝置驗收仍開放。RC.2 交付另由 #303 追蹤。
+
+### 2026-12-11｜RC.2 營業時段與交易恢復候選
+
+Mac mini 目前使用 `19fe60d`。候選分支 `fix/rc2-business-trial` 承接隔離修正 `19c3c3a`，以獨立合成資料、原生 PostgreSQL 和獨立主機 App 驗收。原生入口允許主機管理者設定、續期與收回營業時段。收銀使用伺服器交易紀錄查回原單；付款不明時交由受任主管核對。測試與套件須使用同一提交。版本、CI 與當次驗收結果記在 [#37](https://github.com/skydreamer0/startup/issues/37)。
+
+實體試用先以 4070 Chrome 收銀、Mac mini 主管查庫存及原單，再另約 iPad Safari 操作。入口啟用及指定終端根憑證信任均由管理者明確授權。整機重啟、異機還原及收據／標籤設備各自保留現場驗收項目。[候選主機操作說明](scripts/recovery/NATIVE-HOST.md)
+
+### 2026-12-11 台灣時間｜RC.2 私有區網試用
+
+[#303](https://github.com/skydreamer0/startup/pull/303) 的本次核對 head 為 `19fe60d`，承接 `fc0cd40`，保留 `d140b1b`、RC.1 `ef19396`。同版 Mac Chrome 與 PostgreSQL 已有合成營業日、撤權及同機還原收據。Mac mini 已在真實登入階段實點 AppKit 啟停；以設定讀者及收銀員初始化後無人能辦理進貨，故新合成安裝增設獨立主管與試用政策任命。POS 修正繁中輸入法組字期間誤送登入及觸發快捷鍵。
+
+[終端信任與續期](scripts/recovery/mac-trial-tls/裝置信任與續期.txt) 說明指定終端註冊、固定名稱與 90 日主機憑證。跨裝置試用須在實體 4070 Chrome、iPad Safari 使用預設驗證登入同一門市，實測庫存讀回、輸入法及觸控後在 [#37](https://github.com/skydreamer0/startup/issues/37) 更新決定。真實 iPad 操作由 [#288](https://github.com/skydreamer0/startup/issues/288) 追蹤；整機重啟、[#201 異機還原](https://github.com/skydreamer0/startup/issues/201) 與實體周邊另列。
 
 ### 2026-12-09 台灣時間｜版本與證據入口
 
@@ -14,10 +51,18 @@
 | RC.1 | 固定來源 `ef19396` 完成限定範圍合成流程驗收及打包；保留原成品與回退依據。 | 不是正式門市或實體設備驗收。 |
 | RC.2 後台 | #283、#292–#294 已合併冷色導覽、工作台、部分收貨／OCR 與批次畫面。#290 的登入測試阻礙經 #283 同版驗收後已結案，歷史失敗仍保留。 | 不是全站換版；#288 的真實 iPad/Safari、IME、輔具及門市人員試用仍待驗。 |
 | 時間與庫存 | #296 效期查詢、#297 門市庫存唯讀摘要、#298 庫存工作台依序合併；#295 台北月份報表其後合併。主線核對點 `c9d9381`。 | 依同版真 PostgreSQL、瀏覽器及必要 CI 整合；不代表歷史時間資料已遷移、正式門市上線或 iPad／輔具驗收。 |
-| OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源安裝包已合併；#291 是 Windows 引擎研究候選。 | 引擎選型、8GB Windows 目標硬體、實體單據及持久工作恢復未完成；#195 保持 open。 |
-| 安裝與恢復 | 原有來源套件與合成資料冷安裝／備份還原有固定版本證據；實際啟動入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | 未部署真實門市；Mac 原生合成 source-kit 有限定冷安裝驗收。Windows WSL2 source＋launcher 候選的乾淨 Windows／WSL2／Docker 安裝、外設、正式資料遷移及營運恢復仍依 #200/#201/#203，不宣稱已通過。 |
+| OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源包已合併。正式方向優先使用 Mac mini 原生 Apple Vision；候選需人工逐欄確認、另存與過帳。 | 並非已有自動主機 OCR 服務。#195 的持久作業、權限及復原仍待驗；Windows 引擎 #291 是暫停的備用研究，不作本路線放行條件。 |
+| 主機、終端與恢復 | [ADR-011](infrastructure/adr/adr_011_production_deployment.md) 定錨 Mac mini 原生 Node/PostgreSQL 與門市瀏覽器，Compose 僅備用。舊版 Linux Compose／Mac 原生合成驗收分開保留；同機試用先看 [Mac mini 原生手冊](scripts/recovery/NATIVE-HOST.md)，[LOCAL-RC](scripts/recovery/LOCAL-RC.md) 只供舊 Compose 套件查閱。 | [Mac mini 同版驗收順序、證據與缺口](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)：原生主機生命週期、LAN HTTPS、多台 POS、重啟／復原、實體設備、真人試用與營運核准仍有門檻。Windows 瀏覽器仍須驗收；WSL2／WinForms／MSI 主機研究暫停，保留歷史證據。 |
+
+**2026-12-12 原圖核對隔離候選**　[#194](https://github.com/skydreamer0/startup/issues/194) AR-14-AC04 沿用 #271 的 Recovery Hold，在指定還原複本內唯讀核對遺失、內容不符、暫存及未引用檔。見 [ADR-035](infrastructure/adr/adr_035_held_original_audit.md)。來源主機未納入備份的檔案、保存政策、清理與正式復原仍待驗。
 
 以 [#37](https://github.com/skydreamer0/startup/issues/37) 與個別 Issue 的原驗收維持唯一待辦；候選、合併、測試、設備與正式啟用分別記錄。[#287](https://github.com/skydreamer0/startup/issues/287) 的報表鍵盤焦點已依 #283 同版 macOS／Linux 證據結案；[#289](https://github.com/skydreamer0/startup/issues/289) 冷快取可靠性仍開放。
+
+### Architecture V2 · AR-16 候選
+
+[#196](https://github.com/skydreamer0/startup/issues/196) 的[效期助理](infrastructure/adr/adr_033_inventory_extension_slot.md)沿用 #297 的門市快照與 #298 的工作台。這個候選涵蓋第一方唯讀模組、版本與相依檢查、門市啟停和故障隔離。預設關閉。仍須獨立審查與同版整合，後續任務、外部整合、裝置與跨終端更新依 #193、#197–199 另驗。
+
+2026-12-12 隔離候選沿用 [#305](https://github.com/skydreamer0/startup/pull/305) 的同一插槽，新增[指定商品的補貨試算](infrastructure/adr/adr_036_replenishment_preview.md)，對應 #192、#196、#199。預設關閉。使用者輸入本次目標，工作台比較查詢當時的本店可售量。門市補貨門檻仍未核定，不產生採購或庫存異動。實機、正式政策與跨終端驗收另追蹤。
 
 ### Store-scoped integration（歷史背景）
 
@@ -32,6 +77,10 @@ The schema and posting sequence is #180 → #181 → #182, then #183 → #184 al
 (#189) can then proceed in parallel. Physical returns (#190) need #187/#188, and day-end
 reconciliation (#192) needs the sales facts from #188. Existing-operation pilots and #29
 read-only work can proceed while these entry conditions are open.
+
+**2026-12-12 · #191 隔離候選**　接續 #183、#187–#190 已合併的分店過帳和原銷售事實。
+[固定批號與庫位的保留](infrastructure/verification/stock-reservations/README.md)已在合成 PG 驗證一般出庫競爭、續期、部分釋放、取消、逾期、7 件分 4 與 3 交付、原命令查回及人工收訖。
+保留占用與實物分別重播。此處只記 API 切片。完整訂單履行、B2B、處方授權、實機與上線仍待原工單逐項驗收。
 
 For [#29](https://github.com/skydreamer0/startup/issues/29), the
 [opening shadow comparison](infrastructure/verification/inventory-provenance/README.md#compare-two-observations)
@@ -48,6 +97,10 @@ one transaction. The domain graph and compatibility callers are listed in
 
 The [single-store milestone record](https://github.com/skydreamer0/startup/issues/37#issuecomment-7316885806) tracks the merged PRs, the synthetic day and the remaining finance and physical-return steps.
 
+### 2026-12-12｜本機背景工作候選
+
+#193 延續 #266、#269，補上報表寫入等待後的授權與租約重驗。#194、#195 沿用 #270、#272、#275、#277，加入可取消及回收的原圖辨識工作與手動查閱。#198 只先隔離列印意圖的未知結果。見 [ADR-032 與驗收界線](infrastructure/adr/adr_032_scoped_receipt_jobs.md)。此候選預設關閉。#291、真引擎與目標機、實體設備、人工對帳和正式啟用仍各自待驗。
+
 ### Architecture v2 execution entry (2026-11-07)
 
 The [approved redesign direction in #37](https://github.com/skydreamer0/startup/issues/37#issuecomment-6700557196)
@@ -57,6 +110,23 @@ exclusive ownership and machine-readable evidence. Use that baseline and its liv
 PR readback before dispatch, rather than adding another completion checklist here.
 This is planning/tooling, not completed architecture, new business acceptance or
 store activation. The older dated checkpoint below remains historical evidence.
+
+### Stock operations read contract candidate
+
+The [bounded workspace read](infrastructure/verification/stock-workspace/README.md)
+continues #182 under #37 for #183, #187, #189 and #191. The existing Admin entry
+and verified draft path share a scoped snapshot, explicit window limits and a
+legacy adapter. Posting, all-route migration, hardware and store acceptance
+remain separate. No activation or permission changes are included.
+
+The [package checkout compatibility check](infrastructure/api/api_spec.md#指定包裝的-pos-結帳與查回)
+also covers the published v2 submit and recovery shapes, including mixed
+loose and packaged lines. This closes a document comparison gap in #182.
+Cross-version recovery and posting still need separate runtime evidence.
+
+### AR-13 收貨報表索引復原候選（2026-12-12）
+
+[#193](https://github.com/skydreamer0/startup/issues/193) AC03 沿用 #266、#269 與 #307 候選的授權和暫停檢查。既有報表管理員可透過內部命令處理耗盡五次的單一收貨事件。原事件與嘗試次數保留，索引、命令結果和稽核同筆提交。見 [ADR-034](infrastructure/adr/adr_034_receipt_index_recovery.md) 與[合成驗收](infrastructure/verification/receipt-index-recovery/README.md)。尚無對外入口、正式授權或外發重播。
 
 ### Earlier readback
 
@@ -139,6 +209,10 @@ At that checkpoint this file served as the active status index. Its dated eviden
 Status reconciled on **2026-10-16 (Asia/Taipei)** against merged master [`e46c6bbc`](https://github.com/skydreamer0/startup/commit/e46c6bbc1dd98ff8d5a25b4597373c559fd43427). The last completed baseline [CI 38696834118](https://github.com/skydreamer0/startup/actions/runs/38696834118) passed all nine pipeline jobs at `8390067e`; subsequent #128/#129 post-merge CI is a separate subject and was still running at this checkpoint. Merge dates/times below are UTC unless stated otherwise. Merged code and bounded synthetic acceptance do not establish in-store deployment or complete G0–G7 acceptance. Historical RED/GREEN, skipped and not-run records retain their original execution scope; later results are identified separately.
 
 ## Active Backlog
+
+### AR-11 單筆保留交付（#191）
+
+POS 隔離候選在 [保留出庫候選](infrastructure/verification/stock-reservations/README.md) 上接入本人當班、會員與單筆收款。付款回應中斷只查回同一命令。見 [POS 驗收與限制](infrastructure/verification/reserved-pos/README.md)。#188、#199 的完整金流、多終端與實機驗收仍開放。
 
 ### Single-Pharmacy Reliability And Delivery
 
@@ -230,6 +304,8 @@ The engineering entry point is [#37](https://github.com/skydreamer0/startup/issu
 - [ ] **PHARM-36**: Production fail-fast, DB readiness, backup/restore and final-host verification remain P0 prerequisites, tracked in the consolidated [#37 deployment backlog](https://github.com/skydreamer0/startup/issues/37) with the full original #36 criteria preserved.
 
 The broader [#48 exact lookup](https://github.com/skydreamer0/startup/issues/48), [#49 POS freshness](https://github.com/skydreamer0/startup/issues/49), #31 and #37 requirements remain open. Only record passed/failed/not-run evidence for the implemented slice. A passing CI or partial fix does not complete G0–G7 or close its parent issue.
+
+**2026-12-12 · #191 Admin 預訂保留候選**　接續 #308，從訂單頁依指定批次與庫位保留一項商品，可續期、部分釋放、取消、逾期釋放、按交付訂單人工收訖及[查回原命令](infrastructure/verification/reservation-admin/README.md)。合成驗收的交付使用受控 POS API。POS 畫面、跨裝置、正式門市與完整 #191 仍待各自驗收。
 
 ### Verification And Environment Parity
 

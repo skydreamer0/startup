@@ -53,10 +53,33 @@ for (const scenario of cases) {
           await expect(page.getByText('SYNTHETIC-ENTRY-LOT', { exact: true })).toBeVisible(); await expect(opener).toBeDisabled(); await expect(dialog).toHaveCount(0);
           guard.journey.createDisabled = true; await picture('reader');
         } else if (scenario.kind === 'denied') {
-          await expect(page.getByRole('alert')).toContainText('權限不足，無法讀取批次資料', { timeout: 20_000 }); await expect(opener).toBeDisabled();
+          // No read grant: the UI must not ask for products or batches at all.
+          await expect(page.getByRole('alert')).toHaveText('權限不足，無法讀取商品與批次。', { timeout: 20_000 });
+          await expect(opener).toBeDisabled();
+          await expect(dialog).toHaveCount(0);
+          await expect(page.getByText('SYNTHETIC-ENTRY-LOT', { exact: true })).toHaveCount(0);
           await expect(page.getByText('目前沒有批號資料。', { exact: true })).toHaveCount(0);
-          await expect.poll(() => guard.requests.filter(row => row.path.endsWith('/inventory/products') && row.status === 403).length, { timeout: 20_000 }).toBe(2);
+          await expect.poll(() => guard.controllers.size, { timeout: 20_000 }).toBe(0);
+          expect(guard.requests.filter(row => row.path.endsWith('/inventory/products') || row.path.endsWith('/product-batches'))).toHaveLength(0);
           guard.journey.deniedNotEmpty = true; await picture('denied');
+
+          // Independently prove all three real denials using only this ephemeral
+          // fixture's no-grant actor. The ordinary network/DB ledger stays active.
+          expect(guard.actor).toBe('deniedA');
+          const statuses = await page.evaluate(async ({ expectedOrigin, actor }) => {
+            if (location.origin !== expectedOrigin) throw new Error('Wrong batch fixture origin');
+            const results: number[] = [];
+            for (const path of ['/api/v1/admin/product-batches', '/api/v1/admin/inventory/products?page=1', '/api/v1/admin/inventory/products?page=2']) {
+              const response = await fetch(path, {
+                method: 'GET', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
+                headers: { authorization: 'Bearer ' + actor, 'x-batch-entry-check': 'denied-api' },
+              });
+              results.push(response.status);
+            }
+            return results;
+          }, { expectedOrigin: origin, actor: guard.fixture.tokens.deniedA });
+          expect(statuses).toEqual([403, 403, 403]);
+          await expect.poll(() => guard.requests.filter(row => row.path.endsWith('/inventory/products') && row.status === 403).length, { timeout: 20_000 }).toBe(2);
         } else {
           await open(); await expect(dialog.getByText('目前沒有可收貨商品，請先建立商品資料。', { exact: true })).toBeVisible();
           await expect(dialog.getByRole('alert')).toHaveCount(0); await expect(dialog.getByLabel('商品', { exact: true })).toBeDisabled(); await expect(dialog.getByRole('button', { name: '登記進貨', exact: true })).toBeDisabled();

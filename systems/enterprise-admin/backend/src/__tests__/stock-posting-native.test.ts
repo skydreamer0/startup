@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Express } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 const enabled = process.env.PHARMACY_STOCK_NATIVE === '1';
 const prefix = '/api/v1/admin';
 const operations = prefix + '/inventory/operations';
 describe.skipIf(!enabled)('scoped stock posting via real HTTP and PostgreSQL', () => {
   let app: Express, db: PrismaClient, token: string, restricted: string, tenantId: string, shiftId: string, productId: string, bin: string;
+  let actorId: string;
   const post = (path: string, body: object, bearer = token) => request(app).post(path)
     .set('Authorization', 'Bearer ' + bearer).send(body);
   const get = (path: string, bearer = token) => request(app).get(path).set('Authorization', 'Bearer ' + bearer);
@@ -34,6 +35,7 @@ describe.skipIf(!enabled)('scoped stock posting via real HTTP and PostgreSQL', (
     const tenant = await db.tenant.create({ data: { name: slug, slug, plan: 'pro' } });
     tenantId = tenant.id;
     const user = await db.user.create({ data: { email: slug + '@example.invalid', fullName: slug, tenantId, passwordHash: 'SYNTHETIC' } });
+    actorId = user.id;
     const role = await db.role.create({ data: { tenantId, name: slug } });
     const permissions = ['create:products', 'update:products', 'release:product_batches', 'read:products', 'read:orders', 'create:orders', 'manage:pos'];
     for (const name of permissions) {
@@ -63,18 +65,29 @@ describe.skipIf(!enabled)('scoped stock posting via real HTTP and PostgreSQL', (
     const historyBefore = await db.receiptCostLayer.findMany({ where: { tenantId, batchId } });
     const reason = 'Inspected legacy lot';
     const { InventoryPostingService } = await import('../lib/inventory-posting');
+    const { markLedgerWriter } = await import('../platform/access/ledger-cutover');
+    const transfer = (tx: Prisma.TransactionClient) => InventoryPostingService.changeLegacyLotDisposition(tx, {
+      tenantId, storeId: tenantId, productId: product.id, batchId, stockLocationId: null,
+      actorId: null, sourceType: 'LOT_STATUS_CHANGE', sourceId: batchId,
+      sourceRevision: 'QUARANTINE>RELEASED', reason, commandId: null,
+    }, 'QUARANTINE', 'RELEASED');
+    // Moving a balance alone must not release an uninspected lot.
+    await expect(db.$transaction(async tx => {
+      await InventoryPostingService.lockProduct(tx, tenantId, product.id);
+      await transfer(tx);
+    })).rejects.toMatchObject({ statusCode: 409, errorCode: 'CONFLICT' });
     // Interrupt after writing real balance deltas and their immutable source,
     // before commit. A fresh query must see the original receipt unaltered.
     await expect(db.$transaction(async tx => {
       await InventoryPostingService.lockProduct(tx, tenantId, product.id);
-      await InventoryPostingService.changeLegacyLotDisposition(tx, {
-        tenantId, storeId: tenantId, productId: product.id, batchId, stockLocationId: null,
-        actorId: null, sourceType: 'LOT_STATUS_CHANGE', sourceId: batchId,
-        sourceRevision: 'QUARANTINE>RELEASED', reason, commandId: null,
-      }, 'QUARANTINE', 'RELEASED');
+      // Match the real batch-audit writer order before injecting the failure.
+      await markLedgerWriter(tx);
+      await tx.productBatch.update({ where: { id: batchId }, data: { status: 'RELEASED' } });
+      await transfer(tx);
       expect(await tx.inventoryTransaction.count({ where: { tenantId, batchId, type: 'DISPOSITION_TRANSFER' } })).toBe(1);
       throw new Error('Synthetic abort after disposition transfer');
     })).rejects.toThrow('Synthetic abort after disposition transfer');
+    expect((await db.productBatch.findUniqueOrThrow({ where: { id: batchId } })).status).toBe('QUARANTINE');
     expect(await db.stockBalance.findMany({ where: { tenantId, batchId } }))
       .toEqual([expect.objectContaining({ disposition: 'QUARANTINE', quantity: 4 })]);
     expect(await db.inventoryTransaction.count({ where: { tenantId, batchId, type: 'DISPOSITION_TRANSFER' } })).toBe(0);
@@ -130,4 +143,123 @@ describe.skipIf(!enabled)('scoped stock posting via real HTTP and PostgreSQL', (
     const limited = await get(operations + '/workspace?productId=' + productId, restricted);
     expect(limited.body.data).toMatchObject({ allocations: [], returns: [], costLayers: [], policy: { canInspectRelease: false } });
   });
+  it('checks historical receipts against posted rows across later deliveries, including a full rejection', async () => {
+    const { applyDatabaseScope } = await import('../platform/access/database-settings');
+    const { assertApprovalReceipt, assertDeliveryReceipt, verifiedApproval, verifiedDelivery } =
+      await import('../modules/inventory/receipt-command-proof');
+    const scope = { tenantId, storeId: tenantId, actorId };
+    const product = await db.product.create({ data: {
+      tenantId, sku: randomUUID(), name: 'Original command proof', retailPrice: 40, costPrice: 35,
+    } });
+    const line = await command('/purchase-lines', { productId: product.id, stockLocationId: bin, orderedQuantity: 7 });
+    const first = {
+      commandId: randomUUID(), purchaseLineId: line.id, lineRevision: 1, batchNumber: 'SPLIT-ORIGINAL',
+      expiryDate: '2099-02-01T00:00:00Z', sourceRevision: 'SYNTHETIC-FIRST', unitCost: '10.1200',
+      delivered: 4, released: 1, quarantined: 1, pending: 1, rejected: 1,
+    };
+    const approval = await command('/receipt-approvals', first);
+    const accepted = { approvalId: approval.id, commandId: randomUUID() };
+    const posted = await command('/deliveries', accepted);
+    const last = { ...first, commandId: randomUUID(), lineRevision: 2, unitCost: '12.3456', sourceRevision: 'SYNTHETIC-LAST',
+      delivered: 3, released: 0, quarantined: 0, pending: 0, rejected: 3, expiryDate: '2099-02-01T00:00:00.123456Z' };
+    const second = await command('/receipt-approvals', last);
+    const refused = { approvalId: second.id, commandId: randomUUID() };
+    const rejected = await command('/deliveries', refused);
+    expect(posted).toMatchObject({ purchaseLineId: line.id, revision: 2, movementId: expect.any(String) });
+    expect(rejected).toMatchObject({ purchaseLineId: line.id, revision: 3, movementId: null });
+
+    const state = () => db.$transaction(async tx => {
+      await applyDatabaseScope(tx, scope);
+      const where = { tenantId, storeId: scope.storeId, productId: product.id };
+      const events = await tx.$queryRaw<{ id: string; command: string }[]>`
+        SELECT event_id AS id, command_id AS command FROM receipt_posted_events
+        WHERE tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND event_id IN (${posted.id},${rejected.id})
+        ORDER BY event_id`;
+      const keys = [first, last, accepted, refused].map(row => row.commandId);
+      return {
+        events,
+        commands: await tx.checkoutCommand.findMany({ where: { ...scope, commandId: { in: keys } }, orderBy: { id: 'asc' } }),
+        line: await tx.purchaseLine.findUniqueOrThrow({ where: { id: line.id } }),
+        movements: await tx.inventoryTransaction.findMany({ where, orderBy: { id: 'asc' } }),
+        entries: await tx.stockEntry.findMany({ where, orderBy: { id: 'asc' } }),
+        layers: await tx.receiptCostLayer.findMany({ where, orderBy: { id: 'asc' } }),
+      };
+    });
+    const before = await state();
+    expect(before.commands).toHaveLength(4);
+    expect(before.events).toHaveLength(2);
+    expect(before.line).toMatchObject({ revision: 3, deliveredQuantity: 7 });
+    expect(before.movements).toHaveLength(1);
+    expect(before.entries).toHaveLength(2);
+    expect(before.layers).toHaveLength(1);
+    const lookup = async (action: string, key: string) => {
+      const response = await get(operations + '/commands/' + key + '?action=' + action);
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return response.body.data;
+    };
+    const a = await lookup('receipt-approvals', first.commandId);
+    const d = await lookup('deliveries', accepted.commandId);
+    expect(a).toMatchObject({ status: 'SUCCEEDED', result: { id: approval.id, lineRevision: 1 } });
+    expect(d).toMatchObject({ status: 'SUCCEEDED', result: { id: posted.id, revision: 2, movementId: posted.movementId } });
+    expect(await lookup('deliveries', refused.commandId)).toMatchObject({
+      status: 'SUCCEEDED', result: { id: rejected.id, revision: 3, movementId: null },
+    });
+    expect(await lookup('receipt-approvals', last.commandId)).toEqual({
+      status: 'UNKNOWN', commandId: last.commandId, action: 'receipt-approvals',
+    });
+    expect(await command('/receipt-approvals', first)).toEqual(approval);
+    expect(await command('/receipt-approvals', last)).toEqual(second);
+    expect(await command('/deliveries', accepted)).toEqual(posted);
+    expect(await command('/deliveries', refused)).toEqual(rejected);
+    const mismatch = await post(operations + '/deliveries', { ...accepted, approvalId: second.id });
+    expect(mismatch.status).toBe(409);
+    expect(mismatch.body.error.code).toBe('COMMAND_PAYLOAD_CONFLICT');
+
+    // Feed partially restored JSON into both production verifiers. Keep the
+    // actual command, event, ledger, cost and receipt rows untouched.
+    await db.$transaction(async tx => {
+      await applyDatabaseScope(tx, scope);
+      const proof = { commandId: accepted.commandId, payloadHash: d.payloadHash };
+      const replay = assertDeliveryReceipt(accepted);
+      await expect(verifiedDelivery(tx, scope, d.result, 0, proof)).resolves.toBe(true);
+      for (const patch of [{ id: rejected.id }, { movementId: null }, { revision: 3 },
+        { purchaseLineId: randomUUID() }, { approvalId: second.id }, { movementId: randomUUID() }]) {
+        const damaged = { ...d.result, ...patch };
+        await expect(verifiedDelivery(tx, scope, damaged, 0, proof)).resolves.toBe(false);
+        await expect(replay(tx, scope, damaged, null)).rejects.toMatchObject({ errorCode: 'COMMAND_UNKNOWN' });
+      }
+      await expect(replay(tx, scope, d.result, randomUUID())).rejects.toMatchObject({ errorCode: 'COMMAND_UNKNOWN' });
+      await expect(assertDeliveryReceipt({ ...refused, commandId: randomUUID() })(tx, scope, {
+        id: rejected.id, approvalId: second.id, movementId: null, revision: 3, purchaseLineId: line.id,
+      }, null)).rejects.toMatchObject({ errorCode: 'COMMAND_UNKNOWN' });
+      const bad = { ...a.result, id: second.id };
+      await expect(verifiedApproval(tx, scope, bad, 1, { commandId: first.commandId, payloadHash: a.payloadHash })).resolves.toBeNull();
+      await expect(assertApprovalReceipt(first)(tx, scope, bad, null)).rejects.toMatchObject({ errorCode: 'COMMAND_UNKNOWN' });
+    });
+    // The owner of a second command need not be the original operator.
+    // Model an inconsistent restore in a disposable transaction. Neither
+    // approval nor full rejection can have two owners in one store.
+    const rollback = new Error('roll back competing receipt commands');
+    await expect(db.$transaction(async tx => {
+      await applyDatabaseScope(tx, scope);
+      const other = await tx.user.create({ data: {
+        email: randomUUID() + '@example.invalid', fullName: 'Other fixture', tenantId, passwordHash: 'SYNTHETIC',
+      } });
+      const receipt = { id: rejected.id, approvalId: second.id, movementId: null, revision: 3, purchaseLineId: line.id };
+      for (const [kind, result] of [
+        ['RECEIPT_APPROVAL', { id: approval.id, purchaseLineId: line.id, lineRevision: 1 }],
+        ['RECEIPT_DELIVERY', receipt],
+      ] as const) {
+        await tx.checkoutCommand.create({ data: {
+          ...scope, actorId: other.id, kind, result, commandId: randomUUID(), expectedRevision: kind === 'RECEIPT_DELIVERY' ? 0 : 1,
+          payloadHash: 'a'.repeat(64), payloadVersion: 2, resultVersion: 2, status: 'SUCCEEDED', completedAt: new Date(),
+        } });
+      }
+      await expect(verifiedApproval(tx, scope, a.result, 1, { commandId: first.commandId,
+        payloadHash: a.payloadHash })).resolves.toBeNull();
+      await expect(verifiedDelivery(tx, scope, receipt, 0, refused)).resolves.toBe(false);
+      throw rollback;
+    })).rejects.toBe(rollback);
+    expect(await state()).toEqual(before);
+  }, 15000);
 });

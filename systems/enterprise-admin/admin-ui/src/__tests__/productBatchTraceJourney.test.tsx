@@ -26,9 +26,9 @@ function Harness() {
 function setup() { client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); return render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>); }
 beforeEach(() => {
     vi.resetAllMocks();
-    traceRead = async id => ({ data: detail(id) });
+    traceRead = async id => ({ status: 200, data: detail(id) });
     get.mockImplementation(async (path: string, options: { params?: { productId: string }; signal: AbortSignal }) => path === '/product-batches'
-        ? { data: { success: true, data: [row(options.params!.productId)] } }
+        ? { status: 200, data: { success: true, data: [row(options.params!.productId)] } }
         : traceRead(path.replace('/product-batches/batch-', ''), options.signal));
 });
 afterEach(() => { expect(post).not.toHaveBeenCalled(); cleanup(); client?.clear(); });
@@ -49,7 +49,7 @@ describe('product scoped batch trace entry', () => {
         fireEvent.click(screen.getByRole('button', { name: action }));
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(signal.aborted).toBe(true);
-        await act(async () => release({ data: detail('a') }));
+        await act(async () => release({ status: 200, data: detail('a') }));
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(screen.queryByText('歷史來源未能追溯', { exact: false })).not.toBeInTheDocument();
     });
@@ -65,7 +65,7 @@ describe('batch-list request generation invalidates trace selection', () => {
         const sameTimestamp = mode === 'structurally shared same-millisecond body' ? vi.spyOn(Date, 'now').mockReturnValue(previous.dataUpdatedAt) : null;
         get.mockImplementationOnce(async () => {
             if (mode === 'failed list') throw new Error('Synthetic list refetch failure');
-            return { data: { success: true, data: [{ ...row('a'), ...(mode === 'updated row' ? { batchNumber: 'UPDATED-LOT-a' } : {}) }] } };
+            return { status: 200, data: { success: true, data: [{ ...row('a'), ...(mode === 'updated row' ? { batchNumber: 'UPDATED-LOT-a' } : {}) }] } };
         });
         try {
             await act(async () => { await client.invalidateQueries({ queryKey: key }); });
@@ -77,7 +77,7 @@ describe('batch-list request generation invalidates trace selection', () => {
                 expect(client.getQueryState(key)!.dataUpdatedAt).toBe(previous.dataUpdatedAt);
                 expect(client.getQueryData(key)).toBe(previous.data);
             }
-            await act(async () => release({ data: detail('a') }));
+            await act(async () => release({ status: 200, data: detail('a') }));
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
             expect(screen.queryByText('歷史來源未能追溯', { exact: false })).not.toBeInTheDocument();
         } finally { sameTimestamp?.mockRestore(); }

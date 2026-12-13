@@ -130,7 +130,7 @@ describe('real close-shift dialog lifecycle in POS', () => {
     expect(screen.getByRole('dialog', { name: '確認交班' })).toBeInTheDocument();
     expect(useCartStore.getState().items).toEqual(items);
     await act(async () => { first.reject(new Error('synthetic failure')); });
-    expect(await screen.findByText('交班失敗，請稍後再試')).toBeInTheDocument();
+    expect(await screen.findByText('交班結果尚未確認，請先在班別管理核對原班別')).toBeInTheDocument();
     expect(cash).toBeEnabled(); expect(cash).toHaveValue(1234); expect(cash).toHaveFocus();
     await user.tab({ shift: true }); await user.keyboard(' ');
     expect(posApi.closeShift).toHaveBeenCalledTimes(2);
@@ -290,4 +290,19 @@ describe('independent pending backdrop regression', () => {
     expect(useCartStore.getState().heldCarts).toHaveLength(0);
     await act(async () => { pending.reject(new Error('synthetic failure')); });
   });
+});
+
+it('keeps the till closed on an unresolved shift query and manually recovers the original drawer without opening another', async () => {
+  vi.mocked(posApi.getActiveShift).mockRejectedValueOnce(new Error('Lost lookup')).mockResolvedValueOnce(response(shift));
+  render(<QueryClientProvider client={client}><MemoryRouter><POSCheckoutPage /></MemoryRouter></QueryClientProvider>);
+  const retry = await screen.findByRole('button', { name: '重新查回目前班別' });
+  expect(screen.queryByTestId('shift-open-button')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '登出' })).toBeInTheDocument();
+  expect(posApi.getActiveShift).toHaveBeenCalledTimes(1);
+  expectNoWrite();
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  await screen.findByTestId('product-card-synthetic-product');
+  expect(posApi.getActiveShift).toHaveBeenCalledTimes(2);
+  expectNoWrite();
 });

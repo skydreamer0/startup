@@ -1,5 +1,6 @@
 import axios, { CanceledError, type AxiosError, type AxiosInstance, type AxiosRequestConfig } from 'axios';
-import { advanceAuthGeneration, currentAuthGeneration } from './authSession';
+import { advanceAuthGeneration, clearAdminIdentity, currentAuthGeneration } from './authSession';
+import { decodeIdentity, identityPayloadV1, refreshResponse, refreshSchema } from '../../../packages/contracts/src/v1/identity';
 
 type RequestSession = { generation: number; accessToken: string | null; refreshToken: string | null };
 type RetryableRequestConfig = AxiosRequestConfig & { _retry?: boolean; _authGeneration?: number };
@@ -16,10 +17,10 @@ export interface BlobDownloadClient {
     get<T = unknown>(url: string, config?: AxiosRequestConfig): Promise<{ data: T }>;
 }
 
-function clearAuthAndRedirect(loginPath: string): void {
+function clearAuthAndRedirect(options: AdminJsonClientOptions): void {
     advanceAuthGeneration();
-    localStorage.clear();
-    window.location.href = loginPath;
+    clearAdminIdentity(options.accessTokenKey, options.refreshTokenKey);
+    window.location.href = options.loginPath;
 }
 
 function dispatchPlanUpgradeToast(error: AxiosError): void {
@@ -34,9 +35,9 @@ function dispatchPlanUpgradeToast(error: AxiosError): void {
 async function refreshAccessToken(refreshPath: string, refreshToken: string | null, signal?: AxiosRequestConfig['signal']): Promise<string | null> {
     if (!refreshToken) return null;
 
-    const response = await axios.post(refreshPath, { refreshToken }, { signal });
-    const newToken = response.data?.data?.accessToken;
-    return typeof newToken === 'string' ? newToken : null;
+    const body = decodeIdentity(refreshSchema, { refreshToken });
+    const response = await axios.post<unknown>(refreshPath, body, { signal });
+    return decodeIdentity(refreshResponse, identityPayloadV1(response)).data.accessToken;
 }
 
 export function createAdminJsonApiClient(options: AdminJsonClientOptions): AxiosInstance {
@@ -80,7 +81,10 @@ export function createAdminJsonApiClient(options: AdminJsonClientOptions): Axios
             const originalRequest = error.config as RetryableRequestConfig | undefined;
             if (originalRequest && !isCurrent(originalRequest)) return Promise.reject(staleSession());
 
-            if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isSessionEndpoint(originalRequest)) {
+            // Only a read may be replayed after refresh. An uncertain write must be
+            // resolved by its caller using the original command or a deliberate read.
+            if (error.response?.status === 401 && originalRequest?.method?.toLowerCase() === 'get'
+                && !originalRequest._retry && !isSessionEndpoint(originalRequest)) {
                 originalRequest._retry = true;
                 try {
                     const newToken = await refreshAccessToken(options.refreshPath, sessions.get(originalRequest)!.refreshToken, originalRequest.signal);
@@ -94,10 +98,10 @@ export function createAdminJsonApiClient(options: AdminJsonClientOptions): Axios
                     }
                 } catch {
                     if (!isCurrent(originalRequest)) return Promise.reject(staleSession());
-                    clearAuthAndRedirect(options.loginPath);
+                    clearAuthAndRedirect(options);
                     return Promise.reject(error);
                 }
-                if (isCurrent(originalRequest)) clearAuthAndRedirect(options.loginPath);
+                if (isCurrent(originalRequest)) clearAuthAndRedirect(options);
             }
 
             if (error.response?.status === 403) dispatchPlanUpgradeToast(error);

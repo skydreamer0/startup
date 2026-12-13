@@ -26,8 +26,8 @@ describe('CheckoutService.getTodayOrders — Taipei midnight read window', () =>
     expect(clock).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledWith({
       where: { tenantId: 'tenant-a', createdAt: { gte: new Date(lower), lt: new Date(upper) } },
-      include: { items: { include: { product: { select: { id: true, name: true, sku: true } } } } },
-      orderBy: { createdAt: 'desc' },
+      include: { items: { include: { product: { select: { id: true, name: true, sku: true, tenantId: true } } } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
   });

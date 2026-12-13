@@ -1,10 +1,13 @@
 import { useReaderFocusReveal } from '../useReaderFocusReveal';
 import '../ReaderControls.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
 import { useQueryClient } from '@tanstack/react-query';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import { useGuardedRead } from '../../hooks/useGuardedRead';
 import { inventoryApi, Supplier } from '../../api/inventory';
+import { catalogParams, createSupplierSchema, updateSupplierSchema } from '../../../../packages/contracts/src/v1/catalog';
+import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogWriteReview } from './useCatalogCreationReview';
 
 type SupplierForm = {
     name: string;
@@ -37,23 +40,34 @@ const emptySupplierForm: SupplierForm = {
 };
 
 export default function SupplierListPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return null;
+    if (!user?.permissions.includes('read:suppliers')) return <p role="alert">無法讀取供應商，請確認權限。</p>;
+    return <ScopedSuppliers key={scope} scope={scope} permissions={user.permissions} />;
+}
+
+function ScopedSuppliers({ scope, permissions }: { scope: string; permissions: readonly string[] }) {
+    const canCreate = permissions.includes('create:suppliers');
+    const canUpdate = permissions.includes('update:suppliers');
     const readerFocus = useReaderFocusReveal();
     const [showCreate, setShowCreate] = useState(false);
     const [editSupplier, setEditSupplier] = useState<Supplier | null>(null);
     const [supplierForm, setSupplierForm] = useState<SupplierForm>(emptySupplierForm);
     const [draftOwner, setDraftOwner] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const sending = useRef(false);
     const queryClient = useQueryClient();
 
     const {
-        data: suppliersData, isPending: loading, isFetching, isError: failed, error, refetch, readerId,
+        data: suppliersData, isPending: loading, isFetching, isError: failed, error, refetch, readerId, dataUpdatedAt,
     } = useGuardedRead({
-        queryKey: ['inventory', 'suppliers'],
+        queryKey: ['inventory', 'suppliers', scope],
         queryFn: ({ signal }) => inventoryApi.getSuppliers(signal),
         retry: false,
     });
 
     const accessDenied = isReportAccessDenied(error);
+    const review = useCatalogWriteReview('供應商', scope, accessDenied);
     const visibleData = accessDenied ? undefined : suppliersData;
     const suppliers: Supplier[] = visibleData ?? [];
     // A denied read must not retain a contact-bearing edit draft on screen or restore it later.
@@ -67,6 +81,7 @@ export default function SupplierListPage() {
     }, [readerId]);
 
     function openCreate() {
+        if (!canCreate || accessDenied || sending.current || review.blocked) return;
         setDraftOwner(readerId);
         setEditSupplier(null);
         setSupplierForm(emptySupplierForm);
@@ -74,6 +89,7 @@ export default function SupplierListPage() {
     }
 
     function openEdit(supplier: Supplier) {
+        if (!canUpdate || accessDenied || sending.current || review.blocked || failed || isFetching) return;
         setDraftOwner(readerId);
         setShowCreate(false);
         setEditSupplier(supplier);
@@ -94,9 +110,14 @@ export default function SupplierListPage() {
         setSupplierForm(emptySupplierForm);
     }
 
+    function requestClose() {
+        if (!sending.current) closeModal();
+    }
+
     async function saveSupplier(e: React.FormEvent) {
         e.preventDefault();
-        setSaving(true);
+        if (sending.current || saving || accessDenied || draftOwner !== readerId || review.blocked
+            || (editSupplier ? !canUpdate : !canCreate || !showCreate)) return;
         const payload: Partial<Supplier> = {
             name: supplierForm.name.trim(),
             contactName: supplierForm.contactName.trim() || null,
@@ -107,19 +128,35 @@ export default function SupplierListPage() {
             defectRate: supplierForm.defectRate === '' ? null : Number(supplierForm.defectRate),
         };
 
+        const schema = editSupplier ? updateSupplierSchema : createSupplierSchema;
+        if (!schema.safeParse(payload).success || (editSupplier && !catalogParams.safeParse({ id: editSupplier.id }).success)) {
+            alert('請確認供應商名稱、電子郵件及其他欄位格式。');
+            return;
+        }
+        const operation = editSupplier ? review.edit : review.create;
+        if (!operation.begin()) return;
+        sending.current = true;
+        setSaving(true);
+
         try {
             if (editSupplier) {
                 await inventoryApi.updateSupplier(editSupplier.id, payload);
             } else {
                 await inventoryApi.createSupplier(payload);
             }
+            if (!operation.settle(false)) return;
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'suppliers'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to save supplier';
+            const unknown = createResultUnknown(err);
+            if (!operation.settle(unknown)) return;
+            const message = !unknown ? (err as ApiError).response?.data?.error?.message || '無法保存供應商，請確認輸入與權限。'
+                : editSupplier ? '供應商變更結果未確認。請核對原紀錄與修改內容，勿重送。'
+                    : '無法確認儲存結果，請先重新查詢供應商，避免重複建立。';
             alert(message);
         } finally {
-            setSaving(false);
+            sending.current = false;
+            if (operation.active.current) setSaving(false);
         }
     }
 
@@ -136,8 +173,14 @@ export default function SupplierListPage() {
                             : loading ? 'Loading suppliers...' : 'Supplier list unavailable'}
                     </p>
                 </div>
-                <button className="btn btn-primary" onClick={openCreate} disabled={accessDenied}>Add Supplier</button>
+                <button className="btn btn-primary" onClick={openCreate} disabled={accessDenied || !canCreate || saving || review.blocked}>Add Supplier</button>
             </header>
+
+            {!showCreate && !editSupplier && <CatalogCreationReview {...review.notice}
+                key={JSON.stringify([accessDenied, review.edit.blocked])}
+                hint={review.edit.blocked ? '請核對同一供應商的原紀錄及編輯後的內容。' : '請以原供應商名稱和聯絡資訊核對清單。'}
+                canReview={(review.edit.blocked ? canUpdate : canCreate) && !accessDenied} fetching={isFetching} reload={refetch}
+                visibleAt={!failed && visibleData ? dataUpdatedAt : undefined} />}
 
             <ReportReadNotice label="供應商清單" isError={failed} error={error}
                 hasData={visibleData !== undefined} isFetching={isFetching} onRetry={() => { void refetch({ cancelRefetch: false }); }} />
@@ -188,7 +231,7 @@ export default function SupplierListPage() {
                                             ) : <span className="text-muted">--</span>}
                                         </td>
                                         <td style={{ textAlign: 'right' }}>
-                                            <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
+                                            <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)} disabled={!canUpdate || review.blocked || failed || isFetching}>Edit</button>
                                         </td>
                                     </tr>
                                 ))
@@ -199,11 +242,13 @@ export default function SupplierListPage() {
             </div>
 
             {!accessDenied && draftOwner === readerId && (showCreate || editSupplier) && (
-                <div className="modal-overlay" onClick={closeModal}>
+                <div className="modal-overlay" onClick={requestClose}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">{modalTitle}</h2>
-                        <form onSubmit={saveSupplier}>
-                            <div className="login-form">
+                        {review.uncertain && <UnconfirmedCreation />}
+                        <form onSubmit={saveSupplier} aria-busy={saving}>
+                            <fieldset className="login-form" disabled={saving || review.blocked}
+                                style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
                                 <div className="input-group">
                                     <label className="input-label">Company Name</label>
                                     <input className="input-field" required value={supplierForm.name}
@@ -239,10 +284,10 @@ export default function SupplierListPage() {
                                     <input className="input-field" type="number" min="0" max="100" step="0.01" value={supplierForm.defectRate}
                                         onChange={(e) => setSupplierForm({ ...supplierForm, defectRate: e.target.value })} />
                                 </div>
-                            </div>
+                            </fieldset>
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={closeModal}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={requestClose}>Cancel</button>
+                                <button type="submit" className="btn btn-primary" disabled={saving || review.blocked}>
                                     {saving ? 'Saving...' : editSupplier ? 'Save Changes' : 'Create Supplier'}
                                 </button>
                             </div>

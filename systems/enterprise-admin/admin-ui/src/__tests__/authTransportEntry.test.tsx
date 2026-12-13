@@ -18,15 +18,17 @@ it('actual provider, cache and Axios keep logout authenticated and abort an old 
     let refreshConfig!: InternalAxiosRequestConfig, release!: (value: ReturnType<typeof response>) => void; let logoutHeader: unknown; let reports = 0;
     axios.defaults.adapter = async config => { refreshConfig = config; return new Promise(resolve => { release = resolve; }); };
     api.defaults.adapter = async config => {
-        if (config.url === '/auth/me') return response(config, { data: { id: 'reader-A', permissions: [] } });
-        if (config.url === '/auth/logout') { logoutHeader = config.headers.Authorization; return response(config, { data: {} }); }
+        if (config.url === '/auth/me') return response(config, { success: true, data: { id: 'reader-A',
+            email: 'reader@example.test', fullName: 'Reader', status: 'active', lastLoginAt: null,
+            createdAt: '2026-01-01T00:00:00.000Z', roles: [], permissions: [] } });
+        if (config.url === '/auth/logout') { logoutHeader = config.headers.Authorization; return response(config, { success: true, data: { message: 'Logged out successfully' } }); }
         reports++; throw new AxiosError('synthetic expiry', 'ERR_BAD_REQUEST', config, {}, response(config, {}, 401));
     };
     render(<QueryClientProvider client={client}><AuthCacheBoundary><AuthProvider><Harness /></AuthProvider></AuthCacheBoundary></QueryClientProvider>);
     await screen.findByText('reader-A'); const pending = client.fetchQuery({ queryKey: ['protected-A'], queryFn: ({ signal }) => api.get('/reports/cashflow', { signal }) }).catch(() => null);
     await waitFor(() => expect(refreshConfig).toBeDefined()); fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
     expect(logoutHeader).toBe('Bearer synthetic-A'); expect(refreshConfig.signal?.aborted).toBe(true);
-    await act(async () => { release(response(refreshConfig, { data: { accessToken: 'synthetic-late-A' } })); await pending; });
+    await act(async () => { release(response(refreshConfig, { success: true, data: { accessToken: 'synthetic-late-A' } })); await pending; });
     expect(localStorage.getItem('accessToken')).toBeNull(); expect(localStorage.getItem('refreshToken')).toBeNull(); expect(screen.getByText('anonymous')).toBeVisible(); expect(reports).toBe(1); expect(client.getQueryCache().getAll()).toHaveLength(0);
     client.clear();
 });

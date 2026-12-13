@@ -143,7 +143,7 @@ export async function originalUploadProof(owner: PrismaClient,http:DoHttp,actor:
       const context=await browser.newContext({viewport:{width:390,height:844}});
       await context.addInitScript((jwt:string)=>localStorage.setItem('accessToken',jwt),actor.token);
       const page=await context.newPage();page.setDefaultTimeout(7500);
-      await page.goto(origin+'/receiving?draft='+draft);
+      assert.equal((await page.goto(origin+'/receiving?draft='+draft))?.status(),200,'receiving fixture entry');
       const card=page.getByRole('region',{name:'這個版本的收貨原圖'});
       await card.getByLabel('選擇 PNG 原圖').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:bytes});
       await card.getByRole('button',{name:'保存原圖',exact:true}).click();

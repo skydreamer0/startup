@@ -1,8 +1,10 @@
+import { refundHistory, refundKind as kind, refundSource, shareForRefund } from './refund-history';
+import { assertRefundResult, checkRefundConflict } from './refund-proof';
 import { addExactDecimals } from '../../kernel/common/exact-decimal.generated';
-import { allocateAmount, remainingAfterRefund } from '../../kernel/money/amounts';
+import { remainingAfterRefund } from '../../kernel/money/amounts';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
 import { AppError } from '../../lib/errors';
-import { allocationPolicy, CURRENCY, POLICY_VERSION, testFinanceEnabled } from '../../lib/test-finance-policy';
+import { CURRENCY, POLICY_VERSION, testFinanceEnabled } from '../../lib/test-finance-policy';
 import { requireCapability } from '../../platform/access/capabilities';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 import { executeScopedCommand, readScopedCommand, type CommandScope, type CommandTransaction } from '../../platform/commands/unit-of-work';
@@ -11,7 +13,6 @@ import { checkRefundWindow,policyVersion as versionOf } from '../../modules/stor
 import {requireHeldReceiptScope,type RecoveryRuntime} from '../../platform/recovery/runtime-hold';
 import { refundBody, refundReceipt, type RefundRequest } from './refund.schema.generated';
 
-const kind = 'SALE_REFUND';
 const capability = ['manage:pos', 'register:refund'] as const;
 const money = (amount: string) => ({ currency: CURRENCY, amount });
 
@@ -38,12 +39,9 @@ async function balances(tx: CommandTransaction, scope: CommandScope, orderId: st
   const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM orders
     WHERE id = ${orderId} AND tenant_id = ${tenantId} AND store_id = ${storeId} FOR UPDATE`;
   if (!locked.length) throw new AppError(404, '找不到訂單');
-  const where = { tenantId, storeId };
-  const order = await tx.order.findFirstOrThrow({ where: { ...where, id: orderId }, select: {
-    businessDate: true, status: true, paymentStatus: true, totalAmount: true, financePolicyVersion: true,
-    items: { where, select: { id: true, productId: true, quantity: true, netAmount: true }, orderBy: { id: 'asc' } },
-    payments: { where, select: { id: true, method: true, amount: true }, orderBy: { id: 'asc' } },
-  } });
+  for (const permission of capability) await requireCapability(tx, scope, permission);
+  const order = await refundSource(tx, scope, orderId);
+  if (!order) throw new AppError(404, '找不到訂單');
   const mode=await postingPolicy(tx,scope);
   const version=order.financePolicyVersion;
   if (!version || (mode.test ? version!==POLICY_VERSION : !/^RC1:/.test(version)) || order.items.some(i => i.netAmount === null)) {
@@ -55,28 +53,9 @@ async function balances(tx: CommandTransaction, scope: CommandScope, orderId: st
   const rules=mode.test ? null : await originalPolicy(tx,scope,version.slice(4));
   if(!mode.test && (!order.businessDate || versionOf(version.slice(4))!==version || order.payments.length!==1))
     throw new AppError(409,'缺少原始付款事實或不支援混合付款退款','REFUND_SOURCE_UNSUPPORTED');
-  const facts = await tx.refundFact.findMany({ where: { ...where, orderId },
-    select: { orderItemId: true, paymentId: true, quantity: true, amount: true } });
-  const lineUsage = new Map<string, { amount: string; quantity: number }>();
-  const paymentUsage = new Map<string, string>();
-  let totalRefunded = '0';
-  for (const fact of facts) {
-    const amount = fact.amount.toFixed();
-    const line = lineUsage.get(fact.orderItemId) ?? { amount: '0', quantity: 0 };
-    lineUsage.set(fact.orderItemId, { amount: addExactDecimals(line.amount, amount), quantity: line.quantity + fact.quantity });
-    paymentUsage.set(fact.paymentId, addExactDecimals(paymentUsage.get(fact.paymentId) ?? '0', amount));
-    totalRefunded = addExactDecimals(totalRefunded, amount);
-  }
-  return { orderId, revision: facts.length, currency: CURRENCY, policyVersion: version, mode,rules,saleDate:order.businessDate?.toISOString().slice(0,10),
-    remainingAmount: remaining(order.totalAmount.toFixed(), totalRefunded),
-    lines: order.items.map(item => {
-      const prior = lineUsage.get(item.id);
-      return { orderItemId: item.id, productId: item.productId, remainingQuantity: String(item.quantity - (prior?.quantity ?? 0)),
-        remainingAmount: remaining(item.netAmount!.toFixed(), prior?.amount ?? '0') };
-    }),
-    payments: order.payments.map(payment => ({ paymentId: payment.id, method: payment.method,
-      remainingAmount: remaining(payment.amount.toFixed(), paymentUsage.get(payment.id) ?? '0') })),
-  };
+  const history = await refundHistory(tx, scope, order);
+  if (!history) throw new AppError(409, '原單分攤、收款或退款紀錄不符，請先核對', 'REFUND_SOURCE_UNSUPPORTED');
+  return { ...history.balances, mode, rules, saleDate: order.businessDate?.toISOString().slice(0, 10) };
 }
 
 /** Lookup by the entire printed receipt number only; do not expose customer, employee or account details. */
@@ -97,27 +76,32 @@ export function findRefundOriginal(scope:CommandScope,orderNumber:string){
 export function refundOptions(scope: CommandScope, orderId: string) {
   return withScopedTransaction(scope, async tx => {
     for (const permission of capability) await requireCapability(tx, scope, permission);
-    return balances(tx, scope, orderId);
+    const options = await balances(tx, scope, orderId);
+    for (const permission of capability) await requireCapability(tx, scope, permission);
+    await assertReceiptIdentity(tx, scope);
+    return options;
   });
 }
 
-async function assertReceiptIdentity(scope:CommandScope){
-  if(testFinanceEnabled())return;
-  await withScopedTransaction(scope,async tx=>{
-    if(!await policyOffice(tx,scope))throw new AppError(403,'限已登入的門市主管');
-  });
+async function assertReceiptIdentity(tx: CommandTransaction, scope: CommandScope) {
+  if (!testFinanceEnabled() && !await policyOffice(tx, scope)) {
+    throw new AppError(403, '限已登入的門市主管');
+  }
 }
 export async function refundResult(scope: CommandScope, commandId: string, recovery?:RecoveryRuntime) {
-  if(recovery?.mode==='RECOVERY_HOLD') requireHeldReceiptScope(recovery,scope,kind);
-  else await assertReceiptIdentity(scope);
-  return readScopedCommand(scope, kind, commandId, capability);
+  if (recovery?.mode === 'RECOVERY_HOLD') {
+    requireHeldReceiptScope(recovery, scope, kind);
+    return readScopedCommand(scope, kind, commandId, capability, undefined, undefined, assertRefundResult);
+  }
+  return readScopedCommand(scope, kind, commandId, capability, assertReceiptIdentity, undefined, assertRefundResult);
 }
 
 export async function postRefund(scope: CommandScope, input: RefundRequest, clock: Clock = systemClock) {
   const request = refundBody.parse(input);
-  await assertReceiptIdentity(scope);
   const { commandId, expectedRevision, payloadVersion, ...payload } = request;
-  return executeScopedCommand({ scope, kind, capability, commandId, expectedRevision, payloadVersion, resultVersion: 2, payload }, async tx => {
+  return executeScopedCommand({ scope, kind, capability, commandId, expectedRevision, payloadVersion, resultVersion: 2,
+    payload, assertReceiptAccess: assertReceiptIdentity, assertCommandResult: assertRefundResult,
+    checkConflict: checkRefundConflict(commandId) }, async tx => {
       const { orderId, orderItemId, paymentId, amount, quantity, policyVersion, reason } = payload;
     const options = await balances(tx, scope, orderId);
     if (options.policyVersion!==policyVersion) throw new AppError(409,'原單政策版本不同','REFUND_POLICY_UNAVAILABLE');
@@ -138,20 +122,18 @@ export async function postRefund(scope: CommandScope, input: RefundRequest, cloc
     }else{
     const unitsLeft = BigInt(item.remainingQuantity) - BigInt(quantity);
     if (unitsLeft < 0n) throw new AppError(409, '數量超過可退款數量', 'REFUND_QUANTITY_EXCEEDED');
-    const shares = allocateAmount(money(item.remainingAmount), [
-      { id: 'requested', weight: quantity }, { id: 'remaining', weight: String(unitsLeft) },
-    ], {...allocationPolicy,version:policyVersion});
-    if (shares.lines[0].amount !== amount) throw new AppError(409, '退款金額與所選數量的分攤不符', 'REFUND_ALLOCATION_MISMATCH');
+    if (shareForRefund(item.remainingAmount, quantity, unitsLeft, policyVersion) !== amount) throw new AppError(409, '退款金額與所選數量的分攤不符', 'REFUND_ALLOCATION_MISMATCH');
     }
     remaining(payment.remainingAmount, '0', amount);
     const remainingAmount = remaining(options.remainingAmount, '0', amount);
     // A closed or ambiguous cashier shift cannot identify the drawer for this local refund.
-    const shifts = await tx.$queryRaw<{ id: string; opened_at: Date }[]>`SELECT id,opened_at FROM shifts
+    const shifts = await tx.$queryRaw<{ id: string; opened_at: Date; closed_at: Date | null }[]>`SELECT id,opened_at,closed_at FROM shifts
       WHERE tenant_id = ${scope.tenantId} AND store_id = ${scope.storeId}
         AND staff_id = ${scope.actorId} AND status = 'OPEN' ORDER BY id LIMIT 2 FOR SHARE`;
-    if (shifts.length !== 1) throw new AppError(409, '收銀員需有唯一的當班紀錄', 'REFUND_SHIFT_REQUIRED');
+    if (shifts.length !== 1 || shifts[0].closed_at !== null) throw new AppError(409, '收銀員需有唯一的當班紀錄', 'REFUND_SHIFT_REQUIRED');
     const shiftId = shifts[0].id;
     let occurredAt = clock();
+    if (occurredAt < shifts[0].opened_at) throw new AppError(409, '請先核對收銀班別時間', 'REFUND_SHIFT_REQUIRED');
     const businessDate = taipeiBusinessDay(occurredAt).date;
     if(!options.mode.test && options.rules && options.saleDate){
       if (!options.rules.closing.overnight && taipeiBusinessDay(shifts[0].opened_at).date!==businessDate) throw new AppError(409,'請先交班，不可跨日沿用原班別','REFUND_SHIFT_REQUIRED');

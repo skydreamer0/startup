@@ -6,12 +6,16 @@ import ProductPackagesDialog from './ProductPackagesDialog';
 import { isAxiosError } from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { inventoryApi, Product, Supplier } from '../../api/inventory';
+import { useReaderSession } from '../../hooks/useReaderSession';
 import { excelApi } from '../../api/excel';
 import PlanGate from '../../components/PlanGate';
 import ImportProductsModal from '../../components/ImportProductsModal';
 import MedicineLabelDialog from '../../components/MedicineLabelDialog';
 import './ProductListPage.css';
 import { WorkstationIcon } from '../../components/WorkstationIcon';
+import { catalogParams, createProductSchema, updateProductSchema } from '../../../../packages/contracts/src/v1/catalog';
+import { isReportAccessDenied } from '../../components/ReportReadNotice';
+import { CatalogCreationReview, createResultUnknown, UnconfirmedCreation, useCatalogWriteReview } from './useCatalogCreationReview';
 
 type ProductForm = {
     sku: string;
@@ -56,6 +60,16 @@ const emptyProductForm: ProductForm = {
 };
 
 export default function ProductListPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user) return <p role="alert">請先登入以查詢商品。</p>;
+    if (!user.permissions.includes('read:products')) return <p role="alert">無法讀取商品，請確認權限。</p>;
+    return <ProductCatalogue key={scope} scope={scope} permissions={user.permissions} />;
+}
+
+function ProductCatalogue({ scope, permissions }: { scope: string; permissions: readonly string[] }) {
+    const canUpdate = permissions.includes('update:products');
+    const canCreate = permissions.includes('create:products');
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
     const navigate = useNavigate();
@@ -116,6 +130,7 @@ export default function ProductListPage() {
     const [editProduct, setEditProduct] = useState<Product | null>(null);
     const [productForm, setProductForm] = useState<ProductForm>(emptyProductForm);
     const [saving, setSaving] = useState(false);
+    const sending = useRef(false);
     const [showImport, setShowImport] = useState(false);
     const [packageProductId, setPackageProductId] = useState<string | null>(null);
     const [labelProduct, setLabelProduct] = useState<Product | null>(null);
@@ -132,10 +147,12 @@ export default function ProductListPage() {
     });
 
     const { data: productsData, isPending: productsPending, isFetching: productsFetching,
-        isSuccess: productsLoaded, isError: productsFailed,
+        isSuccess: productsLoaded, isError: productsFailed, dataUpdatedAt: productsUpdatedAt,
+        isFetchedAfterMount, fetchStatus,
         error: productsError, refetch: retryProducts } = useQuery({
-        queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock, ...(search ? { search } : {}) }],
-        queryFn: () => inventoryApi.getProducts({ ...filter, page: String(page), ...(search ? { search } : {}) }),
+        queryKey: ['inventory', 'products', { page, lowStock: filter.lowStock, ...(search ? { search } : {}) }, scope],
+        queryFn: ({ signal }) => inventoryApi.getProducts({ ...filter, page: String(page), ...(search ? { search } : {}) }, signal, permissions),
+        gcTime: 0,
         enabled: !productId,
         retry: false,
         staleTime: 0,
@@ -146,9 +163,10 @@ export default function ProductListPage() {
         data: suppliersData, isPending: suppliersLoading, isFetching: suppliersFetching,
         isError: suppliersFailed, isSuccess: suppliersLoaded, error: suppliersError, refetch: retrySuppliers,
     } = useQuery({
-        queryKey: ['inventory', 'suppliers'],
-        queryFn: () => inventoryApi.getSuppliers(),
-        enabled: !productId,
+        queryKey: ['inventory', 'suppliers', 'choices', scope],
+        queryFn: async ({ signal }) => (await inventoryApi.getSuppliers(signal)).map(({ id, name }) => ({ id, name })),
+        gcTime: 0,
+        enabled: !productId && permissions.includes('read:suppliers'),
         retry: false,
     });
 
@@ -169,12 +187,18 @@ export default function ProductListPage() {
         returnFocus.current = null;
     }, [productId, loading]);
     const productStatus = isAxiosError(productsError) ? productsError.response?.status : undefined;
+    const accessDenied = isReportAccessDenied(productsError);
+    const review = useCatalogWriteReview('商品', scope, accessDenied || !!productId);
+    // A changed filter or a later 5xx can clear a previous 403 without
+    // confirming access. Only start a new write from a current catalogue.
+    const canAdd = canCreate && !!confirmedProducts && isFetchedAfterMount && fetchStatus === 'idle'
+        && !saving && !review.blocked;
     const productErrorMessage = productStatus === 403
         ? 'You do not have permission to view products (403).'
         : productStatus
             ? `Unable to load products (HTTP ${productStatus}).`
             : 'Unable to load products. Check your connection and retry.';
-    const suppliers: Supplier[] = suppliersData ?? [];
+    const suppliers: Pick<Supplier, 'id' | 'name'>[] = suppliersLoaded ? suppliersData : [];
     const supplierStatus = isAxiosError(suppliersError) ? suppliersError.response?.status : undefined;
     const supplierErrorMessage = supplierStatus === 403
         ? 'You do not have permission to view suppliers (403).'
@@ -183,16 +207,20 @@ export default function ProductListPage() {
             : 'Unable to load suppliers. Check your connection and retry.';
     const selectedSupplierMissing = productForm.supplierId
         && !suppliers.some((supplier) => supplier.id === productForm.supplierId);
+    const hasSupplier = !!(editProduct?.supplierId || editProduct?.supplier?.id);
     const retainedSupplierName = editProduct?.supplier?.id === productForm.supplierId
         ? `${editProduct.supplier.name} (current selection)` : 'Current supplier (name unavailable)';
 
     function openCreate() {
+        if (!canAdd || sending.current) return;
         setEditProduct(null);
         setProductForm(emptyProductForm);
         setShowCreate(true);
     }
 
     function openEdit(product: Product) {
+        if (!canUpdate || sending.current || accessDenied || review.blocked) return;
+        if (product.costPrice == null || product.stockQuantity == null || product.safetyStock == null) return;
         setShowCreate(false);
         setEditProduct(product);
         setProductForm({
@@ -218,9 +246,28 @@ export default function ProductListPage() {
         setProductForm(emptyProductForm);
     }
 
+    useEffect(() => {
+        if (accessDenied || productId) {
+            closeModal();
+            setShowImport(false);
+            setLabelProduct(null);
+            setPackageProductId(null);
+        }
+    }, [accessDenied, productId]);
+
+    function requestClose() {
+        if (!sending.current) closeModal();
+    }
+
     async function saveProduct(e: React.FormEvent) {
         e.preventDefault();
-        setSaving(true);
+        if (sending.current || saving || accessDenied || review.blocked || (editProduct ? !canUpdate : !canCreate || !showCreate)) return;
+        // Omitting an existing supplier retains it. The v1 update contract
+        // supports changing the supplier but has no operation to unlink it.
+        if (hasSupplier && !productForm.supplierId) {
+            alert('請保留原供應商或改選其他供應商。');
+            return;
+        }
         const payload: Partial<Product> = {
             sku: productForm.sku.trim(),
             name: productForm.name.trim(),
@@ -230,12 +277,22 @@ export default function ProductListPage() {
             genericName: productForm.genericName.trim() || (editProduct ? null : undefined),
             nhiCode: productForm.nhiCode.trim() || (editProduct ? null : undefined),
             licenseNumber: productForm.licenseNumber.trim() || (editProduct ? null : undefined),
-            description: productForm.description.trim() || undefined,
+            description: productForm.description.trim() || (editProduct?.description ? '' : undefined),
             supplierId: productForm.supplierId || undefined,
             costPrice: Number(productForm.costPrice),
             retailPrice: Number(productForm.retailPrice),
             safetyStock: Number(productForm.safetyStock),
         };
+
+        const schema = editProduct ? updateProductSchema : createProductSchema;
+        if (!schema.shape.body.safeParse(payload).success || (editProduct && !catalogParams.safeParse({ id: editProduct.id }).success)) {
+            alert('請確認商品代碼、名稱、價格及其他欄位格式。');
+            return;
+        }
+        const operation = editProduct ? review.edit : review.create;
+        if (!operation.begin()) return;
+        sending.current = true;
+        setSaving(true);
 
         try {
             if (editProduct) {
@@ -243,13 +300,20 @@ export default function ProductListPage() {
             } else {
                 await inventoryApi.createProduct(payload);
             }
+            if (!operation.settle(false)) return;
             closeModal();
             queryClient.invalidateQueries({ queryKey: ['inventory', 'products'] });
         } catch (err) {
-            const message = (err as ApiError).response?.data?.error?.message || 'Failed to save product';
+            const unknown = createResultUnknown(err);
+            if (!operation.settle(unknown)) return;
+            const message = !unknown
+                ? (err as ApiError).response?.data?.error?.message || '無法保存商品，請確認輸入與權限'
+                : editProduct ? '商品變更結果未確認。請核對商品代碼及修改內容，勿重送。'
+                    : '商品保存結果未確認，請先以商品代碼查詢，避免重複建立。';
             alert(message);
         } finally {
-            setSaving(false);
+            sending.current = false;
+            if (operation.active.current) setSaving(false);
         }
     }
 
@@ -293,19 +357,25 @@ export default function ProductListPage() {
                         >
                             {exportInventoryMutation.isPending ? '匯出中…' : '匯出庫存'}
                         </button>
-                        <button className="btn btn-ghost" onClick={() => setShowImport(true)}>
+                        <button className="btn btn-ghost" disabled={!canAdd} onClick={() => setShowImport(true)}>
                             匯入商品
                         </button>
                     </PlanGate>
-                    <button className="btn btn-primary" onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
+                    <button className="btn btn-primary" disabled={!canAdd} onClick={openCreate}><WorkstationIcon name="plus" size={18} /> 新增商品</button>
                 </div>
             </header>
-            {showImport && (
+            {!showCreate && !editProduct && <CatalogCreationReview {...review.notice}
+                key={JSON.stringify([page, filter.lowStock, search, accessDenied, review.edit.blocked])}
+                hint={review.edit.blocked ? '請切換到全部商品，依編輯前後的代碼搜尋並核對該筆變更。'
+                    : '請切換到全部商品，以原商品代碼搜尋並在第一頁核對品名與售價。'}
+                canReview={(review.edit.blocked ? canUpdate : canCreate) && !accessDenied && page === 1 && !filter.lowStock && searchDraft.trim() === search}
+                fetching={loading} reload={retryProducts} visibleAt={confirmedProducts ? productsUpdatedAt : undefined} />}
+            {!accessDenied && showImport && (
                 <ImportProductsModal
                     onClose={() => setShowImport(false)}
                 />
             )}
-            {labelProduct && <MedicineLabelDialog product={labelProduct} onClose={() => setLabelProduct(null)} />}
+            {!accessDenied && labelProduct && <MedicineLabelDialog product={labelProduct} onClose={() => setLabelProduct(null)} />}
 
             <div className="table-container product-table-scroll" role="region" aria-label="Products table" tabIndex={0}>
                 {loading ? (
@@ -336,13 +406,14 @@ export default function ProductListPage() {
                                 </tr>
                             ) : (
                                 products.map((p) => {
-                                    const validQuantity = Number.isSafeInteger(p.stockQuantity);
-                                    const validThreshold = Number.isSafeInteger(p.safetyStock) && p.safetyStock >= 0;
-                                    const isLowStock = validQuantity && validThreshold && p.stockQuantity <= p.safetyStock;
-                                    const needsAttention = !validQuantity || !validThreshold || p.stockQuantity < 0 || isLowStock;
+                                    const { stockQuantity, safetyStock } = p;
+                                    const validQuantity = stockQuantity !== null && Number.isSafeInteger(stockQuantity);
+                                    const validThreshold = safetyStock !== null && Number.isSafeInteger(safetyStock) && safetyStock >= 0;
+                                    const isLowStock = validQuantity && validThreshold && stockQuantity <= safetyStock;
+                                    const needsAttention = !validQuantity || !validThreshold || stockQuantity < 0 || isLowStock;
                                     const stockStatus = !validQuantity ? '帳面量未確認'
-                                        : p.stockQuantity < 0 ? '帳面負數・請對帳'
-                                            : p.stockQuantity === 0 ? '帳面為零'
+                                        : stockQuantity < 0 ? '帳面負數・請對帳'
+                                            : stockQuantity === 0 ? '帳面為零'
                                                 : !validThreshold ? '門檻未確認'
                                                     : isLowStock ? '低於或等於門檻' : '高於門檻';
                                     return (
@@ -356,7 +427,7 @@ export default function ProductListPage() {
                                             <td className="text-muted product-supplier" data-label="供應商">{p.supplier?.name || '未提供'}</td>
                                             <td className="product-prices" data-label="成本／售價">
                                                 <div style={{ fontSize: '13px' }}>
-                                                    <span className="text-muted">成本: </span>${p.costPrice}
+                                                    <span className="text-muted">成本 </span>{p.costPrice == null ? '未提供' : '$' + p.costPrice}
                                                 </div>
                                                 <div style={{ fontSize: '13px' }}>
                                                     <span className="text-muted">售價: </span>
@@ -389,7 +460,7 @@ export default function ProductListPage() {
                                                     <div id={`product-actions-${p.id}`} className="product-action-list" hidden={actionProductId !== p.id}>
                                                         <button id={`product-batches-${p.id}`} type="button" className="btn btn-ghost product-batches-button" aria-label={`查看 ${p.name} 的批次`} onClick={() => openBatches(p.id)}>查看批次</button>
                                                         <button type="button" className="btn btn-ghost btn-sm" aria-label={`建立 ${p.name} 的藥品標籤`} onClick={() => setLabelProduct(p)}>建立標籤</button>
-                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>編輯</button>
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(p)} disabled={review.blocked || !canUpdate || p.costPrice == null || !validQuantity || !validThreshold}>編輯</button>
                                                         <button type="button" className="btn btn-ghost product-batches-button" aria-label={`維護 ${p.name} 的包裝對照`} onClick={() => setPackageProductId(p.id)}>包裝對照</button>
                                                     </div>
                                                 </div>
@@ -411,12 +482,14 @@ export default function ProductListPage() {
                     onClick={() => setPage((current) => current + 1)}>下一頁</button>
             </nav>
 
-            {(showCreate || editProduct) && (
-                <div className="modal-overlay" onClick={closeModal}>
+            {!accessDenied && (showCreate || editProduct) && (
+                <div className="modal-overlay" onClick={requestClose}>
                     <div className="modal-content card" onClick={(e) => e.stopPropagation()}>
                         <h2 className="modal-title">{modalTitle}</h2>
-                        <form onSubmit={saveProduct}>
-                            <div className="login-form">
+                        {review.uncertain && <UnconfirmedCreation />}
+                        <form onSubmit={saveProduct} aria-busy={saving}>
+                            <fieldset className="login-form" disabled={saving || review.blocked}
+                                style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-sku">SKU</label>
                                     <input id="product-sku" className="input-field" required value={productForm.sku}
@@ -459,16 +532,17 @@ export default function ProductListPage() {
                                         onChange={(e) => setProductForm({ ...productForm, licenseNumber: e.target.value })} />
                                 </div>
                                 <div className="input-group">
-                                    <label className="input-label">Description</label>
-                                    <input className="input-field" value={productForm.description}
+                                    <label className="input-label" htmlFor="product-description">Description</label>
+                                    <input id="product-description" className="input-field" value={productForm.description}
                                         onChange={(e) => setProductForm({ ...productForm, description: e.target.value })} />
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-supplier">Supplier</label>
                                     <select id="product-supplier" className="input-field" value={productForm.supplierId}
                                         disabled={suppliersLoading || suppliersFailed}
+                                        aria-describedby={hasSupplier ? 'product-supplier-note' : undefined}
                                         onChange={(e) => setProductForm({ ...productForm, supplierId: e.target.value })}>
-                                        <option value="">No supplier</option>
+                                        <option value="" disabled={hasSupplier}>No supplier</option>
                                         {selectedSupplierMissing && (
                                             <option value={productForm.supplierId}>{retainedSupplierName}</option>
                                         )}
@@ -476,6 +550,7 @@ export default function ProductListPage() {
                                             <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
                                         ))}
                                     </select>
+                                    {hasSupplier && <p id="product-supplier-note">此處無法解除現有的供應商連結。</p>}
                                     {suppliersFetching && <p role="status">Loading suppliers...</p>}
                                     {suppliersFailed && (
                                         <div role="alert">
@@ -488,17 +563,17 @@ export default function ProductListPage() {
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-costPrice">Cost Price</label>
-                                    <input id="product-costPrice" className="input-field" type="number" min="0" step="0.01" required value={productForm.costPrice}
+                                    <input id="product-costPrice" className="input-field" type="number" inputMode="decimal" min="0" max="99999999.9999" step="0.0001" required value={productForm.costPrice}
                                         onChange={(e) => setProductForm({ ...productForm, costPrice: e.target.value })} />
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label" htmlFor="product-retailPrice">Retail Price</label>
-                                    <input id="product-retailPrice" className="input-field" type="number" min="0" step="0.01" required value={productForm.retailPrice}
+                                    <input id="product-retailPrice" className="input-field" type="number" inputMode="decimal" min="0" max="99999999.9999" step="0.0001" required value={productForm.retailPrice}
                                         onChange={(e) => setProductForm({ ...productForm, retailPrice: e.target.value })} />
                                 </div>
                                 <div className="input-group">
                                     <label className="input-label">Stock Quantity</label>
-                                    <output>{editProduct?.stockQuantity ?? 0}</output>
+                                    <output>{editProduct ? editProduct.stockQuantity ?? '未確認' : 0}</output>
                                     <p>庫存由批次進貨與出庫更新；新商品請另行登記批次進貨。</p>
                                 </div>
                                 <div className="input-group">
@@ -506,10 +581,10 @@ export default function ProductListPage() {
                                     <input className="input-field" type="number" min="0" step="1" required value={productForm.safetyStock}
                                         onChange={(e) => setProductForm({ ...productForm, safetyStock: e.target.value })} />
                                 </div>
-                            </div>
+                            </fieldset>
                             <div className="modal-actions">
-                                <button type="button" className="btn btn-ghost" onClick={closeModal}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving}>
+                                <button type="button" className="btn btn-ghost" disabled={saving} onClick={requestClose}>Cancel</button>
+                                <button type="submit" className="btn btn-primary" disabled={saving || review.blocked}>
                                     {saving ? 'Saving...' : editProduct ? 'Save Changes' : 'Create Product'}
                                 </button>
                             </div>
@@ -517,7 +592,7 @@ export default function ProductListPage() {
                     </div>
                 </div>
             )}
-            {packageProductId && <ProductPackagesDialog productId={packageProductId} onClose={() => setPackageProductId(null)} />}
+            {!accessDenied && packageProductId && <ProductPackagesDialog productId={packageProductId} onClose={() => setPackageProductId(null)} />}
         </div>
     );
 }

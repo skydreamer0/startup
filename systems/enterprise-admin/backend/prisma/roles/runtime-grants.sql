@@ -36,11 +36,17 @@ GRANT EXECUTE ON FUNCTION public.pharmacy_may_open_colleague_shift(text) TO :"ru
 GRANT INSERT, UPDATE, DELETE ON users, roles, role_permissions, user_roles, customers, tags, customer_tags,
   interactions, suppliers, product_categories, products, orders, order_items, order_payments, expenses,
   shifts, daily_settlements, accounting_sync_logs, message_broadcasts, receiving_drafts, product_batches TO :"runtime_role";
+GRANT INSERT ON stock_reservations, stock_reservation_events TO :"runtime_role";
 GRANT INSERT, UPDATE ON product_packages, product_package_revisions, checkout_commands,
   order_number_counters, purchase_lines, stock_balances, physical_returns TO :"runtime_role";
 GRANT INSERT ON inventory_transactions, sale_batch_allocations, product_batch_changes, audit_logs,
   product_package_identifiers, receiving_draft_revisions, stock_entries, receipt_cost_layers, receipt_approvals,
   receipt_deliveries, refund_facts, store_day_closes, store_policy_events TO :"runtime_role";
+GRANT INSERT (tenant_id,store_id,owner_id,asset_id,source_sha256,predecessor),
+  UPDATE (state,fence,lease_owner,claimed_at,lease_until,available_at,last_error) ON receipt_ocr_jobs TO :"runtime_role";
+GRANT INSERT (job_id,binary_sha256,proposal) ON receipt_ocr_proposals TO :"runtime_role";
+GRANT INSERT (id,tenant_id,store_id,owner_id,order_id,device_id,document_sha256),
+  UPDATE (state) ON receipt_device_intents TO :"runtime_role";
 GRANT INSERT (event_id,tenant_id,store_id,command_id),
   UPDATE (state,fence,lease_owner,lease_until) ON receipt_posted_events TO :"runtime_role";
 GRANT INSERT (event_id,tenant_id,store_id) ON receipt_posted_index TO :"runtime_role";

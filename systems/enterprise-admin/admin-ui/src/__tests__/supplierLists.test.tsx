@@ -12,27 +12,31 @@ import ProductListPage from '../pages/Inventory/ProductListPage';
 import SupplierListPage from '../pages/Inventory/SupplierListPage';
 
 const { httpGet, httpPost, httpPut } = vi.hoisted(() => ({
-    httpGet: vi.fn<(path: string) => Promise<{ data: ApiSuccess<unknown> }>>(),
-    httpPost: vi.fn<(path: string, payload: unknown) => Promise<{ data: ApiSuccess<unknown> }>>(),
-    httpPut: vi.fn<(path: string, payload: unknown) => Promise<{ data: ApiSuccess<unknown> }>>(),
+    httpGet: vi.fn<(path: string, options?: { signal?: AbortSignal }) => Promise<{ status: number; data: ApiSuccess<unknown> }>>(),
+    httpPost: vi.fn<(path: string, payload: unknown, options?: { _retry: true; timeout: number }) => Promise<{ status: number; data: ApiSuccess<unknown> }>>(),
+    httpPut: vi.fn<(path: string, payload: unknown, options?: { _retry: true; timeout: number }) => Promise<{ status: number; data: ApiSuccess<unknown> }>>(),
 }));
 vi.mock('../api/client', () => ({ default: { get: httpGet, post: httpPost, put: httpPut } }));
 
 const supplier: Supplier = { id: 'synthetic-supplier', name: 'Synthetic Supplier', email: 'supplier@example.test' };
 const supplierResponse: ApiSuccess<Supplier[]> = { success: true, data: [supplier] };
-const suppliersRequest = vi.fn<() => Promise<{ data: ApiSuccess<Supplier[]> }>>();
+const suppliersRequest = vi.fn<() => Promise<{ status: number; data: ApiSuccess<Supplier[]> }>>();
 const product: Product = {
     id: 'synthetic-product', sku: 'SYNTHETIC-1', name: 'Synthetic Product',
     costPrice: '10', retailPrice: '20', stockQuantity: 0, safetyStock: 1,
     supplierId: supplier.id, supplier,
+    englishName: null, strength: null, dosageForm: null, genericName: null, nhiCode: null, licenseNumber: null,
 };
 
 const clients: QueryClient[] = [];
-const authenticated: AuthContextType = {
-    user: { id: 'synthetic-reader', email: 'reader@example.test', fullName: 'Reader', roles: [], permissions: ['read:products'] },
-    loading: false, login: async () => {}, logout: () => {}, demoLogin: () => {},
-    hasPermission: permission => permission === 'read:products',
-};
+const cataloguePermissions = ['read:products', 'read:suppliers', 'update:products', 'create:products'];
+function authenticated(permissions: string[]): AuthContextType {
+    return {
+        user: { id: 'synthetic-reader', email: 'reader@example.test', fullName: 'Reader', roles: [], permissions },
+        loading: false, login: async () => {}, logout: () => {}, demoLogin: () => {},
+        hasPermission: permission => permissions.includes(permission),
+    };
+}
 function requestFailure(status: number) {
     return new AxiosError<ApiFailure>('Synthetic request failed', undefined, undefined, undefined, {
         status, statusText: 'Synthetic failure', headers: new AxiosHeaders(), config: { headers: new AxiosHeaders() },
@@ -48,23 +52,72 @@ function failureFor(kind: typeof failures[number]) {
 function failureText(kind: typeof failures[number]) {
     return typeof kind === 'number' ? String(kind) : 'Check your connection';
 }
-function setup(page: ReactElement) {
+function setup(page: ReactElement, permissions = cataloguePermissions) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     clients.push(client);
-    render(<AuthContext.Provider value={authenticated}><MemoryRouter><QueryClientProvider client={client}>{page}</QueryClientProvider></MemoryRouter></AuthContext.Provider>);
+    render(<AuthContext.Provider value={authenticated(permissions)}><MemoryRouter><QueryClientProvider client={client}>{page}</QueryClientProvider></MemoryRouter></AuthContext.Provider>);
     return client;
 }
 beforeEach(() => {
     vi.resetAllMocks();
-    suppliersRequest.mockResolvedValue({ data: supplierResponse });
+    suppliersRequest.mockResolvedValue({ status: 200, data: supplierResponse });
     httpGet.mockImplementation(async (path) => {
         if (path === '/inventory/suppliers') return suppliersRequest();
-        if (path === '/inventory/products') return { data: { success: true, data: { data: [product], total: 1, page: 1, limit: 50 } } };
-        if (path === '/tenants/me/plan') return { data: { success: true, data: { plan: 'free', features: [] } } };
+        if (path === '/inventory/products') return { status: 200, data: { success: true, data: { data: [product], total: 1, page: 1, limit: 50 } } };
+        if (path === '/tenants/me/plan') return { status: 200, data: { success: true, data: { plan: 'free', features: [] } } };
         throw new Error(`Unexpected synthetic API request: ${path}`);
     });
 });
-afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); clients.splice(0).forEach((client) => client.clear()); });
+
+describe('supplier write acknowledgements through the existing form', () => {
+    const draft = {
+        name: 'New Vendor', contactName: null, phone: null, address: null, email: '',
+        deliveryReliability: null, defectRate: null,
+    };
+    async function addDraft() {
+        const client = setup(<SupplierListPage />, ['read:suppliers', 'create:suppliers']);
+        const invalidate = vi.spyOn(client, 'invalidateQueries');
+        expect(await screen.findByRole('button', { name: 'Edit' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Add Supplier' }));
+        const modal = screen.getByRole('heading', { name: 'Add Supplier' }).parentElement!;
+        const name = modal.querySelector<HTMLInputElement>('input[required]')!;
+        fireEvent.change(name, { target: { value: '  New Vendor  ' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Create Supplier' }));
+        return { invalidate, name };
+    }
+    it('confirms a single exact 201 reply and refreshes the supplier list', async () => {
+        let acknowledge!: (response: { status: number; data: ApiSuccess<unknown> }) => void;
+        httpPost.mockReturnValueOnce(new Promise(resolve => { acknowledge = resolve; }));
+        const { invalidate, name } = await addDraft();
+        expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+        fireEvent.submit(name.closest('form')!);
+        expect(httpPost).toHaveBeenCalledTimes(1);
+        expect(invalidate).not.toHaveBeenCalled();
+        await act(async () => acknowledge({ status: 201, data: { success: true, data: { id: 'new', ...draft } } }));
+        await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['inventory', 'suppliers'] }));
+        expect(httpPost).toHaveBeenCalledWith('/inventory/suppliers', draft, { _retry: true, timeout: 15000 });
+        expect(httpPost).toHaveBeenCalledTimes(1);
+        expect(httpPut).not.toHaveBeenCalled();
+        expect(screen.queryByRole('heading', { name: 'Add Supplier' })).not.toBeInTheDocument();
+    });
+    it.each([
+        { status: 200, patch: {} }, { status: 202, patch: {} }, { status: 204, patch: {} },
+        { status: 201, patch: { name: 'Unrelated response' } },
+        { status: 201, patch: { deliveryReliability: 0 } },
+        { status: 201, patch: { schemaVersion: 2 } },
+    ])('leaves the draft unconfirmed for HTTP $status and response changes $patch', async ({ status, patch }) => {
+        const notice = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        httpPost.mockResolvedValueOnce({ status, data: { success: true, data: { id: 'new', ...draft, ...patch } } });
+        const { invalidate, name } = await addDraft();
+        await waitFor(() => expect(notice).toHaveBeenCalledWith('無法確認儲存結果，請先重新查詢供應商，避免重複建立。'));
+        expect(name).toHaveValue('  New Vendor  ');
+        expect(screen.getByRole('heading', { name: 'Add Supplier' })).toBeVisible();
+        expect(httpPost).toHaveBeenCalledTimes(1);
+        expect(httpPut).not.toHaveBeenCalled();
+        expect(invalidate).not.toHaveBeenCalled();
+    });
+});
 
 describe('supplier list contract and consumers', () => {
     it('unwraps a real success envelope to Supplier[] at the client boundary', async () => {
@@ -72,8 +125,17 @@ describe('supplier list contract and consumers', () => {
         expect(await inventoryApi.getSuppliers()).toEqual([supplier]);
     });
 
+    it.each([202, 204])('does not confirm an empty supplier list from HTTP %s', async status => {
+        suppliersRequest.mockResolvedValueOnce({ status, data: { success: true, data: [] } });
+        setup(<SupplierListPage />);
+        expect(await screen.findByRole('alert')).toHaveTextContent('讀取失敗');
+        expect(screen.queryByText('No suppliers found')).not.toBeInTheDocument();
+        expect(httpPost).not.toHaveBeenCalled();
+        expect(httpPut).not.toHaveBeenCalled();
+    });
+
     it('returns a genuine successful empty supplier array', async () => {
-        suppliersRequest.mockResolvedValueOnce({ data: { success: true, data: [] } });
+        suppliersRequest.mockResolvedValueOnce({ status: 200, data: { success: true, data: [] } });
         expect(await inventoryApi.getSuppliers()).toEqual([]);
     });
 
@@ -97,6 +159,50 @@ describe('supplier list contract and consumers', () => {
         expect(screen.getByRole('combobox', { name: 'Supplier' })).toHaveValue(supplier.id);
     });
 
+    it('creates a product once with the selected supplier after an HTTP 201 acknowledgement', async () => {
+        const row = { ...product, id: 'new-product', sku: 'SYNTHETIC-NEW', name: 'New Draft Product', safetyStock: 10 };
+        httpPost.mockResolvedValue({ status: 201, data: { success: true, data: row } });
+        const client = setup(<ProductListPage />);
+        const invalidate = vi.spyOn(client, 'invalidateQueries');
+        await screen.findByText(product.name);
+        fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+        await screen.findByRole('option', { name: supplier.name });
+        fireEvent.change(screen.getByLabelText('SKU'), { target: { value: row.sku } });
+        fireEvent.change(screen.getByLabelText('Name'), { target: { value: row.name } });
+        fireEvent.change(screen.getByLabelText('Cost Price'), { target: { value: '10' } });
+        fireEvent.change(screen.getByLabelText('Retail Price'), { target: { value: '20' } });
+        fireEvent.change(screen.getByRole('combobox', { name: 'Supplier' }), { target: { value: supplier.id } });
+        fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
+        await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['inventory', 'products'] }));
+        expect(httpPost).toHaveBeenCalledTimes(1);
+        expect(httpPost).toHaveBeenCalledWith('/inventory/products', expect.objectContaining({
+            sku: row.sku, name: row.name, costPrice: 10, retailPrice: 20, safetyStock: 10, supplierId: supplier.id,
+        }), { _retry: true, timeout: 15000 });
+        expect(httpPost.mock.calls[0][1]).not.toHaveProperty('stockQuantity');
+        expect(httpPut).not.toHaveBeenCalled();
+        expect(screen.queryByRole('heading', { name: 'Add Product' })).not.toBeInTheDocument();
+    });
+
+    it.each([{ id: 'other' }, { costPrice: '10.0001' }, { name: 'Prior name' }, { payloadVersion: 2 }])(
+        'keeps a product edit unconfirmed when the receipt changes %j', async patch => {
+            const notice = vi.spyOn(window, 'alert').mockImplementation(() => {});
+            httpPut.mockResolvedValueOnce({ status: 200, data: { success: true, data: { ...product, name: 'Draft Product', ...patch } } });
+            const client = setup(<ProductListPage />);
+            const invalidate = vi.spyOn(client, 'invalidateQueries');
+            fireEvent.click(await screen.findByRole('button', { name: '商品操作 Synthetic Product' }));
+            fireEvent.click(screen.getByRole('button', { name: '編輯' }));
+            fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft Product' } });
+            fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+            await waitFor(() => expect(notice).toHaveBeenCalledWith('商品變更結果未確認。請核對商品代碼及修改內容，勿重送。'));
+            expect(screen.getByLabelText('Name')).toHaveValue('Draft Product');
+            expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+            fireEvent.submit(screen.getByLabelText('Name').closest('form')!);
+            expect(httpPut).toHaveBeenCalledTimes(1);
+            expect(httpPost).not.toHaveBeenCalled();
+            expect(invalidate).not.toHaveBeenCalled();
+        },
+    );
+
     it('shows the returned supplier in the supplier table', async () => {
         setup(<SupplierListPage />);
         expect(await screen.findByText(supplier.name)).toBeInTheDocument();
@@ -105,7 +211,7 @@ describe('supplier list contract and consumers', () => {
 
     it.each(failures)('keeps the original supplier visible and saved through %s and a non-submitting retry', async (kind) => {
         suppliersRequest.mockRejectedValueOnce(failureFor(kind));
-        httpPut.mockResolvedValue({ data: { success: true, data: product } });
+        httpPut.mockResolvedValue({ status: 200, data: { success: true, data: { ...product, name: 'Draft Product' } } });
         setup(<ProductListPage />);
         await screen.findByText(product.name);
         if (screen.queryByRole('button', { name: /^商品操作 / })) {
@@ -117,7 +223,7 @@ describe('supplier list contract and consumers', () => {
         expect(screen.queryByText('No suppliers found')).not.toBeInTheDocument();
         fireEvent.change(screen.getByDisplayValue(product.name), { target: { value: 'Draft Product' } });
         const other: Supplier = { id: 'synthetic-other', name: 'Another Supplier' };
-        suppliersRequest.mockResolvedValueOnce({ data: { success: true, data: [other, supplier] } });
+        suppliersRequest.mockResolvedValueOnce({ status: 200, data: { success: true, data: [other, supplier] } });
         fireEvent.click(screen.getByRole('button', { name: 'Retry suppliers' }));
         expect(httpPost).not.toHaveBeenCalled();
         expect(httpPut).not.toHaveBeenCalled();
@@ -126,7 +232,9 @@ describe('supplier list contract and consumers', () => {
         expect(screen.getByDisplayValue('Draft Product')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
         await waitFor(() => expect(httpPut).toHaveBeenCalledWith(`/inventory/products/${product.id}`,
-            expect.objectContaining({ supplierId: supplier.id, name: 'Draft Product' })));
+            expect.objectContaining({ supplierId: supplier.id, name: 'Draft Product' }), { _retry: true, timeout: 15000 }));
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Product' })).not.toBeInTheDocument());
+        expect(httpPut).toHaveBeenCalledTimes(1);
     });
 
     it.each(failures)('shows the supplier %s error and recovers the table on retry', async (kind) => {
@@ -143,14 +251,17 @@ describe('supplier list contract and consumers', () => {
     });
 
     it.each(['products', 'suppliers'])('distinguishes %s loading from successful empty', async (page) => {
-        let resolve!: (response: { data: ApiSuccess<Supplier[]> }) => void;
+        let resolve!: (response: { status: number; data: ApiSuccess<Supplier[]> }) => void;
         suppliersRequest.mockReturnValueOnce(new Promise((res) => { resolve = res; }));
         setup(page === 'products' ? <ProductListPage /> : <SupplierListPage />);
-        if (page === 'products') fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+        if (page === 'products') {
+            await screen.findByText(product.name);
+            fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+        }
         expect(screen.getByText('Loading suppliers...', { selector: '[role="status"]' })).toBeInTheDocument();
         expect(screen.queryByText('No suppliers found')).not.toBeInTheDocument();
         if (page === 'products') expect(screen.getByRole('combobox', { name: 'Supplier' })).toBeDisabled();
-        await act(async () => { resolve({ data: { success: true, data: [] } }); });
+        await act(async () => { resolve({ status: 200, data: { success: true, data: [] } }); });
         expect(await screen.findByText('No suppliers found')).toBeInTheDocument();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         if (page === 'products') {
@@ -161,10 +272,15 @@ describe('supplier list contract and consumers', () => {
 
     it.each(failures)('keeps a valid new-product draft through %s and retry without choosing the first supplier', async (kind) => {
         suppliersRequest.mockRejectedValueOnce(failureFor(kind));
-        httpPost.mockResolvedValue({ data: { success: true, data: product } });
+        httpPost.mockResolvedValue({ status: 201, data: { success: true, data: {
+            ...product, id: 'new-product', name: 'New Draft Product', sku: 'SYNTHETIC-NEW',
+            costPrice: '0', retailPrice: '0', safetyStock: 10, supplier: null, supplierId: null,
+        } } });
         setup(<ProductListPage />);
+        await screen.findByText(product.name);
         fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
-        const [sku, name] = screen.getAllByRole('textbox');
+        const sku = screen.getByLabelText('SKU');
+        const name = screen.getByLabelText('Name');
         fireEvent.change(sku, { target: { value: 'SYNTHETIC-NEW' } });
         fireEvent.change(name, { target: { value: 'New Draft Product' } });
         expect(await screen.findByRole('alert')).toHaveTextContent(failureText(kind));
@@ -182,7 +298,7 @@ describe('supplier list contract and consumers', () => {
 
     it.each(failures)('saves the original supplierId while the supplier %s error remains', async (kind) => {
         suppliersRequest.mockRejectedValueOnce(failureFor(kind));
-        httpPut.mockResolvedValue({ data: { success: true, data: product } });
+        httpPut.mockResolvedValue({ status: 200, data: { success: true, data: product } });
         setup(<ProductListPage />);
         await screen.findByText(product.name);
         if (screen.queryByRole('button', { name: /^商品操作 / })) {
@@ -193,13 +309,15 @@ describe('supplier list contract and consumers', () => {
         expect(screen.getByRole('combobox', { name: 'Supplier' })).toHaveValue(supplier.id);
         fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
         await waitFor(() => expect(httpPut).toHaveBeenCalledWith(`/inventory/products/${product.id}`,
-            expect.objectContaining({ supplierId: supplier.id })));
+            expect.objectContaining({ supplierId: supplier.id }), { _retry: true, timeout: 15000 }));
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Product' })).not.toBeInTheDocument());
+        expect(httpPut).toHaveBeenCalledTimes(1);
         expect(httpPost).not.toHaveBeenCalled();
     });
 
     it('keeps and saves the existing supplier when the successful list is empty', async () => {
-        suppliersRequest.mockResolvedValueOnce({ data: { success: true, data: [] } });
-        httpPut.mockResolvedValue({ data: { success: true, data: product } });
+        suppliersRequest.mockResolvedValueOnce({ status: 200, data: { success: true, data: [] } });
+        httpPut.mockResolvedValue({ status: 200, data: { success: true, data: product } });
         setup(<ProductListPage />);
         await screen.findByText(product.name);
         if (screen.queryByRole('button', { name: /^商品操作 / })) {
@@ -211,12 +329,14 @@ describe('supplier list contract and consumers', () => {
         expect(screen.getByRole('option', { name: `${supplier.name} (current selection)` })).toHaveValue(supplier.id);
         fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
         await waitFor(() => expect(httpPut).toHaveBeenCalledWith(`/inventory/products/${product.id}`,
-            expect.objectContaining({ supplierId: supplier.id })));
+            expect.objectContaining({ supplierId: supplier.id }), { _retry: true, timeout: 15000 }));
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Product' })).not.toBeInTheDocument());
+        expect(httpPut).toHaveBeenCalledTimes(1);
     });
 
     it('preserves the current selection and edited draft through a failed background refetch and retry', async () => {
         const other: Supplier = { id: 'synthetic-other', name: 'Another Supplier' };
-        suppliersRequest.mockResolvedValueOnce({ data: { success: true, data: [supplier, other] } });
+        suppliersRequest.mockResolvedValueOnce({ status: 200, data: { success: true, data: [supplier, other] } });
         const client = setup(<ProductListPage />);
         await screen.findByText(product.name);
         if (screen.queryByRole('button', { name: /^商品操作 / })) {
@@ -241,9 +361,12 @@ describe('supplier list contract and consumers', () => {
     });
 
     it.each(['products', 'suppliers'])('does not turn a failed %s refetch into successful-empty state', async (page) => {
-        suppliersRequest.mockResolvedValueOnce({ data: { success: true, data: [] } });
+        suppliersRequest.mockResolvedValueOnce({ status: 200, data: { success: true, data: [] } });
         const client = setup(page === 'products' ? <ProductListPage /> : <SupplierListPage />);
-        if (page === 'products') fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+        if (page === 'products') {
+            await screen.findByText(product.name);
+            fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+        }
         await screen.findByText('No suppliers found');
         suppliersRequest.mockRejectedValueOnce(requestFailure(500));
         await act(async () => { await client.invalidateQueries({ queryKey: ['inventory', 'suppliers'] }); });

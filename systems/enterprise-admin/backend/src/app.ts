@@ -2,12 +2,14 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env';
+import { healthResult, readyResult, unavailable } from './kernel/v1/probes.generated';
 import { checkReadiness } from './lib/readiness';
 import { activeRecoveryRuntime, recoveryHttpBoundary, type RecoveryRuntime } from './platform/recovery/runtime-hold';
 import { checkoutErrorContract } from './middleware/checkout-error.middleware';
 import { errorMiddleware } from './middleware/error.middleware';
 
 // Route imports
+import extensionRoutes from './composition/module-registry';
 import organizationRoutes from './modules/organization/organization.routes';
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
@@ -42,10 +44,21 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
     app.use(helmet());
     app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
     app.use(recoveryHttpBoundary(recovery));
+    // Additive command outcomes must also cover errors before the router
+    // (body parsing, scope and live permission checks).
+    app.post([
+        'purchase-lines', 'receipt-approvals', 'deliveries', 'returns', 'return-releases', 'return-dispositions',
+    ].map(action => '/api/v1/admin/inventory/operations/' + action), checkoutErrorContract);
+    app.get('/api/v1/admin/inventory/operations/commands/:commandId', checkoutErrorContract);
+    app.post('/api/v1/admin/orders/v2/commands', checkoutErrorContract);
+    app.get('/api/v1/admin/orders/v2/commands/:commandId', checkoutErrorContract);
+    app.post('/api/v1/admin/pos/orders/:orderId/refund', checkoutErrorContract);
     app.post('/api/v1/admin/pos/checkout', checkoutErrorContract);
     app.get('/api/v1/admin/pos/checkout-commands/:commandId', checkoutErrorContract);
     app.post('/api/v1/admin/pos/package-checkouts', checkoutErrorContract);
     app.get('/api/v1/admin/pos/package-checkouts/:commandId', checkoutErrorContract);
+    app.post('/api/v1/admin/pos/reserved-checkouts', checkoutErrorContract);
+    app.get('/api/v1/admin/pos/reserved-checkouts/:commandId', checkoutErrorContract);
     // Never let JSON/urlencoded parsers collect a binary upload before auth.
     app.put(receiptOriginalUploadPath, (req,res,next)=>{
         try {validateReceiptOriginalHeaders(req);next();} catch(e){res.set('Connection','close');next(e);}
@@ -55,12 +68,13 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
 
     // ─── Health Check ────────────────────────────────────────
     app.get('/health', (_req, res) => {
-        res.json({ status: 'ok', timestamp: new Date().toISOString() });
+        res.set('Cache-Control', 'no-store').json(healthResult.parse({ status: 'ok', timestamp: new Date().toISOString() }));
     });
 
     app.get('/ready', async (_req, res) => {
         const result = await checkReadiness();
-        res.set('Cache-Control', 'no-store').status(result.status === 'ready' ? 200 : 503).json(result);
+        const ready = result.status === 'ready';
+        res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json((ready ? readyResult : unavailable).parse(result));
     });
 
     // ─── API Routes (Base: /api/v1/admin) ────────────────────
@@ -70,6 +84,7 @@ export function createApp(recovery: RecoveryRuntime = activeRecoveryRuntime): ex
     apiRouter.use(defaultRateLimit);
     apiRouter.use(setTenantContext);
 
+    apiRouter.use('/extensions', extensionRoutes);
     apiRouter.use('/organization', organizationRoutes);
     apiRouter.use('/auth', authRoutes);
     apiRouter.use('/users', usersRoutes);

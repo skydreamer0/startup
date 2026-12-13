@@ -42,6 +42,10 @@ WHERE table_schema = 'public' AND (data_type LIKE 'timestamp%' OR data_type = 'd
 ORDER BY table_name, column_name;
 ```
 
+### 本機背景工作（候選）
+
+`20261212140000_scoped_local_jobs` 採 PostgreSQL 15 原生 SQL。`receipt_ocr_jobs` 依原圖與前序去重，以時間區間排除重疊租約。`receipt_ocr_proposals` 按工作保留唯一、唯讀的私人辨識建議。`receipt_device_intents` 保留裝置交付意圖，未知結果禁止重送。三表啟用強制列級隔離，新增時間欄位均為 `timestamptz(3)`，不回填歷史交易。詳見 [ADR-032](../adr/adr_032_scoped_receipt_jobs.md)。
+
 ## 3. 核心領域模型 (Core Domains)
 
 ### 3.1 身份與權限驗證 (IAM & RBAC)

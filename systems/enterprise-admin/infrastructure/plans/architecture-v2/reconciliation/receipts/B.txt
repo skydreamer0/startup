@@ -1,0 +1,30 @@
+PTR B · AR-12 · Draft #306 · 原單毛利與存貨資金核對
+Base   535e64b2703ff50d46bb77bc79241201bcb41ab6
+Head   cf00e347824f4fc18c5a2fcd9e8b76a201241071
+Tree   3a1cd012b03653b6f4a8edd9125817219dd9bc15
+執行　財務　　獨立代理　背景任務審查　　紀錄　2026-12-12T14:08:49Z
+
+範圍　新出庫保存原成本，核對商品及全店月報、金流、退款和實退、日結、整月未售及周轉。驗證後續改價、跨月、混合來源與未收款出庫。
+結果　後端 29，Admin 65，追溯 20，測具 74，庫存工作台 1,500 品，五種瀏覽器寬度及讀取控制 269。
+限制　本分支合成政策為 TEST_ONLY_V1。混層不推補成本，未收款出庫會抑制相關毛利。 整月未售是指標。估值政策、正式滯銷期間、匯出、壓測及採購仍待確認。
+歷程　歷史追溯測具重現 1/20，限縮第二代銷售留證後回到 20/20。其後補遷移審查和未收款出庫提示。
+
+本機合成測試。下列為相同來源的逐行節錄。其餘故障紀錄、成品和截圖保留於本機。
+POSTED_BROWSER="$CHROME" POSTED_EVIDENCE="$OUT" node scripts/posted-margin-native.mjs "$PG_BIN"
+
+pg-browser.log  SHA-256 62af6a88a4016b3fcb5ca287e3db1b1da30181d7549cc707c20847b6d529da00
+POSTED_LEGACY_PASS v1 SALE ignores supplied cost and has no posted fact
+POSTED_FLOW {"cogs":"20.0002","paid":"57.0003","sales":"57.0003","margin":"18","capital":"140.0013","netCash":"38.0002","revenue":"38.0002","paidBack":"19.0001","refunded":"19.0001","saleCost":"30.0003","turnover":null,"reconciled":true,"returnCost":"10.0001","changedDays":0,"matchedDays":1,"unclosedDays":0,"openingCapital":null,"inactiveCapital":null,"missingProducts":0,"stockMismatches":0,"unresolvedOrders":0,"pendingUnpaidOrders":0}
+POSTED_EXPLAIN_MS 3.068
+POSTED_PENDING {"cogs":"40.0004","paid":"57.0003","sales":null,"margin":null,"capital":"180.0017","netCash":"38.0002","revenue":null,"paidBack":"19.0001","refunded":"19.0001","saleCost":"50.0005","turnover":null,"reconciled":false,"returnCost":"10.0001","changedDays":0,"matchedDays":1,"unclosedDays":0,"openingCapital":null,"inactiveCapital":null,"missingProducts":2,"stockMismatches":0,"unresolvedOrders":0,"pendingUnpaidOrders":1}
+POSTED_V2_PASS both priced and unproven sales retain immutable evidence
+POSTED_SOURCE_CONTROLS {"missing":null,"legacySplitPaid":"100","legacySplitCash":"60","legacySplitMargin":null}
+POSTED_TURNOVER {"cogs":"8","paid":"20","sales":"20","margin":"12","capital":"82","netCash":"20","revenue":"20","paidBack":"0","refunded":"0","saleCost":"8","turnover":"0.093","reconciled":true,"returnCost":"0","changedDays":0,"matchedDays":0,"unclosedDays":1,"openingCapital":"90","inactiveCapital":"50","missingProducts":0,"stockMismatches":0,"unresolvedOrders":0,"pendingUnpaidOrders":0}
+POSTED_NEGATIVES mixed costs, ambiguous partial return, legacy refund, both orphan refund flags, stale paid flag, changed tender, projection drift, three revoked grants, scope, pagination
+POSTED_BROWSER_PASS 158.0.8127.109 1440,1024,768,390,320
+POSTED_MARGIN_PASS
+
+私有檔案 SHA-256
+作者清單（直接比對 39 項）  2f2778a3d0c072c8b4c97905e98dc3f8f078bc5509ac5470073f20f47dd3347b
+作者驗收  78084029c94dd522fd73048a0f883171d8a7fc31ef668ce66e820bda2819bf1f
+獨立複審  ab2f0db0a092c7b6d7962430bcafeaf965f48beefb133b5e69369dd4b6f74e03

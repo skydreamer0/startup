@@ -6,6 +6,7 @@ import type { Server } from 'node:http';
 import type { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
+import { countFixtureRowWaiters, type LockActivity, type LockTable } from './helpers/pharmacy-extra-lock-witness';
 
 // Ordinary npm test never falls back to DATABASE_URL, reads an owner file,
 // imports the app or opens a DB. Only the owned runner supplies this opt-in.
@@ -230,31 +231,36 @@ describe.skipIf(!enabled)('owned pharmacy gap HTTP/PostgreSQL acceptance', () =>
       unchangedTables: Object.keys(before), evidenceLayer: 'real login HTTP/API/PostgreSQL; not browser' });
   }, 30000);
 
-  // A real PG row lock forces both HTTP handlers past their initial reads and
-  // blocks both native UPDATEs. pg_stat_activity is the overlap witness; simply
-  // launching Promise.all without observing this state would not prove a race.
-  async function raceBehindRowLock(table: 'shifts' | 'daily_settlements', id: string, send: () => ReturnType<typeof api>[]) {
+  // Both real HTTP requests must reach the target statement and demonstrably
+  // wait on the holder of this exact fixture row. Neither sleeps nor status
+  // responses alone prove overlap. The scoped close first locks the row; the
+  // legacy settlement confirmation races on its conditional UPDATE.
+  async function raceBehindRowLock(table: LockTable, id: string, send: () => ReturnType<typeof api>[]) {
     let release!: () => void;
-    let acquired!: () => void;
+    let acquired!: (holderPid: number) => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const ready = new Promise<void>((resolve) => { acquired = resolve; });
+    const ready = new Promise<number>((resolve) => { acquired = resolve; });
     const holder = db.$transaction(async (tx) => {
-      await tx.$queryRawUnsafe(`SELECT id FROM "${table}" WHERE id=$1 FOR UPDATE`, id);
-      acquired();
+      const [row] = await tx.$queryRawUnsafe<Array<{ pid: number }>>(
+        `SELECT pg_backend_pid() AS pid FROM "${table}" WHERE id=$1 FOR UPDATE`,
+        id,
+      );
+      if (!row) throw new Error('Missing owned race fixture row');
+      acquired(row.pid);
       await gate;
     }, { timeout: 15000 });
     // Do not leave a failed lock transaction as an unhandled promise.
-    await Promise.race([ready, holder.then(() => { throw new Error('Lock holder exited before ready'); })]);
+    const holderPid = await Promise.race([ready, holder.then(() => { throw new Error('Lock holder exited before ready'); })]);
     const requestsInFlight = Promise.all(send());
     let waiting = 0;
     try {
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline) {
-        const rows = await db.$queryRawUnsafe<Array<{ count: number }>>(
-          `SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE $1`,
-          `UPDATE "public"."${table}"%`,
-        );
-        waiting = rows[0].count;
+        const rows = await db.$queryRaw<LockActivity[]>`
+          SELECT pid, query, pg_blocking_pids(pid) AS blockers
+          FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
+        `;
+        waiting = countFixtureRowWaiters(table, holderPid, rows);
         if (waiting >= 2) break;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
@@ -263,7 +269,7 @@ describe.skipIf(!enabled)('owned pharmacy gap HTTP/PostgreSQL acceptance', () =>
       await holder;
     }
     const responses = await requestsInFlight;
-    expect(waiting, `${table}: two genuine UPDATEs must wait on the held row`).toBe(2);
+    expect(waiting, `${table}: two genuine requests must wait on the held fixture row`).toBe(2);
     return { responses, waiting };
   }
 
@@ -281,7 +287,9 @@ describe.skipIf(!enabled)('owned pharmacy gap HTTP/PostgreSQL acceptance', () =>
     expect(Number(closed.closingCash)).toBe(closes[winner].closingCash);
     expect(closed.notes).toBe(closes[winner].notes);
     expect(closed.closedAt).not.toBeNull();
-    expect((await api(0, 'patch', `/shifts/${shift.id}/close`, { closingCash: 777, notes: 'late overwrite' })).status).toBe(400);
+    const laterClose = await api(0, 'patch', `/shifts/${shift.id}/close`, { closingCash: 777, notes: 'late overwrite' });
+    expect(laterClose.status).toBe(409);
+    expect(laterClose.body).toMatchObject({ success: false, error: { code: 'CONFLICT', message: '班別已交班' } });
     expect((await api(1, 'patch', `/shifts/${shift.id}/close`, { closingCash: 888 })).status).toBe(404);
     expect(await db.shift.findUniqueOrThrow({ where: { id: shift.id } })).toEqual(closed);
     const confirmRace = await raceBehindRowLock('daily_settlements', settlement.id, () => [api(0, 'post', `/daily-settlements/${settlement.id}/confirm`), api(0, 'post', `/daily-settlements/${settlement.id}/confirm`)]);
@@ -300,7 +308,7 @@ describe.skipIf(!enabled)('owned pharmacy gap HTTP/PostgreSQL acceptance', () =>
     expect({ ...closed, status: shift.status, closingCash: shift.closingCash, closedAt: shift.closedAt, notes: shift.notes }).toEqual(shift);
     cases.push({ name: 'Native close confirm contention', status: 'PASS', shiftId: shift.id, settlementId: settlement.id,
       closeStatuses: closeRace.responses.map((r) => r.status), confirmStatuses: confirmRace.responses.map((r) => r.status),
-      overlap: { closeBlockedUpdates: closeRace.waiting, confirmBlockedUpdates: confirmRace.waiting },
+      overlap: { closeBlockedScopedLocks: closeRace.waiting, confirmBlockedUpdates: confirmRace.waiting },
       winnerPreserved: true, amountsUnchanged: true, evidenceLayer: 'real HTTP and native PostgreSQL locks; no mocked persistence' });
   }, 30000);
 

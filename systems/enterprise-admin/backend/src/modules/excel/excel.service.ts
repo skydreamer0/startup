@@ -1,3 +1,4 @@
+import { catalogRights, importNumber } from '../../kernel/v1/catalog.generated';
 import { importProductMetadata } from '../inventory/public';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
@@ -47,7 +48,7 @@ interface ParsedProductRow {
 const IMPORT_WARNINGS = ['此匯入只更新商品資料，不匯入庫存數量；既有庫存保持原值，新商品庫存從 0 開始，請另行收貨或開帳。'];
 // Bump when normalization/validation semantics change; never approve a changed
 // parse under an older preview, even if the uploaded bytes are identical.
-const PRODUCT_IMPORT_PARSER_VERSION = 'master-data-v1';
+const PRODUCT_IMPORT_PARSER_VERSION = 'master-data-v2-explicit-prices';
 function normalizedRevision(rows: readonly ParsedProductRow[]) {
     return createHash('sha256').update(JSON.stringify({ version: PRODUCT_IMPORT_PARSER_VERSION,
         rows: rows.map(({ rowNumber, parsed, error }) => ({ rowNumber, parsed, error })),
@@ -98,15 +99,16 @@ function toCellString(value: unknown): string | undefined {
 
 export class ExcelService {
     // ─── Exports ────────────────────────────────────────────
-    static async exportProducts(): Promise<Buffer> {
-        requireTenantId();
+    static async exportProducts(permissions: readonly string[] = []): Promise<Buffer> {
+        const tenantId = requireTenantId();
+        const rights = catalogRights(permissions);
         const [products, suppliers, categories] = await Promise.all([
             prisma.product.findMany({
                 include: { supplier: true, category: true },
-                orderBy: { name: 'asc' },
+                orderBy: [{ name: 'asc' }, { id: 'asc' }],
             }),
-            prisma.supplier.findMany({ orderBy: { name: 'asc' } }),
-            prisma.productCategory.findMany({ orderBy: { name: 'asc' } }),
+            rights.suppliers ? prisma.supplier.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }) : [],
+            prisma.productCategory.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
         ]);
 
         const workbook = new ExcelJS.Workbook();
@@ -129,9 +131,9 @@ export class ExcelService {
                 sku: p.sku,
                 name: p.name,
                 description: p.description ?? '',
-                category: p.category?.name ?? '',
-                supplier: p.supplier?.name ?? '',
-                costPrice: Number(p.costPrice),
+                category: p.category?.tenantId === tenantId ? p.category.name : '',
+                supplier: p.supplier?.tenantId === tenantId ? p.supplier.name : '',
+                costPrice: rights.cost ? Number(p.costPrice) : '未提供',
                 retailPrice: Number(p.retailPrice),
                 stockQuantity: p.stockQuantity,
                 safetyStock: p.safetyStock,
@@ -177,7 +179,7 @@ export class ExcelService {
     static async exportCustomers(): Promise<Buffer> {
         requireTenantId();
         const customers = await prisma.customer.findMany({
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         });
 
         const workbook = new ExcelJS.Workbook();
@@ -212,8 +214,9 @@ export class ExcelService {
         return Buffer.from(buf);
     }
 
-    static async exportOrders(from?: string, to?: string): Promise<Buffer> {
-        requireTenantId();
+    static async exportOrders(from?: string, to?: string, permissions: readonly string[] = []): Promise<Buffer> {
+        const tenantId = requireTenantId();
+        const { crm } = catalogRights(permissions);
         const where: { createdAt?: { gte?: Date; lte?: Date } } = {};
         if (from || to) {
             where.createdAt = {};
@@ -224,10 +227,10 @@ export class ExcelService {
         const orders = await prisma.order.findMany({
             where,
             include: {
-                customer: { select: { name: true, phone: true } },
-                items: { include: { product: { select: { sku: true, name: true } } } },
+                customer: { select: { tenantId: true, name: true, phone: true } },
+                items: { orderBy: { id: 'asc' }, include: { product: { select: { tenantId: true, sku: true, name: true } } } },
             },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         });
 
         const workbook = new ExcelJS.Workbook();
@@ -250,8 +253,8 @@ export class ExcelService {
             ordersSheet.addRow({
                 id: o.id,
                 orderNumber: o.orderNumber ?? '',
-                customerName: o.customer?.name ?? '',
-                customerPhone: o.customer?.phone ?? '',
+                customerName: crm && o.customer?.tenantId === tenantId ? o.customer.name ?? '' : '',
+                customerPhone: crm && o.customer?.tenantId === tenantId ? o.customer.phone ?? '' : '',
                 status: o.status,
                 paymentStatus: o.paymentStatus,
                 paymentMethod: o.paymentMethod,
@@ -276,8 +279,8 @@ export class ExcelService {
             for (const item of o.items) {
                 itemsSheet.addRow({
                     orderId: o.id,
-                    sku: item.product?.sku ?? '',
-                    name: item.product?.name ?? '',
+                    sku: item.product?.tenantId === tenantId ? item.product.sku : '',
+                    name: item.product?.tenantId === tenantId ? item.product.name : '',
                     quantity: item.quantity,
                     unitPrice: Number(item.unitPrice),
                     finalUnitPrice: item.finalUnitPrice != null ? Number(item.finalUnitPrice) : '',
@@ -291,11 +294,12 @@ export class ExcelService {
         return Buffer.from(buf);
     }
 
-    static async exportInventory(): Promise<Buffer> {
-        requireTenantId();
+    static async exportInventory(permissions: readonly string[] = []): Promise<Buffer> {
+        const tenantId = requireTenantId();
+        const rights = catalogRights(permissions);
         const products = await prisma.product.findMany({
             include: { supplier: true, category: true },
-            orderBy: { name: 'asc' },
+            orderBy: [{ name: 'asc' }, { id: 'asc' }],
         });
 
         const workbook = new ExcelJS.Workbook();
@@ -318,12 +322,12 @@ export class ExcelService {
             const row = sheet.addRow({
                 sku: p.sku,
                 name: p.name,
-                category: p.category?.name ?? '',
-                supplier: p.supplier?.name ?? '',
+                category: p.category?.tenantId === tenantId ? p.category.name : '',
+                supplier: p.supplier?.tenantId === tenantId ? p.supplier.name : '',
                 stockQuantity: p.stockQuantity,
                 safetyStock: p.safetyStock,
                 isLowStock: isLow ? 'YES' : 'NO',
-                costPrice: Number(p.costPrice),
+                costPrice: rights.cost ? Number(p.costPrice) : '未提供',
                 retailPrice: Number(p.retailPrice),
             });
             if (isLow) {
@@ -383,8 +387,8 @@ export class ExcelService {
                 sku: skuStr ?? '',
                 name: nameStr ?? '',
                 description: toCellString(raw['description']) ?? null,
-                costPrice: toCellNumber(raw['cost_price']) ?? toCellNumber(raw['costprice']) ?? 0,
-                retailPrice: toCellNumber(raw['retail_price']) ?? toCellNumber(raw['retailprice']) ?? 0,
+                costPrice: importNumber(raw['cost_price'] ?? raw['costprice']),
+                retailPrice: importNumber(raw['retail_price'] ?? raw['retailprice']),
                 stockQuantity: toCellNumber(raw['stock_quantity']) ?? toCellNumber(raw['stockquantity']) ?? 0,
                 safetyStock: toCellNumber(raw['safety_stock']) ?? toCellNumber(raw['safetystock']) ?? 0,
             };
@@ -461,9 +465,8 @@ export class ExcelService {
                 const result = await importProductMetadata({ ...data, description: data.description ?? null }, 'update');
                 if (result === 'created') created++;
                 else updated++;
-            } catch (err) {
-                const message = err instanceof Error ? err.message : 'Unknown DB error';
-                errors.push({ row: r.rowNumber, message });
+            } catch {
+                errors.push({ row: r.rowNumber, message: '商品資料未確認，請先查核原商品再試。' });
             }
         }
 

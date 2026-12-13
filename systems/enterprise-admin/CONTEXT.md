@@ -10,11 +10,14 @@ and PostgreSQL database. This is a modular monolith, not separate POS microservi
 
 ## Important sources
 
+The frozen [Architecture V2 phase-two register](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) records each draft's base and head, the integration-only edits and outstanding acceptance conditions. See [proposed ADR-037](infrastructure/adr/adr_037_candidate_evidence_and_writers.md) for command recovery and the single-generation writer boundary. The decision workbench is offline and unapproved.
+
 | Question | Read and authority |
 | -------- | ------------------ |
 | What must the product do? | [#31](https://github.com/skydreamer0/startup/issues/31), [#37](https://github.com/skydreamer0/startup/issues/37), original AC and subsequent confirmed decisions; [#37 gap index](https://github.com/skydreamer0/startup/issues/37#issuecomment-6331185482) routes the remaining work. |
 | What is implemented or still pending? | [ROADMAP.md](ROADMAP.md#current-status), then the current PR/head and its bounded evidence. Old Draft/proposed labels and merged code alone do not establish acceptance. |
-| Which architecture constraints apply? | Accepted decisions in [infrastructure/adr/](infrastructure/adr/); [current architecture](../../docs/architecture.md) is a summary, not a new decision. Proposed ADRs retain their status and must be read with their actual merge/evidence record. |
+| Which V2 changes are on master, under review or still pending? | [Dated V2 reconciliation](infrastructure/plans/architecture-v2/reconciliation/README.md) maps #37, original acceptance, upstream pins, stock readers and writers, PR bases and evidence. Check live heads before reuse. RC.2 follows [#303](https://github.com/skydreamer0/startup/pull/303) separately. |
+| Which architecture constraints apply? | The [central-host/browser deployment decision](infrastructure/adr/adr_011_production_deployment.md) and other accepted decisions in [infrastructure/adr/](infrastructure/adr/); [current architecture](../../docs/architecture.md) is a summary, not a new decision. Proposed ADRs retain their status and must be read with their actual merge/evidence record. |
 | What API and model should code follow? | [API contract](infrastructure/api/api_spec.md) and its linked contracts; [Prisma schema](backend/prisma/schema.prisma) plus committed SQL migrations for constraints beyond Prisma DSL. |
 | Where do I start a change? | [Task navigation](../../docs/agents/navigation.md), then the nearest MODULE and source/tests. |
 | What is the UI workflow? | [Design MASTER role journeys](infrastructure/design-system/MASTER.md#role-journeys); this maps the existing requirements, not a second product backlog. |
@@ -33,8 +36,9 @@ but do not silently promote them to current requirements or passed gates.
 | Backend | [backend/MODULE.md](backend/MODULE.md), `backend/src/server.ts` → `backend/src/app.ts` | Shared `/api/v1/admin` route tree, auth/RBAC, tenant-aware services and transactions. |
 | Shared types | [packages/types/MODULE.md](packages/types/MODULE.md) | Frontend/shared wire types and local scan evidence; not a second persistence authority. |
 | Infrastructure | `infrastructure/` | ADRs, API contracts, standards and bounded verification records. |
-| Local RC trial | [scripts/recovery/LOCAL-RC.md](scripts/recovery/LOCAL-RC.md) | Guarded source-kit installation, macOS candidate launcher and recovery boundaries; [device gates](scripts/recovery/TRIAL-DEVICES.md) remain unverified. |
-| Local print agent | [local-print-agent/README.md](local-print-agent/README.md) | Separately installed Windows Python/Bleak loopback label service; separate from POS receipts and cloud backend. |
+| Local RC trial | [Native Mac mini guide](scripts/recovery/NATIVE-HOST.md) | Finder manages native Node.js 22 and PostgreSQL 15. Keep the installed program and isolated candidate separate. [Same-version hardware gates](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates) still apply. [LOCAL-RC](scripts/recovery/LOCAL-RC.md) is the legacy Compose fallback only. |
+| First-party extensions | [ADR-033](infrastructure/adr/adr_033_inventory_extension_slot.md), [ADR-036](infrastructure/adr/adr_036_replenishment_preview.md), `backend/src/composition/module-registry.ts` | The expiry assistant and per-product replenishment preview independently check live product permission, store activation and version compatibility. Both use the existing workbench snapshot. Manual targets stay in memory. |
+| Local print agent | [local-print-agent/README.md](local-print-agent/README.md) | Separately installed Windows Python/Bleak loopback label service; device-specific, separate from POS receipts and the central backend; not required for ordinary browser use. |
 
 `tenant` is the isolated customer workspace; single-store scope never removes
 that boundary. Backend has its own npm lock; frontend/shared packages use the
@@ -47,6 +51,11 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
   debits, OUT movements and allocations. FEFO uses eligible released batches and
   Asia/Taipei expiry dates. Physical aggregate stock is not sellable availability.
   Other writers, opening/rebuild, bins and corrections remain #29 work.
+- **Reserved stock (#191).** [ADR-030](infrastructure/adr/adr_030_located_reservations.md)
+  binds a customer demand to one released lot and location. Regular sales use the
+  unreserved remainder. Only a scoped v3 sale can consume the held units. Expiry
+  blocks delivery until an explicit release records the change. Use the separate
+  [reservation and physical replays](infrastructure/verification/stock-reservations/README.md).
 - **Unknown is not failure.** CheckoutCommand keeps the same command identity,
   payload hash and saved result. POS persists frozen intent before POST; pending,
   unknown and conflict cannot be cleared as an ordinary draft. Query/replay uses
@@ -54,6 +63,14 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
 - **Refund registration does not receive goods.** It changes monetary refund
   status, not stock or payment-provider balances. Physical return/inspection is
   separate (ADR-015).
+- **Posted margin follows original stock evidence.** See
+  [ADR-031](infrastructure/adr/adr_031_posted_margin_evidence.md) for immutable
+  allocation costs, separate physical returns and monetary refunds, and the
+  store-scoped monthly comparison with day closes. Unknown historical sources
+  remain unavailable. Daily totals and the current-page workbook reuse this
+  query. An export rechecks live grants, the reader, store, page and monthly
+  totals. Current-price estimates retain their own disclosure.
+
 - **ReceivingDraft is private preparation.** `admin-ui/src/pages/Receiving/` and
   `backend/src/modules/receiving-drafts/` provide actor-private manual saves,
   revision CAS, readback recovery and read-only history. Line checks are not
@@ -65,6 +82,9 @@ system-root pnpm workspace. There is no shared `packages/ui` extraction by defau
   conversion cannot add a package. Label printing has no inventory side effect.
   `P1:<SKU>` identifies a product, not a batch/bin; print-time location is not
   persisted stock location (ADR-022/023/024).
+- **Scoped workers.** Keep the original receipt index and opt-in local OCR processes separate.
+  Check the recovery hold and live grants again before publishing. A proposal needs human
+  review. A missing device acknowledgement stays UNKNOWN. See [ADR-032](infrastructure/adr/adr_032_scoped_receipt_jobs.md).
 - **Isolation is explicit where needed.** The Prisma extension scopes only
   registered models/operations. Raw SQL, child relations and transaction access
   still need tenant predicates and tests; do not assume every query is safe by construction.

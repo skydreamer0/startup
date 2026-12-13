@@ -59,3 +59,13 @@ it('uses the same inclusive 300ms gap and minimum length as the scanner without 
   for (const [at, char] of [[2000, ' '], [2010, ' '], [2020, 'A'], [2030, 'Control'], [2040, ']'], [2050, 'B']] as const) press(char, at);
   expect(press('Enter', 2060)).toBe(false);
 });
+
+it('shows original split payments with exact fractional amounts', () => {
+  render(<ReceiptModal order={{ id: 'o', orderNumber: 'ORD-4', totalAmount: '10', paymentMethod: 'CASH', items: [],
+    payments: [{ method: 'CASH', amount: '4.0001' }, { method: 'CARD', amount: '5.9999' }] }}
+    onClose={vi.fn()} onPrint={vi.fn()} />);
+  const rows = screen.getByRole('group', { name: '原單付款明細' });
+  expect(rows).toHaveTextContent('現金 $4.0001 元');
+  expect(rows).toHaveTextContent('信用卡 $5.9999 元');
+  expect(screen.queryByText('付款方式：現金')).toBeNull();
+});

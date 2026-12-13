@@ -1,7 +1,8 @@
+import { requireTenantId } from '../../lib/tenant.context';
 import { prisma } from '../../lib/prisma';
 
 export class DashboardService {
-    static async getKPIs() {
+    static async getKPIs(interactionsReadable: boolean) {
         // 1. Customer metrics
         const totalCustomers = await prisma.customer.count();
         const now = new Date();
@@ -29,11 +30,15 @@ export class DashboardService {
         });
 
         // 4. Recent interactions (Top 5)
-        const recentInteractions = await prisma.interaction.findMany({
+        const recentInteractions = interactionsReadable ? await prisma.interaction.findMany({
+            where: { customer: { tenantId: requireTenantId() } },
             take: 5,
             orderBy: { interactedAt: 'desc' },
-            include: { customer: { select: { name: true, phone: true } } },
-        });
+            select: {
+                id: true, type: true, content: true, interactedAt: true,
+                customer: { select: { name: true } },
+            },
+        }) : [];
 
         return {
             customers: {
@@ -61,6 +66,7 @@ export class DashboardService {
                     ? parseFloat(supplierAgg._avg.defectRate.toFixed(2))
                     : null,
             },
+            interactionsReadable,
             recentInteractions,
         };
     }

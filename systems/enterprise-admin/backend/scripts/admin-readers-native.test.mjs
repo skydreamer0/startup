@@ -43,7 +43,7 @@ for (const phase of ['tab', 'focused-probe', 'geometry', 'clearance']) {
         assert.ok(!JSON.stringify(writes).includes('SECRET'));
     });
 }
-function oldFakeResult() { const flags = { actualEntry: true, authorizedData: true, stale500Retained: true, real403Hidden: true, failedRetryStillHidden: true, recovered: true, keyboardGeometry: true }; return { status: 'passed', responseTimeoutMs: 25000, tableScroll: ['analytics', 'margin', 'sales', 'supplier-ranking', 'suppliers'].map(subject => ({ subject, before: { focused: true, clientWidth: 200, scrollWidth: 640, scrollLeft: 0, pageX: 0, pageY: 20, viewport: 390, pageWidth: 390 }, after: { focused: true, clientWidth: 200, scrollWidth: 640, scrollLeft: 35, pageX: 0, pageY: 20, viewport: 390, pageWidth: 390 } })), budget: { elapsedMs: 1, deadlineMs: 300000, apiRequests: 1, analyticsRequests: 1 }, fixtureCleaned: true, databaseGrantLookup: true, lateScopeSuppressed: true, readOnlySnapshotEqual: true, rawSnapshotTables: 33, forbidden: [], beforeSha256: 'a'.repeat(64), afterSha256: 'a'.repeat(64), cases: [1366, 1024, 390].map(width => ({ width, contextId: [1366, 1024, 390].indexOf(width) + 2, readers: ['cashflow', 'margin', 'sales', 'analytics', 'suppliers'].map(id => { const subject = navigationSubjects.find(row => row.id === id); return { id, ...flags, navigation: { route: subject.route, heading: subject.heading, period: id === 'suppliers' ? null : '2026-01', response: { contextId: [1366, 1024, 390].indexOf(width) + 2, requestId: 1, path: '/api/v1/admin' + (id === 'analytics' ? '/analytics/product-abc' : id === 'suppliers' ? '/inventory/suppliers' : subject.route) + (id === 'suppliers' ? '' : '?period=2026-01'), actor: 'readerA', status: 200, sha256: 'c'.repeat(64) } } }; }) })), pgNegativeControls: { foreignOrderItemRejected: true, foreignMovementRejected: true, oldOrderItemRevenue: 17844, scopedRevenue: 67, oldSupplierDenominator: 17844, scopedSupplierDenominator: 62 }, httpStatuses: Object.fromEntries(readerEndpoints.map(endpoint => [endpoint, { readerA: 200, readerB: 200, readerEmpty: 200, unauthenticated: 401, denied: 403, inactive: 401, crossTenantHeader: 401 }])), initialErrorRecovered: ['cashflow', 'margin', 'sales', 'analytics', 'suppliers'], authorizedEmpty: ['cashflow', 'margin', 'sales', 'analytics', 'suppliers'] }; }
+function oldFakeResult() { const flags = { actualEntry: true, authorizedData: true, stale500Retained: true, real403Hidden: true, failedRetryStillHidden: true, recovered: true, keyboardGeometry: true }; return { status: 'passed', responseTimeoutMs: 25000, tableScroll: ['analytics', 'margin', 'sales', 'supplier-ranking', 'suppliers'].map(subject => ({ subject, before: { focused: true, clientWidth: 200, scrollWidth: 640, scrollLeft: 0, pageX: 0, pageY: 20, viewport: 390, pageWidth: 390 }, after: { focused: true, clientWidth: 200, scrollWidth: 640, scrollLeft: 35, pageX: 0, pageY: 20, viewport: 390, pageWidth: 390 } })), budget: { elapsedMs: 1, deadlineMs: 300000, apiRequests: 1, analyticsRequests: 1 }, fixtureCleaned: true, databaseGrantLookup: true, lateScopeSuppressed: true, readOnlySnapshotEqual: true, rawSnapshotTables: 33, forbidden: [], beforeSha256: 'a'.repeat(64), afterSha256: 'a'.repeat(64), cases: [1366, 1024, 390].map(width => ({ width, contextId: [1366, 1024, 390].indexOf(width) + 2, readers: ['cashflow', 'margin', 'sales', 'analytics', 'suppliers'].map(id => { const subject = navigationSubjects.find(row => row.id === id); return { id, ...flags, navigation: { route: subject.route, heading: subject.heading, period: id === 'suppliers' ? null : '2026-01', response: { contextId: [1366, 1024, 390].indexOf(width) + 2, requestId: 1, path: '/api/v1/admin' + (id === 'analytics' ? '/analytics/product-abc' : id === 'suppliers' ? '/inventory/suppliers' : subject.route) + (id === 'suppliers' ? '' : '?period=2026-01'), actor: 'readerA', status: 200, sha256: 'c'.repeat(64) } } }; }) })), pgNegativeControls: { foreignOrderItemRejected: true, foreignMovementRejected: true, oldOrderItemRevenue: 17844, scopedRevenue: 67, oldSupplierDenominator: 17844, scopedSupplierDenominator: 62 }, catalogRestrictedStatuses: { '/analytics/product-abc': 403, '/analytics/supplier-ranking': 200 }, httpStatuses: Object.fromEntries(readerEndpoints.map(endpoint => [endpoint, { readerA: 200, readerB: 200, readerEmpty: 200, unauthenticated: 401, denied: 403, inactive: 401, crossTenantHeader: 401 }])), initialErrorRecovered: ['cashflow', 'margin', 'sales', 'analytics', 'suppliers'], authorizedEmpty: ['cashflow', 'margin', 'sales', 'analytics', 'suppliers'] }; }
 function fakeResult() {
     const result = oldFakeResult();
     result.tableScroll = result.tableScroll.map(row => { const before = { ...row.before, direction: 'ltr' }, forward = { ...row.after, direction: 'ltr' }; return { ...row, status: 'passed', failure: null, before, after: { ...before }, moves: [{ key: 'ArrowRight', before, after: forward }, { key: 'ArrowLeft', before: forward, after: { ...before } }] }; });
@@ -59,6 +59,14 @@ function fakeResult() {
     return result;
 }
 test('acceptance contract requires every actual reader and all original boundaries', () => assert.doesNotThrow(() => assertReadersNativeAcceptance(fakeResult())));
+test('sealing requires catalog-restricted ABC denial without disabling its legitimate supplier analytics', () => {
+    for (const mutate of [r => delete r.catalogRestrictedStatuses, r => r.catalogRestrictedStatuses['/analytics/product-abc'] = 200,
+        r => r.catalogRestrictedStatuses['/analytics/supplier-ranking'] = 403]) {
+        const r = fakeResult();
+        mutate(r);
+        assert.throws(() => assertReadersNativeAcceptance(r));
+    }
+});
 for (const key of ['fixtureCleaned', 'databaseGrantLookup', 'readOnlySnapshotEqual', 'lateScopeSuppressed'])
     test(`cannot pass without ${key}`, () => { const r = fakeResult(); r[key] = false; assert.throws(() => assertReadersNativeAcceptance(r)); });
 for (const key of ['actualEntry', 'authorizedData', 'stale500Retained', 'real403Hidden', 'failedRetryStillHidden', 'recovered', 'keyboardGeometry'])
@@ -838,4 +846,43 @@ test('actual shared catch preserves recovery failure even when both diagnostics 
         () => { throw Error('WRITE_SECRET'); }, async () => { screenshotAttempted = true; throw Error('SCREENSHOT_SECRET'); },
         readerNative.captureReaderRecoveryFailure, readerNative.preserveReaderFailure), error => error === primary);
     assert.equal(screenshotAttempted, true);
+});
+
+function supplierFocusControls({ empty = false, addEnabled = false, firstEditEnabled = false, missing = false, tabIndex = '0', editCount = empty ? 0 : 2 } = {}) {
+    const roles = new Map([
+        ['button:Add Supplier', [{ label: 'Add Supplier', visible: true, disabled: !addEnabled }]],
+        ['button:Edit', Array.from({ length: editCount }, (_, i) => ({ label: 'Edit', visible: true, disabled: !firstEditEnabled || i !== 0 }))],
+        ['region:供應商清單表', missing ? [] : [{ label: '供應商清單表', visible: true, tabindex: tabIndex }]],
+        ['button:Refresh', [{ label: 'Refresh', visible: true, disabled: false }]],
+    ]);
+    const asLocator = nodes => ({ nodes, count: async () => nodes.length, nth: i => asLocator([nodes[i]]) });
+    const page = { getByRole(role, options) {
+        assert.equal(options.exact, true);
+        return asLocator(roles.get(`${role}:${options.name}`) ?? []);
+    } };
+    const expect = locator => ({
+        toBeVisible: async () => { assert.equal(locator.nodes.length, 1); assert.equal(locator.nodes[0].visible, true); },
+        toBeDisabled: async () => { assert.equal(locator.nodes.length, 1); assert.equal(locator.nodes[0].disabled, true); },
+        toHaveAttribute: async (name, value) => { assert.equal(locator.nodes[0][name], value); },
+    });
+    return { page, subject: { id: 'suppliers' }, expect, empty };
+}
+test('authorized supplier success and empty focus actual read-only table, keeping Add and every Edit locked', async () => {
+    for (const empty of [false, true]) {
+        const target = await readerNative.readerSuccessfulKeyboardTarget(supplierFocusControls({ empty }));
+        assert.equal(target.nodes[0].label, '供應商清單表');
+    }
+    const options = supplierFocusControls();
+    const other = await readerNative.readerSuccessfulKeyboardTarget({ ...options, subject: { id: 'sales', focus: 'Refresh' } });
+    assert.equal(other.nodes[0].label, 'Refresh');
+});
+for (const [name, options] of [
+    ['Add becomes writable', { addEnabled: true }],
+    ['any Edit becomes writable', { firstEditEnabled: true }],
+    ['populated table avoids auditing missing Edit', { editCount: 0 }],
+    ['empty table incorrectly has an Edit', { empty: true, editCount: 1 }],
+    ['successful table is missing', { missing: true }],
+    ['the region is no longer in native Tab order', { tabIndex: '-1' }],
+]) test(`supplier keyboard acceptance fails closed when ${name}`, async () => {
+    await assert.rejects(readerNative.readerSuccessfulKeyboardTarget(supplierFocusControls(options)));
 });

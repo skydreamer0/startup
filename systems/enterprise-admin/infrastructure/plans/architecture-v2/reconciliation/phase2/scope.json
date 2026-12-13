@@ -1,0 +1,1128 @@
+{
+  "recordedAt": "2026-12-13T00:15:31Z",
+  "snapshot": "1f76a0d0c0be870423e8e9f11042f94643776c52",
+  "prior": "4094d2eef077e49def2b51ef09b5f1cf1c9eb982",
+  "delivery": {
+    "candidate": "432ffcd17ef33ceb9087aa574707fee14cbf1fff",
+    "livePrefix": "19fe60d",
+    "excluded": [
+      "#303",
+      "WB-0067"
+    ],
+    "live": "19fe60d2beeb1b207d724bd47b7890a9b2cb550b"
+  },
+  "sharedWriters": false,
+  "activation": "BLOCKED",
+  "packages": [
+    {
+      "id": "AR-00",
+      "issue": 180,
+      "issueState": "CLOSED",
+      "owner": "總控",
+      "baseline": "MASTER_COMPLETE",
+      "requires": [],
+      "integration": [],
+      "decisions": [],
+      "checks": [
+        "AR-00-AC01",
+        "AR-00-AC02",
+        "AR-00-AC03",
+        "AR-00-AC04",
+        "AR-00-AC05",
+        "AR-00-TOOLS",
+        "AR-00-CONTEXT"
+      ],
+      "target": "沿用原需求、工作圖與驗收格式。另核十二支分線和來源清單。",
+      "gap": "保留主線收據。新候選需另外核對提交、來源檔案與命令。"
+    },
+    {
+      "id": "AR-01",
+      "issue": 181,
+      "issueState": "CLOSED",
+      "owner": "總控",
+      "baseline": "MASTER_COMPLETE",
+      "requires": [
+        "AR-00"
+      ],
+      "integration": [],
+      "decisions": [],
+      "checks": [
+        "AR-01-AC01",
+        "AR-01-AC02",
+        "AR-01-AC03",
+        "AR-01-AC04"
+      ],
+      "target": "沿用領域邊界檢查。核對共用契約、庫存、檔案及背景模組的新增呼叫。",
+      "gap": "原版驗收保留，候選另跑循環、越層及生成物反例。"
+    },
+    {
+      "id": "AR-02",
+      "issue": 182,
+      "issueState": "CLOSED",
+      "owner": "契約",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-01"
+      ],
+      "integration": [],
+      "decisions": [],
+      "checks": [
+        "AR-02-AC01",
+        "AR-02-AC02",
+        "AR-02-AC03",
+        "AR-02-AC04"
+      ],
+      "target": "列出 151 個基底操作與 165 個合版操作。分開檢查路由、生成方法、呼叫與 HTTP 結果。",
+      "gap": "重生零差異、跨版本查回重送、敏感欄位、錯誤矩陣、雙前端及三個映像仍需同版證據。"
+    },
+    {
+      "id": "AR-03",
+      "issue": 183,
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-02"
+      ],
+      "integration": [],
+      "decisions": [
+        "D04"
+      ],
+      "checks": [
+        "AR-03-AC01",
+        "AR-03-AC02",
+        "AR-03-AC03",
+        "AR-03-AC04"
+      ],
+      "target": "固定兩個租戶及門店邊界。比對舊資料升級、原包裝換算、前導零與多版本查詢。",
+      "gap": "舊資料不補造批次、庫位或成本。跨店鍵、識別碼碰撞、升級重跑與新舊查詢仍需實證。"
+    },
+    {
+      "id": "AR-04",
+      "issue": 184,
+      "issueState": "OPEN",
+      "owner": "總控",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-03"
+      ],
+      "integration": [],
+      "decisions": [
+        "D06"
+      ],
+      "checks": [
+        "AR-04-AC01",
+        "AR-04-AC02",
+        "AR-04-AC03",
+        "AR-04-AC04"
+      ],
+      "target": "逐一盤點公開與保護路由。檔案產生及交付時檢查授權，批次放行在商品鎖後重驗。",
+      "gap": "受限資料庫角色、撤權、角色指派、敏感匯出及員工碼流程仍須分開執行。"
+    },
+    {
+      "id": "AR-05",
+      "issue": 185,
+      "issueState": "OPEN",
+      "owner": "財務",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-02"
+      ],
+      "integration": [],
+      "decisions": [
+        "D01",
+        "D02",
+        "D03",
+        "D04"
+      ],
+      "checks": [
+        "AR-05-AC01",
+        "AR-05-AC02",
+        "AR-05-AC03",
+        "AR-05-AC04"
+      ],
+      "target": "核對定點數、四位小數、餘數分配及舊版拆付。比較台北跨日和不同主機時區。",
+      "gap": "性質測試、午夜等鎖與缺失證據的退回行為待驗。試算規則未經店主批准。"
+    },
+    {
+      "id": "AR-06",
+      "issue": 186,
+      "issueState": "OPEN",
+      "owner": "總控",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-02",
+        "AR-04",
+        "AR-05"
+      ],
+      "integration": [],
+      "decisions": [],
+      "checks": [
+        "AR-06-AC01",
+        "AR-06-AC02",
+        "AR-06-AC03",
+        "AR-06-AC04",
+        "AR-06-AC05"
+      ],
+      "target": "共用命令的等待、重新授權與查回。分列提交前回滾、提交後失聯和同鍵衝突。",
+      "gap": "須逐一注入故障，另核真實死鎖、序列化重試與舊命令。外部效果不得夾在交易中。"
+    },
+    {
+      "id": "AR-07",
+      "issue": 187,
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-03",
+        "AR-05",
+        "AR-06"
+      ],
+      "integration": [],
+      "decisions": [
+        "D03",
+        "D04",
+        "D05"
+      ],
+      "checks": [
+        "AR-07-AC01",
+        "AR-07-AC02",
+        "AR-07-AC03",
+        "AR-07-AC04",
+        "AR-07-AC05"
+      ],
+      "target": "過帳先查有效且可用的批次、庫位與處置狀態。扣除保留量，移位兩端成對留證。",
+      "gap": "須逐入口核銷，檢查權限異動、分位重建、最後一件與合計相同的錯置。舊版寫入維持隔離。"
+    },
+    {
+      "id": "AR-08",
+      "issue": 188,
+      "issueState": "OPEN",
+      "owner": "財務",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-05",
+        "AR-06",
+        "AR-07"
+      ],
+      "integration": [],
+      "decisions": [
+        "D01",
+        "D02",
+        "D03"
+      ],
+      "checks": [
+        "AR-08-AC01",
+        "AR-08-AC02",
+        "AR-08-AC03",
+        "AR-08-AC04",
+        "AR-08-AC05"
+      ],
+      "target": "拆付、部分退款、實物退回、成本沖銷與日結各自留證。同鍵重送不得多產生付款。",
+      "gap": "找零的前端顯示與淨收款分開驗。現金實收歷史、混付退款與外部款項核實仍有限制。"
+    },
+    {
+      "id": "AR-09",
+      "issue": 189,
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-06",
+        "AR-07"
+      ],
+      "integration": [
+        "AR-14"
+      ],
+      "decisions": [
+        "D03",
+        "D04"
+      ],
+      "checks": [
+        "AR-09-AC01",
+        "AR-09-AC02",
+        "AR-09-AC03",
+        "AR-09-AC04"
+      ],
+      "target": "沿用分次正式收貨和草稿版本，檢查原行、原圖、包裝、成本層與入庫量。",
+      "gap": "批量續作、逐行錯誤、來源版次與中斷回復待驗。OCR 不得自行核准。"
+    },
+    {
+      "id": "AR-10",
+      "issue": 190,
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-07",
+        "AR-08"
+      ],
+      "integration": [],
+      "decisions": [
+        "D03",
+        "D04",
+        "D05"
+      ],
+      "checks": [
+        "AR-10-AC01",
+        "AR-10-AC02",
+        "AR-10-AC03",
+        "AR-10-AC04"
+      ],
+      "target": "新增同店移位命令及原鍵查回。實際收退入隔離，退款本身不增加庫存。",
+      "gap": "命令仍是內部入口，未接公開畫面。盤點、反轉、移位完整 UI 追溯和復原仍有缺口。"
+    },
+    {
+      "id": "AR-11",
+      "issue": 191,
+      "issueState": "OPEN",
+      "owner": "庫存",
+      "baseline": "CANDIDATE",
+      "requires": [
+        "AR-07",
+        "AR-08"
+      ],
+      "integration": [
+        "AR-13",
+        "AR-14"
+      ],
+      "decisions": [
+        "D04",
+        "D05",
+        "D06"
+      ],
+      "checks": [
+        "AR-11-AC01",
+        "AR-11-AC02",
+        "AR-11-AC03",
+        "AR-11-AC04"
+      ],
+      "target": "指定庫位保留、到期處理、釋放、取消與分次交付共用庫存流水及付款。",
+      "gap": "先驗 7 件分 4 與 3 交付、失效與搶貨。多行信用、派送、處方版次與實機尚未通過。"
+    },
+    {
+      "id": "AR-12",
+      "issue": 192,
+      "issueState": "OPEN",
+      "owner": "財務",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-08"
+      ],
+      "integration": [
+        "AR-10",
+        "AR-13"
+      ],
+      "decisions": [
+        "D01",
+        "D02",
+        "D03"
+      ],
+      "checks": [
+        "AR-12-AC01",
+        "AR-12-AC02",
+        "AR-12-AC03",
+        "AR-12-AC04",
+        "AR-12-AC05"
+      ],
+      "target": "按交易時成本和原退款處理歷史毛利。多段移位缺證顯示未知，試算沿用庫存工作台。",
+      "gap": "重建、事件重送、匯出同篩選、混層不確定性及查詢效能仍待核對。"
+    },
+    {
+      "id": "AR-13",
+      "issue": 193,
+      "issueState": "OPEN",
+      "owner": "背景任務",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-06"
+      ],
+      "integration": [],
+      "decisions": [],
+      "checks": [
+        "AR-13-AC01",
+        "AR-13-AC02",
+        "AR-13-AC03",
+        "AR-13-AC04",
+        "AR-13-AC05"
+      ],
+      "target": "沿用持久化發件匣與工作程序。收貨索引可人工復原，OCR、報表與列印任務各有界線。",
+      "gap": "核對租約過期、異序、重啟、撤權與人工重試。不得以索引修復推論外部動作成功。"
+    },
+    {
+      "id": "AR-14",
+      "issue": 194,
+      "issueState": "OPEN",
+      "owner": "原圖",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-04",
+        "AR-13"
+      ],
+      "integration": [],
+      "decisions": [
+        "D06"
+      ],
+      "checks": [
+        "AR-14-AC01",
+        "AR-14-AC02",
+        "AR-14-AC03",
+        "AR-14-AC04"
+      ],
+      "target": "核實原圖和索引一致性。保留原檔、人工覆核與交付記錄。",
+      "gap": "正式檔案保留與刪除政策未核定。仍須完整還原及故障矩陣。"
+    },
+    {
+      "id": "AR-15",
+      "issue": 195,
+      "issueState": "OPEN",
+      "owner": "背景任務",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-09",
+        "AR-13",
+        "AR-14"
+      ],
+      "integration": [],
+      "decisions": [
+        "D06",
+        "D07",
+        "D09"
+      ],
+      "checks": [
+        "AR-15-AC01",
+        "AR-15-AC02",
+        "AR-15-AC03",
+        "AR-15-AC04"
+      ],
+      "target": "本地 OCR 僅提供待覆核建議，保留原圖和手動確認。",
+      "gap": "合成介面驗證與真引擎分開。真引擎、設備、冷機及負載需另驗。"
+    },
+    {
+      "id": "AR-16",
+      "issue": 196,
+      "issueState": "OPEN",
+      "owner": "擴充",
+      "baseline": "CANDIDATE",
+      "requires": [
+        "AR-01",
+        "AR-02",
+        "AR-04",
+        "AR-13"
+      ],
+      "integration": [],
+      "decisions": [],
+      "checks": [
+        "AR-16-AC01",
+        "AR-16-AC02",
+        "AR-16-AC03",
+        "AR-16-AC04"
+      ],
+      "target": "受控擴充清冊、效期助理及補貨試算沿用同一庫存工作區。",
+      "gap": "需驗啟停、版本與失敗隔離、無障礙及歷史工作。試算不下採購單。"
+    },
+    {
+      "id": "AR-17",
+      "issue": 197,
+      "issueState": "OPEN",
+      "owner": "擴充",
+      "baseline": "DESIGN_ONLY",
+      "requires": [
+        "AR-08",
+        "AR-13",
+        "AR-16"
+      ],
+      "integration": [],
+      "decisions": [],
+      "checks": [
+        "AR-17-AC01",
+        "AR-17-AC02",
+        "AR-17-AC03",
+        "AR-17-AC04"
+      ],
+      "target": "外部傳送仍只保留設計，會計測試走明確的本地模擬入口。",
+      "gap": "沒有正式供應商、外部回呼或已確認清算證據。禁止盲目重送。"
+    },
+    {
+      "id": "AR-18",
+      "issue": 198,
+      "issueState": "OPEN",
+      "owner": "背景任務",
+      "baseline": "CANDIDATE",
+      "requires": [
+        "AR-13",
+        "AR-16"
+      ],
+      "integration": [
+        "AR-07"
+      ],
+      "decisions": [
+        "D07"
+      ],
+      "checks": [
+        "AR-18-AC01",
+        "AR-18-AC02",
+        "AR-18-AC03",
+        "AR-18-AC04"
+      ],
+      "target": "沿用掃描與列印預覽，留存實體效果可能未知的狀態。",
+      "gap": "配對、實機掃碼、紙張、補印與作業系統復原另驗。"
+    },
+    {
+      "id": "AR-19",
+      "issue": 199,
+      "issueState": "OPEN",
+      "owner": "總控",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-02",
+        "AR-06"
+      ],
+      "integration": [
+        "AR-08",
+        "AR-09",
+        "AR-12",
+        "AR-16"
+      ],
+      "decisions": [
+        "D06",
+        "D07"
+      ],
+      "checks": [
+        "AR-19-AC01",
+        "AR-19-AC02",
+        "AR-19-AC03",
+        "AR-19-AC04"
+      ],
+      "target": "查核換登入後的原頁、受拒時的提示、未決付款與離線草稿。",
+      "gap": "本地裝置尺寸模擬不能取代 4070、iPad、Safari、IME 或輔具。"
+    },
+    {
+      "id": "AR-20",
+      "issue": 200,
+      "issueState": "OPEN",
+      "owner": "總控",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-01",
+        "AR-04"
+      ],
+      "integration": [],
+      "decisions": [
+        "D07"
+      ],
+      "checks": [
+        "AR-20-AC01",
+        "AR-20-AC02",
+        "AR-20-AC03",
+        "AR-20-AC04"
+      ],
+      "target": "保留舊版查回與原生離線依賴，將隔離升級與安裝分列。",
+      "gap": "尚未授權現場安裝、正式遷移或退版。映像建置另需 CI 證據。"
+    },
+    {
+      "id": "AR-21",
+      "issue": 201,
+      "issueState": "OPEN",
+      "owner": "總控",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-14",
+        "AR-20"
+      ],
+      "integration": [
+        "AR-17",
+        "AR-18"
+      ],
+      "decisions": [
+        "D07",
+        "D08"
+      ],
+      "checks": [
+        "AR-21-AC01",
+        "AR-21-AC02",
+        "AR-21-AC03",
+        "AR-21-AC04"
+      ],
+      "target": "針對原圖、已提交但失聯的結果及部分還原缺證建立反例。",
+      "gap": "全套資料庫與原圖還原、未決效果及恢復目標仍需實證和批准。"
+    },
+    {
+      "id": "AR-22",
+      "issue": 202,
+      "issueState": "OPEN",
+      "owner": "總控",
+      "baseline": "PARTIAL_MERGED",
+      "requires": [
+        "AR-01",
+        "AR-06"
+      ],
+      "integration": [
+        "AR-07",
+        "AR-08",
+        "AR-13",
+        "AR-15",
+        "AR-19",
+        "AR-20"
+      ],
+      "decisions": [
+        "D07",
+        "D09"
+      ],
+      "checks": [
+        "AR-22-AC01",
+        "AR-22-AC02",
+        "AR-22-AC03",
+        "AR-22-AC04"
+      ],
+      "target": "記錄單機資源、同版測試與清理。RC.2 的長測獨立。",
+      "gap": "本輪不以 RC.2 數據推論新版本容量。效能與資源競爭須另行量測。"
+    },
+    {
+      "id": "AR-23",
+      "issue": 203,
+      "issueState": "OPEN",
+      "owner": "總控",
+      "baseline": "NOT_STARTED",
+      "requires": [
+        "AR-00",
+        "AR-01",
+        "AR-02",
+        "AR-03",
+        "AR-04",
+        "AR-05",
+        "AR-06",
+        "AR-07",
+        "AR-08",
+        "AR-09",
+        "AR-10",
+        "AR-11",
+        "AR-12",
+        "AR-13",
+        "AR-14",
+        "AR-15",
+        "AR-16",
+        "AR-17",
+        "AR-18",
+        "AR-19",
+        "AR-20",
+        "AR-21",
+        "AR-22"
+      ],
+      "integration": [],
+      "decisions": [
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D05",
+        "D06",
+        "D07",
+        "D08",
+        "D09"
+      ],
+      "checks": [
+        "AR-23-AC01",
+        "AR-23-AC02",
+        "AR-23-AC03",
+        "AR-23-AC04",
+        "AR-23-AC05",
+        "AR-23-AC06"
+      ],
+      "target": "追溯每次合入的實際差異及額外接線，保存不同來源的結果。",
+      "gap": "尚待所有前置、同版驗收、設備、營運決策與 G0～G7 逐一放行。"
+    }
+  ],
+  "drafts": [
+    {
+      "pr": 305,
+      "lane": "D",
+      "owner": "擴充",
+      "previous": "PTR-D-9cad3e61070f",
+      "change": "受控擴充清冊與效期助理，重新檢查功能狀態和已授權的庫存讀取。",
+      "test": "切換功能、無效清冊、越權、日期邊界與故障隔離。",
+      "evidence": {
+        "id": "PTR-D-P2-f60709da7f17",
+        "taskId": "AR-16",
+        "checkIds": [
+          "AR-16-AC01",
+          "AR-16-AC02",
+          "AR-16-AC03"
+        ],
+        "subject": {
+          "sha": "f60709da7f173420c7f128dda11bfeb82b0058e9",
+          "tree": "cf33e5f24e25748895dbb5f8ca77b6a5dbbd805e",
+          "dirty": false
+        },
+        "command": "node --import tsx scripts/expiry-assistant-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "效期助理的隔離測試與瀏覽器案例",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "庫存複核",
+          "sha": "f60709da7f173420c7f128dda11bfeb82b0058e9",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "停用或讀取失敗不可影響原有收銀，補貨另見 #314。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "補跑關閉助理與故障時的 POS 收銀。"
+    },
+    {
+      "pr": 306,
+      "lane": "B",
+      "owner": "財務",
+      "previous": "PTR-B-cf00e347824f",
+      "change": "已過帳毛利、部分退款與匯出，增加成對移位的歷史成本來源。",
+      "test": "同價、混價、後收貨與多段移位缺證，逐筆對付款與退款。",
+      "evidence": {
+        "id": "PTR-B-P2-ddc54d6c73bb",
+        "taskId": "AR-12",
+        "checkIds": [
+          "AR-12-AC01",
+          "AR-12-AC02",
+          "AR-12-AC05"
+        ],
+        "subject": {
+          "sha": "ddc54d6c73bb4a3f96a9781b92d5da888ed332ee",
+          "tree": "99e83ee78d76a9ea6b3f6aa361afb3edf189e51a",
+          "dirty": false
+        },
+        "command": "POSTED_BROWSER=\"$CHROME\" POSTED_EVIDENCE=\"$OUT\" node scripts/posted-margin-native.mjs \"$PG_BIN\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "已過帳毛利的合成銷售與報表",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "庫存複核",
+          "sha": "ddc54d6c73bb4a3f96a9781b92d5da888ed332ee",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "混層不擅選成本，缺證維持未知。不得以商品現價補歷史。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另以多段移位、部分退款、歷史異常與後來進價驗證成本和跨帳一致。"
+    },
+    {
+      "pr": 307,
+      "lane": "C",
+      "owner": "背景任務",
+      "previous": "PTR-C-c9dc1199052a",
+      "change": "沿用持久化工作佇列，將本地工作授權、期限與重新執行分開處理。",
+      "test": "重複、異序、舊租約、程序中斷與人工覆核。",
+      "evidence": {
+        "id": "PTR-C-P2-5942970f9ec2",
+        "taskId": "AR-13",
+        "checkIds": [
+          "AR-13-AC01",
+          "AR-13-AC02",
+          "AR-13-AC03",
+          "AR-13-AC04",
+          "AR-13-AC05"
+        ],
+        "subject": {
+          "sha": "5942970f9ec260b0a158ab20361840440c19ebeb",
+          "tree": "be8bb835affd8ea2ea2002cdcd4365b490188c8d",
+          "dirty": false
+        },
+        "command": "export PG_BINDIR=\"$PG_BIN\" && node scripts/receipt-outbox-native.mjs && node scripts/receipt-outbox-native.mjs --index-order && AR13_CHROME=\"$CHROME\" AR13_BROWSER_EVIDENCE=\"$OUT\" node scripts/receipt-outbox-native.mjs --local-jobs && node scripts/receipt-original-native.mjs \"$PG_BIN\" \"$PG_BIN/psql\" \"$SHA\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "收貨索引、異序、背景任務及原圖",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "原圖複核",
+          "sha": "5942970f9ec260b0a158ab20361840440c19ebeb",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "本地處理不代表外部送達或已核准收貨。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另驗租約交接、實際中斷、限時及復原，不以合成 OCR 代替原圖還原演練。"
+    },
+    {
+      "pr": 308,
+      "lane": "A",
+      "owner": "庫存",
+      "previous": "PTR-A-447e5f775fdc",
+      "change": "統一可售判定、保留交付與庫位移轉。批次更正在等待商品鎖後及提交前再次核權。",
+      "test": "保留、封存、隔離、逾期、退回、移位、撤權及一致性重建。",
+      "evidence": {
+        "id": "PTR-A-P2-c67ea3256142",
+        "taskId": "AR-11",
+        "checkIds": [
+          "AR-11-AC01",
+          "AR-11-AC02",
+          "AR-11-AC03"
+        ],
+        "subject": {
+          "sha": "c67ea325614209d7864b92f7c1e75a0a56ed33a9",
+          "tree": "12c5df9f261e87d4b5dbcce4e87f26ad5b27f540",
+          "dirty": false
+        },
+        "command": "node scripts/reservation-native.mjs \"$PG_BIN\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "保留庫存的資料庫案例",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "財務複核",
+          "sha": "c67ea325614209d7864b92f7c1e75a0a56ed33a9",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "未授權新舊寫入程式共用正式資料。移位命令未接公開操作頁。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另以實體交易測試移位、撤權回滾、各出庫入口、隔離與投影重建。封存庫位的舊版寫入須在獨立資料庫重現。"
+    },
+    {
+      "pr": 309,
+      "lane": "E",
+      "owner": "庫存後台",
+      "previous": "PTR-E-1f4531efeb7d",
+      "change": "後台保留、釋放、取消、查回與錯誤恢復，基底沿用 #308。",
+      "test": "同店授權、頁面重試、原鍵查回及庫存數字。",
+      "evidence": {
+        "id": "PTR-E-P2-fd5c74a30676",
+        "taskId": "AR-11",
+        "checkIds": [
+          "AR-11-AC02",
+          "AR-11-AC03"
+        ],
+        "subject": {
+          "sha": "fd5c74a30676327d9099845537fd2d9825c3775e",
+          "tree": "95a377649d6ee44bf4e71db43128f68c29a50922",
+          "dirty": false
+        },
+        "command": "node --import tsx scripts/reservation-admin-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "後台保留庫存的介面與服務",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "契約複核",
+          "sha": "fd5c74a30676327d9099845537fd2d9825c3775e",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "待建置後操作驗收。不得重套庫存父提交。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另在合版以不同租戶、門市及失權後重新讀取驗證遮蔽。"
+    },
+    {
+      "pr": 310,
+      "lane": "F",
+      "owner": "收銀",
+      "previous": "PTR-F-e045f2c7586a",
+      "change": "POS 保留交付、未知結果查回與換人隔離，基底沿用 #308。",
+      "test": "分次、原鍵重送、跨頁登入、權限與明細清理。",
+      "evidence": {
+        "id": "PTR-F-P2-fd5113cc6035",
+        "taskId": "AR-11",
+        "checkIds": [
+          "AR-11-AC02",
+          "AR-11-AC03"
+        ],
+        "subject": {
+          "sha": "fd5113cc60350b0115b2cc2e74ed725309f0f187",
+          "tree": "c5abebabdba55fbcdeb55fc7ebfa3522199dc988",
+          "dirty": false
+        },
+        "command": "node scripts/reserved-pos-native.mjs \"$PG_BIN\" \"$OUT\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "保留交付的 POS 原生命令",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "庫存複核",
+          "sha": "fd5113cc60350b0115b2cc2e74ed725309f0f187",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "不把保留變成一般購物車，外部付款和實體列印另驗。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另以瀏覽器測分次交付、換人、失聯與查回，分開記錄實體收款及列印限制。"
+    },
+    {
+      "pr": 311,
+      "lane": "G",
+      "owner": "契約",
+      "previous": "PTR-G-255d0f445139",
+      "change": "共用庫存工作區與查詢契約。沿用已交付提交，不重製。",
+      "test": "同版庫存工作台及其邊界，另驗 #316 的擴充面。",
+      "evidence": {
+        "id": "PTR-G-P2-255d0f445139",
+        "taskId": "AR-02",
+        "checkIds": [
+          "AR-02-AC01",
+          "AR-02-AC02",
+          "AR-02-AC04"
+        ],
+        "subject": {
+          "sha": "255d0f44513902006011727807edd4d5d63fda16",
+          "tree": "51e23d7d5ba4e4ce45b80c1038a74fe96f80438f",
+          "dirty": false
+        },
+        "command": "node --import tsx scripts/stock-workspace-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "庫存工作台的第一批共用契約",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "擴充複核",
+          "sha": "255d0f44513902006011727807edd4d5d63fda16",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "既有收據僅限其受測範圍，不涵蓋後續新增契約。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另核 #316 的全部新增操作、生成差異、版本相容與合版增量。"
+    },
+    {
+      "pr": 312,
+      "lane": "I",
+      "owner": "原圖",
+      "previous": "PTR-I-003eed1c9066",
+      "change": "沿用原圖完整性核對與受控讀取，未重做已交付功能。",
+      "test": "摘要、遺失、封存、越權與唯讀核對。",
+      "evidence": {
+        "id": "PTR-I-P2-003eed1c9066",
+        "taskId": "AR-14",
+        "checkIds": [
+          "AR-14-AC04"
+        ],
+        "subject": {
+          "sha": "003eed1c90663d102673888925618a6fa2c78626",
+          "tree": "69a4f907dd46493d5f4f8b18fa62adc8d1092827",
+          "dirty": false
+        },
+        "command": "node scripts/recovery/audit-originals-native.mjs \"$PG_BIN\" \"$SHA\"",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "原圖的唯讀稽核",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "背景任務複核",
+          "sha": "003eed1c90663d102673888925618a6fa2c78626",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "不作自動清理或刪除。完整還原另列。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin",
+      "additionalChecks": "另以隔離備份還原驗證原圖與摘要關聯，不把讀取當作還原。"
+    },
+    {
+      "pr": 313,
+      "lane": "H",
+      "owner": "背景復原",
+      "previous": "PTR-H-e320174a8006",
+      "change": "原收貨索引人工復原採 #307 的工作與事件模型。",
+      "test": "已有結果、異序、部分恢復及人工重新排入。",
+      "evidence": {
+        "id": "PTR-H-P2-068d95b306b6",
+        "taskId": "AR-13",
+        "checkIds": [
+          "AR-13-AC03"
+        ],
+        "subject": {
+          "sha": "068d95b306b68bce46a5c1fefea73066f08bfc84",
+          "tree": "77a6cbce2aa3f8596c54fc3f8d823f165bd95aa1",
+          "dirty": false
+        },
+        "command": "PG_BINDIR=\"$PG_BIN\" node scripts/receipt-index-recovery-native.mjs",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "收貨索引的人工復原",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "契約複核",
+          "sha": "068d95b306b68bce46a5c1fefea73066f08bfc84",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "僅限收貨索引，不能用來自動重送不可逆效果。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另驗異序、異常重試與不允許自動重送的工作。"
+    },
+    {
+      "pr": 314,
+      "lane": "J",
+      "owner": "補貨試算",
+      "previous": "PTR-J-a45e044bab9d",
+      "change": "依 #305 受控清冊接入既有庫存工作區，沿用既有帳和已過帳資料。",
+      "test": "啟停、敏感資料、部分退款與無法估計的歷史。",
+      "evidence": {
+        "id": "PTR-J-P2-572279ec3ab4",
+        "taskId": "AR-16",
+        "checkIds": [
+          "AR-16-AC01",
+          "AR-16-AC02",
+          "AR-16-AC03",
+          "AR-16-AC04"
+        ],
+        "subject": {
+          "sha": "572279ec3ab491b6cd917dd43b6aabea963503ab",
+          "tree": "902c63ca007274d51e6122380531961fac9bff0c",
+          "dirty": false
+        },
+        "command": "node --import tsx scripts/expiry-assistant-native.mjs \"$PG_BIN\" \"$CHROME\" \"$OUT\" --with-replenishment",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "效期助理與補貨試算",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "財務複核",
+          "sha": "572279ec3ab491b6cd917dd43b6aabea963503ab",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "試算不保存正式門檻或自動採購。"
+        ]
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另驗庫存與毛利來源、跨模組失權及缺值顯示。"
+    },
+    {
+      "pr": 315,
+      "lane": "K",
+      "owner": "追溯",
+      "previous": null,
+      "change": "沿用七套上游資料、24 包原始驗收條件及既有歷史收據，補離線政策決策工作台。",
+      "test": "D01～D09 的案例、輸入界線、草稿、鍵盤操作與離線評估。",
+      "evidence": {
+        "id": "PTR-K-P2-78b5170471ce",
+        "taskId": "AR-23",
+        "checkIds": [
+          "AR-23-AC03",
+          "AR-23-AC05",
+          "AR-23-AC06"
+        ],
+        "subject": {
+          "sha": "78b5170471ce8bd6f97aef384f0f90f7c93e7cde",
+          "tree": "727bb833a5198ed97002922eefdac92bec43a7c2",
+          "dirty": false
+        },
+        "command": "node scripts/architecture/verify-decision-workbench.mjs && node --test scripts/architecture/decision-workbench.test.mjs",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "工作台結構與資料規則",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "跨線審查複核",
+          "sha": "78b5170471ce8bd6f97aef384f0f90f7c93e7cde",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "工作台沒有批准或啟用權。本表以產生前的 #315 提交為錨點。"
+        ]
+      },
+      "commandDirectory": "repository",
+      "additionalChecks": "另以真實瀏覽器離線驗證鍵盤、窄螢幕、輸入、草稿與回讀，逐一對照 D01～D09。"
+    },
+    {
+      "pr": 316,
+      "lane": "L",
+      "owner": "契約",
+      "previous": null,
+      "change": "以 #311 為基底擴及雙端 API、檔案交付、命令回條與查回相容性。 一般訂單在送出前說明扣庫存和未收款。",
+      "test": "生成、失敗反例、151 個操作、歷史命令、換人、拒絕與三個映像。",
+      "evidence": {
+        "id": "PTR-L-P2-6fdf558a132a",
+        "taskId": "AR-02",
+        "checkIds": [
+          "AR-02-AC01",
+          "AR-02-AC02",
+          "AR-02-AC03",
+          "AR-02-AC04"
+        ],
+        "subject": {
+          "sha": "6fdf558a132afddc2f91166c198cd037301ecc12",
+          "tree": "586eee2d5d80247f5f1d18219937813a5234b9fe",
+          "dirty": false
+        },
+        "command": "node scripts/architecture/check-v1-compatibility.mjs && node scripts/architecture/client-bindings.mjs --check",
+        "executor": "本機總控",
+        "recordedAt": "2026-12-13T00:15:31Z",
+        "environment": "Mac mini / Node 22 / 本機隔離合成資料",
+        "scope": "v1 相容性與雙端客戶端綁定",
+        "result": "NOT_RUN",
+        "exitCode": null,
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
+        "artifacts": [],
+        "review": {
+          "reviewer": "收銀複核",
+          "sha": "6fdf558a132afddc2f91166c198cd037301ecc12",
+          "result": "NOT_RUN"
+        },
+        "limitations": [
+          "#182 維持已關閉，四項驗收差額記入 #37。合驗另有 14 個操作。"
+        ]
+      },
+      "commandDirectory": "repository",
+      "additionalChecks": "另跑相容性反例、實際 HTTP、已提交命令升版、雙端瀏覽器與同版 CI 三個最終映像。在合版另開啟全部功能檢查。"
+    }
+  ]
+}

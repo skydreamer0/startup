@@ -1,18 +1,12 @@
 import { Prisma } from '@prisma/client';
-import { z } from 'zod';
+import { overviewQuery, readInventoryOverview, type OverviewFilter as Input } from './inventory-overview.generated';
 import { saleExpiryCutoff } from '../../lib/batch-expiry';
 import { releasedAtCutoff } from '../../lib/eligible-stock';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { requireCapability } from '../../platform/access/capabilities';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
 
-const positive=(max:number,fallback:number)=>z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().min(1).max(max)).optional().transform(n=>n??fallback);
-export const overviewQuery=z.strictObject({
-  q:z.string().trim().max(120).optional(),categoryId:z.uuid().optional(),
-  risk:z.enum(['all','reorder','sellable-zero','book-zero','near-expiry','expired','restricted','review']).default('all'),
-  page:positive(1_000_000,1), limit:positive(100,25),
-});
-type Input=z.infer<typeof overviewQuery>;
+export { overviewQuery };
 
 /** Read model only. Known balance is not proof of historical completeness. */
 export function inventoryOverview(input:Input, at=new Date()) {
@@ -147,6 +141,8 @@ export function inventoryOverview(input:Input, at=new Date()) {
         'review',count(*) FILTER (WHERE quality<>'confirmed')) FROM metrics) AS summary,
         coalesce((SELECT jsonb_agg(item ORDER BY ${order}) FROM output),'[]') AS items`;
     const categories=await tx.productCategory.findMany({where:{tenantId},orderBy:[{name:'asc'},{id:'asc'}],select:{id:true,name:true}});
-    return {observedAt:at.toISOString(),storeId,page:input.page,limit:input.limit,...result,categories};
+    return readInventoryOverview({ success: true, data: {
+      observedAt: at.toISOString(), storeId, page: input.page, limit: input.limit, ...result, categories,
+    } }, { storeId, page: input.page, limit: input.limit });
   },'RepeatableRead');
 }

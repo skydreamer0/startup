@@ -17,6 +17,11 @@ export function goodEvidence(){
  if(path.endsWith('/auth/me'))data={id:actor.userId,permissions:actor.grants};
  if(path.endsWith('/product-batches'))data=f.productBatch.filter(row=>row.tenantId===actor.tenantId);
  if(path.endsWith('/inventory/products')){const products=f.product.filter(row=>row.tenantId===actor.tenantId).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));data={total:products.length,page,limit:50,data:products.slice((page-1)*50,page*50)};}
+ if (actor.key === 'readerA' && restricted) {
+   const omitCost = ({ costPrice: _costPrice, ...visible }) => visible;
+   if (Array.isArray(data)) data = data.map(omitCost);
+   else data.data = data.data.map(omitCost);
+ }
  const body=status===403?{success:false,error:{message:'Forbidden'}}:{success:true,data};
  const row={id:f.nonce+':'+randomUUID(),caseId:browser.caseId,actor:actor.key,method:'GET',path,page,status,sha256:digest(body),dispatched:true,delivered:true,cancelled:false};
  api.requests.push({...row,body,userId:actor.userId,tenantId:actor.tenantId});
@@ -24,6 +29,10 @@ export function goodEvidence(){
  browser.requests.push(row);return row;}
  for(const scenario of cases){const actor=f.actors.find(row=>row.key===scenario.actor);const browser={caseId:scenario.id,test:scenario.title,nonce:f.nonce,contextClosed:true,pending:0,errors:[],pageErrors:[],requests:[],journey:{stages:scenario.stages,postCount:0}};
  for(const path of ['auth/me','tenants/me/plan','product-batches','inventory/products'])add(browser,actor,'/api/v1/admin/'+path,path==='inventory/products'?1:null);
+ if(scenario.kind==='denied'){
+  add(browser,actor,'/api/v1/admin/inventory/products',2);
+  for(const row of browser.requests)if(row.status===403)Object.assign(row,{deniedApiCheck:true,stage:'denied'});
+ }
  if(['full','cold','reader'].includes(scenario.kind))add(browser,actor,'/api/v1/admin/inventory/products',2);
  if(['full','cold'].includes(scenario.kind))Object.assign(browser.journey,{loadingHeld:true,selectedProduct:f.product.filter(row=>row.tenantId===f.ids.tenantA).at(-1).id,cancelFocusRestored:true});
  if(scenario.kind==='full')for(const fault of ['http500','malformed']){add(browser,actor,'/api/v1/admin/inventory/products',2,fault);browser.journey[`${fault}DraftPreserved`]=true;}

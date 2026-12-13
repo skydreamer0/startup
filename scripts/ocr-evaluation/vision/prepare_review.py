@@ -28,13 +28,18 @@ def load_small(p, limit):
     need(0 < len(data) <= limit)
     return data
 
-def binding(record, raw):
+def binding_metadata(record):
     need(type(record) is dict and set(record)=={"schema","draftId","revision","assetId","sha256"})
     need(record["schema"]=="receipt-original-binding/v1" and type(record["revision"]) is int and 0 < record["revision"] <= 1000000)
     for name in ["draftId","assetId"]:
         value=record[name]
         need(isinstance(value,str) and str(UUID(value))==value)
     need(UUID(record["assetId"]).version==4)
+    need(isinstance(record["sha256"],str) and re.fullmatch(r"[0-9a-f]{64}",record["sha256"]))
+    return record
+
+def binding(record, raw):
+    binding_metadata(record)
     need(record["sha256"] == hashlib.sha256(raw).hexdigest())
     need(raw.startswith(b"\x89PNG\r\n\x1a\n"))
     return record
@@ -61,6 +66,16 @@ def propose(ref, vision):
             "reviewRequired":True,"coordinates":"oriented-top-left-normalized","fields":fields}
 
 def main():
+    # The local worker verifies immutable original bytes before running Vision.
+    # Reuse this exact parser over a bounded pipe, with no scratch image file.
+    if sys.argv[1:] == ["--proposal-stdin"]:
+        data = sys.stdin.buffer.read(540_001)
+        need(0 < len(data) <= 540_000)
+        record = json.loads(data)
+        need(isinstance(record, dict) and set(record) == {"binding", "vision"})
+        need(record["vision"].get("cpu_only") is True)
+        print(json.dumps(propose(binding_metadata(record["binding"]), record["vision"]), ensure_ascii=False))
+        return
     parser=argparse.ArgumentParser()
     parser.add_argument("--engine",type=Path,required=True,help="Trusted locally compiled VisionOCR, not from a document")
     parser.add_argument("--binding",type=Path,required=True)
@@ -74,5 +89,5 @@ def main():
     print(json.dumps(propose(ref,json.loads(run.stdout)),ensure_ascii=False))
 if __name__=="__main__":
     try: main()
-    except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError):
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError,subprocess.SubprocessError):
         sys.exit("Offline OCR unavailable or mismatched original; no proposal was produced.")

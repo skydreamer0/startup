@@ -67,7 +67,7 @@ export async function intercept(context: BrowserContext, guard: Guard, origin: s
       if (JSON.stringify(body) === JSON.stringify({ employeeCode: login.employeeCode })) {
         loginUsed = true;
         guard.expectedWrites.push(description);
-        await route.fulfill({ json: { success: true, data: { accessToken: login.accessToken } } }); return;
+        await route.fulfill({ json: { success: true, data: { accessToken: login.accessToken, user: { id: 'cashier', fullName: '合成收銀員' } } } }); return;
       }
     }
     if (url.origin !== origin || !['GET', 'HEAD'].includes(request.method())) {

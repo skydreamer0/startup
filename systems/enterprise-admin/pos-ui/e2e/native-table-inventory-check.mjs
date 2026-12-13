@@ -9,7 +9,10 @@ export function assertNativeTableInventory(rawTables) {
   const schema = readFileSync(new URL('schema.prisma', prisma), 'utf8');
   const mapped = [...schema.matchAll(/@@map\("([a-z_]+)"\)/g)].map(m => m[1]);
   // These controls intentionally have no Prisma model or ordinary CRUD path.
-  const sqlOnly = ['inventory_writer_cutover', 'store_policy_events', 'store_policy_officers'];
+  const sqlOnly = [
+    'inventory_writer_cutover', 'receipt_device_intents', 'receipt_ocr_jobs', 'receipt_ocr_proposals',
+    'store_policy_events', 'store_policy_officers',
+  ];
   assert.deepEqual([...mapped, ...sqlOnly].sort(), rawTables);
 
   // Cross-check against independently declared tables in the migration chain.

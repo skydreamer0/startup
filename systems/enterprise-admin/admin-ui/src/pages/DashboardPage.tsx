@@ -2,9 +2,12 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/authContext';
 import { currentAuthGeneration } from '../api/authSession';
+import { useReaderSession } from '../hooks/useReaderSession';
+import { planMeets, usePlan } from '../hooks/usePlan';
+import { useGuardedRead } from '../hooks/useGuardedRead';
+import { currentTaipeiReportMonth } from './Reports/report-month';
 import './DashboardPage.css';
-import { isReportAccessDenied } from '../components/ReportReadNotice';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { dashboardApi } from '../api/dashboard';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import DashboardSkeleton from '../components/Skeleton';
@@ -13,8 +16,9 @@ import PlanGate from '../components/PlanGate';
 import { WorkstationIcon } from '../components/WorkstationIcon';
 
 export default function DashboardPage() {
-    const { user, hasPermission } = useAuth();
-    if (!user) return null;
+    const { hasPermission } = useAuth();
+    const { user, loading, scope } = useReaderSession();
+    if (loading || !user) return null;
     const products = hasPermission('read:products');
     const dashboard = hasPermission('read:dashboard');
     const crm = hasPermission('read:crm');
@@ -37,34 +41,42 @@ export default function DashboardPage() {
             <section className="dashboard-inventory-link"><div><h2>商品庫存</h2><p>查閱單品的數量、批次與補貨門檻。</p></div><Link className="btn btn-ghost" to="/inventory?view=workbench">開啟庫存 <WorkstationIcon name="arrow" size={18} /></Link></section>
         </>}
         {dashboard || crm || analytics
-            ? <DashboardReports actorId={user.id} canReadDashboard={dashboard} canReadCrm={crm} canReadAnalytics={analytics} />
+            ? <DashboardReports key={scope} readerScope={scope} actorId={user.id}
+                canReadDashboard={dashboard} canReadCrm={crm} canReadAnalytics={analytics} canReadProducts={products} />
             : !products && <p role="status">目前帳號沒有可在工作台開啟的作業。</p>}
     </div>;
 }
 
-function useDashboardRead<T>(scope: readonly unknown[], report: string, permitted: boolean, load: () => Promise<T>) {
-    const query = useQuery({ queryKey: [...scope, report], enabled: permitted, queryFn: load });
+function useDashboardRead<T>(queryKey: readonly unknown[], permitted: boolean, load: () => Promise<T>) {
+    const query = useGuardedRead({ queryKey, enabled: permitted, queryFn: load, gcTime: 0, retry: false });
     return {
-        data: permitted && !isReportAccessDenied(query.error) ? query.data : undefined,
+        // Never surface a previous result while recovering from a denied read.
+        data: permitted && !query.isError ? query.data : undefined,
         pending: permitted && query.isLoading,
+        refreshing: permitted && query.isFetching,
         failed: permitted && query.isError,
     };
 }
 
-function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalytics }: {
-    actorId: string; canReadDashboard: boolean; canReadCrm: boolean; canReadAnalytics: boolean;
+function DashboardReports({ actorId, readerScope, canReadDashboard, canReadCrm, canReadAnalytics, canReadProducts }: {
+    actorId: string; readerScope: string; canReadDashboard: boolean; canReadCrm: boolean; canReadAnalytics: boolean; canReadProducts: boolean;
 }) {
+    const plan = usePlan(canReadAnalytics);
+    const basic = canReadAnalytics && planMeets(plan.data?.plan, 'starter');
+    const pro = canReadAnalytics && planMeets(plan.data?.plan, 'pro');
+    const [period, setPeriod] = React.useState(currentTaipeiReportMonth);
     const scope = ['dashboard', actorId, currentAuthGeneration()] as const;
+    const key = (report: string) => [...scope, report, { readerScope, period, canReadCrm, canReadDashboard, canReadAnalytics, canReadProducts, basic, pro }];
     const queryClient = useQueryClient();
     const toast = useToast();
 
-    const kpiRead = useDashboardRead(scope, 'kpis', canReadDashboard, dashboardApi.getKPIs);
-    const crmRead = useDashboardRead(scope, 'crm', canReadCrm, dashboardApi.getCrmMetrics);
-    const analyticsRead = useDashboardRead(scope, 'analytics', canReadAnalytics, () => dashboardApi.getAnalyticsKpis());
-    const trendRead = useDashboardRead(scope, 'trends', canReadAnalytics, () => dashboardApi.getAnalyticsTrends());
-    const bonusRead = useDashboardRead(scope, 'bonus-gate', canReadAnalytics, () => dashboardApi.getBonusGate());
-    const heatmapRead = useDashboardRead(scope, 'heatmap', canReadAnalytics, () => dashboardApi.getHeatmap());
-    const forecastRead = useDashboardRead(scope, 'reorder-forecast', canReadAnalytics, () => dashboardApi.getReorderForecast(8));
+    const kpiRead = useDashboardRead(key('kpis'), canReadDashboard, () => dashboardApi.getKPIs(canReadCrm));
+    const crmRead = useDashboardRead(key('crm'), canReadCrm, dashboardApi.getCrmMetrics);
+    const analyticsRead = useDashboardRead(key('analytics'), basic, () => dashboardApi.getAnalyticsKpis(period));
+    const trendRead = useDashboardRead(key('trends'), basic, () => dashboardApi.getAnalyticsTrends(period));
+    const bonusRead = useDashboardRead(key('bonus-gate'), pro, () => dashboardApi.getBonusGate(period));
+    const heatmapRead = useDashboardRead(key('heatmap'), pro, () => dashboardApi.getHeatmap(period));
+    const forecastRead = useDashboardRead(key('reorder-forecast'), pro && canReadProducts, () => dashboardApi.getReorderForecast(8));
     const kpis = kpiRead.data;
     const crm = crmRead.data;
     const analytics = analyticsRead.data;
@@ -72,11 +84,14 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
     const bonusGate = bonusRead.data;
     const heatmap = heatmapRead.data;
     const reorderForecast = forecastRead.data;
-    const readFailed = [kpiRead, crmRead, analyticsRead, trendRead, bonusRead, heatmapRead, forecastRead].some(read => read.failed);
+    const readFailed = (canReadAnalytics && plan.isError) || [kpiRead, crmRead, analyticsRead, trendRead, bonusRead, heatmapRead, forecastRead].some(read => read.failed);
 
     function handleRefresh() {
-        queryClient.invalidateQueries({ queryKey: scope });
-        toast.info('Refreshing dashboard data…');
+        if (canReadAnalytics && plan.isError) void plan.refetch();
+        const month = currentTaipeiReportMonth();
+        if (month !== period) setPeriod(month);
+        else void queryClient.invalidateQueries({ queryKey: scope });
+        toast.info('正在更新營運資料…');
     }
 
     if (kpiRead.pending) {
@@ -88,14 +103,14 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
             <header className="page-header">
                 <div>
                     <h2 className="page-title" id="dashboard-reports-heading">Operations Overview</h2>
-                    <p className="page-subtitle">Real-time business intelligence &amp; operational health</p>
+                    {basic && <p className="page-subtitle">營運試算月份 {period}（台北時間）</p>}
                 </div>
                 <div className="flex gap-12">
                     <button className="btn btn-primary" onClick={handleRefresh}>Refresh Data</button>
                 </div>
             </header>
 
-            {readFailed && <p role="alert">部分營運資料讀取失敗。可使用更新按鈕重試，已顯示的資料可能尚未更新。</p>}
+            {readFailed && <p role="alert">部分營運資料讀取失敗，已隱藏相關內容。請確認權限或連線後重新整理。</p>}
             {/* ── KPI Cards Grid ── */}
             <div className="stat-grid stagger-fade">
                 {kpis && <div className="stat-card card">
@@ -121,39 +136,43 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                     </div>
                 </div>}
 
-                {/* Bonus Gate KPI Replacement */}
-                {bonusGate && <div className="stat-card card" style={{ borderTop: bonusGate?.gatePass ? '4px solid var(--success)' : '4px solid var(--danger)' }}>
+                {bonusGate && <div className="stat-card card">
                     <div className="stat-header">
-                        <span className="stat-label">Bonus Gate (This Mth)</span>
-                        <div className="stat-icon" style={{ color: bonusGate?.gatePass ? 'var(--success)' : 'var(--danger)', background: bonusGate?.gatePass ? 'var(--success-bg)' : 'var(--danger-bg)' }}><WorkstationIcon name="check" /></div>
-                    </div>
-                    <div className="flex" style={{ gap: '1rem', marginTop: '0.5rem' }}>
-                        <div>
-                            <div className="metric-value font-mono price-md" style={{ fontSize: '1.25rem', color: bonusGate?.grossMarginPass ? 'var(--success)' : 'var(--danger)' }}>{bonusGate?.grossMarginPct ?? 0}%</div>
-                            <div className="text-xs text-muted">Margin (≥30%)</div>
-                        </div>
-                        <div>
-                            <div className="metric-value font-mono price-md" style={{ fontSize: '1.25rem', color: bonusGate?.cccPass ? 'var(--success)' : 'var(--danger)' }}>{bonusGate?.cccDays ?? 0}d</div>
-                            <div className="text-xs text-muted">CCC (≤30d)</div>
+                        <span className="stat-label">獎金門檻試算</span>
+                        <div className="stat-icon" style={{ color: 'var(--accent)', background: 'var(--accent-subtle)' }}>
+                            <WorkstationIcon name="chart" />
                         </div>
                     </div>
-                    <div className="text-sm mt-2 font-semibold flex justify-between">
-                        <span>Status: <span className={bonusGate?.gatePass ? 'text-success' : 'text-danger'}>{bonusGate?.gatePass ? 'PASS' : 'FAIL'}</span></span>
-                        {bonusGate?.gatePass && <span className="text-accent price">Pool: ~${bonusGate?.estimatedBonusPool.toLocaleString()}</span>}
+                    <div className="flex" style={{ flexWrap: 'wrap', gap: '1rem', marginTop: '0.5rem' }}>
+                        <div>
+                            <div className="metric-value font-mono price-md">{bonusGate.grossMarginPct}%</div>
+                            <div className="text-xs text-muted">毛利率 ≥ 30%</div>
+                        </div>
+                        <div>
+                            <div className="metric-value font-mono price-md">{bonusGate.cccDays} 天</div>
+                            <div className="text-xs text-muted">CCC ≤ 30 天</div>
+                        </div>
                     </div>
+                    <div className="text-sm mt-2 font-semibold">
+                        <span>{bonusGate.gatePass ? '已達試算門檻' : '未達試算門檻'}</span>
+                        {bonusGate.gatePass && <div>預估獎金池 {bonusGate.estimatedBonusPool.toLocaleString()} 元</div>}
+                    </div>
+                    <p className="text-sm text-muted">毛利按交易售價與商品目前進價回算。現金轉換週期（CCC）目前試算預設 22 天。</p>
+                    <p className="text-sm">達標不代表獎金已核准或發放。</p>
                 </div>}
 
                 {analytics && <div className="stat-card card">
                     <div className="stat-header">
-                        <span className="stat-label">LTV (per Customer)</span>
+                        <span className="stat-label">顧客終身價值（LTV）試算</span>
                         <div className="stat-icon" style={{ color: 'var(--chart-5)', background: 'rgba(139, 92, 246, 0.08)' }}><WorkstationIcon name="chart" /></div>
                     </div>
                     <div className="stat-value price-lg">
                         ${analytics?.ltv_twd?.toLocaleString() ?? 0}
                     </div>
                     <div className="text-sm text-muted price">
-                        CAC: ${analytics?.cac_twd?.toLocaleString() ?? 0}
+                        獲客成本（CAC） ${analytics.cac_twd.toLocaleString()}
                     </div>
+                    <p className="text-sm text-muted">以平均訂單金額 × 3.5 × 毛利率估算。毛利率依商品目前進價回算。</p>
                 </div>}
 
                 {kpis && <div className="stat-card card">
@@ -175,6 +194,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                     <h3 className="section-title">
                         <span className="section-icon"><WorkstationIcon name="chart" /></span> KPI 6-Month Trend
                     </h3>
+                    <p className="text-sm text-muted">各月毛利率依商品目前進價回算，進價異動會改變歷史試算值。</p>
                     <div style={{ width: '100%', height: 300 }}>
                         <ResponsiveContainer>
                             <AreaChart data={trends} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
@@ -197,7 +217,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                                     labelStyle={{ color: 'var(--text-muted)', marginBottom: '4px' }}
                                 />
                                 <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--text-muted)' }} />
-                                <Area yAxisId="left" type="monotone" dataKey="gross_margin_pct" name="Gross Margin (%)" stroke="#10b981" fillOpacity={1} fill="url(#gradMargin)" strokeWidth={2} />
+                                <Area yAxisId="left" type="monotone" dataKey="gross_margin_pct" name="毛利率試算 (%)" stroke="#10b981" fillOpacity={1} fill="url(#gradMargin)" strokeWidth={2} />
                                 <Area yAxisId="right" type="monotone" dataKey="aov_twd" name="AOV ($)" stroke="#8b5cf6" fillOpacity={1} fill="url(#gradAov)" strokeWidth={2} />
                             </AreaChart>
                         </ResponsiveContainer>
@@ -216,7 +236,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                     </h3>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 20 }}>
                         <div className="metric-box">
-                            <div className="stat-label">Avg. Customer LTV</div>
+                            <div className="stat-label">每位顧客平均累計消費</div>
                             <div className="metric-value price" style={{ color: 'var(--accent-text)' }}>
                                 ${crm?.averageLTV.toLocaleString() ?? 0}
                             </div>
@@ -233,12 +253,12 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                                 {crm?.repurchaseRate ?? 0}%
                             </div>
                         </div>
-                        <div className="metric-box">
+                        {analytics && <div className="metric-box">
                             <div className="stat-label">Average Order Value (AOV)</div>
                             <div className="metric-value price" style={{ color: 'var(--success)' }}>
-                                ${analytics?.aov_twd?.toLocaleString() ?? 0}
+                                ${analytics.aov_twd.toLocaleString()}
                             </div>
-                        </div>
+                        </div>}
                     </div>
                 </section>}
 
@@ -336,12 +356,15 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {/* AI Reorder Forecast */}
                 {reorderForecast && <PlanGate plan="pro" fallback={null}>
                     <section className="card section-card">
-                        <h3 className="section-title" style={{ color: 'var(--danger)' }}>AI Reorder Forecast</h3>
+                        <h3 className="section-title" style={{ color: 'var(--danger)' }}>商品主檔補貨預估</h3>
+                        <p className="text-muted text-sm">
+                            依最近 30 天的已完成訂單估算。主檔數量未扣除保留、隔離、封存與過期庫存，採購前請回庫存工作台核對本店可售量。
+                        </p>
                         {reorderForecast.length === 0 ? (
                             <div className="empty-state">
                                 <div className="empty-state-icon">OK</div>
-                                <div className="empty-state-title">All Clear</div>
-                                <div className="empty-state-text">No SKU needs reorder attention from the 30-day sales forecast.</div>
+                                <div className="empty-state-title">目前沒有符合預估門檻的商品</div>
+                                <div className="empty-state-text">尚未核對本店可售量。</div>
                             </div>
                         ) : (
                             <div className="table-container">
@@ -349,7 +372,7 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                                     <thead>
                                         <tr>
                                             <th>Product</th>
-                                            <th>Stock</th>
+                                            <th>主檔數量／安全量</th>
                                             <th>Velocity</th>
                                             <th>Urgency</th>
                                         </tr>
@@ -383,14 +406,20 @@ function DashboardReports({ actorId, canReadDashboard, canReadCrm, canReadAnalyt
                 {kpis && <section className="card section-card">
                     <h3 className="section-title"><WorkstationIcon name="time" /> Recent Interactions</h3>
                     <div className="flex flex-col gap-12">
-                        {kpis?.recentInteractions.length === 0 ? (
+                        {!canReadCrm || !kpis.interactionsReadable ? (
+                            <p role="status">目前帳號沒有顧客互動紀錄的檢視權限。</p>
+                        ) : crmRead.failed ? (
+                            <p role="status">無法確認顧客資料權限，已隱藏互動紀錄。</p>
+                        ) : !crm || crmRead.refreshing || kpiRead.refreshing ? (
+                            <p role="status">正在確認顧客資料權限…</p>
+                        ) : kpis.recentInteractions.length === 0 ? (
                             <div className="empty-state">
                                 <div className="empty-state-icon"><WorkstationIcon name="info" /></div>
                                 <div className="empty-state-title">No Activity</div>
                                 <div className="empty-state-text">No recent customer interactions recorded.</div>
                             </div>
                         ) : (
-                            kpis?.recentInteractions.map((i) => (
+                            kpis.recentInteractions.map((i) => (
                                 <div key={i.id} className="interaction-item">
                                     <div className="interaction-avatar">
                                         <WorkstationIcon name={i.type === 'STORE_VISIT' ? 'shop' : i.type === 'LINE_MESSAGE' ? 'message' : 'info'} />

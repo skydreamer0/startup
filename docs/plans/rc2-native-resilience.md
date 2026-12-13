@@ -1,0 +1,8 @@
+# RC.2 native host recovery evidence (#303, after 9a9ca86)
+
+No new business feature, Docker dependency, store data, public listener or registration. Build on the delivered native kit, not replacement rules or destructive migration.
+
+* Preflight: assess the existing signed App without opening it, altering Gatekeeper, quarantine or System Settings. Reproduce detached App/missing adjacent kit. Give actionable distinct status when adjacent kit or Apple-managed Python >=3.9 is unavailable; never prompt to install software during a diagnostic. Network/download provenance and interactive Finder first open are separate tests.
+* Lifecycle: restricted synthetic site and unique port only. Stop/restart and verify original install and DB identities after child/supervisor loss, manual stop + retained desired state, duplicate start. Separate real launchd enrollment, login/reboot and power-cut tests; do not run those on this account.
+* Recovery: test restoring the authorized synthetic PG + controlled originals at a clean location. If available, mount a new private, non-browsable, disposable disk image without privileges, preserve a separate sealed backup, use strict tree verification and a disposable query-only PG instance over a dedicated private Unix socket. No app activation, no overwriting live state, and no clearing Recovery Hold. If no separate host is available, mark independent physical-host disaster recovery NOT_RUN.
+* Preserve source/kit hashes and evidence, list exact operator prerequisites and remaining one-time authorizations. Only change product code for observed bounded defects and cross-review before modifying #303. Do not create or register any actual login agent, touch real certificates, enable public/LAN listening, or open a foreground app.

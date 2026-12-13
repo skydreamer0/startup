@@ -3,7 +3,7 @@ import { getPrinterStatus, PrinterType } from '../services/receiptService';
 
 const LABELS: Record<PrinterType, string> = {
   usb: 'USB 印表機',
-  fallback: '瀏覽器列印',
+  fallback: '預覽與手動列印',
   unavailable: '無列印',
 };
 
@@ -18,18 +18,6 @@ export default function PrinterStatus() {
 
   useEffect(() => {
     getPrinterStatus().then(setStatus).catch(() => setStatus('fallback'));
-    // Re-check when USB devices change (Chrome only)
-    if ('usb' in navigator) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const usb = (navigator as unknown as { usb: any }).usb;
-      const refresh = () => getPrinterStatus().then(setStatus).catch(() => {});
-      usb.addEventListener('connect', refresh);
-      usb.addEventListener('disconnect', refresh);
-      return () => {
-        usb.removeEventListener('connect', refresh);
-        usb.removeEventListener('disconnect', refresh);
-      };
-    }
   }, []);
 
   return (

@@ -4,18 +4,29 @@ import { AppError } from '../../lib/errors';
 import { requireTenantId } from '../../lib/tenant.context';
 import type { CreateSupplierInput, UpdateSupplierInput } from './inventory.schema';
 
+// These legacy foreign keys reference single IDs. Check only supplied links
+// through tenant-scoped delegates, without probing the target product.
+async function verifyLinks(data: { supplierId?: string; categoryId?: string }) {
+    if (data.supplierId !== undefined && !await prisma.supplier.findFirst({
+        where: { id: data.supplierId }, select: { id: true },
+    })) throw new AppError(404, 'Supplier not found');
+    if (data.categoryId !== undefined && !await prisma.productCategory.findFirst({
+        where: { id: data.categoryId }, select: { id: true },
+    })) throw new AppError(404, 'Category not found');
+}
+
 export class InventoryService {
     // --- Suppliers ---
     static async getSuppliers() {
         return await prisma.supplier.findMany({
-            orderBy: { name: 'asc' },
+            orderBy: [{ name: 'asc' }, { id: 'asc' }],
         });
     }
 
     static async getSupplierById(id: string) {
         const supplier = await prisma.supplier.findUnique({
             where: { id },
-            include: { products: true },
+            include: { products: { where: { tenantId: requireTenantId() }, orderBy: [{ name: 'asc' }, { id: 'asc' }] } },
         });
         if (!supplier) throw new AppError(404, 'Supplier not found');
         return supplier;
@@ -55,7 +66,8 @@ export class InventoryService {
             ...(search ? { OR: [{ sku: { contains: search, mode: 'insensitive' } }, { name: { contains: search, mode: 'insensitive' } }] } : {}),
         };
 
-        const [total, products] = await Promise.all([
+        // Page and total describe a single observation, including during intake.
+        const [total, products] = await prisma.$transaction([
             prisma.product.count({ where }),
             prisma.product.findMany({
                 where,
@@ -64,7 +76,7 @@ export class InventoryService {
                 include: { supplier: true, category: true },
                 orderBy: [{ name: 'asc' }, { id: 'asc' }],
             }),
-        ]);
+        ], { isolationLevel: 'RepeatableRead' });
 
         const processedProducts = products.map((p) => ({
             ...p,
@@ -101,6 +113,7 @@ export class InventoryService {
         supplierId?: string;
     }) {
         if (data.stockQuantity !== undefined && data.stockQuantity !== 0) throw new AppError(400, '新商品從零庫存開始，請另行登記批次進貨');
+        await verifyLinks(data);
         return await prisma.product.create({ data: { ...data, tenantId: requireTenantId(), stockQuantity: 0 } });
     }
 
@@ -122,6 +135,7 @@ export class InventoryService {
         supplierId?: string;
     }) {
         if (data.stockQuantity !== undefined) throw new AppError(400, '商品庫存不能直接修改，請使用庫存過帳作業');
+        await verifyLinks(data);
         try {
             return await prisma.product.update({
                 where: { id },

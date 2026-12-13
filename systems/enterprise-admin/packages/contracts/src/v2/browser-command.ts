@@ -1,6 +1,7 @@
 // A saved command belongs to its original browser scope and keeps its exact POST
 // body until a matching receipt or a definitive rejection is observed.
 import { z } from 'zod';
+import { consistentCommandFailure } from './command-failure';
 
 const envelope = z.object({
   path: z.string(),
@@ -59,7 +60,10 @@ const refundRejections = new Set([
 
 export function recordPostFailure(key: string, sent: PendingPost, replay: boolean, error: unknown): string {
   const parsed = failure.safeParse(error);
-  if (!parsed.success) return '結果未知（UNKNOWN），請保留原命令並重送核對。';
+  if (!parsed.success || !consistentCommandFailure(parsed.data.response.status,
+      (error as { response: { data: unknown } }).response.data)) {
+    return '結果未知（UNKNOWN），請保留原命令並重送核對。';
+  }
   const { status, data: { error: { code, message } } } = parsed.data.response;
 
   if (status === 409 && code === 'COMMAND_PAYLOAD_CONFLICT') {

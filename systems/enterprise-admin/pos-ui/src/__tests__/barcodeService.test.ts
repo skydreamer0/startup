@@ -21,6 +21,26 @@ describe('barcodeService', () => {
     vi.useRealTimers();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])('does not interpret composition as a scanner burst (%j)', ime => {
+    const listener = vi.fn();
+    const unsubscribe = onBarcode(listener);
+    try {
+      startBarcodeListener();
+      for (const key of '001') press(key);
+      for (const key of ['a', 'b', 'c', 'Enter']) {
+        const event = new KeyboardEvent('keydown', { key, cancelable: true, ...ime });
+        expect(document.dispatchEvent(event)).toBe(true);
+      }
+      press('Enter');
+      expect(listener).not.toHaveBeenCalled();
+      for (const key of '007') press(key);
+      press('Enter');
+      expect(listener).toHaveBeenCalledExactlyOnceWith('007');
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it.each(['button', 'a', 'select', 'textarea', 'contenteditable', 'role-button'])('leaves Enter/Space activation to %s without starting a scanner sequence', (kind) => {
     const target = document.createElement(kind === 'contenteditable' || kind === 'role-button' ? 'div' : kind);
     if (kind === 'a') target.setAttribute('href', '#');

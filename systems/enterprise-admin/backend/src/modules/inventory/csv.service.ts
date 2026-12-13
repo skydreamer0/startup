@@ -1,3 +1,4 @@
+import { catalogRights, importNumber } from '../../kernel/v1/catalog.generated';
 import { stringify } from 'csv-stringify/sync';
 import { parse } from 'csv-parse/sync';
 import { prisma } from '../../lib/prisma';
@@ -14,8 +15,8 @@ type ProductExportRow = {
   costPrice: NumericExportValue;
   stockQuantity: number;
   safetyStock: number | null;
-  category: { name: string } | null;
-  supplier: { name: string } | null;
+  category: { name: string; tenantId: string } | null;
+  supplier: { name: string; tenantId: string } | null;
 };
 
 type OrderExportRow = {
@@ -24,8 +25,8 @@ type OrderExportRow = {
   status: string;
   totalAmount: NumericExportValue;
   paymentMethod: string | null;
-  customer: { name: string | null } | null;
-  salesStaff: { fullName: string } | null;
+  customer: { name: string | null; tenantId: string } | null;
+  salesStaff: { fullName: string; tenantId: string } | null;
   createdAt: Date;
 };
 
@@ -71,27 +72,27 @@ function toCsvNumber(value: NumericExportValue): number {
   return Number(value.toString());
 }
 
-function toProductCsvRow(product: ProductExportRow): CsvRow {
+function toProductCsvRow(product: ProductExportRow, tenantId: string, cost: boolean): CsvRow {
   return [
     product.name,
     product.sku,
     toCsvNumber(product.retailPrice),
-    toCsvNumber(product.costPrice),
+    cost ? toCsvNumber(product.costPrice) : '未提供',
     product.stockQuantity,
     product.safetyStock ?? '',
-    product.category?.name ?? '',
-    product.supplier?.name ?? '',
+    product.category?.tenantId === tenantId ? product.category.name : '',
+    product.supplier?.tenantId === tenantId ? product.supplier.name : '',
   ];
 }
 
-function toOrderCsvRow(order: OrderExportRow): CsvRow {
+function toOrderCsvRow(order: OrderExportRow, tenantId: string, crm: boolean): CsvRow {
   return [
     order.orderNumber ?? order.id.slice(0, 8),
     order.status,
     toCsvNumber(order.totalAmount),
     order.paymentMethod ?? '',
-    order.customer?.name ?? '',
-    order.salesStaff?.fullName ?? '',
+    crm && order.customer?.tenantId === tenantId ? order.customer.name ?? '' : '',
+    order.salesStaff?.tenantId === tenantId ? order.salesStaff.fullName ?? '' : '',
     order.createdAt.toISOString().slice(0, 10),
   ];
 }
@@ -107,15 +108,16 @@ function toCustomerCsvRow(customer: CustomerExportRow): CsvRow {
 }
 
 export class CsvService {
-  static async exportProducts(): Promise<string> {
+  static async exportProducts(permissions: readonly string[] = []): Promise<string> {
     const tenantId = requireTenantId();
     const products = await prisma.product.findMany({
       where: { tenantId },
-      include: { category: true, supplier: true },
-      orderBy: { name: 'asc' },
+      include: { category: { select: { tenantId: true, name: true } }, supplier: { select: { tenantId: true, name: true } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
 
-    const rows = products.map(toProductCsvRow);
+    const { cost } = catalogRights(permissions);
+    const rows = products.map(p => toProductCsvRow(p, tenantId, cost));
 
     return stringify(rows, {
       header: true,
@@ -123,18 +125,19 @@ export class CsvService {
     });
   }
 
-  static async exportOrders(startDate?: Date, endDate?: Date): Promise<string> {
+  static async exportOrders(startDate?: Date, endDate?: Date, permissions: readonly string[] = []): Promise<string> {
     const tenantId = requireTenantId();
     const orders = await prisma.order.findMany({
       where: {
         tenantId,
         ...(startDate && endDate ? { createdAt: { gte: startDate, lte: endDate } } : {}),
       },
-      include: { customer: true, salesStaff: true },
-      orderBy: { createdAt: 'desc' },
+      include: { customer: { select: { tenantId: true, name: true } }, salesStaff: { select: { tenantId: true, fullName: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
-    const rows = orders.map(toOrderCsvRow);
+    const { crm } = catalogRights(permissions);
+    const rows = orders.map(o => toOrderCsvRow(o, tenantId, crm));
 
     return stringify(rows, {
       header: true,
@@ -146,7 +149,7 @@ export class CsvService {
     const tenantId = requireTenantId();
     const customers = await prisma.customer.findMany({
       where: { tenantId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
     const rows = customers.map(toCustomerCsvRow);
@@ -182,30 +185,35 @@ export class CsvService {
         errors.push(`第 ${rowNum} 行：SKU 必填`);
         continue;
       }
-      const retailPrice = parseFloat(row['售價']);
-      const costPrice = parseFloat(row['成本']);
-      const stockQuantity = parseInt(row['庫存'], 10);
+      const retailPrice = importNumber(row['售價']);
+      const costPrice = importNumber(row['成本']);
+      const stockQuantity = importNumber(row['庫存'], true);
+      const safetyStock = importNumber(row['安全庫存天數'], true);
 
-      if (isNaN(retailPrice) || retailPrice < 0) {
+      if (retailPrice === undefined) {
         errors.push(`第 ${rowNum} 行：售價 必須為非負數字`);
         continue;
       }
-      if (isNaN(costPrice) || costPrice < 0) {
+      if (costPrice === undefined) {
         errors.push(`第 ${rowNum} 行：成本 必須為非負數字`);
         continue;
       }
-      if (isNaN(stockQuantity) || stockQuantity < 0) {
+      if (stockQuantity === undefined) {
         errors.push(`第 ${rowNum} 行：庫存 必須為非負整數`);
         continue;
       }
 
+      if (row['安全庫存天數'] && safetyStock === undefined) {
+        errors.push(`第 ${rowNum} 行：安全庫存天數 必須為非負整數`);
+        continue;
+      }
       valid.push({
         name: row['商品名稱'].trim(),
         sku: row['SKU'].trim(),
         retailPrice,
         costPrice,
         stockQuantity,
-        safetyStock: row['安全庫存天數'] ? parseInt(row['安全庫存天數'], 10) : undefined,
+        safetyStock,
       });
     }
 

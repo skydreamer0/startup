@@ -1,34 +1,90 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useReaderSession } from '../../hooks/useReaderSession';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
+import { currentAuthGeneration } from '../../api/authSession';
 import { useParams, Link } from 'react-router-dom';
 import { crmApi, Customer } from '../../api/crm';
 
 export default function CustomerDetailPage() {
     const { id } = useParams<{ id: string }>();
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user?.permissions.includes('read:crm')) return <p role="alert">無法讀取顧客資料，請確認權限。</p>;
+    if (!id) return <p role="alert">缺少顧客編號。</p>;
+    return <Profile key={JSON.stringify([id, scope])} scope={scope} id={id} editable={user.permissions.includes('manage:crm')} />;
+}
+
+function Profile({ scope, id, editable }: { scope: string; id: string; editable: boolean }) {
     const [newInteraction, setNewInteraction] = useState({ type: 'STORE_VISIT', content: '' });
-    const queryClient = useQueryClient();
+    const [phase, setPhase] = useState<'idle' | 'saving' | 'unknown' | 'review'>('idle');
+    const tenant = useRef<string | null>(null);
+    const pending = useRef(false);
+    const active = useRef(false);
+    const generation = currentAuthGeneration();
+    useLayoutEffect(() => {
+        active.current = true;
+        return () => { active.current = false; };
+    }, []);
+    const current = () => active.current && currentAuthGeneration() === generation;
 
-    const { data: customer, isLoading: loading } = useQuery<Customer | null>({
-        queryKey: ['crm', 'customer', id],
-        queryFn: () => id ? crmApi.getCustomerById(id) : Promise.resolve(null),
-        enabled: !!id,
-    });
-
-    const addInteractionMutation = useMutation({
-        mutationFn: (data: { type: string; content: string }) =>
-            crmApi.addInteraction(id!, data),
-        onSuccess: () => {
-            setNewInteraction({ ...newInteraction, content: '' });
-            queryClient.invalidateQueries({ queryKey: ['crm', 'customer', id] });
+    const { data: customer, isPending: loading, isFetching, isError, refetch } = useGuardedRead<Customer>({
+        queryKey: ['crm', 'customer', id, scope],
+        queryFn: async ({ signal }) => {
+            const detail = await crmApi.getCustomerById(id, signal);
+            // The editor is keyed by customer, user, session and grants. Even a
+            // refresh after a valid receipt must keep the same customer scope.
+            if (tenant.current !== null && tenant.current !== detail.tenantId) {
+                throw new Error('顧客資料所屬範圍不符');
+            }
+            if (!signal.aborted) tenant.current = detail.tenantId;
+            return detail;
         },
+        gcTime: 0,
+        retry: false,
     });
 
-    const handleAddInteraction = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!id || !newInteraction.content) return;
-        addInteractionMutation.mutate(newInteraction);
-    };
+    // The v1 endpoint has no command ID. Even identical content in a fresh
+    // history may refer to a different visit. Only the operator can reconcile it.
+    async function readHistory() {
+        if (!current() || isFetching || phase === 'saving') return;
+        const fresh = await refetch({ throwOnError: true }).catch(() => null);
+        if (!current() || !pending.current) return;
+        setPhase(fresh?.isSuccess && !fresh.isFetching && fresh.data?.id === id
+            && fresh.data.tenantId === tenant.current ? 'review' : 'unknown');
+    }
 
+    function reconcile(clear: boolean) {
+        if (!current() || phase !== 'review' || isError || isFetching) return;
+        if (clear) setNewInteraction(previous => ({ ...previous, content: '' }));
+        pending.current = false;
+        setPhase('idle');
+    }
+
+    async function handleAddInteraction(e: React.FormEvent) {
+        e.preventDefault();
+        if (!current() || !editable || isError || isFetching || !customer || pending.current
+            || !newInteraction.content.trim()) return;
+        tenant.current = customer.tenantId;
+        pending.current = true;
+        setPhase('saving');
+        try {
+            const row = await crmApi.addInteraction(id, newInteraction);
+            if (!current()) return;
+            if (row.tenantId !== customer.tenantId) throw new Error('互動紀錄所屬範圍不符');
+        } catch {
+            if (current()) setPhase('unknown');
+            return;
+        }
+        pending.current = false;
+        setPhase('idle');
+        setNewInteraction(previous => ({ ...previous, content: '' }));
+        void refetch();
+    }
+
+    if (isError) return <div role="alert">無法確認顧客明細，請核對權限或連線。
+        <button type="button" className="btn btn-ghost" disabled={isFetching || phase === 'saving'}
+            onClick={() => void readHistory()}>重新查詢</button>
+    </div>;
     if (loading) return (
         <div className="p-20 flex justify-center">
             <div className="shimmer card" style={{ width: '100%', height: '400px' }}></div>
@@ -52,9 +108,9 @@ export default function CustomerDetailPage() {
                 <p className="page-subtitle" style={{ color: 'var(--text-muted)' }}>Comprehensive customer profile and engagement timeline</p>
             </header>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '32px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '32px', overflowWrap: 'anywhere' }}>
                 {/* Left: Stats Card */}
-                <aside className="space-y-24">
+                <aside className="space-y-24" style={{ flex: '1 1 16rem', minWidth: 0 }}>
                     <section className="card" style={{ padding: '24px' }}>
                         <h3 style={{ fontSize: '16px', marginBottom: '20px', color: 'var(--text-primary)' }}>Contact Details</h3>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -97,13 +153,16 @@ export default function CustomerDetailPage() {
                 </aside>
 
                 {/* Right: Timeline & Activities */}
-                <main className="space-y-24">
-                    <section className="card" style={{ padding: '28px' }}>
+                <main className="space-y-24" style={{ flex: '2 1 32rem', minWidth: 0 }}>
+                    {editable && <section className="card" style={{ padding: '28px' }}>
                         <h3 style={{ fontSize: '18px', marginBottom: '20px' }}>Log New Interaction</h3>
-                        <form onSubmit={handleAddInteraction} style={{ display: 'flex', gap: '12px' }}>
+                        <form onSubmit={handleAddInteraction} aria-busy={phase === 'saving'}
+                            style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                             <select
                                 className="input-control"
-                                style={{ width: '150px' }}
+                                aria-label="互動類型"
+                                disabled={phase !== 'idle'}
+                                style={{ width: '150px', maxWidth: '100%' }}
                                 value={newInteraction.type}
                                 onChange={e => setNewInteraction({ ...newInteraction, type: e.target.value })}
                             >
@@ -114,7 +173,9 @@ export default function CustomerDetailPage() {
                             <input
                                 type="text"
                                 className="input-control"
-                                style={{ flex: 1 }}
+                                style={{ flex: '1 1 14rem', minWidth: 0 }}
+                                aria-label="互動內容"
+                                disabled={phase !== 'idle'}
                                 placeholder="Note down key takeaways from this interaction..."
                                 value={newInteraction.content}
                                 onChange={e => setNewInteraction({ ...newInteraction, content: e.target.value })}
@@ -122,14 +183,25 @@ export default function CustomerDetailPage() {
                             />
                             <button
                                 type="submit"
-                                disabled={addInteractionMutation.isPending || !newInteraction.content}
+                                disabled={phase !== 'idle' || isFetching || !newInteraction.content.trim()}
                                 className="btn btn-primary"
                                 style={{ padding: '0 24px' }}
                             >
-                                {addInteractionMutation.isPending ? 'Saving...' : 'Log Note'}
+                                {phase === 'saving' ? 'Saving...' : 'Log Note'}
                             </button>
                         </form>
-                    </section>
+                        {phase === 'unknown' && <p role="alert">無法確認寫入結果，請先查回互動紀錄，避免重複登記。
+                            <button type="button" className="btn btn-ghost" disabled={isFetching}
+                                onClick={() => void readHistory()}>重新查詢</button>
+                        </p>}
+                        {phase === 'review' && <div role="status">
+                            <p>已查回互動紀錄。請核對下方紀錄的時間、類型與內容，再決定如何處理原稿。</p>
+                            <button type="button" className="btn btn-ghost" disabled={isFetching}
+                                onClick={() => reconcile(true)}>已核對，清除本次草稿</button>
+                            <button type="button" className="btn btn-ghost" disabled={isFetching}
+                                onClick={() => reconcile(false)}>已確認未登記，返回編輯</button>
+                        </div>}
+                    </section>}
 
                     <section className="card" style={{ padding: '28px' }}>
                         <h3 style={{ fontSize: '18px', marginBottom: '24px' }}>Engagement History</h3>
@@ -161,7 +233,7 @@ export default function CustomerDetailPage() {
                                             {int.type === 'STORE_VISIT' ? '🏪' : int.type === 'LINE_MESSAGE' ? '💬' : '📞'}
                                         </div>
                                         <div style={{ flex: 1 }}>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: '4px' }}>
                                                 <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                                                     {int.type.replace('_', ' ')}
                                                 </span>

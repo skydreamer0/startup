@@ -76,7 +76,8 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
       db.stockEntry.findMany(), db.orderPayment.findMany(),
     ]));
     const initialStock = await stock();
-    const refundShift = await db.shift.create({ data: { tenantId: fixture.tenantId, staffId: fixture.staffId } });
+    const refundShift = await db.shift.create({ data: { tenantId: fixture.tenantId, staffId: fixture.staffId,
+      openedAt: new Date('2026-01-31T15:59:59.998Z') } });
     const ambiguous = await post(endpoint, command).expect(409);
     expect(ambiguous.body.error.code).toBe('REFUND_SHIFT_REQUIRED');
     await db.shift.updateMany({ where: { tenantId: fixture.tenantId }, data: { status: 'CLOSED' } });
@@ -143,18 +144,63 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect((await get(optionsPath).expect(200)).body.data).toMatchObject({ remainingAmount: '40', revision: 1,
       lines: [{ remainingQuantity: '2' }], payments: [{ remainingAmount: '40' }] });
     expect(await stock()).toBe(initialStock);
-    // A profile switch disables new financial writes, while a prior success stays recoverable.
+    // A staff-code login is not a policy officer when the test profile
+    // disappears. Deny *both* reads and writes until authority is restored.
     delete process.env.PHARMACY_FINANCE_PROFILE;
     try {
-      expect((await post(endpoint, command).expect(201)).body).toEqual(first.body);
+      await get(endpoint + '/' + command.commandId).expect(403);
+      await post(endpoint, command).expect(403);
       await post(endpoint, { ...command, expectedRevision: 1, commandId: randomUUID() }).expect(403);
     } finally { process.env.PHARMACY_FINANCE_PROFILE = 'TEST_ONLY_V1'; }
+    expect((await post(endpoint, command).expect(201)).body).toEqual(first.body);
+
+    // A partially restored status, digest or receipt cannot release a new
+    // monetary balance, nor turn an ambiguous retry into a second fact.
+    const originalOrder = await db.order.findUniqueOrThrow({ where: { id: sale.id } });
+    const commandRow = await db.checkoutCommand.findFirstOrThrow({ where: { commandId: command.commandId, kind: 'SALE_REFUND' } });
+    const uncertain = async () => {
+      const nextId = randomUUID();
+      const blocked = await get(optionsPath).expect(409);
+      expect(blocked.body.error.code).toBe('REFUND_SOURCE_UNSUPPORTED');
+      const attempted = await post(endpoint, { ...command, expectedRevision: 1, commandId: nextId }).expect(409);
+      expect(attempted.body.error.code).toBe('REFUND_SOURCE_UNSUPPORTED');
+      expect((await get(endpoint + '/' + command.commandId).expect(200)).body.data)
+        .toEqual({ commandId: command.commandId, status: 'UNKNOWN' });
+      expect((await post(endpoint, command).expect(503)).body.error.code).toBe('COMMAND_UNKNOWN');
+      expect(await db.checkoutCommand.count({ where: { commandId: nextId } })).toBe(0);
+      expect(await db.refundFact.findMany()).toEqual([row]);
+      expect(await stock()).toBe(initialStock);
+    };
+    try {
+      for (const paymentStatus of ['paid', 'refunded']) {
+        await db.order.update({ where: { id: sale.id }, data: { paymentStatus } });
+        await uncertain();
+      }
+    } finally {
+      await db.order.update({ where: { id: sale.id }, data: {
+        paymentStatus: originalOrder.paymentStatus, updatedAt: originalOrder.updatedAt,
+      } });
+    }
+    try {
+      await db.checkoutCommand.update({ where: { id: commandRow.id }, data: { payloadHash: '0'.repeat(64) } });
+      await uncertain();
+      await db.checkoutCommand.update({ where: { id: commandRow.id }, data: {
+        payloadHash: commandRow.payloadHash, result: { ...first.body.data.result, remainingAmount: '40.0001' },
+      } });
+      await uncertain();
+    } finally {
+      await db.checkoutCommand.update({ where: { id: commandRow.id },
+        data: { payloadHash: commandRow.payloadHash, result: first.body.data.result } });
+    }
+    expect((await get(endpoint + '/' + command.commandId).expect(200)).body).toEqual(first.body);
 
     const last = { ...command, expectedRevision: 1, amount: '40', quantity: '2' };
     const raced = await Promise.all([post(endpoint, { ...last, commandId: randomUUID() }), post(endpoint, { ...last, commandId: randomUUID() })]);
     expect(raced.map(r => r.status).sort()).toEqual([201, 409]);
     expect((await get(optionsPath).expect(200)).body.data.remainingAmount).toBe('0');
     expect(await db.refundFact.count()).toBe(2);
+    expect((await get(endpoint + '/' + command.commandId).expect(200)).body).toEqual(first.body);
+    expect((await post(endpoint, command).expect(201)).body).toEqual(first.body);
     expect(await stock()).toBe(initialStock);
     expect((await cashflow('2026-01')).netCashFlow + (await cashflow('2026-02')).netCashFlow).toBe(0);
     expect((await report(fixture.shiftId)).netTotal + (await report(refundShift.id)).netTotal).toBe(0);
@@ -249,13 +295,77 @@ describe.skipIf(!url)('Synthetic refund commands on PostgreSQL', () => {
     expect(rows).toMatchObject([{packageRevisionId:revision.id,packageCount:1,unitsPerPackage:2,stockUnitAtSale:'片',quantity:2},
       {packageRevisionId:null,packageCount:null,unitsPerPackage:null,quantity:1}]);
     const record = await db.checkoutCommand.findFirstOrThrow({where:{commandId:command.commandId}});
-    expect(record).toMatchObject({tenantId,storeId:tenantId,actorId:staffId,payloadVersion:2,resultVersion:1,orderId:sale.id});
+    expect(record).toMatchObject({tenantId,storeId:tenantId,actorId:staffId,payloadVersion:2,resultVersion:1,
+      packageProofVersion:1,orderId:sale.id});
+    expect(sale).not.toHaveProperty('packageProofVersion');
+    // No new unmarked package claim, and no downgrade after a restore.
+    await expect(db.checkoutCommand.update({ where: { id: record.id }, data: { packageProofVersion: null } }))
+      .rejects.toThrow(/package command proof generation/);
+    const unmarked = randomUUID();
+    await expect(db.checkoutCommand.create({ data: {
+      tenantId, storeId: tenantId, actorId: staffId, commandId: unmarked, kind: 'POS_CHECKOUT',
+      payloadVersion: 2, resultVersion: 1, expectedRevision: 0, payloadHash: record.payloadHash,
+    } })).rejects.toThrow(/requires a versioned line proof/);
+    expect(await db.checkoutCommand.count({ where: { commandId: unmarked } })).toBe(0);
+    // A restore that swaps line net amounts still balances the entire order.
+    // The fixture owner may perturb only this disposable database. The HTTP
+    // application keeps its usual runtime role and must not repair any row.
+    const [box, loose] = rows;
+    expect(box.netAmount!.equals(loose.netAmount!)).toBe(false);
+    const changeNet = (swap: boolean) => db.$transaction([
+      db.orderItem.update({ where: { id: box.id }, data: { netAmount: swap ? loose.netAmount : box.netAmount } }),
+      db.orderItem.update({ where: { id: loose.id }, data: { netAmount: swap ? box.netAmount : loose.netAmount } }),
+    ]);
+    const beforeFacts = await db.refundFact.count();
+    const beforePayments = await db.orderPayment.count();
+    const optionsPath = '/orders/' + sale.id + '/refund-options';
+    // The preceding refund scenario revoked the runtime grant. Confirm the
+    // authorized control first so this case cannot pass on a role denial.
+    const restoredGrant = await db.rolePermission.createMany({ data: [grant], skipDuplicates: true });
+    await get(optionsPath).expect(200);
+    await changeNet(true);
+    try {
+      await get(endpoint + '/' + command.commandId).expect(503);
+      await post(endpoint, command).expect(503);
+      const blocked = await get(optionsPath).expect(409);
+      expect(blocked.body.error.code).toBe('REFUND_SOURCE_UNSUPPORTED');
+      const refundId = randomUUID();
+      const attempted = await post('/refund-commands', {
+        payloadVersion: 2, expectedRevision: 0, policyVersion: 'TEST_ONLY_V1', commandId: refundId,
+        orderId: sale.id, orderItemId: loose.id, paymentId: sale.payments[0].id, amount: box.netAmount!.toFixed(), quantity: '1',
+        reason: '合成明細錯置',
+      }).expect(409);
+      expect(attempted.body.error.code).toBe('REFUND_SOURCE_UNSUPPORTED');
+      expect(await db.checkoutCommand.count({ where: { commandId: refundId } })).toBe(0);
+      expect(await db.refundFact.count()).toBe(beforeFacts);
+      expect(await db.orderPayment.count()).toBe(beforePayments);
+      expect(await gross()).toBe(before - 3);
+    } finally {
+      await changeNet(false);
+      if (restoredGrant.count) await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
+    }
+    const auditKey = { tenantId, storeId: tenantId, commandId: command.commandId, action: 'POS_PACKAGE_POST' };
+    const checks = await db.auditLog.findMany({ where: auditKey });
+    expect(checks).toHaveLength(1);
+    expect(JSON.parse(checks[0].newValue!)).toEqual({ version: 1, packageDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const snapshot = { packageRevisionId: revision.id, packageCount: 1, unitsPerPackage: 2, stockUnitAtSale: '片' };
+    const lost = { packageRevisionId: null, packageCount: null, unitsPerPackage: null, stockUnitAtSale: null };
+    for (const changed of [lost, { ...snapshot, packageCount: 2, unitsPerPackage: 1 }, { ...snapshot, stockUnitAtSale: '瓶' }]) {
+      await db.orderItem.update({ where: { id: box.id }, data: changed });
+      try {
+        await get(endpoint + '/' + command.commandId).expect(503);
+        await post(endpoint, command).expect(503);
+        expect(await db.checkoutCommand.findFirstOrThrow({ where: { commandId: command.commandId } })).toEqual(record);
+        expect(await gross()).toBe(before - 3);
+      } finally { await db.orderItem.update({ where: { id: box.id }, data: snapshot }); }
+    }
     await db.productPackageRevision.update({where:{id:revision.id},data:{retiredAt:new Date(),retiredById:staffId,retirementReason:'TEST_ONLY'}});
     expect((await post(endpoint,command).expect(201)).body.data).toEqual(sale);
     expect((await get(endpoint+'/'+command.commandId).expect(200)).body.data).toMatchObject({status:'SUCCEEDED',result:sale,payloadHash:record.payloadHash});
     expect((await get('/checkout-commands/'+command.commandId).expect(200)).body.data.status).toBe('UNKNOWN');
     expect((await get(endpoint+'/'+command.commandId,peer).expect(200)).body.data.status).toBe('UNKNOWN');
     await post(endpoint,{...command,cartItems:[{...command.cartItems[0],packageCount:2}]}).expect(409);
+    expect(await db.auditLog.findMany({ where: auditKey })).toEqual(checks);
     const retired = await post(endpoint,{...command,commandId:randomUUID()}).expect(409);
     expect(retired.body.error).toMatchObject({code:'PACKAGE_REVISION_UNAVAILABLE',command:{outcomeStatus:'REJECTED'}});
     expect(await gross()).toBe(before-3);

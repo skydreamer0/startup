@@ -3,12 +3,13 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { isAbsolute, join, basename, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkRestoreEvidence } from './check-restore-evidence.mjs';
 import { verifyManifest } from './verify-manifest.mjs';
+import { originalName, privateDir, issueAuditSeal } from './original-inventory.mjs';
 
 const exec = promisify(execFile);
 const hash = (b) => createHash('sha256').update(b).digest('hex');
@@ -16,12 +17,6 @@ const check = (ok, message) => { if (!ok) throw new Error(message); };
 const migrations = fileURLToPath(new URL('../../backend/prisma/migrations/', import.meta.url));
 const quotedDb = (s) => { check(/^[a-z][a-z0-9_]{0,62}$/.test(s),'Unsafe database or role name'); return s; };
 const hex = (str,n) => typeof str === 'string' && str.length === n && /^[a-f0-9]+$/.test(str);
-async function privateDir(path) {
-  check(isAbsolute(path) && process.getuid?.() > 0, 'Private local POSIX directory required');
-  const info = await lstat(path);
-  check(info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o077)
-    && await realpath(path) === path,'Directory must be canonical, private (0700), owned, and not a link');
-}
 export function pgTools(bin,socket,role,port='5432') {
   check(isAbsolute(bin) && isAbsolute(socket) && /^[1-9][0-9]{0,4}$/.test(port) && +port<=65535, 'Use local PostgreSQL binaries and socket');
   quotedDb(role);
@@ -35,7 +30,7 @@ export function pgTools(bin,socket,role,port='5432') {
     fenceProcess:(db)=>spawn(join(bin,'psql'),[...args,...psqlArgs(db)],{env,stdio:['pipe','pipe','pipe']})};
 }
 
-async function schemaKey(pg,db,prefix='') {
+export async function schemaKey(pg,db,prefix='') {
   const local=[];
   for (const item of (await readdir(migrations,{withFileTypes:true})).filter(x=>x.isDirectory()).sort((a,b)=>a.name<b.name?-1:1)) {
     local.push([item.name,hash(await readFile(join(migrations,item.name,'migration.sql')))]);
@@ -56,7 +51,7 @@ async function ready(pg,db,prefix='') {
     check(typeof tenantId==='string' && tenantId.length && typeof storeId==='string' && storeId.length
       && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(id) && hex(sha256,64)
       && Number.isInteger(bytes) && bytes>0 && bytes<=8388608,'Invalid restored original metadata');
-    return {tenantId,path:'originals/'+hash(JSON.stringify(['original.v1',tenantId,storeId,id]))+'.original',sha256,bytes};
+    return {tenantId,path:'originals/'+originalName(tenantId,storeId,id),sha256,bytes};
   });
 }
 async function sync(path,directory=false) {
@@ -135,7 +130,7 @@ export async function capture({pg,db,originals,out,sourceSha,onPinned}) {
   await sync(out,true); await sync(dirname(out),true);
   return {manifestSha256:hash(bytes),readyOriginals:manifest.files.length-1,sourceSha,mode:'BACKUP_ONLY'};
 }
-export async function restoreHeld({pg,db,bundle,originals,sourceSha,manifestSha256}) {
+export async function restoreHeld({pg,db,bundle,originals,sourceSha,manifestSha256,issueOriginalAudit=false}) {
   check(hex(sourceSha,40) && hex(manifestSha256,64),'Require independent source and manifest digests');
   check(/^ph_restore_[a-z0-9_]+$/.test(quotedDb(db)),'Use a fresh ph_restore_ database');
   await privateDir(pg.socket); await privateDir(bundle); await privateDir(dirname(originals));
@@ -167,12 +162,20 @@ export async function restoreHeld({pg,db,bundle,originals,sourceSha,manifestSha2
     check(restored.bytes===ref.bytes && restored.sha256===ref.sha256,'Restored original differs on disk');
   }
   await sync(originals,true); await sync(dirname(originals),true);
-  return {sourceSha,schemaVersion,readyOriginals:refs.length,mode:'RECOVERY_HOLD',newWritesAllowed:false,externalDispatchAllowed:false};
+  const result={sourceSha,schemaVersion,readyOriginals:refs.length,mode:'RECOVERY_HOLD',newWritesAllowed:false,externalDispatchAllowed:false};
+  if (issueOriginalAudit === true) {
+    // Optional comparison receipt, never a permission or an activation decision.
+    result.originalAuditSha256 = await issueAuditSeal({pg,db,originals,sourceSha,manifestSha256,schemaKey,marker,refs});
+  }
+  return result;
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  const [mode,bin,socket,port,role,db,originals,bundle,sha,digest]=process.argv.slice(2);
-  check((mode==='capture' && !digest)||(mode==='restore-held' && digest),'Usage: capture|restore-held /pg/bin /private/socket port role db /originals /bundle sourceSHA [trustedManifestSHA256]');
+  const [mode,bin,socket,port,role,db,originals,bundle,sha,digest,flag,...extra]=process.argv.slice(2);
+  const issueOriginalAudit=flag==='--issue-original-audit';
+  check(extra.length===0 && ((mode==='capture' && !digest && flag===undefined)
+    || (mode==='restore-held' && digest && (flag===undefined || issueOriginalAudit))),
+    'Usage: capture|restore-held /pg/bin /private/socket port role db /originals /bundle sourceSHA [trustedManifestSHA256 [--issue-original-audit]]');
   const pg=pgTools(bin,socket,role,port);
   console.log(JSON.stringify(mode==='capture'?await capture({pg,db,originals,out:bundle,sourceSha:sha})
-    :await restoreHeld({pg,db,originals,bundle,sourceSha:sha,manifestSha256:digest})));
+    :await restoreHeld({pg,db,originals,bundle,sourceSha:sha,manifestSha256:digest,issueOriginalAudit})));
 }

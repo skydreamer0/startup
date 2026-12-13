@@ -1,0 +1,523 @@
+{
+  "admin-ui": {
+    "addCustomerInteractionV1": [
+      "call:api/crm.ts"
+    ],
+    "appendCloseCorrectionV2": [
+      "call:api/settlements.ts"
+    ],
+    "approveReceiptV2": [
+      "reference:api/stockOperations.ts"
+    ],
+    "calculateSettlementV1": [
+      "call:api/settlements.ts"
+    ],
+    "cancelReceiptOcrV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
+    ],
+    "changeBatchDispositionV1": [
+      "call:api/batches.ts"
+    ],
+    "changeOperatingPolicyV1": [
+      "call:api/identity.ts"
+    ],
+    "changeProductV1": [
+      "call:api/inventory.ts"
+    ],
+    "changeSupplierV1": [
+      "call:api/inventory.ts"
+    ],
+    "closeShiftV1": [
+      "call:api/shifts.ts"
+    ],
+    "closeStoreDayV2": [
+      "call:api/settlements.ts"
+    ],
+    "compareReservationsV2": [
+      "call:api/reservations.ts"
+    ],
+    "confirmProductImportV1": [
+      "call:api/excel.ts"
+    ],
+    "confirmSettlementV1": [
+      "call:api/settlements.ts"
+    ],
+    "correctBatchCostV1": [
+      "call:api/batches.ts"
+    ],
+    "correctBatchExpiryV1": [
+      "call:api/batches.ts"
+    ],
+    "createCustomerV1": [],
+    "createExpenseV1": [
+      "call:api/expenses.ts"
+    ],
+    "createLineBroadcastV1": [
+      "call:api/line.ts"
+    ],
+    "createPendingOrderV1": [
+      "call:api/orders.ts"
+    ],
+    "createProductPackageV1": [
+      "call:api/productPackages.ts"
+    ],
+    "createProductV1": [
+      "call:api/inventory.ts"
+    ],
+    "createPurchaseLineV2": [
+      "reference:api/stockOperations.ts"
+    ],
+    "createRoleV1": [
+      "call:api/identity.ts"
+    ],
+    "createSettlementV1": [
+      "call:api/settlements.ts"
+    ],
+    "createSupplierV1": [
+      "call:api/inventory.ts"
+    ],
+    "createUserV1": [
+      "call:api/identity.ts"
+    ],
+    "deactivateUserV1": [
+      "call:api/identity.ts"
+    ],
+    "deleteEmptyBatchV1": [
+      "call:api/batches.ts"
+    ],
+    "deleteExpenseV1": [
+      "call:api/expenses.ts"
+    ],
+    "deleteShiftV1": [
+      "call:api/shifts.ts"
+    ],
+    "disposeReturnV2": [
+      "reference:api/stockOperations.ts"
+    ],
+    "exportCustomersCsvV1": [],
+    "exportCustomersWorkbookV1": [
+      "call:api/excel.ts"
+    ],
+    "exportInventoryWorkbookV1": [
+      "call:api/excel.ts"
+    ],
+    "exportOrdersCsvV1": [],
+    "exportOrdersWorkbookV1": [
+      "call:api/excel.ts"
+    ],
+    "exportProductsCsvV1": [],
+    "exportProductsWorkbookV1": [
+      "call:api/excel.ts"
+    ],
+    "getStockReconciliationV1": [
+      "call:api/stock-reconciliation.ts"
+    ],
+    "getStockWorkspaceV2": [
+      "call:api/stockWorkspace.ts",
+      "reference:api/reservations.ts"
+    ],
+    "importProductsCsvV1": [],
+    "listAuditLogsV1": [
+      "call:api/identity.ts"
+    ],
+    "listBatchesV1": [
+      "call:api/batches.ts",
+      "call:api/productBatches.ts"
+    ],
+    "listCustomersV1": [
+      "call:api/crm.ts",
+      "reference:api/reservations.ts"
+    ],
+    "listExpensesV1": [
+      "call:api/expenses.ts"
+    ],
+    "listLineBroadcastsV1": [
+      "call:api/line.ts"
+    ],
+    "listOrdersV1": [
+      "call:api/orders.ts"
+    ],
+    "listProductPackagesV1": [
+      "call:api/productPackages.ts"
+    ],
+    "listProductsV1": [
+      "call:api/inventory.ts",
+      "reference:api/reservations.ts"
+    ],
+    "listReceivingDraftsV1": [
+      "call:api/receivingDrafts.ts"
+    ],
+    "listReceivingOriginalsV1": [
+      "call:api/receivingDrafts.ts"
+    ],
+    "listReceivingVersionsV1": [
+      "call:api/receivingDrafts.ts"
+    ],
+    "listReservationsV2": [
+      "reference:api/reservations.ts"
+    ],
+    "listRolePermissionsV1": [
+      "call:api/identity.ts"
+    ],
+    "listRolesV1": [
+      "call:api/identity.ts"
+    ],
+    "listSettlementsV1": [
+      "call:api/settlements.ts"
+    ],
+    "listShiftsV1": [
+      "call:api/shifts.ts"
+    ],
+    "listStockLocationsV1": [
+      "call:api/identity.ts"
+    ],
+    "listSuppliersV1": [
+      "call:api/inventory.ts"
+    ],
+    "listUsersV1": [
+      "call:api/identity.ts"
+    ],
+    "loginAdminV1": [
+      "call:api/identity.ts"
+    ],
+    "logoutAdminV1": [
+      "call:api/identity.ts"
+    ],
+    "openShiftV1": [
+      "call:api/shifts.ts"
+    ],
+    "postDeliveryV2": [
+      "reference:api/stockOperations.ts"
+    ],
+    "postGeneralOrderV2": [
+      "call:api/generalOrders.ts"
+    ],
+    "postReservationV2": [
+      "call:api/reservationIntent.ts"
+    ],
+    "previewProductImportV1": [
+      "call:api/excel.ts"
+    ],
+    "pushLineMessageV1": [],
+    "readAccountingProviderV1": [
+      "call:api/accounting.ts"
+    ],
+    "readAccountingSyncStatusV1": [
+      "call:api/accounting.ts"
+    ],
+    "readAdminProfileV1": [
+      "call:api/identity.ts"
+    ],
+    "readAnalyticsKpisV1": [
+      "call:api/dashboard.ts"
+    ],
+    "readAnalyticsRfmV1": [
+      "call:pages/CRM/CrmAnalyticsPage.tsx"
+    ],
+    "readAnalyticsTrendsV1": [
+      "call:api/dashboard.ts"
+    ],
+    "readBatchChangesV1": [
+      "call:api/batches.ts"
+    ],
+    "readBatchV1": [
+      "call:api/batchTrace.ts"
+    ],
+    "readBonusGateV1": [
+      "call:api/dashboard.ts"
+    ],
+    "readCashFlowTrendV1": [
+      "call:api/reports.ts"
+    ],
+    "readCashFlowV1": [
+      "call:api/reports.ts"
+    ],
+    "readChurnRiskV1": [
+      "call:pages/CRM/CrmAnalyticsPage.tsx"
+    ],
+    "readCloseCorrectionsV2": [
+      "call:api/settlements.ts"
+    ],
+    "readCrmMetricsV1": [
+      "call:api/dashboard.ts"
+    ],
+    "readCurrentTenantPlanV1": [
+      "call:api/identity.ts"
+    ],
+    "readCustomerV1": [
+      "call:api/crm.ts"
+    ],
+    "readDashboardKpisV1": [
+      "call:api/dashboard.ts"
+    ],
+    "readExpiryAssistantV1": [
+      "call:pages/Inventory/InventoryExtensionSlot.tsx"
+    ],
+    "readGeneralOrderV2": [
+      "call:api/generalOrders.ts"
+    ],
+    "readInventoryOverviewV2": [
+      "call:api/inventoryOverview.ts"
+    ],
+    "readMarginEstimateV1": [
+      "call:api/reports.ts"
+    ],
+    "readMarginTrendV1": [
+      "call:api/reports.ts"
+    ],
+    "readOperatingPolicyV1": [
+      "call:api/identity.ts"
+    ],
+    "readOrderV1": [
+      "call:api/orders.ts"
+    ],
+    "readPostedMarginV1": [
+      "call:api/postedMargin.ts"
+    ],
+    "readProductAbcV1": [
+      "call:pages/Inventory/InventoryAnalyticsPage.tsx"
+    ],
+    "readProductV1": [
+      "call:api/inventory.ts"
+    ],
+    "readReceiptOcrProposalV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
+    ],
+    "readReceiptOcrStatusV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
+    ],
+    "readReceivingDraftV1": [
+      "call:api/receivingDrafts.ts"
+    ],
+    "readReceivingOriginalV1": [
+      "call:api/receivingDrafts.ts"
+    ],
+    "readReceivingVersionV1": [
+      "call:api/receivingDrafts.ts"
+    ],
+    "readReorderForecastV1": [
+      "call:api/dashboard.ts"
+    ],
+    "readReplenishmentPreviewV1": [
+      "call:pages/Inventory/InventoryExtensionSlot.tsx"
+    ],
+    "readReservationV2": [
+      "call:api/reservations.ts"
+    ],
+    "readSalesHeatmapV1": [
+      "call:api/dashboard.ts"
+    ],
+    "readSalesRankingV1": [
+      "call:api/reports.ts"
+    ],
+    "readSettlementV1": [
+      "call:api/settlements.ts"
+    ],
+    "readShiftReportV1": [],
+    "readShiftV1": [
+      "call:api/shifts.ts"
+    ],
+    "readStockCommandV2": [
+      "call:api/stockOperations.ts"
+    ],
+    "readStockLedgerV2": [
+      "call:pages/Receiving/StockLedgerReplay.tsx"
+    ],
+    "readStoreDayV2": [
+      "call:api/settlements.ts"
+    ],
+    "readSupplierRankingV1": [
+      "call:pages/Inventory/InventoryAnalyticsPage.tsx"
+    ],
+    "readSupplierV1": [
+      "call:api/inventory.ts"
+    ],
+    "readUserV1": [
+      "call:api/identity.ts"
+    ],
+    "receiveBatchV1": [
+      "call:api/batches.ts"
+    ],
+    "receivePhysicalReturnV2": [
+      "reference:api/stockOperations.ts"
+    ],
+    "recoverReservationV2": [
+      "call:api/reservationIntent.ts"
+    ],
+    "refreshAdminAccessV1": [
+      "transport:api/requestLifecycle.ts"
+    ],
+    "refuseDirectBatchChangesV1": [],
+    "releaseReturnV2": [
+      "reference:api/stockOperations.ts"
+    ],
+    "replaceRolePermissionsV1": [
+      "call:api/identity.ts"
+    ],
+    "retireProductPackageV1": [
+      "call:api/productPackages.ts"
+    ],
+    "reviseProductPackageV1": [
+      "call:api/productPackages.ts"
+    ],
+    "saveReceivingDraftV1": [
+      "call:api/receivingDrafts.ts"
+    ],
+    "scheduleReceiptOcrV1": [
+      "call:pages/Receiving/ReceiptOcrQueue.tsx"
+    ],
+    "setOrderStatusV1": [
+      "call:api/orders.ts"
+    ],
+    "simulateAccountingV1": [
+      "call:api/accounting.ts"
+    ],
+    "syncAccountingExpenseV1": [],
+    "syncAccountingOrderV1": [],
+    "updateCustomerV1": [],
+    "updateExpenseV1": [
+      "call:api/expenses.ts"
+    ],
+    "updateUserV1": [
+      "call:api/identity.ts"
+    ],
+    "uploadReceivingOriginalV1": [
+      "call:api/receivingDrafts.ts"
+    ]
+  },
+  "pos-ui": {
+    "acknowledgeCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "closeShiftV1": [
+      "call:api/pos.ts"
+    ],
+    "createPosCustomerV1": [
+      "call:api/pos.ts"
+    ],
+    "deleteShiftV1": [],
+    "getCheckoutCommandV1": [
+      "call:api/pos.ts"
+    ],
+    "getCheckoutContextV1": [
+      "call:api/pos.ts"
+    ],
+    "getPackageCheckoutV2": [
+      "call:api/pos.ts"
+    ],
+    "identifyCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "listCheckoutIntentsV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "listCheckoutReviewsV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "listPosCategoriesV1": [
+      "call:api/pos.ts"
+    ],
+    "listPosProductsV1": [
+      "call:api/pos.ts"
+    ],
+    "listPosStaffV1": [
+      "call:api/pos.ts"
+    ],
+    "listReservationsV2": [
+      "call:api/pos.ts"
+    ],
+    "listShiftsV1": [],
+    "loginAdminV1": [
+      "call:pages/POSLoginPage.tsx"
+    ],
+    "loginPosStaffV1": [
+      "call:pages/POSLoginPage.tsx"
+    ],
+    "logoutAdminV1": [],
+    "lookupPosCustomerV1": [
+      "call:api/pos.ts"
+    ],
+    "lookupPosPackagesV1": [
+      "call:api/productPackages.ts"
+    ],
+    "lookupPosProductV1": [
+      "call:api/productLookup.ts"
+    ],
+    "openShiftV1": [
+      "call:api/pos.ts"
+    ],
+    "postCheckoutV1": [
+      "reference:api/pos.ts"
+    ],
+    "postPackageCheckoutV2": [
+      "reference:api/pos.ts"
+    ],
+    "postReservedSaleV3": [
+      "call:api/pos.ts"
+    ],
+    "readActivePosShiftV1": [
+      "call:api/pos.ts"
+    ],
+    "readAdminProfileV1": [],
+    "readCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "readCurrentTenantPlanV1": [],
+    "readDueProductsV1": [
+      "call:api/pos.ts"
+    ],
+    "readHotProductsV1": [
+      "call:api/pos.ts"
+    ],
+    "readPosOrderV1": [
+      "call:api/pos.ts"
+    ],
+    "readPosReceiptV1": [
+      "call:api/pos.ts"
+    ],
+    "readPosReorderForecastV1": [
+      "call:api/pos.ts"
+    ],
+    "readRefundCommandV2": [
+      "call:components/PartialRefundForm.tsx"
+    ],
+    "readRefundOptionsV2": [
+      "call:components/PartialRefundForm.tsx"
+    ],
+    "readRefundOriginalV2": [
+      "call:components/OrderLookupModal.tsx"
+    ],
+    "readReservationV2": [
+      "call:api/pos.ts"
+    ],
+    "readShiftReportV1": [
+      "call:api/pos.ts"
+    ],
+    "readShiftV1": [],
+    "readTodayOrdersV1": [
+      "call:api/pos.ts"
+    ],
+    "recoverReservedSaleV3": [
+      "call:api/pos.ts"
+    ],
+    "refreshAdminAccessV1": [],
+    "registerLegacyRefundV1": [
+      "call:api/pos.ts"
+    ],
+    "registerRefundV2": [
+      "call:components/PartialRefundForm.tsx"
+    ],
+    "reportCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "reserveCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "resolveCheckoutReviewV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "resolvePosPackageV1": [
+      "call:api/productPackages.ts"
+    ]
+  }
+}

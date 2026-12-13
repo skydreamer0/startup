@@ -1,5 +1,7 @@
 # Welcome to PharmaSaaS
 
+> **2026-05-21 歷史範本。** 下方數字、工具清單和範例是當時的快照，不是目前的安裝或派工指示。請從[專案首頁](README.md)、[主機試用](systems/enterprise-admin/scripts/recovery/NATIVE-HOST.md)或[工程現況](systems/enterprise-admin/ROADMAP.md#current-status)進入。
+
 ## How We Use Claude
 
 Based on usage over the last 30 days:

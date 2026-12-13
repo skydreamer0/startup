@@ -246,7 +246,7 @@ describe('Checkout command recovery (real PostgreSQL)', () => {
     expect(await inTenant(f, () => CheckoutCommandService.getResult(f.payload.commandId))).toMatchObject({ status: 'SUCCEEDED' });
   });
 
-  it.each(['CheckoutCommand.createMany', 'Product.updateMany', 'ProductBatch.updateMany', 'Order.create', 'InventoryTransaction.create', 'SaleBatchAllocation.createMany', 'CheckoutCommand.updateMany'])('rolls back all writes after an injected %s failure, then reuses the original command', async (stage) => {
+  it.each(['CheckoutCommand.createMany', 'Product.updateMany', 'ProductBatch.updateMany', 'Order.create', 'Order.findFirst', 'InventoryTransaction.create', 'SaleBatchAllocation.createMany', 'CheckoutCommand.updateMany'])('rolls back all writes after an injected %s failure, then reuses the original command', async (stage) => {
     const f = await fixture(); fault.stage = stage;
     await expect(inTenant(f, () => CheckoutService.checkout(f.payload))).rejects.toThrow('Injected failure');
     fault.stage = '';
@@ -295,6 +295,53 @@ describe('Checkout command recovery (real PostgreSQL)', () => {
     expect(await basePrisma.orderPayment.count({ where: { tenantId: f.tenantId } })).toBe(1);
     expect(await basePrisma.inventoryTransaction.count({ where: { tenantId: f.tenantId } })).toBe(1);
     expect(await basePrisma.saleBatchAllocation.count({ where: { tenantId: f.tenantId } })).toBe(1);
+  });
+
+  it('withholds inconsistent restored receipts without editing a sale or retrying the effect', async () => {
+    const f = await fixture(2);
+    const token = signAccessToken({ userId: f.staff.id, email: f.staff.email, tenantId: f.tenantId, plan: 'pro', permissions: ['manage:pos'] });
+    const pos = '/api/v1/admin/pos';
+    const client = request(app);
+    const send = (body: unknown) => client.post(pos + '/checkout').auth(token, { type: 'bearer' }).send(body as object);
+    const read = (id: string) => client.get(pos + '/checkout-commands/' + id).auth(token, { type: 'bearer' });
+    const { payments: _implicit, ...original } = f.payload;
+    const sale = (await send(original).expect(201)).body.data;
+    const command = await basePrisma.checkoutCommand.findFirstOrThrow({ where: { tenantId: f.tenantId } });
+    const payment = sale.payments[0];
+    const item = sale.items[0];
+    const forged = [
+      { payments: [{ ...payment, amount: '1' }] },
+      { payments: [{ ...payment, amount: '1' }], totalAmount: '1' },
+      { payments: [{ ...payment, id: randomUUID() }] },
+      { payments: [{ ...payment, method: 'CARD' }] },
+      { items: [{ ...item, id: randomUUID() }] },
+      { items: [{ ...item, unitPrice: '99', finalUnitPrice: '99' }] },
+      { discountAmount: '1' }, { businessDate: null },
+    ];
+    // Add synthetic restored commands in the private test database. No
+    // checkout, payment, movement or existing receipt is updated or deleted.
+    for (const patch of forged) {
+      const commandId = randomUUID();
+      const result = { ...sale, ...patch };
+      const posted = await basePrisma.checkoutCommand.create({ data: {
+        tenantId: f.tenantId, storeId: f.tenantId, commandId, kind: command.kind,
+        payloadHash: command.payloadHash, status: 'SUCCEEDED', orderId: sale.id, completedAt: new Date(), result,
+      } });
+      for (const response of [await read(commandId).expect(503), await send({ ...original, commandId }).expect(503)]) {
+        expect(response.body).toMatchObject({ success: false, error: { code: 'COMMAND_UNKNOWN' } });
+        expect(response.body).not.toHaveProperty('data');
+        expect(JSON.stringify(response.body)).not.toContain(payment.id);
+      }
+      expect((await basePrisma.checkoutCommand.findUniqueOrThrow({ where: { id: posted.id } })).result).toEqual(result);
+    }
+    const where = { tenantId: f.tenantId };
+    expect(await basePrisma.order.count({ where })).toBe(1);
+    expect(await basePrisma.orderPayment.count({ where })).toBe(1);
+    expect(await basePrisma.inventoryTransaction.count({ where })).toBe(1);
+    expect(await basePrisma.saleBatchAllocation.count({ where })).toBe(1);
+    expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(1);
+    expect((await read(original.commandId).expect(200)).body.data.result).toEqual(sale);
+    expect((await send(original).expect(201)).body.data).toEqual(sale);
   });
 
   it('enforces tenant/order/result identity constraints in PostgreSQL', async () => {

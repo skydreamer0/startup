@@ -155,6 +155,18 @@ jobs:
     - name: Verify checkout command OpenAPI against runtime inputs
       run: node --import tsx scripts/checkout-openapi.ts --check
 
+    - name: Verify published HTTP contracts, mounted routes and both generated clients
+      working-directory: .
+      run: |
+        node scripts/architecture/generate-stock-workspace.mjs --check
+        node scripts/architecture/generate-operation-openapi.mjs --check
+        node scripts/architecture/generate-reader-openapi.mjs --check
+        node scripts/architecture/generate-surface-openapi.mjs --check
+        node scripts/architecture/generate-http-clients.mjs --check
+        node scripts/architecture/contract-routes.mjs
+        node scripts/architecture/client-bindings.mjs --check
+        node --test scripts/architecture/contract-routes.test.mjs scripts/architecture/generate-http-clients.test.mjs scripts/architecture/client-bindings.test.mjs
+
     - name: Verify backend module boundaries and regression controls
       working-directory: .
       run: |

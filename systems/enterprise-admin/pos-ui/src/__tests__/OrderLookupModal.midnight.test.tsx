@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosHeaders, type AxiosResponse } from 'axios';
 import type { ApiSuccess, PosCustomerLookup } from '@pharmasaas/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +52,44 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('today orders cache at Asia/Taipei midnight (synthetic API, real QueryClient)', () => {
+  it('blocks new refunds while an order refresh is paused until reconnection', async () => {
+    const { client } = mount();
+    await flush();
+    fireEvent.click(screen.getByText('yesterday'));
+    expect(screen.getByRole('button', { name: '退款此訂單' })).toBeVisible();
+    try {
+      onlineManager.setOnline(false);
+      await act(async () => { await client.refetchQueries({ queryKey: key('2026-12-31') }); });
+      await flush();
+      expect(screen.getByRole('alert')).toHaveTextContent('等待連線核對今日訂單');
+      expect(screen.queryByRole('button', { name: '退款此訂單' })).toBeNull();
+    } finally {
+      act(() => { onlineManager.setOnline(true); });
+      await flush();
+    }
+    expect(screen.getByRole('button', { name: '退款此訂單' })).toBeVisible();
+  });
+
+  it.each([401, 403])('forgets denied rows through an offline retry after %i', async (status) => {
+    const { client } = mount();
+    await flush();
+    expect(screen.getByText('yesterday')).toBeVisible();
+    vi.mocked(posApi.getTodayOrders).mockRejectedValueOnce({ response: { status } })
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(response([order('verified')]));
+    await act(async () => { await client.refetchQueries({ queryKey: key('2026-12-31') }); });
+    await flush();
+    expect(client.getQueryData(key('2026-12-31'))).toBeNull();
+    expect(screen.queryByText('yesterday')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }));
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('存取被拒絕');
+    expect(screen.queryByText('yesterday')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }));
+    await flush();
+    expect(screen.getByText('verified')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('refreshes an open modal at Taipei year rollover while its 10-second cache is fresh', async () => {
     const next = deferred();
     vi.mocked(posApi.getTodayOrders).mockResolvedValueOnce(response([order('yesterday')])).mockReturnValueOnce(next.promise);

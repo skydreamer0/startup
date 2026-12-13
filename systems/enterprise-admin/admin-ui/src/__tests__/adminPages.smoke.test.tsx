@@ -23,6 +23,10 @@ vi.mock('../components/toastContext', () => ({
     }),
 }));
 
+vi.mock('../hooks/usePlan', async load => ({
+    ...await load<typeof import('../hooks/usePlan')>(),
+    usePlan: () => ({ data: { plan: 'pro' }, isError: false }),
+}));
 vi.mock('../components/PlanGate', () => ({
     default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
@@ -126,7 +130,9 @@ describe('admin page visual refresh smoke tests', () => {
         mockedApi.get.mockImplementation(async (url: string) => {
             if (url === '/users') {
                 return {
+                    status: 200,
                     data: {
+                        success: true,
                         data: [{
                             id: 'u1',
                             email: 'owner@example.com',
@@ -136,17 +142,20 @@ describe('admin page visual refresh smoke tests', () => {
                             createdAt: '2026-06-01T00:00:00.000Z',
                             roles: [{ id: 'r1', name: 'Admin' }],
                         }],
-                        meta: { total: 1 },
+                        meta: { page: 1, limit: 20, total: 1 },
                     },
                 };
             }
             if (url === '/roles') {
                 return {
+                    status: 200,
                     data: {
+                        success: true,
                         data: [{
                             id: 'r1',
                             name: 'Admin',
                             description: 'System administrator',
+                            createdAt: '2026-06-01T00:00:00.000Z',
                             isSystem: false,
                             permissions: [{ id: 'p1', action: 'read', resource: 'users' }],
                         }],
@@ -155,10 +164,14 @@ describe('admin page visual refresh smoke tests', () => {
             }
             if (url === '/roles/permissions') {
                 return {
+                    status: 200,
                     data: {
+                        success: true,
                         data: [
-                            { id: 'p1', action: 'read', resource: 'users' },
-                            { id: 'p2', action: 'update', resource: 'users' },
+                            { id: 'p1', action: 'read', resource: 'users', description: null,
+                                createdAt: '2026-06-01T00:00:00.000Z', updatedAt: '2026-06-01T00:00:00.000Z' },
+                            { id: 'p2', action: 'update', resource: 'users', description: null,
+                                createdAt: '2026-06-01T00:00:00.000Z', updatedAt: '2026-06-01T00:00:00.000Z' },
                         ],
                     },
                 };

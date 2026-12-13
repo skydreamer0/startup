@@ -16,6 +16,16 @@ cross-module imports.
 - Prisma-backed data model or persistence changes.
 - Backend test failures.
 
+### Reservation reads and delivery
+
+The inventory and POS modules implement [ADR-030](../infrastructure/adr/adr_030_located_reservations.md).
+The reservation queue, history, hold command, replay and reserved checkout
+contracts live under `packages/contracts/src/v2/{reservations,reserved-checkout}.ts`.
+Generate the backend copies with `scripts/architecture/generate-command-contract.mjs`
+and their OpenAPI with `backend/scripts/checkout-openapi.ts`. The clients use the
+same queue projection. Scope and availability remain server decisions. A
+closed or ineligible hold stays visible for audit, release and acknowledgement.
+
 ## Directory map
 
 | Path | Purpose |
@@ -42,6 +52,13 @@ cross-module imports.
 
 ## Common task routes
 
+### Check receiving originals in an isolated held copy
+
+Use the [offline audit](../scripts/recovery/README.md#held-original-audit) on an authorized,
+quiescent #271 restore with its optional comparison receipt. [ADR-035](../infrastructure/adr/adr_035_held_original_audit.md)
+defines the full READY and STAGED inventory, report limits and hold boundary.
+Keep HTTP, original access policy, upload, OCR and posting unchanged.
+
 ### Change reviewed product/package mapping
 
 Read ADR-024 and `../infrastructure/api/product-packages.md`, then
@@ -52,6 +69,16 @@ once reviewed it is immutable. The migration includes deferred FK/trigger/index
 constraints beyond Prisma DSL. Existing SKU lookup remains unchanged. Native
 ownership guards, PG15 and current browser evidence are described in
 `../infrastructure/verification/pos-manufacturer-barcode-contract/README.md`.
+
+### Native checkout recovery
+
+`src/modules/pos/checkout-intent.service.ts` coordinates native RC.2 reservations, saved original
+receipts, explicit same-content identification and appointed supervisor reconciliation. It uses
+a separate versioned kind in the existing CheckoutCommand ledger and the existing append-only
+runtime AuditLog grant. Sale effects still use the original CheckoutCommand transaction. See
+the [POS checkout API](../infrastructure/api/api_spec.md#原生-rc2-交易查回與對帳). From the backend,
+`node --import tsx scripts/checkout-intent-native.mjs /absolute/path/to/postgres/bin` runs the
+HTTP suite against a new private-socket PostgreSQL cluster with restricted runtime grants.
 
 ### Verify existing checkout recovery and refund boundaries
 
@@ -87,6 +114,23 @@ labels are unavailable, never copied into a reader result. Current-cost and cash
 estimates remain estimates; this does not approve refund or historical-cost policy.
 The five-reader real-API/owned-PG fixture, all migration constraints and fail-closed
 cleanup are in `../infrastructure/verification/admin-readers-native/README.md`.
+
+### Reconcile posted margin and capital
+
+`reports/posted-margin.service.ts` reads the selected store with three live
+grants and the same `lib/store-day-query.ts` as daily settlement. SQL computes
+the whole selection and a stable page at one observation. `pendingUnpaidOrders`
+counts pending stock issues separately from unresolved tender records. The same
+day ledgers supply the public daily totals without exposing individual events.
+The XLSX representation of this GET rechecks live grants and compares the scoped
+page fingerprint before calling `reports/posted-margin-workbook.ts`. Export only
+the selected page, full-store summary and daily totals from that read. Never
+look up prices or combine multiple pages to build a file. The existing sale
+writer inserts the allocation after recording its entries. Migration
+`20261212020100_sale_cost_evidence` captures provable costs at that boundary.
+Keep the field SQL-only and leave old or mixed layers unavailable. See
+[ADR-031](../infrastructure/adr/adr_031_posted_margin_evidence.md) and the
+[owned PG and browser fixture](../infrastructure/verification/posted-margin/README.md).
 
 ### Read split-payment totals
 
@@ -146,6 +190,21 @@ refund arithmetic, date attribution, settlement amounts or accounting policy.
    `GET /pos/checkout-context` encodes its server-resolved tenant + current user with the shared v1 OpenAPI-derived decoder. See `../packages/contracts/src/v1/checkout-context.openapi.json`; after editing the fragment run `node scripts/architecture/generate-checkout-context.mjs --write` from repo root. A no-write CI check detects drift between the in-image producer and the POS consumer. This is one route, not the complete AR-02 API.
 9. POS numbering uses `src/lib/business-day.ts` (Taipei midnight) and `src/modules/pos/order-number.ts` (ADR-019). FEFO retains fresh per-debit clock checks; new POS orders persist businessDate and increment a tenant/day counter in the command transaction. Old order dates/numbers are not rewritten. Read `prisma/diagnostics/preflight-order-numbers.sql` before an approved migration; `order-sequence.integration.test.ts` plus `scripts/order-sequence-ci.mjs` provide guarded exact-head synthetic acceptance in the independent `Order sequence PostgreSQL acceptance` CI job. It requires all nine sequence, 21 command, 38 stock and five mocked cases, additive upgrade/duplicate probes, zero remaining fixture rows and owned-DB removal; skipped tests are not acceptance. The integrated workflow retains context/backend/admin/POS, pagination, SKU, batch audit and sequence jobs. The sequence runner also applies both new migrations in order to a populated owned synthetic schema, compares every old row, checks counter initialization and append-only audit, and verifies schema removal. See `../infrastructure/verification/pharmacy-integration/README.md` for integration provenance and rollout gates. Exact-head results must be reviewed before release. See `../infrastructure/verification/order-sequence/README.md`.
 
+### Reserve and deliver a single demand line (#191)
+
+Use [ADR-030](../infrastructure/adr/adr_030_located_reservations.md) and the
+[writer and reader inventory](../infrastructure/verification/stock-reservations/README.md).
+`modules/inventory/reservations.service.ts` owns append-only revisions and scoped
+recovery. Only `InventoryPostingService` changes occupancy. V3 goes through the same
+checkout transaction as an ordinary sale, pinned to one balance. A worker may only
+expire a due line through the same command. No timers run in Express. The old
+`POST /orders` still debits on creation and must not simulate a reservation.
+
+The [posting guard](../infrastructure/verification/stock-reservations/posting-location.md)
+locks the actual store and bin on insertion. An older writer can still show a stale
+quantity. Retain the database guard and reconcile the original command before retrying.
+Historical entries and the gross v1 reconciliation fields keep their existing meaning.
+
 ### Change batch fields or initial release
 
 Read ADR-020 and `../infrastructure/api/batch_field_audit.md`, then
@@ -167,6 +226,16 @@ are tracked in `../infrastructure/verification/product-batch-change-integration.
 5. Update context if model meaning, tenant boundaries, or source-of-truth assumptions change.
 
 Product's optional englishName, strength, dosageForm, genericName, nhiCode and licenseNumber are reviewed medicine identity metadata for an internal item label. The actual storage location is selected at print time and is not a Product field or stock posting field. These fields do not identify a stock lot, prove a manufacturer barcode match, or authorize dispensing. Existing rows remain null until reviewed. See ADR-023 and the inventory product contract in `../infrastructure/api/api_spec.md`.
+
+### Register a trusted inventory reader
+
+`src/composition/module-registry.ts` mounts separate read-only descriptors for the
+[expiry assistant](../infrastructure/adr/adr_033_inventory_extension_slot.md) and
+[replenishment preview](../infrastructure/adr/adr_036_replenishment_preview.md).
+The preview accepts no query fields or target settings. Both readers default off.
+`src/platform/extensions/manifest.ts` checks each installation and its dependencies.
+Keep settings local, run the existing authentication and product permission
+guards, and preserve the inventory overview as the only stock query.
 
 ### Change product-list pagination
 
@@ -383,7 +452,13 @@ role. Local Compose separates these jobs. The HTTP server checks its production 
 before listening. New facts and existing store-scoped transaction tables have RLS.
 Organization provisioning happens when tenants/users are inserted. The public bootstrap
 and existing tenant catalog use application predicates. The role permission replacement
-and redacted audit record commit atomically.
+and redacted audit record commit atomically. For authenticated permission denials
+on `PUT /roles/:id/permissions`, the server records `ROLE_PERMISSIONS_DENIED`
+at entry, at the first database check, or after waiting for the role lock.
+Only the authenticated editor, store, tenant and fixed operation and stage are
+recorded. A refusal cannot stage changes to the role. Invalid input, a missing
+target and a version conflict keep their existing responses. A recovery hold
+or failed audit write cannot be acknowledged as a recorded denial.
 
 For the inventory cutover, quiesce V1 writers, apply the migrations and install the
 new writer release together. Run `prisma/roles/activate-inventory-ledger.sql` as
@@ -419,6 +494,17 @@ Run `bash scripts/store-upgrade-preflight.test.sh` with a locally available
 including a failed migration with rollback and an unchanged saved receipt.
 
 
+
+### Read the stock operations workspace
+
+`GET /inventory/operations/workspace` selects public fields under the live
+membership and token ceiling inside one scoped repeatable-read transaction.
+See [wire and access rules](../infrastructure/api/api_spec.md#庫存過帳工作區讀取)
+and [native checks](../infrastructure/verification/stock-workspace/README.md).
+Edit `../packages/contracts/src/v2/stock-workspace.ts` and run
+`node scripts/architecture/generate-stock-workspace.mjs --write` from the repository
+root. Keep the original reader and the independent compatibility floor frozen.
+Use the existing overview or ledger replay for cross-window checks.
 
 ### Reconcile posted stock for one product (#187)
 
@@ -508,6 +594,28 @@ idempotent report projection: one row per receipt, not a second stock/finance
 ledger. `receipt_posted_events.state = 'DEAD'` records exhaustion after five
 claims; do not delete or replay it as a business command.
 
+The consumer accepts the original `receipt.posted.v1` event backed by a
+succeeded scoped `RECEIPT_DELIVERY` v2 command. It checks the canonical
+payload, approval, exact result and historical posting against that delivery.
+Full rejection requires no receipt movement for the source. Acceptance
+requires one matching movement, one entry per nonzero disposition (pending
+is included in quarantine) and one original cost layer. The check uses the
+recorded stock location, lot ID and approved lot number, quantities and unit
+cost after acquiring the source command lock. It never compares to the
+current lot expiry, price, balance, purchase
+line revision or the original actor's current grants. A later delivery on
+the same line can finish first. Missing or unknown versions leave the lease
+to expire under the same five-attempt policy. No original or user content
+is included in diagnostics. An expired claim cannot complete after a wait.
+
+Use `node scripts/receipt-outbox-native.mjs --index-order` with the same
+isolated setup below to exercise a killed publisher, out-of-order delivery,
+two consumers, the actual worker CLI, revoked grants during waits, unsupported
+command evidence and a healthy sibling alongside exhausted work. Its separate
+synthetic tenant exercises an extra receipt during a lock wait, full rejection,
+mixed disposition, a later price change and incomplete restored facts. Run
+`--local-jobs` separately for the OCR and print guards.
+
 Run `node scripts/receipt-outbox-native.mjs` from backend with `PG_BINDIR` for
 native PostgreSQL 15 and optional `PSQL`. It creates a password-protected fresh
 loopback database, applies all migrations + runtime grants and uses synthetic
@@ -515,10 +623,42 @@ receipts and an explicitly restricted role. It never targets an existing DB.
 Tests include rollback, replay, duplicate claim, process death, renewal, revoked
 membership, stale owners, bounded attempts, isolation, worker execution and stop.
 
-This slice does not implement operator-authorized redrive, generic OCR/report
+The original worker does not implement operator-authorized redrive, generic
 queues, external delivery, report UI, or hardware. External success followed by
 a lost acknowledgement must be held for reconciliation, never retried under this
 local-effect-only protocol.
+
+### Internal recovery of an exhausted receipt index (#193 AC03)
+
+[ADR-034](../infrastructure/adr/adr_034_receipt_index_recovery.md) documents
+`src/platform/jobs/receipt-index-recovery.ts`. A password-authenticated primary
+store operator needs both `read:reports` and `manage:reports` at request time and
+in the live database. The seed does not supply the second grant. This candidate
+introduces no route, permission, role, migration, or automatic recovery.
+
+Inspect a known delivery ID, explicitly confirm the source command, fence and
+reviewed reason, then submit one local index command. Keep its identity and
+payload for lookup. The event remains `DEAD` at fence 5. A successful projection,
+its audit entry and the scoped command result commit together. Missing evidence
+requires manual investigation. Leave all held databases untouched until the
+existing recovery process permits access.
+
+`INDEX_PRESENT` also requires matching contents of the single recovery
+receipt and audit entry. Inspection, lookup, replay and a new key all use the
+same checks. An uncommitted first submission is still `UNKNOWN` to lookup.
+The operator path never resets an exhausted event or sends an external job.
+
+With an isolated native PG15 toolchain, set `PG_BINDIR` and run
+`node scripts/receipt-index-recovery-native.mjs` from backend. Run the original
+Outbox fixture separately. See [verification and boundaries](../infrastructure/verification/receipt-index-recovery/README.md).
+
+### Scoped local jobs candidate (#193, #194, #195, #198)
+
+[ADR-032](../infrastructure/adr/adr_032_scoped_receipt_jobs.md) covers the separate serial OCR process and the internal print handoff. The default queue remains `receipt-index`. Both workers recheck recovery state and live grants after waiting for locks. The print handoff is internal only. No HTTP endpoint, pairing or device driver exists.
+
+In an isolated macOS development environment, the API and the separate OCR worker both need `PHARMACY_RECEIPT_OCR=1` and the same private `PHARMACY_RECEIPT_ORIGINAL_ROOT`. The worker uses its explicit tenant, store and actor above with `read:products` and `read:receipt_originals`, a restricted runtime and `PHARMACY_WORKER_QUEUE=receipt-ocr`. Set `PHARMACY_OCR_ENGINE` to the canonical absolute path of a trusted, locally compiled [VisionOCR](../../../scripts/ocr-evaluation/vision/README.md) and `PHARMACY_OCR_ENGINE_SHA256` to its lowercase SHA-256. The pinned parser must be present at its repository location. The worker refuses missing or mismatched tools. Neither uploading nor opening the review queues work. The pilot is disabled by default.
+
+For isolated verification, use Node 22, `PG_BINDIR` as above and `node scripts/receipt-outbox-native.mjs --local-jobs`. This creates private synthetic originals, serves Express on loopback and uses a synthetic recognizer. For the optional Admin proof, first build this same revision of Admin. Set `AR13_CHROME` to a local Chrome binary and optionally `AR13_BROWSER_EVIDENCE` to a private screenshot directory. Keep the original Outbox suite as a separate run. No physical print or engine benchmark is part of either check.
 
 ## Single-store RC.1 operating policy
 

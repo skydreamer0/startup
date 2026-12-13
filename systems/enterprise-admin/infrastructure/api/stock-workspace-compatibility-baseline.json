@@ -1,0 +1,863 @@
+{
+  "paths": {
+    "/api/v1/admin/inventory/operations/workspace": {
+      "get": {
+        "operationId": "getStockWorkspaceV2",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "One live read:products store snapshot (repeatable read). Unknown or repeated query keys fail. productId applies to stock and documents. orderId requires read:orders and filters sale allocations and returns against the displayed allocations only. Active locations by code then ID ascending. First 200 balances by ID ascending. Latest 100 each of purchaseLines, allocations, returns, costLayers and movements by createdAt then ID descending. hasMore refers only to rows visible under this policy and filter. Approvals and deliveries follow returned lines in the same descending order, entries follow movements by ascending ID. observedAt is the UTC transaction start, expiryDay the Taipei date. No pagination or guarantee of future availability. No order access means empty allocations and returns plus inventory-only sources. No cost access means empty layers and null approval costs. Only own native draft references may appear.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "productId",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "orderId",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Projected workspace. Additive fields are ignored by readers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "schemaVersion": {
+                          "type": "number",
+                          "const": 2
+                        },
+                        "observedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                        },
+                        "filter": {
+                          "type": "object",
+                          "properties": {
+                            "productId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "orderId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "productId",
+                            "orderId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "scope": {
+                          "type": "object",
+                          "properties": {
+                            "tenantId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "storeId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "actorId": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "tenantId",
+                            "storeId",
+                            "actorId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "canDisposeReturn": {
+                              "type": "boolean"
+                            },
+                            "canInspectRelease": {
+                              "type": "boolean"
+                            },
+                            "canReceive": {
+                              "type": "boolean"
+                            },
+                            "canApprove": {
+                              "type": "boolean"
+                            },
+                            "canRelease": {
+                              "type": "boolean"
+                            },
+                            "canSeeCost": {
+                              "type": "boolean"
+                            },
+                            "canSeeOrders": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "canDisposeReturn",
+                            "canInspectRelease",
+                            "canReceive",
+                            "canApprove",
+                            "canRelease",
+                            "canSeeCost",
+                            "canSeeOrders"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "hasMore": {
+                          "type": "object",
+                          "properties": {
+                            "purchaseLines": {
+                              "type": "boolean"
+                            },
+                            "balances": {
+                              "type": "boolean"
+                            },
+                            "allocations": {
+                              "type": "boolean"
+                            },
+                            "returns": {
+                              "type": "boolean"
+                            },
+                            "costLayers": {
+                              "type": "boolean"
+                            },
+                            "movements": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "purchaseLines",
+                            "balances",
+                            "allocations",
+                            "returns",
+                            "costLayers",
+                            "movements"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "locations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "code",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "purchaseLines": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "productId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "stockLocationId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "orderedQuantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "deliveredQuantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "revision": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 2147483647
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "productId",
+                              "stockLocationId",
+                              "orderedQuantity",
+                              "deliveredQuantity",
+                              "revision"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "approvals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "purchaseLineId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "batchNumber": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "sourceRevision": {
+                                "type": "string",
+                                "pattern": "^rd1:[a-f0-9-]{36}:[a-f0-9-]{36}:[1-9]\\d{0,9}(?![\\s\\S])"
+                              },
+                              "delivered": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "posted": {
+                                "type": "boolean"
+                              },
+                              "unitCost": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^(?:0|[1-9]\\d{0,7})\\.\\d{4}(?![\\s\\S])"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "purchaseLineId",
+                              "batchNumber",
+                              "delivered",
+                              "posted",
+                              "unitCost"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "deliveries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "purchaseLineId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "approvalId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "movementId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "purchaseLineId",
+                              "approvalId",
+                              "movementId"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "balances": {
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "tenantId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "storeId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "productId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "batchId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "batchNumber": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "stockLocationId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "disposition": {
+                                "type": "string",
+                                "enum": [
+                                  "RELEASED",
+                                  "QUARANTINE",
+                                  "BLOCKED"
+                                ]
+                              },
+                              "lotStatus": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "RELEASED",
+                                      "QUARANTINE",
+                                      "BLOCKED"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "expiryDate": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "expiryDay": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "reserved": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "tenantId",
+                              "storeId",
+                              "productId",
+                              "batchId",
+                              "batchNumber",
+                              "stockLocationId",
+                              "disposition",
+                              "lotStatus",
+                              "expiryDate",
+                              "expiryDay",
+                              "quantity",
+                              "reserved"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "allocations": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "orderId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "productId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "batchId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "batchNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "returnedQuantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "orderId",
+                              "productId",
+                              "batchId",
+                              "batchNumber",
+                              "quantity",
+                              "returnedQuantity"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "returns": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "allocationId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "productId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "batchId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "stockLocationId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "releasedQuantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "disposedQuantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "allocationId",
+                              "productId",
+                              "batchId",
+                              "stockLocationId",
+                              "quantity",
+                              "releasedQuantity",
+                              "disposedQuantity"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "costLayers": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "productId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "batchId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "stockLocationId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "movementId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "unitCost": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,7})\\.\\d{4}(?![\\s\\S])"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "productId",
+                              "batchId",
+                              "stockLocationId",
+                              "movementId",
+                              "quantity",
+                              "unitCost"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "movements": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "sourceType": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              },
+                              "type": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "productId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "entries": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "movementId": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "batchId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "stockLocationId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "disposition": {
+                                      "type": "string",
+                                      "enum": [
+                                        "RELEASED",
+                                        "QUARANTINE",
+                                        "BLOCKED"
+                                      ]
+                                    },
+                                    "delta": {
+                                      "type": "integer",
+                                      "minimum": -2147483648,
+                                      "maximum": 2147483647
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "movementId",
+                                    "batchId",
+                                    "stockLocationId",
+                                    "disposition",
+                                    "delta"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "sourceType",
+                              "sourceId",
+                              "quantity",
+                              "type",
+                              "productId",
+                              "entries"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "schemaVersion",
+                        "observedAt",
+                        "filter",
+                        "scope",
+                        "policy",
+                        "hasMore",
+                        "locations",
+                        "purchaseLines",
+                        "approvals",
+                        "deliveries",
+                        "balances",
+                        "allocations",
+                        "returns",
+                        "costLayers",
+                        "movements"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing store access or permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Workspace projection failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "ReadError": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": false
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "error"
+        ]
+      }
+    }
+  }
+}

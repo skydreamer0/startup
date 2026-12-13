@@ -5,6 +5,7 @@ import { saleExpiryCutoff } from '../../lib/batch-expiry';
 import { markLedgerWriter } from '../../platform/access/ledger-cutover';
 import { applyPostingScope, postingScope } from '../../lib/stock-scope';
 import { InventoryPostingService } from '../../lib/inventory-posting';
+import { batchWriter } from './batch-write-access';
 import { AppError } from '../../lib/errors';
 import { changeBatchStatusSchema, correctBatchCostSchema, correctBatchExpirySchema } from './product-batches.schema';
 
@@ -36,16 +37,19 @@ export class BatchAuditService {
     if (change.operation === 'COST' && new Prisma.Decimal(change.costPrice).decimalPlaces() > 4) {
       throw new AppError(400, '批次成本最多四位小數');
     }
+    const authorize = batchWriter(actor, 'update:products', change.operation === 'STATUS' && change.status === 'RELEASED');
     return prisma.$transaction(async (tx) => {
       const { storeId } = await applyPostingScope(tx);
+      await authorize(tx);
       const initial = await tx.productBatch.findFirst({ where: { id, tenantId, storeId } });
       if (!initial) throw new AppError(404, 'Product batch not found');
       // Same lock order as sale/receipt posting. Do not touch stock to lock it.
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM products WHERE id = ${initial.productId} AND tenant_id = ${tenantId} FOR UPDATE`;
       if (locked.length !== 1) throw new AppError(404, 'Product not found');
+      await authorize(tx);
       // Read again after waiting: another correction or sale may have committed.
-      const batch = await tx.productBatch.findFirst({ where: { id, tenantId, productId: initial.productId } });
+      const batch = await tx.productBatch.findFirst({ where: { id, tenantId, storeId, productId: initial.productId } });
       if (!batch) throw new AppError(404, 'Product batch not found');
       const user = await tx.user.findFirst({ where: { id: actor.userId, tenantId, status: 'active', deletedAt: null }, select: { id: true } });
       if (!user) throw new AppError(403, '操作者不屬於此租戶或已停用');
@@ -73,7 +77,7 @@ export class BatchAuditService {
         data.costPrice = costPrice;
       }
       if (change.operation === 'STATUS') await markLedgerWriter(tx);
-      const updated = await tx.productBatch.updateMany({ where: { id, tenantId, productId: batch.productId }, data });
+      const updated = await tx.productBatch.updateMany({ where: { id, tenantId, storeId, productId: batch.productId }, data });
       if (updated.count !== 1) throw new AppError(409, '批次已變更，請重新整理');
       if (change.operation === 'STATUS') {
         await InventoryPostingService.changeLegacyLotDisposition(tx, { ...postingScope(), stockLocationId: null,
@@ -81,11 +85,12 @@ export class BatchAuditService {
           sourceRevision: batch.status + '>' + change.status, commandId: null, actorId: actor.userId, reason: change.reason },
         batch.status, change.status);
       }
-      const after = await tx.productBatch.findFirstOrThrow({ where: { id, tenantId }, include: { product: { select: { id: true, name: true, sku: true } } } });
+      const after = await tx.productBatch.findFirstOrThrow({ where: { id, tenantId, storeId }, include: { product: { select: { id: true, name: true, sku: true } } } });
       await tx.productBatchChange.create({ data: {
         tenantId, batchId: id, productId: batch.productId, actorId: actor.userId,
         operation: change.operation, before: snapshot(batch), after: snapshot(after), reason: change.reason.trim(),
       } });
+      await authorize(tx);
       return after;
     });
   }

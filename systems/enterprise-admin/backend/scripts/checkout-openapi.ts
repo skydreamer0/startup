@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { intentDocument } from './checkout-intent-openapi';
+import { reservationDocument } from './reservations-openapi';
 import { checkoutSchema, checkoutCommandQuerySchema, packageCheckoutSchema } from '../src/modules/pos/pos.schema';
 
 const file = path.resolve(__dirname, '../../packages/contracts/src/v1/checkout-command.openapi.json');
@@ -48,7 +50,9 @@ const packageDocument = {
       operationId:'getPackageCheckoutV2'}},
   },
 };
-for (const [target, spec] of [[file,document],[path.resolve(path.dirname(file),'../v2/package-checkout.openapi.json'),packageDocument]] as const) {
+for (const [target, spec] of [[file,document],[path.resolve(path.dirname(file),'../v2/package-checkout.openapi.json'),packageDocument],
+  [path.resolve(path.dirname(file), '../v2/reservations.openapi.json'), reservationDocument],
+  [path.resolve(path.dirname(file), '../v2/checkout-intents.openapi.json'), intentDocument(input, packageInput)]] as const) {
   const expected = JSON.stringify(spec, null, 2) + '\n';
   if (process.argv[2] === '--write') writeFileSync(target, expected);
   else {

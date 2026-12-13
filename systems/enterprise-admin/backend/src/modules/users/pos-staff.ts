@@ -5,7 +5,7 @@ export async function listPosStaff() {
   const tenant = tenantPersistence();
   return prisma.user.findMany({
     where: tenant.where({ status: 'active', deletedAt: null }),
-    select: { id: true, fullName: true, email: true, employeeCode: true },
+    select: { id: true, fullName: true },
     orderBy: { fullName: 'asc' },
   });
 }

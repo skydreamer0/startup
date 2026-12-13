@@ -1,4 +1,6 @@
-import api from './client';
+import { supportedV1, requireV1Reply } from '../../../packages/contracts/src/v1/catalog';
+import { confirmed } from './confirmed';
+import { listBatchesV1 } from './contract-client.generated';
 
 export interface ProductBatchRow {
     id: string;
@@ -20,7 +22,7 @@ function invalid(): never { throw new Error('商品批次資料格式不符，�
 /** Read-only ledger quantities may be negative; receipt/write validation is separate.
  * Validate the existing envelope; server auth remains the tenant authority. */
 export function parseProductBatches(value: unknown, productId: string): ProductBatchRow[] {
-    if (!record(value) || value.success !== true || !Array.isArray(value.data)) return invalid();
+    if (!record(value) || !supportedV1(value) || value.success !== true || !Array.isArray(value.data) || !value.data.every(supportedV1)) return invalid();
     const rows = value.data.map((row: unknown): ProductBatchRow => {
         if (!record(row) || !text(row.id) || row.productId !== productId || !text(row.tenantId)
             || !text(row.batchNumber) || !text(row.expiryDate) || !Number.isFinite(Date.parse(row.expiryDate))
@@ -37,6 +39,7 @@ export function parseProductBatches(value: unknown, productId: string): ProductB
 }
 
 export async function getProductBatches(productId: string, signal?: AbortSignal): Promise<ProductBatchRow[]> {
-    const response = await api.get<unknown>('/product-batches', { params: { productId }, signal });
+    const response = confirmed(await listBatchesV1({ params: { productId }, signal }));
+    requireV1Reply(response.data);
     return parseProductBatches(response.data, productId);
 }

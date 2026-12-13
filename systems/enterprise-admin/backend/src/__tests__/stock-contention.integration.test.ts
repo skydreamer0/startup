@@ -18,6 +18,7 @@ const race = vi.hoisted(() => ({
   beforeBatchDebit: () => Promise.resolve(),
   failAllocationAfter: -1,
   allocationWrites: 0,
+  afterAllocation: (): void => {},
   refundOrderId: '',
 }));
 
@@ -54,7 +55,9 @@ vi.mock('../lib/prisma', async (importOriginal) => {
         saleBatchAllocation: {
           async createMany({ args, query }) {
             if (race.failAllocationAfter === race.allocationWrites++) throw new Error('Injected allocation persistence failure');
-            return query(args);
+            const saved = await query(args);
+            race.afterAllocation();
+            return saved;
           },
         },
         order: {
@@ -76,6 +79,7 @@ import { basePrisma } from '../lib/prisma';
 import { tenantContext } from '../lib/tenant.context';
 import { CheckoutService } from '../modules/pos/checkout.service';
 import { OrderService } from '../modules/orders/order.service';
+import { postGeneralOrder, readGeneralOrder } from '../modules/orders/general-order.service';
 import { ProductBatchService } from '../modules/product-batches/product-batches.service';
 import { saleExpiryCutoff } from '../lib/batch-expiry';
 import { createProductBatchSchema } from '../modules/product-batches/product-batches.schema';
@@ -122,6 +126,18 @@ function order(f: Fixture, quantities = [1]) {
   }));
 }
 
+async function saleState(f: Fixture) {
+  const where = { tenantId: f.tenantId };
+  return Promise.all([
+    basePrisma.product.findMany({ where }), basePrisma.productBatch.findMany({ where }),
+    basePrisma.stockBalance.findMany({ where }), basePrisma.stockEntry.findMany({ where }),
+    basePrisma.inventoryTransaction.findMany({ where }), basePrisma.saleBatchAllocation.findMany({ where }),
+    basePrisma.order.findMany({ where, include: { items: true } }), basePrisma.orderPayment.findMany({ where }),
+    basePrisma.orderNumberCounter.findMany({ where }), basePrisma.checkoutCommand.findMany({ where }),
+    basePrisma.customer.findMany({ where }), basePrisma.interaction.findMany({ where }),
+  ]);
+}
+
 afterEach(async () => {
   race.release();
   race.productId = '';
@@ -129,12 +145,175 @@ afterEach(async () => {
   race.beforeBatchDebit = () => Promise.resolve();
   race.failAllocationAfter = -1;
   race.allocationWrites = 0;
+  race.afterAllocation = () => {};
   race.refundOrderId = '';
   vi.useRealTimers();
 
 });
 
+describe('scoped general-order creation and recovery (real PostgreSQL)', () => {
+  async function setup() {
+    const { grantFixtureRole } = await import('./helpers/live-role-fixture');
+    const f = await fixture(4);
+    const scope = { tenantId: f.tenantId, storeId: f.tenantId, actorId: f.shift.staffId };
+    const grants = ['create:orders', 'read:orders', 'update:orders', 'manage:pos'];
+    await grantFixtureRole(basePrisma, scope.tenantId, scope.actorId, grants);
+    const run = <T>(call: () => Promise<T>, requestPermissions = grants) =>
+      tenantContext.run({ ...scope, plan: 'pro', requestPermissions }, call);
+    const command = { scope, payloadVersion: 2 as const, expectedRevision: 0 as const, commandId: randomUUID(),
+      payload: { customerId: f.customer.id, shippingAddress: 'PRIVATE-ADDRESS',
+        items: [{ productId: f.product.id, quantity: 2, expectedUnitPrice: '100.0000' }] } };
+    const query = () => readGeneralOrder({ commandId: command.commandId });
+    const post = () => postGeneralOrder(command);
+    return { f, scope, grants, run, command, query, post };
+  }
+
+  it('binds the immutable unpaid acknowledgement to one actor, order, price and movement across simultaneous submissions', async () => {
+    const { f, scope, run, command, query, post } = await setup();
+    expect((await run(query)).data.status).toBe('UNKNOWN');
+    const [a, b] = await Promise.all([run(post), run(post)]);
+    expect(b).toEqual(a);
+    expect(a.data.result).toMatchObject({ status: 'pending', paymentStatus: 'unpaid', totalAmount: '200', lineCount: 1 });
+    expect(JSON.stringify(a)).not.toMatch(/PRIVATE-ADDRESS|costPrice|customerId|password|phone/);
+    expect(await run(query)).toEqual(a);
+    const { id } = a.data.result;
+    const where = { tenantId: f.tenantId };
+    const original = await basePrisma.checkoutCommand.findFirstOrThrow({ where });
+    expect(original).toMatchObject({ ...scope, kind: 'GENERAL_ORDER_CREATE', orderId: id,
+      expectedRevision: 0, payloadVersion: 2, resultVersion: 2, result: a.data.result });
+    expect(await basePrisma.order.count({ where })).toBe(1);
+    expect(await basePrisma.orderPayment.count({ where })).toBe(0);
+    const evidence = await basePrisma.auditLog.findMany({ where: {
+      ...where, userId: scope.actorId, storeId: scope.storeId, resourceId: id, commandId: command.commandId,
+      action: 'GENERAL_ORDER_CREATE', resourceType: 'Order',
+    } });
+    expect(evidence).toHaveLength(1);
+    expect(JSON.parse(evidence[0].newValue!)).toEqual({ version: 3, lineDigest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.stringify(evidence)).not.toMatch(/PRIVATE-ADDRESS|customerId|unitPrice|retailPrice|costPrice/);
+    expect(await basePrisma.saleBatchAllocation.count({ where: { ...where, orderId: id } })).toBe(1);
+    expect(await basePrisma.inventoryTransaction.count({ where: { ...where, commandId: command.commandId } })).toBe(1);
+    expect(await basePrisma.customer.findFirst({ where })).toMatchObject({ purchaseCount: 1, totalSpent: 200 });
+    expect(await basePrisma.product.findFirst({ where })).toMatchObject({ stockQuantity: 2 });
+    const status = await run(() => OrderService.updateStatus(id, 'completed'));
+    expect(status).toMatchObject({ status: 'completed', shippingAddress: null, customer: { name: null, phone: null } });
+    await basePrisma.product.update({ where: { id: f.product.id }, data: { retailPrice: '125', costPrice: '95' } });
+    const after = await saleState(f);
+    expect(await run(post)).toEqual(a);
+    expect(await run(query)).toEqual(a);
+    await expect(run(() => postGeneralOrder({ ...command, payload: { ...command.payload, shippingAddress: 'changed' } })))
+      .rejects.toMatchObject({ statusCode: 409, errorCode: 'COMMAND_PAYLOAD_CONFLICT' });
+    await expect(run(() => CheckoutService.refundOrder(id))).rejects.toMatchObject({ statusCode: 409 });
+    expect(await saleState(f)).toEqual(after);
+  }, 15000);
+
+  it('does not consume an order number, stock, a command key or CRM counters for a changed quote or actor', async () => {
+    const { f, scope, run, command, post, query } = await setup();
+    await basePrisma.product.update({ where: { id: f.product.id }, data: { retailPrice: '101.0000' } });
+    const before = await saleState(f);
+    await expect(run(post)).rejects.toMatchObject({ statusCode: 409, errorCode: 'ORDER_PRICE_CHANGED' });
+    await expect(run(() => postGeneralOrder({ ...command, scope: { ...scope, storeId: randomUUID() } })))
+      .rejects.toMatchObject({ statusCode: 403 });
+    await expect(run(post, ['read:orders'])).rejects.toMatchObject({ statusCode: 403 });
+    expect((await run(query)).data.status).toBe('UNKNOWN');
+    expect(await saleState(f)).toEqual(before);
+  });
+
+  it('requires live roles after posting and will not disclose or replay an order across actors in the same store', async () => {
+    const { grantFixtureRole } = await import('./helpers/live-role-fixture');
+    const { f, scope, grants, run, post, query } = await setup();
+    const actor = await basePrisma.user.create({ data: {
+      tenantId: f.tenantId, email: randomUUID() + '@example.invalid', fullName: 'Synthetic', passwordHash: 'unused',
+    } });
+    await grantFixtureRole(basePrisma, f.tenantId, actor.id, grants);
+    await run(post);
+    const before = await saleState(f);
+    const other = { ...scope, actorId: actor.id, plan: 'pro', requestPermissions: grants };
+    expect((await tenantContext.run(other, query)).data.status).toBe('UNKNOWN');
+    await expect(tenantContext.run(other, post)).rejects.toMatchObject({ statusCode: 403 });
+    await basePrisma.userRole.deleteMany({ where: { tenantId: f.tenantId, userId: scope.actorId } });
+    await expect(run(query)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(run(post)).rejects.toMatchObject({ statusCode: 403 });
+    expect(await saleState(f)).toEqual(before);
+  });
+});
+
 describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
+  it('rejects a batch already expired on the independent DB clock despite an earlier application date', async () => {
+    const f = await fixture(2);
+    await basePrisma.productBatch.update({ where: { id: f.batch.id },
+      data: { expiryDate: new Date('2001-10-06T04:00:00.000Z') } });
+    const before = await saleState(f);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2001-10-05T15:59:59.999Z'));
+    await expect(checkout(f)).rejects.toMatchObject({
+      statusCode: 409, errorCode: 'CONFLICT', message: '批次、庫位或保留狀態已變更，請重新確認',
+    });
+    expect(await saleState(f)).toEqual(before);
+  });
+
+  // PostgreSQL revalidates expiry with clock_timestamp(), independent of the
+  // app's fake Date. The positive controls must reach allocation first. Preserve
+  // the same one-millisecond Taipei boundary as the original fixture.
+  it.each(['POS', 'order'] as const)('rolls back %s after the last allocation crosses the local expiry boundary', async writer => {
+    const f = await fixture(2);
+    await basePrisma.productBatch.update({ where: { id: f.batch.id },
+      data: { expiryDate: new Date('2098-10-06T04:00:00.000Z') } });
+    const before = await saleState(f);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2098-10-05T15:59:59.999Z'));
+    race.afterAllocation = () => { vi.setSystemTime(new Date('2098-10-05T16:00:00.000Z')); };
+    const outcome = writer === 'POS' ? checkout(f) : order(f);
+    await expect(outcome).rejects.toMatchObject({
+      statusCode: 409, errorCode: writer === 'POS' ? 'SHIFT_CROSSED_MIDNIGHT' : 'SALE_BATCH_EXPIRED',
+    });
+    expect(race.allocationWrites).toBe(1);
+    expect(await saleState(f)).toEqual(before);
+  });
+
+  it('retains the original POS response when replayed on the expiry day', async () => {
+    const f = await fixture(2);
+    await basePrisma.productBatch.update({ where: { id: f.batch.id },
+      data: { expiryDate: new Date('2098-10-06T04:00:00.000Z') } });
+    const commandId = randomUUID();
+    const submit = () => inTenant(f, () => CheckoutService.checkout({
+      commandId, shiftId: f.shift.id, paymentMethod: 'CASH',
+      cartItems: [{ productId: f.product.id, quantity: 1 }],
+    }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2098-10-05T15:59:59.999Z'));
+    const original = await submit();
+    const before = await saleState(f);
+    vi.setSystemTime(new Date('2098-10-05T16:00:00.000Z'));
+    expect(await submit()).toEqual(original);
+    expect(await saleState(f)).toEqual(before);
+    expect(race.allocationWrites).toBe(1);
+  });
+
+  it.each(['totalSpent', 'purchaseCount'] as const)('bounds the CRM %s increment inside the stock transaction', async field => {
+    const f = await fixture(2);
+    await basePrisma.customer.update({ where: { id: f.customer.id }, data: { [field]: 2_147_483_647 } });
+    const before = await saleState(f);
+    await expect(order(f)).rejects.toMatchObject({ statusCode: 422, errorCode: 'ORDER_AMOUNT_UNREPRESENTABLE' });
+    expect(await saleState(f)).toEqual(before);
+  });
+
+  it('keeps the four-place sale exact or rolls back every write when an integer CRM aggregate cannot represent it', async () => {
+    const f = await fixture(12);
+    const where = { tenantId: f.tenantId };
+    await basePrisma.product.update({ where: { id: f.product.id }, data: { retailPrice: '0.1000' } });
+    const before = await saleState(f);
+    await expect(order(f, [1, 2])).rejects.toMatchObject({ statusCode: 422, errorCode: 'ORDER_AMOUNT_UNREPRESENTABLE' });
+    expect(await saleState(f)).toEqual(before);
+    const saved = await order(f, [1, 2, 7]);
+    expect(saved.totalAmount.toString()).toBe('1');
+    expect(saved.items.map(row => row.unitPrice.toString())).toEqual(['0.1','0.1','0.1']);
+    expect((await basePrisma.customer.findUniqueOrThrow({ where: { id: f.customer.id } })))
+      .toMatchObject({ totalSpent: 1, purchaseCount: 1 });
+    expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(2);
+    expect((await basePrisma.productBatch.findUniqueOrThrow({ where: { id: f.batch.id } })).quantity).toBe(2);
+    expect(await basePrisma.order.count({ where })).toBe(1);
+    expect(await basePrisma.interaction.count({ where })).toBe(1);
+  });
   it.each(['POS', 'order'] as const)('persists an actual two-lot split for %s and reads it through a fresh DB client', async (writer) => {
     const f = await fixture(4);
     await basePrisma.productBatch.update({ where: { id: f.batch.id }, data: { quantity: 2 } });
@@ -198,14 +377,15 @@ describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
   });
 
   it('stops expiry-day stock at Taipei midnight rather than UTC midnight', async () => {
+    // The DB also enforces real expiry. Keep the positive control in the future.
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-05T15:59:59Z'));
-    expect(saleExpiryCutoff().toISOString()).toBe('2026-10-05T16:00:00.000Z');
+    vi.setSystemTime(new Date('2098-10-05T15:59:59Z'));
+    expect(saleExpiryCutoff().toISOString()).toBe('2098-10-05T16:00:00.000Z');
     const f = await fixture(2);
-    await basePrisma.productBatch.update({ where: { id: f.batch.id }, data: { expiryDate: new Date('2026-10-06T04:00:00Z') } });
+    await basePrisma.productBatch.update({ where: { id: f.batch.id }, data: { expiryDate: new Date('2098-10-06T04:00:00Z') } });
     await checkout(f);
-    vi.setSystemTime(new Date('2026-10-05T16:00:00Z'));
-    expect(saleExpiryCutoff().toISOString()).toBe('2026-10-06T16:00:00.000Z');
+    vi.setSystemTime(new Date('2098-10-05T16:00:00Z'));
+    expect(saleExpiryCutoff().toISOString()).toBe('2098-10-06T16:00:00.000Z');
     await expect(order(f)).rejects.toMatchObject({ statusCode: 400 });
     expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(1);
   });
@@ -277,6 +457,72 @@ describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
 afterAll(() => basePrisma.$disconnect());
 
 describe('Refund registration does not receive physical stock (real PostgreSQL)', () => {
+  it('does not register a refund for an uncollected general order with a real sale allocation', async () => {
+    const f = await fixture(2);
+    const created = await order(f);
+    const completed = await inTenant(f, () => OrderService.updateStatus(created.id, 'completed'));
+    expect(completed).toMatchObject({ orderNumber: null, shiftId: null, paymentStatus: 'unpaid' });
+    const where = { tenantId: f.tenantId, orderId: created.id };
+    expect(await basePrisma.saleBatchAllocation.count({ where })).toBe(1);
+    expect(await basePrisma.orderPayment.count({ where })).toBe(0);
+    const before = await saleState(f);
+    await expect(inTenant(f, () => CheckoutService.refundOrder(created.id, '未收款'))).rejects.toMatchObject({ statusCode: 409 });
+    expect(await saleState(f)).toEqual(before);
+    expect(await basePrisma.refundFact.count({ where })).toBe(0);
+  });
+
+  it.each([false, true])('rechecks the first policy activation while a v1 refund waits for the order (revoked=%s)', async revoked => {
+    const { grantFixtureRole } = await import('./helpers/live-role-fixture');
+    const { changePolicy } = await import('../modules/store-policy/public');
+    const { proposalDefaults } = await import('../modules/store-policy/rules');
+    const f = await fixture(3);
+    const scope = { tenantId: f.tenantId, storeId: f.tenantId, actorId: f.shift.staffId };
+    const owner = <T>(action: () => Promise<T>) =>
+      tenantContext.run({ ...scope, plan: 'pro', passwordAuthenticated: true }, action);
+    await grantFixtureRole(basePrisma, f.tenantId, scope.actorId, ['manage:pos']);
+    await basePrisma.$executeRaw`INSERT INTO store_policy_officers (tenant_id,store_id,actor_id,office,source)
+      VALUES (${scope.tenantId},${scope.storeId},${scope.actorId},'OWNER','synthetic refund transition')`;
+    const proposalId = randomUUID();
+    const reason = 'Synthetic first activation';
+    await owner(() => changePolicy(scope, { id: proposalId, kind: 'PROPOSE', expectedRevision: 0, reason, rules: proposalDefaults }));
+    // Merely proposing a policy does not disable an otherwise valid legacy refund.
+    const control = await checkout(f);
+    const sale = await checkout(f);
+    await expect(owner(() => CheckoutService.refundOrder(control.id, reason))).resolves.toMatchObject({ status: 'refunded' });
+    const before = await saleState(f);
+    let response: Promise<unknown> | undefined;
+    try {
+      await basePrisma.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
+        await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '4s'`;
+        const [blocker] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid
+          FROM orders WHERE tenant_id=${scope.tenantId} AND id=${sale.id} FOR UPDATE`;
+        response = owner(() => CheckoutService.refundOrder(sale.id, reason))
+          .then(receipt => ({ receipt }), (error: unknown) => ({ error }));
+        // Wait for a real row-lock conflict in this fixture's own database.
+        // No mock clock, injected result or arbitrary delay determines order.
+        let waiting = false;
+        for (let attempt = 0; !waiting && attempt < 80; ++attempt) {
+          const [locks] = await tx.$queryRaw<{ waiting: boolean }[]>`SELECT EXISTS (
+            SELECT FROM pg_locks l WHERE NOT l.granted AND ${blocker.pid}::int = ANY(pg_blocking_pids(l.pid))
+          ) AS waiting`;
+          waiting = locks.waiting;
+          if (!waiting) await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        expect(waiting).toBe(true);
+        await owner(() => changePolicy(scope, { id: randomUUID(), kind: 'ACTIVATE', proposalId, expectedRevision: 1, reason }));
+        if (revoked) {
+          await owner(() => changePolicy(scope, { id: randomUUID(), kind: 'REVOKE', proposalId, expectedRevision: 2, reason }));
+        }
+      });
+      expect(await response).toMatchObject({ error: { statusCode: 409, errorCode: 'VERSIONED_REFUND_REQUIRED' } });
+      expect(await saleState(f)).toEqual(before);
+      expect(await basePrisma.refundFact.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    } finally {
+      await response;
+    }
+  });
+
   it('keeps product, lot, OUT movements and allocations unchanged after a money-only refund', async () => {
     const f = await fixture(2);
     const sale = await checkout(f);

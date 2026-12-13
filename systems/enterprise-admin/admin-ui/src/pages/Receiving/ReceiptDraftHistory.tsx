@@ -2,15 +2,15 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { receivingDraftsApi, type SavedReceivingDraft } from '../../api/receivingDrafts';
 import ReceiptOriginals from './ReceiptOriginals';
 
-type Props = { id: string; ownerId: string; tenantId: string; revision: number; onDenied: () => void };
+type Props = { canReadCost: boolean; id: string; ownerId: string; tenantId: string; revision: number; onDenied: () => void };
 
-function HistoricalVersion({ id, ownerId, tenantId, revision, onDenied }: Props) {
+function HistoricalVersion({ canReadCost, id, ownerId, tenantId, revision, onDenied }: Props) {
   const [version, setVersion] = useState<SavedReceivingDraft | null>(null);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   useLayoutEffect(() => {
     const controller = new AbortController();
-    receivingDraftsApi.version(id, revision, controller.signal).then(data => {
+    receivingDraftsApi.version(id, revision, controller.signal, canReadCost).then(data => {
       if (controller.signal.aborted) return;
       if (data.ownerId !== ownerId || data.tenantId !== tenantId || data.id !== id || data.revision !== revision) {
         onDenied();
@@ -23,7 +23,7 @@ function HistoricalVersion({ id, ownerId, tenantId, revision, onDenied }: Props)
       else setFailed(true);
     });
     return () => controller.abort();
-  }, [id, ownerId, tenantId, revision, retry, onDenied]);
+  }, [id, ownerId, tenantId, revision, retry, onDenied, canReadCost]);
 
   if (failed) return <p role="alert">版本內容讀取失敗，請重試。<button type="button" onClick={() => {
     setFailed(false); setRetry(n => n + 1);
@@ -36,7 +36,7 @@ function HistoricalVersion({ id, ownerId, tenantId, revision, onDenied }: Props)
   </>;
 }
 
-export default function ReceiptDraftHistory({ id, ownerId, tenantId, revision, onDenied }: Props) {
+export default function ReceiptDraftHistory({ canReadCost, id, ownerId, tenantId, revision, onDenied }: Props) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
@@ -64,7 +64,7 @@ export default function ReceiptDraftHistory({ id, ownerId, tenantId, revision, o
       {!rows ? !error && <p role="status">讀取版本中…</p> : <>{rows.map(row => <button key={row.revision} type="button" onClick={() => setSelected(row.revision)}>版本 {row.revision} · {row.createdAt}</button>)}
         <button type="button" disabled={page === 1} onClick={() => changePage(-1)}>版本上一頁</button>
         <button type="button" disabled={rows.length < 50} onClick={() => changePage(1)}>版本下一頁</button></>}
-      {selected !== null && <HistoricalVersion key={JSON.stringify([tenantId, ownerId, id, selected])}
+      {selected !== null && <HistoricalVersion canReadCost={canReadCost} key={JSON.stringify([tenantId, ownerId, id, selected])}
         id={id} ownerId={ownerId} tenantId={tenantId} revision={selected} onDenied={onDenied} />}
     </>}
   </section>;

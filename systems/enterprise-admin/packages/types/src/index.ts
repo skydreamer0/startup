@@ -58,11 +58,11 @@ export interface Product {
   categoryId?: string | null;
   supplierId?: string | null;
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
-  costPrice: number | string;
+  costPrice?: number | string;
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
   retailPrice: number | string;
-  stockQuantity: number;
-  safetyStock: number;
+  stockQuantity: number | null;
+  safetyStock: number | null;
   supplier?: Supplier | null;
   category?: { id: string; name: string } | null;
   isLowStock?: boolean;
@@ -88,7 +88,8 @@ export interface PosProduct {
   /** Positive released lot units strictly beyond today in Taipei. Absent on older reads. */
   eligibleReleasedQuantity?: number;
   safetyStock?: number;
-  category?: { id: string; name: string };
+  category?: { id: string; name: string } | null;
+  stockUnitLabel?: string | null;
 }
 
 // ─── CRM / Customers ─────────────────────────────────────────────────────────
@@ -183,6 +184,8 @@ export interface CheckoutResult {
   /** Prisma Decimal serialises as string in JSON — use Number() before arithmetic. */
   totalAmount: number | string;
   paymentMethod: string;
+  /** Original payment rows when present. Only method and exact amount may enter the receipt view. */
+  payments?: { method: PaymentMethod; amount: number | string }[];
   items: {
     productId: string;
     quantity: number;
@@ -494,6 +497,8 @@ export interface PosOrderItem {
 
 export interface PosOrderSummary {
   id: string;
+  /** Local payment ledger. Older receipts and exact-number lookups may omit it. */
+  paymentStatus?: string;
   financePolicyVersion?: string | null;
   orderNumber: string | null;
   status: string;

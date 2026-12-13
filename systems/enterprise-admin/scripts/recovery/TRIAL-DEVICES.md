@@ -1,5 +1,7 @@
 # RC.1 platform and device research / NOT_RUN register
 
+歷史設備研究以下保留；尚未執行的項目不是產品能力。Mac mini 為主機，Windows/Mac/iPad 為瀏覽器終端。正式路線的下一輪驗收依 [主機與終端矩陣](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)；Windows 主機試驗暫停，不解除 Windows 瀏覽器與選用週邊的驗收要求。
+
 Research checked 2026-12-08; these are vendor capabilities, not acceptance of
 this build. Subject: launcher change based on `b517d43`; all checks below are
 NOT_RUN unless a separate exact-build receipt says otherwise. Use synthetic data.

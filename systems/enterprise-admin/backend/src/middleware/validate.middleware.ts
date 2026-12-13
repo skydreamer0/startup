@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 
+export const noQuery = z.strictObject({});
+
 /**
  * Zod Request Validation Middleware
  * Validates req.body, req.query, and/or req.params against provided schemas.
@@ -16,10 +18,11 @@ export function validate(schemas: {
             if (schemas.body) {
                 req.body = schemas.body.parse(req.body);
             }
-            if (schemas.query) {
-                // Express 5: req.query is read-only, store parsed result separately
-                (req as unknown as Record<string, unknown>).validatedQuery = schemas.query.parse(req.query);
-            }
+            // Express 5 exposes a read-only query. A typed route that
+            // declares only body or params has no extra selectors. In
+            // particular, never silently ignore a second command or scope.
+            const query = (schemas.query ?? noQuery).parse(req.query);
+            if (schemas.query) (req as unknown as Record<string, unknown>).validatedQuery = query;
             if (schemas.params) {
                 schemas.params.parse(req.params);
             }
@@ -31,7 +34,12 @@ export function validate(schemas: {
                     error: {
                         code: 'VALIDATION_FAILED',
                         message: 'Request validation failed',
-                        details: (error as z.ZodError).issues,
+                        // Values, unrecognized keys, nested issues and custom error
+                        // messages are not part of the public response.
+                        details: error.issues.map(({ code, path }) => ({
+                            code, path: path.map(key => typeof key === 'number' ? key
+                                : typeof key === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) ? key : '?'),
+                        })),
                     },
                 });
             }

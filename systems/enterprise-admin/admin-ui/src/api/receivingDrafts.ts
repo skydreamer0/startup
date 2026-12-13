@@ -1,37 +1,74 @@
-import api from './client';
-import { addLine, createDraft, reviewLine } from '../domain/receiptDraft';
-import type { ReceiptDraft, ReceiptFields } from '../domain/receiptDraft';
+import { addLine, createDraft, reviewLine, type ReceiptDraft } from '../domain/receiptDraft';
+import { readCatalog } from '../../../packages/contracts/src/v1/catalog';
+import {
+  assetParams, draftPage, draftParams, maxOriginalBytes, originalRequestHeaders, readDraft, readDraftPage,
+  readSavedDraft, readUploadedOriginal, visibleDraft, receivingReplies, saveReceivingDraftSchema, uploadParams, versionParams,
+  type DraftList, type OriginalSummary, type ReceivingPayload, type SavedDraft,
+} from '../../../packages/contracts/src/v1/receiving';
+import {
+  listReceivingDraftsV1, listReceivingOriginalsV1, listReceivingVersionsV1, readReceivingDraftV1,
+  readReceivingOriginalV1, readReceivingVersionV1, saveReceivingDraftV1, uploadReceivingOriginalV1,
+} from './contract-client.generated';
 
-export const isDraftId = (id: string | undefined): id is string =>
-  !!id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+export const isDraftId = (id: string | undefined): id is string => draftParams.safeParse({ id }).success;
+export type SavedDraftPayload = ReceivingPayload;
+export type SavedReceivingDraft = SavedDraft;
+export type ReceivingDraftSummary = DraftList['data'][number];
+export type ReceivingDraftList = DraftList;
 
-export type SavedDraftPayload = { title: string; lines: { id: string; fields: ReceiptFields; reviewed: boolean }[] };
-export type SavedReceivingDraft = {
-  id: string; revision: number; tenantId: string; ownerId: string; updatedAt: string; payload: SavedDraftPayload;
-};
-export type ReceivingDraftSummary = { id: string; revision: number; title: string; updatedAt: string };
-export type ReceivingDraftList = { data: ReceivingDraftSummary[]; page: number; limit: number; total: number; tenantId: string; ownerId: string };
-function unwrap<T>(response: { data: { success: boolean; data: T } }): T {
-  if (response.data.success !== true) throw new Error('草稿回應格式不完整');
-  return response.data.data;
+function confirmed(response: { status: number; data: unknown }) {
+  if (response.status !== 200) throw new Error('尚未收到收貨資料的確認回應');
+  return response.data;
 }
 export const receivingDraftsApi = {
   async list(page: number, signal: AbortSignal): Promise<ReceivingDraftList> {
-    return unwrap(await api.get('/receiving-drafts', { params: { page }, signal }));
+    draftPage.parse({ page: String(page) });
+    return readDraftPage(confirmed(await listReceivingDraftsV1({ params: { page }, signal })), page);
   },
-  async get(id: string, signal: AbortSignal): Promise<SavedReceivingDraft> {
-    return unwrap(await api.get(`/receiving-drafts/${encodeURIComponent(id)}`, { signal }));
+  async get(id: string, signal: AbortSignal, canReadCost = false): Promise<SavedReceivingDraft> {
+    return visibleDraft(readDraft(confirmed(await readReceivingDraftV1(draftParams.parse({ id }), { signal })), id), canReadCost);
   },
-  async history(id: string, page: number, signal: AbortSignal): Promise<{ revision: number; createdAt: string }[]> {
-    return unwrap(await api.get(`/receiving-drafts/${encodeURIComponent(id)}/history`, { params: { page }, signal }));
+  async history(id: string, page: number, signal: AbortSignal) {
+    draftPage.parse({ page: String(page) });
+    const response = await listReceivingVersionsV1(draftParams.parse({ id }), { params: { page }, signal });
+    return readCatalog(receivingReplies.history, confirmed(response)).data;
   },
-  async version(id: string, revision: number, signal: AbortSignal): Promise<SavedReceivingDraft> {
-    return unwrap(await api.get(`/receiving-drafts/${encodeURIComponent(id)}/history/${revision}`, { signal }));
+  async version(id: string, revision: number, signal: AbortSignal, canReadCost = false): Promise<SavedReceivingDraft> {
+    const params = versionParams.parse({ id, revision: String(revision) });
+    return visibleDraft(readDraft(confirmed(await readReceivingVersionV1(params, { signal })), id, revision), canReadCost);
   },
   async save(id: string, expectedRevision: number, payload: SavedDraftPayload): Promise<SavedReceivingDraft> {
-    return unwrap(await api.put(`/receiving-drafts/${encodeURIComponent(id)}`, { expectedRevision, payload }));
+    const body = saveReceivingDraftSchema.parse({ expectedRevision, payload });
+    const response = await saveReceivingDraftV1(draftParams.parse({ id }), body, { _retry: true, timeout: 20000 });
+    return readSavedDraft(confirmed(response), id, body);
   },
 };
+
+export const receivingOriginalsApi = {
+  async list(id: string, revision: number, signal: AbortSignal): Promise<OriginalSummary[]> {
+    const params = versionParams.parse({ id, revision: String(revision) });
+    return readCatalog(receivingReplies.originals, confirmed(await listReceivingOriginalsV1(params, { signal }))).data;
+  },
+  async upload(id: string, revision: number, assetId: string, file: File, sha: string, signal: AbortSignal) {
+    const params = uploadParams.parse({ id, revision: String(revision), assetId });
+    // The browser sets Content-Length from the original bytes. Never re-encode or attach a user-supplied path.
+    originalRequestHeaders.parse({ 'x-original-sha256': sha, 'content-length': String(file.size) });
+    const response = await uploadReceivingOriginalV1(params, file, {
+      headers: { 'Content-Type': 'image/png', 'X-Original-SHA256': sha }, signal, _retry: true, timeout: 30000,
+    });
+    return readUploadedOriginal(confirmed(response), assetId, sha, file.size);
+  },
+  async download(id: string, revision: number, row: OriginalSummary, signal: AbortSignal) {
+    const params = assetParams.parse({ id, revision: String(revision), assetId: row.id });
+    const bytes = confirmed(await readReceivingOriginalV1(params, { responseType: 'blob', signal }));
+    if (!(bytes instanceof Blob) || bytes.size !== row.byteLength || bytes.size < 1 || bytes.size > maxOriginalBytes
+        || bytes.type.split(';')[0].toLowerCase() !== 'application/octet-stream') {
+      throw new Error('查回的原圖格式或長度不符');
+    }
+    return bytes;
+  },
+};
+
 export function draftPayload(title: string, draft: ReceiptDraft): SavedDraftPayload {
   return { title: title.trim(), lines: draft.lines.map(line => ({ id: line.id, fields: { ...line.fields }, reviewed: !!line.review })) };
 }

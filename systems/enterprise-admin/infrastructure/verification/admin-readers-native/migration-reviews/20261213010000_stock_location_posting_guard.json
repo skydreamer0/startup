@@ -1,0 +1,4 @@
+{
+  "sha256": "f2dfe9de71ca61e406da4c43a0ce68120b572e5f6086241e8e76ef0014bc1d31",
+  "fixtureImpact": "Adds only AFTER INSERT triggers on purchase_lines, receipt_approvals, receipt_deliveries, stock_entries and stock_reservation_events. The reader fixture seeds legacy movements and batches, with no matching scoped entries or holds. Existing rows, role grants and the table inventory stay unchanged."
+}

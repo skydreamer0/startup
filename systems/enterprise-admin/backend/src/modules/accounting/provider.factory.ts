@@ -1,71 +1,50 @@
+import type { Prisma } from '@prisma/client';
+import { AppError } from '../../lib/errors';
 import { basePrisma } from '../../lib/prisma';
 import { requireTenantId } from '../../lib/tenant.context';
 import { MockProvider } from './providers/mock.provider';
 import { QuickBooksProvider } from './providers/quickbooks.provider';
 import { XeroProvider } from './providers/xero.provider';
-import type {
-    AccountingProvider,
-    AccountingProviderName,
-} from './providers/types';
+import type { AccountingProvider, AccountingProviderName } from './providers/types';
 
-const VALID_PROVIDERS: readonly AccountingProviderName[] = ['mock', 'quickbooks', 'xero'];
+export function providerUnavailable() {
+    return new AppError(503, '未啟用會計服務，請核對本店設定。', 'INTEGRATION_NOT_CONFIGURED');
+}
 
-/**
- * Defensively parse `Tenant.settings` (JSON-as-text) and extract the configured
- * accounting provider name. Returns 'mock' if anything goes wrong.
- *
- * See ADR-009 for the rationale on co-locating provider choice in
- * Tenant.settings rather than a dedicated table.
- */
-function parseProviderName(settings: string | null | undefined): AccountingProviderName {
-    if (!settings) return 'mock';
+// Tenant settings may contain unrelated keys. Only an explicit, exact provider
+// name can select an adapter. Never echo a malformed setting or default to mock.
+function parseProviderName(settings: string | null): AccountingProviderName {
+    if (!settings) throw providerUnavailable();
+    let parsed: unknown;
     try {
-        const parsed = JSON.parse(settings) as Record<string, unknown>;
-        const candidate = parsed?.accountingProvider;
-        if (
-            typeof candidate === 'string' &&
-            (VALID_PROVIDERS as readonly string[]).includes(candidate)
-        ) {
-            return candidate as AccountingProviderName;
-        }
+        parsed = JSON.parse(settings);
     } catch {
-        // Malformed JSON — fall back to mock.
+        throw providerUnavailable();
     }
-    return 'mock';
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+        !Object.prototype.hasOwnProperty.call(parsed, 'accountingProvider')) throw providerUnavailable();
+    const name = (parsed as Record<string, unknown>).accountingProvider;
+    if (name !== 'mock' && name !== 'quickbooks' && name !== 'xero') throw providerUnavailable();
+    return name;
 }
 
-function instantiate(name: AccountingProviderName): AccountingProvider {
-    switch (name) {
-        case 'quickbooks':
-            return new QuickBooksProvider();
-        case 'xero':
-            return new XeroProvider();
-        case 'mock':
-        default:
-            return new MockProvider();
-    }
-}
-
-/**
- * Resolve the accounting provider configured for a specific tenant.
- *
- * Uses `basePrisma` rather than the tenant-scoped `prisma` because the
- * `Tenant` table itself is not tenant-scoped (the extension would recurse).
- *
- * Calls `requireTenantId()` first to enforce that we are inside a request
- * context (matches the security policy in CLAUDE.md).
- */
-export async function getProviderForTenant(tenantId?: string): Promise<AccountingProvider> {
-    // Establish that we are inside a tenant context. The argument is allowed
-    // (some callers already know their tenantId), but if it's missing we
-    // fall back to the AsyncLocalStorage value.
-    const effectiveTenantId = tenantId ?? requireTenantId();
-
-    const tenant = await basePrisma.tenant.findUnique({
-        where: { id: effectiveTenantId },
-        select: { settings: true },
+// The caller may pass its existing transaction to re-read configuration after
+// waiting for the entity lock. An explicit tenant never replaces request scope.
+export async function getProviderForTenant(
+    tenantId?: string,
+    db: Pick<Prisma.TransactionClient, 'tenant'> = basePrisma,
+): Promise<AccountingProvider> {
+    const current = requireTenantId();
+    if (tenantId !== undefined && tenantId !== current) throw new AppError(403, 'Permission denied');
+    const tenant = await db.tenant.findUnique({
+        where: { id: current },
+        select: { settings: true, plan: true },
     });
-
-    const providerName = parseProviderName(tenant?.settings);
-    return instantiate(providerName);
+    if (!tenant) throw providerUnavailable();
+    if (tenant.plan !== 'pro') throw new AppError(403, '此功能需要進階方案。', 'PLAN_UPGRADE_REQUIRED');
+    switch (parseProviderName(tenant.settings)) {
+        case 'mock': return new MockProvider();
+        case 'quickbooks': return new QuickBooksProvider();
+        case 'xero': return new XeroProvider();
+    }
 }

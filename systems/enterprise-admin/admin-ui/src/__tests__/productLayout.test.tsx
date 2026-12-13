@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CatalogTestSession } from './helpers/CatalogTestSession';
 import ProductListPage from '../pages/Inventory/ProductListPage';
 
 const { getProducts, getSuppliers, createProduct, updateProduct } = vi.hoisted(() => ({
@@ -23,10 +24,10 @@ const headerRules = [...globalCss.matchAll(/\.page-header\s*\{[^}]*\}/g)].map(([
 const clients: QueryClient[] = [];
 let stylesheet: HTMLStyleElement;
 
-function setup() {
+function setup(permissions?: string[]) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     clients.push(client);
-    return render(<MemoryRouter><QueryClientProvider client={client}><ProductListPage /></QueryClientProvider></MemoryRouter>);
+    return render(<MemoryRouter><QueryClientProvider client={client}><CatalogTestSession permissions={permissions}><ProductListPage /></CatalogTestSession></QueryClientProvider></MemoryRouter>);
 }
 
 beforeEach(() => {
@@ -66,6 +67,25 @@ describe('product page scoped layout contracts (not browser geometry)', () => {
             expect(within(toolbar).getByRole('button', { name })).toBeEnabled();
         }
         expect(getComputedStyle(screen.getByRole('navigation', { name: 'Product pagination' })).flexWrap).toBe('wrap');
+    });
+
+    it('keeps a read-only catalogue usable without enabling writes or requesting supplier contacts', async () => {
+        getProducts.mockResolvedValueOnce({ total: 1, page: 1, limit: 50, data: [{
+            id: 'synthetic-readonly', sku: 'READONLY', name: '合成唯讀商品', retailPrice: '20', stockQuantity: 8, safetyStock: 2,
+        }] });
+        setup(['read:products']);
+        await screen.findByText('合成唯讀商品');
+        expect(getProducts).toHaveBeenCalledWith({ page: '1', lowStock: '' }, expect.any(AbortSignal), ['read:products']);
+        expect(getSuppliers).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: '新增商品' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '匯入商品' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: '商品操作 合成唯讀商品' }));
+        expect(screen.getByRole('button', { name: '查看 合成唯讀商品 的批次' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: '編輯' })).toBeDisabled();
+        expect(screen.getByText('成本').parentElement).toHaveTextContent('成本 未提供');
+        expect(screen.getByText('$20')).toBeVisible();
+        expect(createProduct).not.toHaveBeenCalled();
+        expect(updateProduct).not.toHaveBeenCalled();
     });
 
     it('overrides the real late clipping rule only for the product table', async () => {

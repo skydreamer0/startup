@@ -12,6 +12,15 @@ describe('stock ledger replay wire contract', () => {
   it('preserves exact signed differences above the safe integer range', () => {
     expect(readStockLedgerReplay(envelope([row]), productId).rows[0]).toEqual(row);
   });
+  it('accepts the unmarked legacy body and v2 only', () => {
+    const legacy = envelope([row]);
+    expect(readStockLedgerReplay(legacy, productId)).toEqual(legacy.data);
+    const tagged = { ...legacy.data, schemaVersion: 2 };
+    expect(readStockLedgerReplay({ success: true, data: tagged }, productId)).toEqual(tagged);
+    for (const schemaVersion of [1, 3, null, '2']) {
+      expect(() => readStockLedgerReplay({ success: true, data: { ...tagged, schemaVersion } }, productId)).toThrow();
+    }
+  });
   it('rejects mismatched products, repeated groups and inconsistent totals', () => {
     expect(() => readStockLedgerReplay(envelope([row]), crypto.randomUUID())).toThrow();
     expect(() => readStockLedgerReplay(envelope([row,row]), productId)).toThrow();

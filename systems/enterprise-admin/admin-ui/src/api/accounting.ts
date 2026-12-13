@@ -1,38 +1,34 @@
-import api from './client';
+import {
+    providerResult, readCustomerWire, readSynced, readSyncStatus, simulationHandshake, simulationRequest, syncQuery,
+    type AccountingProviderInfo as WireProviderInfo, type AccountingSyncLog, type AccountingSyncResult, type AccountingSyncStatus,
+} from '../../../packages/contracts/src/v1/customer';
+import {
+    readAccountingProviderV1, readAccountingSyncStatusV1, simulateAccountingV1,
+} from './contract-client.generated';
+import { once } from './confirmed';
 
-export interface AccountingProviderInfo {
-    name: 'mock' | 'quickbooks' | 'xero';
-    configured: boolean;
+export type { AccountingSyncLog, AccountingSyncResult, AccountingSyncStatus };
+export type AccountingProviderInfo = WireProviderInfo & { simulationVerified: boolean };
+
+function verifiedSimulation(headers: unknown) {
+    if (!headers || typeof headers !== 'object') return false;
+    const fields = Object.entries(headers).filter(([key]) => key.toLowerCase() === simulationHandshake.header);
+    return fields.length === 1 && fields[0][1] === simulationHandshake.version;
 }
 
-export interface AccountingSyncLog {
-    id: string;
-    provider: string;
-    entityType: 'order' | 'expense';
-    entityId: string;
-    externalId: string | null;
-    status: 'pending' | 'synced' | 'failed';
-    errorMessage: string | null;
-    syncedAt: string | null;
-    createdAt: string;
-}
-
-export interface AccountingSyncStatus {
-    total: number;
-    page: number;
-    limit: number;
-    data: AccountingSyncLog[];
-}
-
-export interface AccountingSyncResult {
-    log: AccountingSyncLog;
-    alreadySynced: boolean;
+async function simulate(entityType: 'order' | 'expense', entityId: string): Promise<AccountingSyncResult> {
+    const body = simulationRequest.parse({ entityType, entityId });
+    // An older provider endpoint can report a default mock. Only this path
+    // means local simulation. Never retry a rejected call on the old writer.
+    return readSynced(await simulateAccountingV1(body, once), entityType, entityId);
 }
 
 export const accountingApi = {
     getProviderInfo: async (): Promise<AccountingProviderInfo> => {
-        const { data } = await api.get('/accounting/provider');
-        return data.data;
+        const response = await readAccountingProviderV1({ headers: { 'Cache-Control': 'no-store' } });
+        const data = readCustomerWire(providerResult, response).data;
+        const simulationVerified = data.name === 'mock' && data.configured && verifiedSimulation(response.headers);
+        return { ...data, simulationVerified };
     },
     getSyncStatus: async (params?: {
         entityType?: 'order' | 'expense';
@@ -40,15 +36,11 @@ export const accountingApi = {
         page?: number;
         limit?: number;
     }): Promise<AccountingSyncStatus> => {
-        const { data } = await api.get('/accounting/sync/status', { params });
-        return data.data;
+        const query = syncQuery.parse({
+            ...params, page: params?.page?.toString(), limit: params?.limit?.toString(),
+        });
+        return readSyncStatus(await readAccountingSyncStatusV1({ params: query }), query);
     },
-    syncOrder: async (orderId: string): Promise<AccountingSyncResult> => {
-        const { data } = await api.post(`/accounting/sync/orders/${orderId}`);
-        return data.data;
-    },
-    syncExpense: async (expenseId: string): Promise<AccountingSyncResult> => {
-        const { data } = await api.post(`/accounting/sync/expenses/${expenseId}`);
-        return data.data;
-    },
+    syncOrder: (orderId: string) => simulate('order', orderId),
+    syncExpense: (expenseId: string) => simulate('expense', expenseId),
 };

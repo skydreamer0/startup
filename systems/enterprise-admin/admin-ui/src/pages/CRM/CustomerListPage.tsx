@@ -1,16 +1,26 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useReaderSession } from '../../hooks/useReaderSession';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
+import { useMutation } from '@tanstack/react-query';
 import { crmApi, Customer } from '../../api/crm';
 import { Link } from 'react-router-dom';
 import { excelApi } from '../../api/excel';
 import PlanGate from '../../components/PlanGate';
 
 export default function CustomerListPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user?.permissions.includes('read:crm')) return <p role="alert">無法讀取顧客資料，請確認權限。</p>;
+    return <Directory key={scope} scope={scope} />;
+}
+
+function Directory({ scope }: { scope: string }) {
     const [filter, setFilter] = useState({ type: '', hasLine: '' });
 
-    const { data: customersData, isLoading: loading } = useQuery({
-        queryKey: ['crm', 'customers', filter],
-        queryFn: () => crmApi.getCustomers(filter),
+    const { data: customersData, isPending: loading, isError, refetch } = useGuardedRead({
+        queryKey: ['crm', 'customers', filter, scope],
+        queryFn: ({ signal }) => crmApi.getCustomers(filter, signal),
+        retry: false,
     });
 
     const exportMutation = useMutation({
@@ -18,6 +28,9 @@ export default function CustomerListPage() {
         onError: (err) => alert(err instanceof Error ? err.message : 'Export failed'),
     });
 
+    if (isError) return <div role="alert">無法確認顧客清單，請核對權限或連線。
+        <button type="button" className="btn btn-ghost" onClick={() => void refetch()}>重新查詢</button>
+    </div>;
     const customers: Customer[] = customersData?.data || [];
 
     return (

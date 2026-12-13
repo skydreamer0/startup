@@ -1,4 +1,6 @@
 import '@testing-library/jest-dom/vitest';
+import { webcrypto } from 'node:crypto';
+import { stockPayloadHash } from '../api/stockOperations';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,7 +9,7 @@ import {
   finishPost, freezePost, readPendingPost, readStockReceipt, recordPostFailure,
 } from '../../../packages/contracts/src/v2/browser-command';
 
-const post = vi.hoisted(() => vi.fn());
+const { post, lookup } = vi.hoisted(() => ({ post: vi.fn(), lookup: vi.fn() }));
 const productId = crypto.randomUUID(), locationId = crypto.randomUUID();
 const lineId = crypto.randomUUID(), packageId = crypto.randomUUID();
 const originalBatchId = crypto.randomUUID(), allocationId = crypto.randomUUID();
@@ -15,7 +17,7 @@ let beyondBalanceWindow = false;
 let emptyLocations = false;
 const fullPolicy = { canInspectRelease: true, canReceive: true, canApprove: true, canRelease: true, canSeeCost: true, canSeeOrders: true };
 let policy = { ...fullPolicy };
-const scope = { tenantId: 'tenant', storeId: 'store', actorId: 'actor' };
+const scope = { tenantId: 'tenant', storeId: 'tenant', actorId: 'actor' };
 const key = JSON.stringify(['store-stock-command', scope.tenantId, scope.storeId, scope.actorId]);
 vi.mock('../hooks/authContext', () => ({ useAuth: () => ({ user: { id: scope.actorId }, hasPermission: () => false }) }));
 vi.mock('../api/inventory', () => ({ inventoryApi: {
@@ -23,10 +25,18 @@ vi.mock('../api/inventory', () => ({ inventoryApi: {
 } }));
 vi.mock('../api/client', () => ({ default: {
   post,
-  get: async (path: string) => path.endsWith('/packages')
-    ? { data: { success: true, data: { product: { id: productId, stockUnitLabel: '件' },
-      packages: [{ revisions: [{ id: packageId, label: '盒', revision: 1, unitsPerPackage: '3' }] }] } } }
-    : ({ data: { data: {
+  get: async (path: string, config: unknown) => path.includes('/operations/commands/') ? lookup(path, config) : path.endsWith('/packages')
+    ? { status: 200, data: { success: true, data: {
+      product: { id: productId, name: '測試商品', sku: 'TEST', stockUnitLabel: '件', stockQuantity: 0, safetyStock: 0, retailPrice: '8' },
+      packages: [{ id: 'box', revision: 1, revisions: [{
+        id: packageId, packageId: 'box', tenantId: scope.tenantId, actorId: scope.actorId,
+        label: '盒', contents: '3 件', revision: 1, unitsPerPackage: 3, source: '合成標籤', reason: '已核對',
+        validFrom: '2026-01-01T00:00:00.000Z', validUntil: null, createdAt: '2026-01-01T00:00:00.000Z',
+        retiredAt: null, retiredById: null, retirementReason: null, identifierCount: 1,
+        identifiers: [{ namespace: 'MANUFACTURER', value: 'SYN-BOX' }],
+      }] }],
+    } } }
+    : ({ status: 200, data: { success: true, data: {
     scope, locations: emptyLocations ? [] : [{ id: locationId, name: '庫位 A' }], purchaseLines: [{ id: lineId, productId, stockLocationId: locationId, orderedQuantity: 12, deliveredQuantity: 0, revision: 1 }], approvals: [],
     allocations: beyondBalanceWindow ? [{ id: allocationId, orderId: crypto.randomUUID(), productId,
       batchId: originalBatchId, batchNumber: '原售批號不在前 200 筆', quantity: 2, returnedQuantity: 0 }] : [],
@@ -46,8 +56,8 @@ async function mountProduct() {
   await screen.findByLabelText('作業');
   return () => { view.unmount(); client.clear(); };
 }
-beforeEach(() => { post.mockReset(); sessionStorage.clear(); beyondBalanceWindow = false; emptyLocations = false; policy = { ...fullPolicy }; });
-afterEach(cleanup);
+beforeEach(() => { post.mockReset(); lookup.mockReset(); sessionStorage.clear(); beyondBalanceWindow = false; emptyLocations = false; policy = { ...fullPolicy }; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('edits after a confirmed domain rollback and retries with a fresh command', async () => {
   const old = freezePost(key, ['return-releases'], 'return-releases', { returnId: crypto.randomUUID(), quantity: 2, reason: '已核對' });
@@ -61,7 +71,7 @@ it('edits after a confirmed domain rollback and retries with a fresh command', a
   fireEvent.change(screen.getByLabelText('庫位'), { target: { value: locationId } });
   fireEvent.change(screen.getByLabelText('訂購數量'), { target: { value: '10' } });
   post.mockImplementationOnce(async (_path, body) => ({
-    data: { success: true, data: { id: crypto.randomUUID(), revision: 1, commandId: body.commandId } },
+    status: 200, data: { success: true, data: { id: crypto.randomUUID(), revision: 1, commandId: body.commandId } },
   }));
   fireEvent.click(screen.getByRole('button', { name: '建立訂購行' }));
   await screen.findByText(/建立訂購行完成/);
@@ -89,7 +99,8 @@ it('keeps a lost response across remount and replay denial, then freezes a known
   expect(screen.queryByRole('status', { name: '庫存命令結果' })).not.toBeInTheDocument();
   await act(async () => denyReplay(rejection(403, 'FORBIDDEN')));
   await waitFor(() => {
-    expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent(/DENIED.*測試原因/);
+    expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent(/DENIED.*權限/);
+    expect(screen.getByRole('status', { name: '庫存命令結果' })).not.toHaveTextContent('測試原因');
     expect(screen.getByRole('button', { name: '重送原命令' })).toBeEnabled();
   });
   expect(post.mock.calls[1]).toEqual(first);
@@ -198,7 +209,7 @@ it('allows identifying an original allocation batch absent from the visible bala
   fireEvent.change(screen.getByLabelText('處理數量'), { target: { value: '1' } });
   fireEvent.change(screen.getByLabelText('退回原因'), { target: { value: '實物查到原批號' } });
   post.mockImplementationOnce(async (_path, body) => ({
-    data: { success: true, data: { id: crypto.randomUUID(), movementId: crypto.randomUUID(), commandId: body.commandId } },
+    status: 200, data: { success: true, data: { id: crypto.randomUUID(), movementId: crypto.randomUUID(), commandId: body.commandId } },
   }));
   fireEvent.click(screen.getByRole('button', { name: '實物退回隔離' }));
   await screen.findByText(/實物退回隔離完成/);
@@ -225,7 +236,7 @@ it('retains a submitted physical return if its form unmounts before the successf
 
   fireEvent.change(screen.getByLabelText('商品'), { target: { value: '' } });
   expect(screen.queryByLabelText('作業')).not.toBeInTheDocument();
-  const receipt = { data: { success: true, data: {
+  const receipt = { status: 200, data: { success: true, data: {
     id: crypto.randomUUID(), movementId: crypto.randomUUID(), commandId: sent[1].commandId,
   } } };
   await act(async () => resolveFirst(receipt));
@@ -279,4 +290,111 @@ it('preserves an unknown command without retrying it after the workspace revokes
   fireEvent.submit(retry.closest('form')!);
   expect(post).not.toHaveBeenCalled();
   expect(sessionStorage.getItem(key)).toBe(original);
+});
+
+it('keeps an old-server 404 and resolves the original delivery by an explicit matching GET, never an implicit submit', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const approvalId = crypto.randomUUID(), id = crypto.randomUUID();
+  const frozen = freezePost(key, ['deliveries'], 'deliveries', { approvalId });
+  const bytes = sessionStorage.getItem(key), commandId = frozen.body.commandId;
+  const hash = await stockPayloadHash(scope, frozen);
+  lookup.mockRejectedValueOnce(rejection(404, 'NOT_FOUND'));
+  const close = await mountProduct();
+  const read = () => screen.getByRole('button', { name: '查回原命令' });
+  fireEvent.submit(read().closest('form')!);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(read());
+  await waitFor(() => expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent('UNKNOWN'));
+  expect(sessionStorage.getItem(key)).toBe(bytes);
+  close();
+  await mountProduct();
+  let finish!: (receipt: unknown) => void;
+  lookup.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(read());
+  expect(read()).toBeDisabled();
+  expect(screen.getByRole('button', { name: '重送原命令' })).toBeDisabled();
+  fireEvent.click(read());
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(lookup.mock.calls[1]).toEqual(['/inventory/operations/commands/' + commandId, { params: { action: 'deliveries' }, timeout: 15000 }]);
+  await act(async () => finish({ status: 200, data: { success: true, data: {
+    commandId, status: 'SUCCEEDED', payloadHash: hash, expectedRevision: 0, payloadVersion: 2, resultVersion: 2, action: 'deliveries',
+    result: { approvalId, id, movementId: null, purchaseLineId: lineId, revision: 2 },
+  } } }));
+  await screen.findByText('收貨過帳完成，來源紀錄 ' + id);
+  expect(sessionStorage.getItem(key)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([202, 204])('retains the same intent after HTTP %i on lookup and explicit same-key replay', async status => {
+  vi.stubGlobal('crypto', webcrypto);
+  const approvalId = crypto.randomUUID();
+  const saved = freezePost(key, ['deliveries'], 'deliveries', { approvalId });
+  const bytes = sessionStorage.getItem(key);
+  const commandId = saved.body.commandId, payloadHash = await stockPayloadHash(scope, saved);
+  const result = { id: crypto.randomUUID(), approvalId, purchaseLineId: lineId, movementId: null, revision: 2 };
+  lookup.mockResolvedValueOnce({ status, data: { success: true, data: {
+    commandId, payloadHash, status: 'SUCCEEDED', expectedRevision: 0, payloadVersion: 2, resultVersion: 2,
+    action: 'deliveries', result,
+  } } });
+  const close = await mountProduct();
+  fireEvent.click(screen.getByRole('button', { name: '查回原命令' }));
+  await waitFor(() => expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent('UNKNOWN'));
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(post).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(key)).toBe(bytes);
+  post.mockResolvedValueOnce({ status, data: { success: true, data: { ...result, commandId } } });
+  fireEvent.click(screen.getByRole('button', { name: '重送原命令' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '重送原命令' })).toBeEnabled());
+  expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent('UNKNOWN');
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/inventory/operations/deliveries', saved.body, { timeout: 15000, _retry: true });
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(sessionStorage.getItem(key)).toBe(bytes);
+  close();
+});
+
+it('keeps the exact pending intent after a late matching lookup from a replaced form', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const frozen = freezePost(key, ['purchase-lines'], 'purchase-lines', { productId, stockLocationId: locationId, orderedQuantity: 3 });
+  const bytes = sessionStorage.getItem(key);
+  const commandId = frozen.body.commandId, payloadHash = await stockPayloadHash(scope, frozen);
+  let finish!: (receipt: unknown) => void;
+  lookup.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await mountProduct();
+  fireEvent.click(screen.getByRole('button', { name: '查回原命令' }));
+  fireEvent.change(screen.getByLabelText('商品'), { target: { value: '' } });
+  await act(async () => finish({ status: 200, data: { success: true, data: {
+    commandId, payloadHash, status: 'SUCCEEDED', expectedRevision: 0, payloadVersion: 2, resultVersion: 2,
+    action: 'purchase-lines', result: { id: lineId, revision: 1 },
+  } } }));
+  expect(sessionStorage.getItem(key)).toBe(bytes);
+  expect(screen.queryByRole('status', { name: '庫存命令結果' })).not.toBeInTheDocument();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('freezes lookup mismatches across remount, and does not send incompatible stored fields', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const approvalId = crypto.randomUUID();
+  const saved = freezePost(key, ['deliveries'], 'deliveries', { approvalId });
+  lookup.mockResolvedValueOnce({ status: 200, data: { success: true, data: {
+    commandId: saved.body.commandId, status: 'SUCCEEDED', payloadHash: '1'.repeat(64), expectedRevision: 0,
+    payloadVersion: 2, resultVersion: 2, action: 'deliveries',
+    result: { approvalId, id: crypto.randomUUID(), movementId: null, purchaseLineId: lineId, revision: 2 },
+  } } });
+  const close = await mountProduct();
+  fireEvent.click(screen.getByRole('button', { name: '查回原命令' }));
+  await waitFor(() => expect(screen.getByRole('status', { name: '庫存命令結果' })).toHaveTextContent('CONFLICT'));
+  close();
+  const remount = await mountProduct();
+  for (const name of ['查回原命令', '重送原命令']) expect(screen.getByRole('button', { name })).toBeDisabled();
+  remount();
+  const incompatible = JSON.stringify({ ...saved, body: { ...saved.body, schemaVersion: 3 } });
+  sessionStorage.setItem(key, incompatible);
+  await mountProduct();
+  expect(screen.getByText(/欄位版本無法核對/)).toBeVisible();
+  for (const name of ['查回原命令', '重送原命令']) expect(screen.getByRole('button', { name })).toBeDisabled();
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(post).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(key)).toBe(incompatible);
 });

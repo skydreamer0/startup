@@ -100,7 +100,8 @@ export function assertDatabase(receipt, api) {
       const q = (url.searchParams.get('q') ?? '').toLowerCase(); const category = url.searchParams.get('categoryId');
       const expected = (row.testCase === emptyCase ? [] : products).filter(product => (!category || product.categoryId === category) && (!q || product.sku.toLowerCase().includes(q) || product.name.toLowerCase().includes(q)) && product.stockQuantity > 0);
       assert.equal(row.body.success, true);
-      assert.deepEqual(row.body.data.map(product => ({ id: product.id, sku: product.sku, name: product.name, categoryId: product.categoryId, stockQuantity: product.stockQuantity })), expected);
+      // The API projects a nested category; the independent fixture DB stores the foreign key.
+      assert.deepEqual(row.body.data.map(product => ({ id: product.id, sku: product.sku, name: product.name, categoryId: product.category?.id, stockQuantity: product.stockQuantity })), expected);
       productReads++;
     }
   }

@@ -1,6 +1,7 @@
 import { test as base, expect, type Route, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { screenshot, readKeys } from '../sku-acceptance/fixtures';
+import { readClosedShift } from '../../../packages/contracts/src/v1/register';
 
 const origin = 'http://127.0.0.1:4281';
 const product = { id: 'close-shift-product', sku: '4711234', name: '合成交班商品', retailPrice: 100, stockQuantity: 10 };
@@ -32,7 +33,7 @@ const test = base.extend<{ fixture: Fixture }>({
       if (method === 'POST' && url.pathname === '/api/v1/admin/pos/staff-login' && !loginUsed
         && JSON.stringify(request.postDataJSON()) === JSON.stringify({ employeeCode: 'SYNTHETIC-CASHIER' })) {
         loginUsed = true; fixture.expectedWrites.push({ method, path: url.pathname, body: request.postDataJSON() });
-        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-ui-only-token' } } }); return;
+        await route.fulfill({ json: { success: true, data: { accessToken: 'synthetic-ui-only-token', user: { id: staff.id, fullName: staff.fullName } } } }); return;
       }
       if (method === 'PATCH' && url.pathname === closePath && !url.search && fixture.allowClose
         && JSON.stringify(request.postDataJSON()) === JSON.stringify({ closingCash: 1234 })) {
@@ -133,7 +134,22 @@ test('native confirm locks pending input, prevents duplicate/cancel, and retries
   await expect(cash).toBeEnabled(); await expect(cash).toBeFocused(); await expect(cash).toHaveValue('1234');
   await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Space');
   await expect.poll(() => fixture.closeCalls.length).toBe(2);
-  await fixture.closeCalls[1].fulfill({ json: { success: true, data: { ...shift, status: 'CLOSED' } } });
+  const closedShift = {
+    id: shift.id, staffId: staff.id, status: 'CLOSED',
+    openingCash: '0', closingCash: '1234', openedAt: shift.openedAt,
+    closedAt: '2026-10-09T00:00:10Z', notes: null,
+  };
+  const receipt = { success: true, data: closedShift };
+  const request = { closingCash: 1234 };
+  // A close is confirmed by a complete, matching receipt, not HTTP 200 alone.
+  expect(() => readClosedShift({
+    status: 200, data: { success: true, data: { ...shift, status: 'CLOSED' } },
+  }, shift.id, request)).toThrow();
+  expect(() => readClosedShift({
+    status: 200, data: { ...receipt, data: { ...closedShift, closingCash: '1233' } },
+  }, shift.id, request)).toThrow();
+  expect(readClosedShift({ status: 200, data: receipt }, shift.id, request).data).toEqual(closedShift);
+  await fixture.closeCalls[1].fulfill({ json: receipt });
   await expect(dialog).toHaveCount(0); await expect(page.getByRole('button', { name: /開班/ })).toBeVisible();
   expect(fixture.expectedWrites.filter(write => write.path === closePath)).toEqual([
     { method: 'PATCH', path: closePath, body: { closingCash: 1234 } },

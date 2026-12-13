@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CancelledError, useQuery } from '@tanstack/react-query';
+import { CancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
 import { posApi } from '../api/pos';
 
 const calendar = new Intl.DateTimeFormat('en-CA', {
@@ -15,6 +15,7 @@ function today() {
 }
 
 export function useTodayOrders(checkoutScope: string, shiftId?: string) {
+  const client = useQueryClient();
   const [, setDay] = useState(today);
   // Re-read on every render too: a delayed timer must not expose yesterday.
   const day = today();
@@ -44,8 +45,10 @@ export function useTodayOrders(checkoutScope: string, shiftId?: string) {
     };
   }, []);
 
+  const queryKey = ['pos-today-orders', checkoutScope, shiftId, day] as const;
   return useQuery({
-    queryKey: ['pos-today-orders', checkoutScope, shiftId, day],
+    queryKey,
+    retry: false,
     queryFn: async ({ signal }) => {
       const requireCurrentDay = () => {
         // Consuming the signal lets Query cancel detached scope/day observers.
@@ -58,9 +61,17 @@ export function useTodayOrders(checkoutScope: string, shiftId?: string) {
         }
       };
       requireCurrentDay();
-      const response = await posApi.getTodayOrders(shiftId);
-      requireCurrentDay();
-      return response.data.data;
+      try {
+        const response = await posApi.getTodayOrders(shiftId);
+        requireCurrentDay();
+        return response.data.data;
+      } catch (error) {
+        requireCurrentDay();
+        const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+        // A later offline retry must not restore orders after an explicit denial.
+        if (status === 401 || status === 403) client.setQueryData(queryKey, null);
+        throw error;
+      }
     },
     staleTime: 10_000,
     // Never carry another day's/tenant's/shift's rows into this observer.

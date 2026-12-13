@@ -1,31 +1,23 @@
 import { Router } from 'express';
-import { z } from 'zod';
+import {
+  correctionHistoryResult, correctionResult, noRegisterQuery, projectRegister, storeDayClosedResult,
+  storeDayCloseBody, storeDayParams as params, storeDayQuery, storeDayResult,
+} from '../../kernel/v1/register.generated';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { validate } from '../../middleware/validate.middleware';
-import {closeCorrections,correction} from './close-corrections';
+import { closeCorrections, correction } from './close-corrections';
 import { readStoreDay, closeStoreDay } from './store-day-ledger';
 
 const router = Router();
-const params = z.object({ day: z.iso.date() });
 
 router.get(
   '/:day',
   requirePermission('read:shifts'),
-  validate({
-    params,
-    query: z.strictObject({
-      page: z
-        .string()
-        .regex(/^[1-9]\d{0,5}$/)
-        .optional(),
-    }),
-  }),
+  validate({ params, query: storeDayQuery }),
   async (req, res, next) => {
     try {
-      res.json({
-        success: true,
-        data: await readStoreDay(String(req.params.day), Number(req.query.page ?? 1)),
-      });
+      const data = await readStoreDay(String(req.params.day), Number(req.query.page ?? 1));
+      res.set('Cache-Control', 'no-store').json(projectRegister(storeDayResult, data));
     } catch (error) {
       next(error);
     }
@@ -34,24 +26,32 @@ router.get(
 router.post(
   '/:day/close',
   requirePermission('manage:shifts'),
-  validate({
-    params,
-    body: z.strictObject({
-      fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-    }),
-  }),
+  validate({ params, query: noRegisterQuery, body: storeDayCloseBody }),
   async (req, res, next) => {
     try {
-      res.json({ success: true, data: await closeStoreDay(String(req.params.day), req.body.fingerprint) });
+      const data = await closeStoreDay(String(req.params.day), req.body.fingerprint);
+      res.json(projectRegister(storeDayClosedResult, data));
     } catch (error) {
       next(error);
     }
   },
 );
-router.get('/:day/corrections',requirePermission('read:shifts'),validate({params}),async(req,res)=>{
- res.set('Cache-Control','no-store').json({success:true,data:await closeCorrections(String(req.params.day))});
-});
-router.post('/:day/corrections',requirePermission('manage:shifts'),validate({params,body:correction}),async(req,res)=>{
- res.json({success:true,data:await closeCorrections(String(req.params.day),req.body)});
-});
+router.get(
+  '/:day/corrections',
+  requirePermission('read:shifts'),
+  validate({ params, query: noRegisterQuery }),
+  async (req, res) => {
+    const data = await closeCorrections(String(req.params.day));
+    res.set('Cache-Control', 'no-store').json(projectRegister(correctionHistoryResult, data));
+  },
+);
+router.post(
+  '/:day/corrections',
+  requirePermission('manage:shifts'),
+  validate({ params, query: noRegisterQuery, body: correction }),
+  async (req, res) => {
+    const data = await closeCorrections(String(req.params.day), req.body);
+    res.json(projectRegister(correctionResult, data));
+  },
+);
 export default router;

@@ -12,6 +12,12 @@ Each ADR should follow the standard format:
 - **Consequences**: What are the trade-offs (positive and negative)?
 
 ## 3. ADR Index
+- [ADR-037 — Candidate evidence and inventory writer isolation (proposed)](adr_037_candidate_evidence_and_writers.md)
+- [ADR-030 through ADR-036 — Draft records in their original candidate trees](../plans/architecture-v2/reconciliation/README.md)
+- [ADR-029 — Stock entries and receipt sources](adr_029_stock_entries_and_receipt_sources.md)
+- [ADR-028 — Checkout package and refund facts](adr_028_checkout_package_and_refund_facts.md)
+- [ADR-027 — Store scope and posting history](adr_027_store_scope_and_posting_history.md)
+- [ADR-026 — Backend domain boundaries](adr_026_backend_domain_boundaries.md)
 - [ADR-025: Actor-private manual receiving drafts](adr_025_private_receiving_drafts.md)
 - [ADR-024: Reviewed tenant product/package identifiers](adr_024_reviewed_product_packages.md)
 - [ADR-001: Choice of Relational Database for Core Data](adr_001_relational_database_choice.md)

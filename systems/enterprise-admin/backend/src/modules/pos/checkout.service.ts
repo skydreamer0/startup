@@ -1,8 +1,11 @@
-import { getTodayPosOrders, getPosOrderById } from '../orders/public';
+import { generalOrderKind, getTodayPosOrders, getPosOrderById } from '../orders/public';
 import { getActivePosShift } from '../shifts/public';
 import { listPosStaff } from '../users/public';
 import { getPosCategories, listPosProducts, resolvePackagePostingSnapshot } from '../catalog/public';
+import { claimReservedSale } from '../inventory/public';
+import { scaledInteger } from '../../kernel/common/exact-decimal.generated';
 import type { Product } from '@prisma/client';
+import { requireCapability } from '../../platform/access/capabilities';
 import { requireRequestScope } from '../../platform/access/request-context';
 import { activePolicy, guardPostingDay, hasEnrolledBefore } from '../store-policy/public';
 import { policyVersion } from '../store-policy/public';
@@ -13,11 +16,14 @@ import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 import { InventoryPostingService } from '../../lib/inventory-posting';
+import { rethrowReservationPostingError } from '../../lib/stock-posting-error';
 import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
 import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { CheckoutDto } from './pos.schema';
+import { recordPackageProof } from './package-proof';
 import { CheckoutCommandService } from './checkout-command.service';
 import { systemClock, taipeiBusinessDay, type Clock } from '../../lib/business-day';
+import { assertSaleWindow } from '../../lib/batch-expiry';
 import { allocateOrderNumber } from './order-number';
 import { v1OrderReceiptSelect, v1PaymentReceiptSelect } from './v1-order-receipt';
 
@@ -65,10 +71,10 @@ function priceLegacySale(dto: CheckoutDto, products: Map<string, Product>, lines
 }
 
 export class CheckoutService {
-  static async checkout(dto: CheckoutDto, clock: Clock = systemClock) {
+  static async checkout(dto: CheckoutDto, clock: Clock = systemClock, intentReservation?: string) {
     const tenant = tenantPersistence();
 
-    return CheckoutCommandService.execute(dto, async (tx, dto) => {
+    return CheckoutCommandService.execute(dto, async (tx, dto, beforeCommit) => {
       const scope = tenantContext.getStore()?.actorId ? requireRequestScope() : null;
       const test = testFinanceEnabled();
       const enrolled = !test && scope ? await activePolicy(tx,scope) : null;
@@ -79,13 +85,18 @@ export class CheckoutService {
         throw new AppError(422, '目前測試退款政策僅支援單一付款來源，請重新選擇付款方式', 'REFUND_SPLIT_TENDER_UNSUPPORTED');
       }
       // 1. Validate shift
-      const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId, ...(enrolled&&scope ? {storeId:scope.storeId,staffId:scope.actorId} : {}) }) });
-      if(enrolled && (!shift||shift.status!=='OPEN'))throw new AppError(409,'請確認本人在本店的當班收銀櫃','SHIFT_NOT_OPEN');
+      const needsOwnShift = !!enrolled || dto.payloadVersion === 3;
+      const shift = await tx.shift.findFirst({ where: tenant.where({ id: dto.shiftId,
+        ...(needsOwnShift && scope ? { storeId: scope.storeId, staffId: scope.actorId } : {}) }) });
+      if(needsOwnShift && (!shift||shift.status!=='OPEN'))throw new AppError(409,'請確認本人在本店的當班收銀櫃','SHIFT_NOT_OPEN');
       if (!shift) throw new AppError(404, 'Shift not found');
-      if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open');
+      if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open', 'SHIFT_NOT_OPEN');
 
       // 2. Resolve salesStaffId
       const salesStaffId = dto.salesStaffId ?? shift.staffId;
+      if (dto.salesStaffId && !await tx.user.findFirst({
+        where: tenant.where({ id: salesStaffId, status: 'active', deletedAt: null }), select: { id: true },
+      })) throw new AppError(404, 'Sales staff not found');
 
       // 3. Resolve customer (WALK_IN fallback)
       let customerId = dto.customerId;
@@ -102,10 +113,21 @@ export class CheckoutService {
       }
 
       // 4. Claim aggregate product demand before processing the original price lines.
-      const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock);
+      const reserved = dto.payloadVersion === 3;
+      if (reserved && (!scope || !exactFinance || !dto.customerId || !dto.reservationId || !dto.expectedRevision)) {
+        throw new AppError(409, '保留交付需要已確認的門市政策、顧客及保留版本', 'RESERVED_SALE_POLICY_REQUIRED');
+      }
+      const claim = reserved ? await claimReservedSale(tx, requireRequestScope(), {
+        commandId: dto.commandId, reservationId: dto.reservationId!, expectedRevision: dto.expectedRevision!,
+        customerId, productId: dto.cartItems[0].productId, quantity: dto.cartItems[0].quantity,
+      }) : undefined;
+      const { products, lines } = await InventoryPostingService.debitSale(tx, dto.cartItems, clock, claim);
       const { itemsData, totalAmount, orderDiscountAmount, payments, financePolicyVersion } =
         exactFinance ? priceExactSale(dto, products, lines, enrolled ? policyVersion(enrolled.id) : undefined) : priceLegacySale(dto, products, lines);
 
+      if (reserved && scaledInteger(String(totalAmount), 4) !== scaledInteger(dto.expectedAmount!, 4)) {
+        throw new AppError(409, '交付金額已變更，請重新確認', 'RESERVED_SALE_PRICE_CHANGED');
+      }
       const postedItems = [];
       for (const [index, item] of itemsData.entries()) {
         const selected = dto.cartItems[index];
@@ -120,15 +142,23 @@ export class CheckoutService {
       // 5. Allocate after stock waits, using the same clock as fresh FEFO checks.
       // This runs only for a new command and shares its entire transaction.
       const businessDay = taipeiBusinessDay(clock());
-      if(enrolled && scope){
+      if (needsOwnShift && scope) {
         if(taipeiBusinessDay(shift.openedAt).date !== businessDay.date)
           throw new AppError(409,'跨日請先交班後重新開班','SHIFT_CROSSED_MIDNIGHT');
         await guardPostingDay(tx,scope,businessDay.date);
-        const [stillOpen]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM shifts WHERE id=${shift.id} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND staff_id=${scope.actorId} AND status='OPEN' FOR SHARE`;
-        if(!stillOpen)throw new AppError(409,'班別已交班，請重新確認','SHIFT_NOT_OPEN');
-        if(taipeiBusinessDay(clock()).date!==businessDay.date)throw new AppError(409,'營業日已切換，請重新確認','SHIFT_CROSSED_MIDNIGHT');
       }
+      // Shift close takes the same row FOR UPDATE. Recheck after stock waits
+      // and keep it open until commit, including stores without an active policy.
+      const [stillOpen] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM shifts
+        WHERE id = ${shift.id} AND tenant_id = ${tenant.tenantId}
+          AND store_id = ${shift.storeId} AND staff_id = ${shift.staffId}
+          AND status = 'OPEN' FOR SHARE`;
+      if (!stillOpen) throw new AppError(409, '班別已交班，請重新確認', 'SHIFT_NOT_OPEN');
+      if (needsOwnShift && scope && taipeiBusinessDay(clock()).date !== businessDay.date)
+        throw new AppError(409, '營業日已切換，請重新確認', 'SHIFT_CROSSED_MIDNIGHT');
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
+      beforeCommit(() => assertSaleWindow(lines, clock(), businessDay.date));
 
       // 7. Create Order + OrderItems
       const order = await tx.order.create({
@@ -156,11 +186,21 @@ export class CheckoutService {
         select: { ...v1OrderReceiptSelect, payments: { select: v1PaymentReceiptSelect } },
       });
 
-      // 8. Log the already-debited stock in the same transaction as the order.
-      await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
+      if (dto.payloadVersion === 2) {
+        await recordPackageProof(tx, requireRequestScope(), dto.commandId, order.id, postedItems);
+      }
 
+      // 8. Log the already-debited stock in the same transaction as the order.
+      try {
+        await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
+      } catch (error) {
+        if (claim) rethrowReservationPostingError(error);
+        throw error;
+      }
+
+      if (claim) return { ...order, reservation: await claim.record(order.id) };
       return order;
-    });
+    }, intentReservation);
   }
 
   // Compatibility for consumers of the original POS service API.
@@ -179,29 +219,52 @@ export class CheckoutService {
   static async refundOrder(orderId: string, reason?: string) {
     const tenant = tenantPersistence();
 
+    const scope = tenantContext.getStore()?.actorId ? requireRequestScope() : null;
     return prisma.$transaction(async (tx) => {
+      if (scope) await requireCapability(tx, scope, 'manage:pos');
       const order = await tx.order.findFirst({
         where: tenant.where({ id: orderId }),
         include: { items: true },
       });
       if (!order) throw new AppError(404, 'Order not found');
-      if (order.financePolicyVersion || (tenantContext.getStore()?.actorId && await hasEnrolledBefore(tx,requireRequestScope()))) throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
+      if (order.financePolicyVersion || (scope && await hasEnrolledBefore(tx, scope))) throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
       if (order.status === 'refunded') throw new AppError(400, '此訂單已退款');
       if (order.status !== 'completed') throw new AppError(400, '只能退款已完成的訂單');
 
       const discountNote = [order.discountNote, reason ? `[退款] ${reason}` : '[退款]'].filter(Boolean).join('\n');
       const result = await tx.order.updateMany({
-        where: tenant.where({ id: orderId, status: 'completed', financePolicyVersion: null }),
+        where: tenant.where({
+          id: orderId, status: 'completed', financePolicyVersion: null,
+          // General order fulfilment can be completed before collection. Only
+          // exclude a positively linked unpaid order. Unallocated historical
+          // rows may lack payment records and retain their legacy treatment.
+          NOT: { AND: [
+            { orderNumber: null, shiftId: null, paymentStatus: 'unpaid', payments: { none: {} } },
+            { OR: [
+              { batchAllocations: { some: {} } },
+              { checkoutCommands: { some: { kind: generalOrderKind, status: 'SUCCEEDED' as const } } },
+            ] },
+          ] },
+        }),
         data: {
           status: 'refunded',
           discountNote,
         },
       });
-      if (result.count !== 1) throw new AppError(409, '訂單狀態已變更，請重新確認');
+      if (result.count !== 1) throw new AppError(409, '未登記退款，請核對原單狀態及收款紀錄');
+
+      // The UPDATE may have waited through the store's first activation.
+      // Match the v2 refund lock order (order, then shared policy lock).
+      // A subsequent revocation must not reopen this legacy path either.
+      if (scope && (await activePolicy(tx, scope) || await hasEnrolledBefore(tx, scope))) {
+        throw new AppError(409, '請使用此單的逐筆退款登記', 'VERSIONED_REFUND_REQUIRED');
+      }
 
       // Register the monetary refund only. Receipt of physical goods needs its
       // own validated return operation; never guess lots or release stock here.
-      return tx.order.findFirstOrThrow({ where: tenant.where({ id: orderId }), select: v1OrderReceiptSelect });
+      const receipt = await tx.order.findFirstOrThrow({ where: tenant.where({ id: orderId }), select: v1OrderReceiptSelect });
+      if (scope) await requireCapability(tx, scope, 'manage:pos');
+      return receipt;
     });
   }
 }

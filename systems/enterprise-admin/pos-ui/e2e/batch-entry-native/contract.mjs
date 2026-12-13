@@ -23,6 +23,18 @@ export function assertReport(report) {
   assert.deepEqual(specs.map(s => s.title).sort(), cases.map(s => s.title).sort());
   return specs.map(spec => { assert.equal(spec.ok, true); assert.equal(spec.tests.length, 1); const test = spec.tests[0]; assert.equal(test.expectedStatus, 'passed'); assert.equal(test.status, 'expected'); assert.equal(test.results.length, 1); assert.equal(test.results[0].status, 'passed'); assert.deepEqual(test.results[0].errors, []); return { title: spec.title, duration: test.results[0].duration }; });
 }
+// The fixed actors' grants are checked against both PostgreSQL and /auth/me.
+// A read-only catalogue projection must omit cost, never replace it with zero.
+function assertCostProjection(row, actor, original) {
+  if (actor.key === 'readerA') {
+    assert.equal(Object.hasOwn(row, 'costPrice'), false, 'reader cost must be absent');
+    if (row.product) assert.equal(Object.hasOwn(row.product, 'costPrice'), false, 'reader joined cost must be absent');
+    return;
+  }
+  assert.ok(actor.grants.includes('create:products'));
+  assert.equal(Object.hasOwn(row, 'costPrice'), true, 'receiver cost is required');
+  assert.equal(Number(row.costPrice), original.costPrice, 'receiver cost mismatch');
+}
 export function assertEvidence(database, browsers, api) {
   for (const key of ['beforeEmpty', 'afterEmpty', 'httpDrainedBeforeSnapshot']) assert.equal(database[key], true);
   assert.equal(database.error, null); assert.equal(database.cancelled, null); assert.equal(database.browser.exitCode, 0); assert.equal(database.browser.signal, null);
@@ -51,6 +63,7 @@ export function assertEvidence(database, browsers, api) {
   for (const batch of expected.batches) {
     const row = before.product_batches.find(row => row.id === batch.id); assert.ok(row);
     assert.equal(row.tenant_id, batch.tenantId); assert.equal(row.product_id, batch.productId); assert.equal(row.quantity, 5); assert.equal(row.status, 'QUARANTINE');
+    assert.equal(Number(row.cost_price), batch.costPrice, 'stored batch cost mismatch');
     const receipt = before.inventory_transactions.find(row => row.batch_id === batch.id); assert.ok(receipt);
     assert.equal(receipt.product_id, batch.productId); assert.equal(receipt.tenant_id, batch.tenantId); assert.equal(receipt.type, 'IN'); assert.equal(receipt.quantity, 5); assert.equal(Number(receipt.cost_price_at_receipt), batch.costPrice);
   }
@@ -77,9 +90,9 @@ export function assertEvidence(database, browsers, api) {
         const products = expected.products.filter(p => p.tenantId === actor.tenantId).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
         const payload = source.body.data; assert.equal(payload.total, products.length); assert.equal(payload.page, row.page); assert.equal(payload.limit, 50);
         const page = products.slice((row.page - 1) * 50, row.page * 50); assert.deepEqual(payload.data.map(p => p.id), page.map(p => p.id));
-        for (const p of payload.data) { const original = page.find(row => row.id === p.id); assert.equal(p.tenantId, original.tenantId); assert.equal(p.name, original.name); assert.equal(p.sku, original.sku); assert.equal(p.stockQuantity, original.stockQuantity); assert.equal(Number(p.costPrice), original.costPrice); assert.equal(Number(p.retailPrice), original.retailPrice); }
+        for (const p of payload.data) { const original = page.find(row => row.id === p.id); assert.equal(p.tenantId, original.tenantId); assert.equal(p.name, original.name); assert.equal(p.sku, original.sku); assert.equal(p.stockQuantity, original.stockQuantity); assertCostProjection(p, actor, original); assert.equal(Number(p.retailPrice), original.retailPrice); }
       }
-      if (source.path.endsWith('/product-batches')) { const batches=expected.batches.filter(row=>row.tenantId===actor.tenantId);assert.deepEqual(source.body.data.map(row=>row.id).sort(),batches.map(row=>row.id).sort());for(const row of source.body.data){const batch=batches.find(b=>b.id===row.id);for(const key of ['tenantId','productId','batchNumber','quantity','status'])assert.equal(row[key],batch[key]);assert.equal(Number(row.costPrice),batch.costPrice);assert.equal(new Date(row.expiryDate).toISOString(),new Date(batch.expiryDate).toISOString());} }
+      if (source.path.endsWith('/product-batches')) { const batches=expected.batches.filter(row=>row.tenantId===actor.tenantId);assert.deepEqual(source.body.data.map(row=>row.id).sort(),batches.map(row=>row.id).sort());for(const row of source.body.data){const batch=batches.find(b=>b.id===row.id);for(const key of ['tenantId','productId','batchNumber','quantity','status'])assert.equal(row[key],batch[key]);assertCostProjection(row, actor, batch);assert.equal(new Date(row.expiryDate).toISOString(),new Date(batch.expiryDate).toISOString());} }
       if (row.fault) { assert.equal(row.delivered,true); assert.equal(source.path, '/api/v1/admin/inventory/products'); assert.equal(row.page, 2); assert.equal(source.status, 200); assert.ok(['http500', 'malformed'].includes(row.fault)); const delivered = row.fault === 'http500' ? {success:false,error:{message:'Synthetic batch read transport failure'}} : {...source.body,data:{...source.body.data,data:[null]}};
         assert.equal(row.deliveredSha256,digest(delivered));assert.equal(row.deliveredStatus,row.fault==='http500'?500:200); }
     }
@@ -88,7 +101,23 @@ export function assertEvidence(database, browsers, api) {
     if (['full', 'cold'].includes(scenario.kind)) { assert.equal(browser.journey.loadingHeld, true); assert.equal(browser.journey.selectedProduct, expected.products.filter(row => row.tenantId === expected.tenantA).at(-1).id); assert.equal(browser.journey.cancelFocusRestored, true); }
     if (scenario.kind === 'full') for (const fault of ['http500', 'malformed']) { assert.ok(browser.requests.some(row => row.fault === fault && row.delivered)); assert.equal(browser.journey[`${fault}DraftPreserved`], true); }
     if (scenario.kind === 'reader') assert.equal(browser.journey.createDisabled, true);
-    if (scenario.kind === 'denied') assert.equal(browser.journey.deniedNotEmpty, true);
+    if (scenario.kind === 'denied') {
+      assert.equal(browser.journey.deniedNotEmpty, true);
+      // Includes cancelled attempts and late requests through context close.
+      const reads = browser.requests.filter(row => row.path.endsWith('/inventory/products') || row.path.endsWith('/product-batches'));
+      assert.deepEqual(reads.map(row => [row.path, row.page]), [
+        ['/api/v1/admin/product-batches', null],
+        ['/api/v1/admin/inventory/products', 1],
+        ['/api/v1/admin/inventory/products', 2],
+      ]);
+      for (const row of reads) {
+        assert.equal(row.deniedApiCheck, true, 'Restricted UI must not initiate inventory reads');
+        assert.equal(row.stage, 'denied');
+        assert.equal(row.dispatched && row.delivered && !row.cancelled, true);
+        assert.equal(row.status, 403);
+        assert.equal(row.fault, undefined);
+      }
+    }
     if (scenario.kind === 'empty') assert.equal(browser.journey.emptyNotError, true);
   }
   return { requests: sent.length, financialWrites: 0, rawTablesUnchanged: Object.keys(before).length, contexts: cases.length, choicesForReceiver: 61 };

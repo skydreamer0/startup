@@ -1,8 +1,49 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import type { Prisma } from '@prisma/client';
+import { AppError } from '../../lib/errors';
 import { hashPassword } from '../../lib/password';
-import { tenantPersistence } from '../../lib/tenant-persistence';
+import { requireCapability } from '../../platform/access/capabilities';
+import { requireRequestScope } from '../../platform/access/request-context';
+import { withScopedTransaction } from '../../platform/access/scoped-db';
 import type { CreateUserInput, UpdateUserInput, ListUsersQuery } from './users.schema';
+
+function writerScope(actorId: string) {
+    const scope = requireRequestScope();
+    if (actorId !== scope.actorId) throw new AppError(403, 'Permission denied');
+    return scope;
+}
+
+function invalidRoles() {
+    // Missing, inactive and foreign role IDs have the same public result.
+    return new AppError(400, 'Invalid role selection', 'INVALID_USER_ROLES');
+}
+
+async function lockRoles(tx: Prisma.TransactionClient, tenantId: string, ids: string[] | undefined) {
+    if (!ids?.length) return ids;
+    const requested = [...ids].sort();
+    if (new Set(requested).size !== requested.length) throw invalidRoles();
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM roles WHERE tenant_id=${tenantId} AND deleted_at IS NULL
+        AND id IN (${Prisma.join(requested)}) ORDER BY id FOR SHARE`;
+    if (rows.length !== requested.length) throw invalidRoles();
+    return requested;
+}
+
+async function lockTarget(tx: Prisma.TransactionClient, tenantId: string, id: string) {
+    // Serialize even a roles-only edit. An empty Prisma profile update need
+    // not issue an UPDATE, so it cannot protect the old assignment snapshot.
+    const [row] = await tx.$queryRaw<{ email: string; fullName: string; status: string }[]>`
+        SELECT email, full_name AS "fullName", status FROM users
+        WHERE tenant_id=${tenantId} AND id=${id} AND deleted_at IS NULL FOR NO KEY UPDATE`;
+    if (!row) throw new ServiceError('User not found', 404);
+    return row;
+}
+
+async function assignRoles(tx: Prisma.TransactionClient, tenantId: string, userId: string, ids: string[]) {
+    if (!ids.length) return;
+    const added = await tx.userRole.createMany({ data: ids.map(roleId => ({ tenantId, userId, roleId })) });
+    if (added.count !== ids.length) throw invalidRoles();
+}
 
 export class UsersService {
     /**
@@ -29,7 +70,7 @@ export class UsersService {
                 where,
                 skip,
                 take: limit,
-                orderBy: { createdAt: 'desc' },
+                orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
                 select: {
                     id: true,
                     email: true,
@@ -38,6 +79,7 @@ export class UsersService {
                     lastLoginAt: true,
                     createdAt: true,
                     userRoles: {
+                        where: { role: { deletedAt: null } },
                         include: {
                             role: { select: { id: true, name: true } },
                         },
@@ -69,10 +111,10 @@ export class UsersService {
                 fullName: true,
                 status: true,
                 lastLoginAt: true,
-                failedLoginAttempts: true,
                 createdAt: true,
                 updatedAt: true,
                 userRoles: {
+                    where: { role: { deletedAt: null } },
                     include: {
                         role: {
                             include: {
@@ -106,117 +148,86 @@ export class UsersService {
      * Create a new user.
      */
     async create(data: CreateUserInput, createdBy: string) {
-        const tenant = tenantPersistence();
-        const existing = await prisma.user.findUnique({ where: { email: data.email } });
+        const scope = writerScope(createdBy);
+        const { tenantId, storeId } = scope;
+        const existing = await prisma.user.findUnique({ where: { email: data.email, tenantId }, select: { id: true } });
         if (existing) {
             throw new ServiceError('Email already exists', 409);
         }
 
         const passwordHash = await hashPassword(data.password);
 
-        const user = await prisma.$transaction(async (tx) => {
-            const userData: Prisma.UserUncheckedCreateInput = tenant.data({
-                email: data.email,
-                passwordHash,
-                fullName: data.fullName,
-            });
-
+        return withScopedTransaction(scope, async tx => {
+            const roleIds = await lockRoles(tx, tenantId, data.roleIds);
+            await requireCapability(tx, scope, 'create:users');
             const created = await tx.user.create({
-                data: userData,
+                data: { tenantId, email: data.email, passwordHash, fullName: data.fullName },
                 select: { id: true, email: true, fullName: true, status: true, createdAt: true },
             });
-
-            if (data.roleIds?.length) {
-                await tx.userRole.createMany({
-                    data: data.roleIds.map((roleId: string) => ({ userId: created.id, roleId })),
-                });
-            }
-
+            await assignRoles(tx, tenantId, created.id, roleIds ?? []);
+            await tx.auditLog.create({ data: {
+                tenantId, storeId, userId: scope.actorId, action: 'CREATE_USER', resourceType: 'users',
+                resourceId: created.id, newValue: JSON.stringify({ email: data.email, fullName: data.fullName, roleIds }),
+            } });
             return created;
         });
-
-        // Audit log
-        await prisma.auditLog.create({
-            data: tenant.data({
-                userId: createdBy,
-                action: 'CREATE_USER',
-                resourceType: 'users',
-                resourceId: user.id,
-                newValue: JSON.stringify({ email: data.email, fullName: data.fullName }),
-            }),
-        });
-
-        return user;
     }
 
     /**
      * Update a user.
      */
     async update(id: string, data: UpdateUserInput, updatedBy: string) {
-        const tenant = tenantPersistence();
-        const user = await prisma.user.findUnique({ where: { id, deletedAt: null } });
-        if (!user) throw new ServiceError('User not found', 404);
-
-        const oldValue = { email: user.email, fullName: user.fullName, status: user.status };
-
-        const updated = await prisma.user.update({
-            where: { id },
-            data: {
-                ...(data.email && { email: data.email }),
-                ...(data.fullName && { fullName: data.fullName }),
-                ...(data.status && { status: data.status }),
-            },
-            select: { id: true, email: true, fullName: true, status: true, updatedAt: true },
-        });
-
-        // Update roles if provided
-        if (data.roleIds) {
-            await prisma.userRole.deleteMany({ where: { userId: id } });
-            await prisma.userRole.createMany({
-                data: data.roleIds.map((roleId: string) => ({ userId: id, roleId })),
+        const scope = writerScope(updatedBy);
+        const { tenantId, storeId } = scope;
+        return withScopedTransaction(scope, async tx => {
+            const previous = await lockTarget(tx, tenantId, id);
+            const roleIds = await lockRoles(tx, tenantId, data.roleIds);
+            await requireCapability(tx, scope, 'update:users');
+            const where = { tenantId, userId: id };
+            const oldIds = roleIds === undefined ? undefined :
+                (await tx.userRole.findMany({ where, select: { roleId: true } })).map(row => row.roleId).sort();
+            const changes = {
+                ...(data.email !== undefined && { email: data.email }),
+                ...(data.fullName !== undefined && { fullName: data.fullName }),
+                ...(data.status !== undefined && { status: data.status }),
+            };
+            const updated = await tx.user.update({
+                where: { id, tenantId, deletedAt: null }, data: changes,
+                select: { id: true, email: true, fullName: true, status: true, updatedAt: true },
             });
-        }
-
-        // Audit log
-        await prisma.auditLog.create({
-            data: tenant.data({
-                userId: updatedBy,
-                action: 'UPDATE_USER',
-                resourceType: 'users',
-                resourceId: id,
-                oldValue: JSON.stringify(oldValue),
-                newValue: JSON.stringify(data),
-            }),
+            // Omission preserves assignments. An explicit [] clears them.
+            if (roleIds !== undefined) {
+                const removed = await tx.userRole.deleteMany({ where });
+                if (removed.count !== oldIds?.length) throw new AppError(409, 'User roles changed');
+                await assignRoles(tx, tenantId, id, roleIds);
+            }
+            await tx.auditLog.create({ data: {
+                tenantId, storeId, userId: scope.actorId, action: 'UPDATE_USER', resourceType: 'users', resourceId: id,
+                oldValue: JSON.stringify({ ...previous, roleIds: oldIds }),
+                newValue: JSON.stringify({ ...changes, roleIds }),
+            } });
+            return updated;
         });
-
-        return updated;
     }
 
     /**
      * Soft delete a user.
      */
     async delete(id: string, deletedBy: string) {
-        const tenant = tenantPersistence();
-        const user = await prisma.user.findUnique({ where: { id, deletedAt: null } });
-        if (!user) throw new ServiceError('User not found', 404);
-
-        await prisma.user.update({
-            where: { id },
-            data: { deletedAt: new Date() },
-        });
-
-        // Audit log
-        await prisma.auditLog.create({
-            data: tenant.data({
-                userId: deletedBy,
-                action: 'DELETE_USER',
-                resourceType: 'users',
-                resourceId: id,
+        const scope = writerScope(deletedBy);
+        const { tenantId, storeId } = scope;
+        return withScopedTransaction(scope, async tx => {
+            const user = await lockTarget(tx, tenantId, id);
+            await requireCapability(tx, scope, 'delete:users');
+            await tx.user.update({
+                where: { id, tenantId, deletedAt: null }, data: { deletedAt: new Date() }, select: { id: true },
+            });
+            await tx.auditLog.create({ data: {
+                tenantId, storeId, userId: scope.actorId, action: 'DELETE_USER', resourceType: 'users', resourceId: id,
                 oldValue: JSON.stringify({ email: user.email, status: user.status }),
-            }),
+            } });
+            return { message: 'User deactivated successfully' };
         });
-
-        return { message: 'User deactivated successfully' };
     }
 }
 

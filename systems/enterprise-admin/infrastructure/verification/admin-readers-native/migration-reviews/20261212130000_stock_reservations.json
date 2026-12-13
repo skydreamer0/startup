@@ -1,0 +1,4 @@
+{
+  "sha256": "a3ebc45e1f595721420d5a68e792f020a8ff06bbae0d73a517dbbb606de99f1b",
+  "fixtureImpact": "The reader fixture has no reservations, reservation events or held balances. Neither the generation 2 reservation constraints nor the event append rules change its legacy inputs. Both new tables must remain empty."
+}

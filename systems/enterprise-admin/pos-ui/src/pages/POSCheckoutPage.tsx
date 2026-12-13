@@ -2,9 +2,11 @@ import brandMarkLight from '../assets/brand/flow-capsule-v1/mark-light.svg?no-in
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { isImeKey } from '../lib/ime';
 import { posApi, PosStaff, PosOrderSummary } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
+import CheckoutIdentityBoundary from '../components/CheckoutIdentityBoundary';
 import CategoryNav from '../components/CategoryNav';
 import ManualScanDialog from '../components/ManualScanDialog';
 import ImageScanDialog from '../components/ImageScanDialog';
@@ -13,6 +15,8 @@ import ProductGrid from '../components/ProductGrid';
 import CartPanel from '../components/CartPanel';
 import StaffSwitchModal from '../components/StaffSwitchModal';
 import PaymentModal from '../components/PaymentModal';
+import ReservedPickupDialog from '../components/ReservedPickupDialog';
+import { ownsShift } from '../services/reservedCheckout';
 import SplitPaymentModal from '../components/SplitPaymentModal';
 import type { PaymentEntry, ScanResultV1 } from '@pharmasaas/types';
 import ReceiptModal from '../components/ReceiptModal';
@@ -20,9 +24,10 @@ import PosToast, { PosToastMessage } from '../components/PosToast';
 import AdminPinModal from '../components/AdminPinModal';
 import HoldOrderBar from '../components/HoldOrderBar';
 import OrderLookupModal from '../components/OrderLookupModal';
+import { forgetInactiveOrderLists } from '../components/refundDisplay';
 import RefundModal from '../components/RefundModal';
 import ShiftReportModal from '../components/ShiftReportModal';
-import { printReceipt, openCashDrawer } from '../services/receiptService';
+import { prepareReceipt } from '../services/receiptService';
 import OfflineStatus from '../components/OfflineStatus';
 import LegacyCheckoutNotice from '../components/LegacyCheckoutNotice';
 import PrinterStatus from '../components/PrinterStatus';
@@ -34,6 +39,7 @@ import { BarcodeLookupFeedback } from '../components/BarcodeLookupFeedback';
 import { useCustomerDisplay, openCustomerDisplay } from '../hooks/useCustomerDisplay';
 import ShiftOpenScreen from './ShiftOpenScreen';
 import CloseShiftDialog from '../components/CloseShiftDialog';
+import CheckoutCases from '../components/CheckoutCases';
 import CheckoutRecovery from '../components/CheckoutRecovery';
 import CustomerLookupPanel from '../components/CustomerLookupPanel';
 import RecommendationChips from '../components/RecommendationChips';
@@ -47,8 +53,23 @@ import {
   type CheckoutAction,
 } from '../services/checkoutIntent';
 
+// A permission denial replaces the last successful snapshot. A later offline
+// refetch can then retain only that denial until we get a new authorized reply.
+async function readAdvisory<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    const status = (error as { response?: { status?: number } } | null)?.response?.status;
+    if (status === 401 || status === 403) return null;
+    throw error;
+  }
+}
+
 export default function POSCheckoutPage() {
-  const [staffList, setStaffList] = useState<PosStaff[]>([]);
+  return <CheckoutIdentityBoundary><CheckoutWorkspace /></CheckoutIdentityBoundary>;
+}
+
+function CheckoutWorkspace() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [barcodeCandidates, setBarcodeCandidates] = useState<BarcodeCandidateSelection | null>(null);
@@ -63,6 +84,8 @@ export default function POSCheckoutPage() {
   const imageScanButton = useRef<HTMLButtonElement>(null);
   const [showStaffModal, setShowStaffModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showPickup, setShowPickup] = useState(false);
+  const pickupButton = useRef<HTMLButtonElement>(null);
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [showOrderLookup, setShowOrderLookup] = useState(false);
   const [showShiftReport, setShowShiftReport] = useState(false);
@@ -76,7 +99,7 @@ export default function POSCheckoutPage() {
   const queryClient = useQueryClient();
   const {
     items,
-    orderDiscountAmount,
+    orderDiscountAmount, orderDiscountNote,
     addItem,
     setSalesStaff,
     currentSalesStaffId, selectedCustomer, setCustomer, draftScope, draftRevision,
@@ -92,10 +115,10 @@ export default function POSCheckoutPage() {
   const shift = useShift(showToast, setSalesStaff);
   const hasHighDiscount = checkoutNeedsManagerApproval(items, orderDiscountAmount);
 
-  const { checkoutResult, setCheckoutResult, checkoutLoading, handleCheckout, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
+  const { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows, refreshServerRows, leaveForReview, checkoutLoading, handleCheckout, handleReservedCheckout, pickupSessionCurrent, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
     shiftId: shift.activeShift?.id,
     onSuccess: (scope) => {
-      setShowPaymentModal(false); setShowSplitModal(false);
+      setShowPaymentModal(false); setShowSplitModal(false); setShowPickup(false);
       refreshInventory(scope);
     },
     showToast,
@@ -109,6 +132,12 @@ export default function POSCheckoutPage() {
   const cameraBoundary = checkoutScope && cameraRecoveryScope === checkoutScope && draftScope === checkoutScope
     ? JSON.stringify([checkoutScope, draftRevision, currentSalesStaffId, shift.activeShift?.id]) : null;
   const showCameraScan = cameraScope !== null && cameraScope === cameraBoundary && contextReady && !pending;
+  const pickupReady = !!selectedCustomer && selectedCustomer.phone !== 'WALK_IN'
+    && !!shift.activeShift && !!checkoutScope && !!cameraBoundary
+    && !items.length && !orderDiscountAmount && !orderDiscountNote && contextReady && !pending
+    && (!currentSalesStaffId || currentSalesStaffId === shift.activeShift.staff.id)
+    && ownsShift(shift.activeShift, checkoutScope, shift.activeShift.id);
+  useEffect(() => { if (!pickupReady) setShowPickup(false); }, [pickupReady]);
   useEffect(() => {
     if (!contextReady || pending || cameraScope !== cameraBoundary) setCameraScope(null);
   }, [cameraScope, cameraBoundary, contextReady, pending]);
@@ -117,9 +146,11 @@ export default function POSCheckoutPage() {
     // Observe every transition, including an ABA change batched into one render.
     const recovery = useCheckoutRecoveryStore.subscribe((next, previous) => {
       if (next.scope !== previous.scope || next.pending !== previous.pending) setCameraScope(null);
+      if (next.scope !== previous.scope || next.pending !== previous.pending) setShowPickup(false);
       if (next.scope !== previous.scope) { setRefundTarget(null); setShowOrderLookup(false); }
     });
     const cart = useCartStore.subscribe((next, previous) => {
+      if (next !== previous) setShowPickup(false);
       if (next.draftScope !== previous.draftScope || next.draftRevision !== previous.draftRevision
         || next.currentSalesStaffId !== previous.currentSalesStaffId) setCameraScope(null);
     });
@@ -128,6 +159,11 @@ export default function POSCheckoutPage() {
 
   useCustomerDisplay();
 
+  const staff = useQuery({
+    queryKey: ['pos-staff', checkoutScope], enabled: !!checkoutScope, retry: false, gcTime: 0,
+    queryFn: async ({ signal }) => (await posApi.getStaff(signal)).data.data,
+  });
+  const staffList: PosStaff[] = staff.isSuccess && checkoutScope ? staff.data : [];
   const currentStaff = staffList.find((staff) => staff.id === currentSalesStaffId);
   const currentStaffName = currentStaff?.fullName ?? shift.activeShift?.staff.fullName ?? '未指定人員';
 
@@ -136,10 +172,6 @@ export default function POSCheckoutPage() {
     const timeout = window.setTimeout(() => setToast(null), 4000);
     return () => window.clearTimeout(timeout);
   }, [toast]);
-
-  useEffect(() => {
-    posApi.getStaff().then((response) => setStaffList(response.data.data));
-  }, []);
 
   const { data: products = [], isLoading: loadingProducts, isError: productsError, isFetching: fetchingProducts } = useQuery({
     queryKey: ['pos-products', checkoutScope, searchQuery, selectedCategory],
@@ -157,22 +189,33 @@ export default function POSCheckoutPage() {
     enabled: !!checkoutScope,
   });
 
-  const { data: recommendations = [], isError: recommendationsError, isFetching: fetchingRecommendations } = useQuery({
+  const { data: suggestions, isError: recommendationsError, isFetching: fetchingRecommendations } = useQuery({
     queryKey: ['pos-recommendations', checkoutScope, selectedCustomer?.id],
-    queryFn: () => selectedCustomer
+    queryFn: () => readAdvisory(selectedCustomer
       ? posApi.getRecommendations(selectedCustomer.id).then((r) => r.data.data)
-      : posApi.getHotRecommendations().then((r) => r.data.data),
+      : posApi.getHotRecommendations().then((r) => r.data.data)),
     staleTime: 60_000,
+    gcTime: 0,
     enabled: !!checkoutScope,
   });
 
-  const { data: reorderForecast = [], isError: forecastError, isFetching: fetchingForecast } = useQuery({
+  const { data: forecast, isError: forecastError, isFetching: fetchingForecast } = useQuery({
     queryKey: ['pos-reorder-forecast', checkoutScope],
-    queryFn: () => posApi.getReorderForecast(8).then((r) => r.data.data),
+    queryFn: () => readAdvisory(posApi.getReorderForecast(8).then((r) => r.data.data).catch(error => {
+      // A plan without forecasts must forget the old rows but can keep selling.
+      // Other denials still replace stale advice and show the access warning.
+      if (isAxiosError(error) && error.response?.status === 403
+          && error.response.data?.error?.code === 'PLAN_UPGRADE_REQUIRED') return [];
+      throw error;
+    })),
     staleTime: 60_000,
+    gcTime: 0,
     retry: false,
     enabled: !!checkoutScope,
   });
+  const advisoryDenied = suggestions === null || forecast === null;
+  const recommendations = suggestions ?? [];
+  const reorderForecast = forecast ?? [];
 
   function refreshInventory(scope: string, refetchType: 'active' | 'none' = 'active') {
     // The authenticated tenant/cashier scope covers every search/category variant.
@@ -182,10 +225,10 @@ export default function POSCheckoutPage() {
     }
   }
 
-  const cartDialogOpen = showStaffModal || showPaymentModal
+  const cartDialogOpen = showStaffModal || showPaymentModal || showPickup
     || showSplitModal || showOrderLookup || showShiftReport || !!checkoutResult
     || !!shift.showCloseShift || !!adminPinPending || !!refundTarget || showManualScan || showImageScan || showCameraScan || !!packageLookup;
-  const scannerBlocked = !contextReady || !shift.activeShift || cartDialogOpen;
+  const scannerBlocked = !contextReady || !!pending || !shift.activeShift || cartDialogOpen;
   const recommendationStock = useRecommendationStock(checkoutScope, shift.activeShift?.id, scannerBlocked, showToast);
   const handleScannerSearchInput = useBarcodeScanner(products, searchRef, setSearchQuery, addItem, showToast, setBarcodeCandidates, {
     blocked: scannerBlocked,
@@ -234,6 +277,7 @@ export default function POSCheckoutPage() {
     if (!scope) return;
     setRefundLoading(true);
     try {
+      forgetInactiveOrderLists(queryClient, scope);
       await posApi.refundOrder(orderId, reason);
       const sameScope = useCheckoutRecoveryStore.getState().scope === scope;
       // A late refund must not fetch the previous tenant using a new login.
@@ -244,18 +288,28 @@ export default function POSCheckoutPage() {
       showToast({ type: 'success', message: '退款已登記，庫存不變' });
     } catch (err: unknown) {
       if (useCheckoutRecoveryStore.getState().scope !== scope) return;
-      const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
-      showToast({ type: 'error', message: msg ?? '退款登記失敗，請稍後再試' });
+      const code = (err as { response?: { data?: { error?: { code?: unknown } } } } | null)?.response?.data?.error?.code;
+      // v1 has no idempotency key. Require a fresh read before allowing a new attempt.
+      setRefundTarget(null);
+      setShowOrderLookup(false);
+      showToast({ type: 'error', message: code === 'VERSIONED_REFUND_REQUIRED'
+        ? '此單需使用逐筆退款登記，請重新查詢原單。'
+        : '未能核對退款結果，請先重查原單，勿重複登記。' });
     } finally {
       setRefundLoading(false);
     }
   }
 
   const handleKeydown = useCallback((event: KeyboardEvent) => {
+    if (isImeKey(event)) return;
     if (checkoutResult) {
       // Even a key targeted at the window must not operate the background POS.
       if (/^F[2-8]$/.test(event.key) || ((event.key === 'Enter' || event.key === ' ')
         && !(event.target instanceof HTMLElement && event.target.closest('[data-pos-modal="receipt"] button')))) event.preventDefault();
+      return;
+    }
+    if (showPickup) {
+      if (/^F[2-8]$/.test(event.key) || event.key === 'Enter') event.preventDefault();
       return;
     }
     if (pending || showOrderLookup || refundTarget || showManualScan || showImageScan || showCameraScan || packageLookup) return;
@@ -324,7 +378,7 @@ export default function POSCheckoutPage() {
         }
         break;
     }
-  }, [showPaymentModal, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
+  }, [showPaymentModal, showPickup, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeydown);
@@ -332,25 +386,26 @@ export default function POSCheckoutPage() {
   }, [handleKeydown]);
 
   async function handlePrint() {
-    if (!checkoutResult) return;
+    if (!checkoutResult || checkoutResult.reservation) return;
     const response = await posApi.getReceipt(checkoutResult.id);
-    await printReceipt(response.data.data.buffer);
-    // Open cash drawer if payment was (or includes) CASH
-    if (checkoutResult.paymentMethod === 'CASH') {
-      await openCashDrawer();
-    }
-    showToast({ type: 'success', message: '收據已送出列印' });
+    return prepareReceipt(response.data.data.buffer, checkoutResult);
   }
 
-  const recoveryPanel = <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
-    onQuery={queryCheckout} onRetry={() => handleCheckout()} />;
+  const recoveryPanel = <>
+    {durable && <CheckoutCases key={checkoutScope} rows={serverRows} canReview={canReview} refresh={refreshServerRows} viewOriginal={viewOriginal} />}
+    <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
+    onQuery={queryCheckout} onRetry={durable || pending?.reserved ? undefined : () => handleCheckout()} onLeave={leaveForReview} chooseMatch={chooseMatch}
+      matches={serverRows?.find(row => row.submittedCommandId === pending?.payload.commandId)?.possibleOriginals} />
+  </>;
 
   if (!shift.activeShift) return (
     <>
       {recoveryPanel}
-      {checkoutResult && <ReceiptModal order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={() => setCheckoutResult(null)} />}
+      {checkoutResult && <ReceiptModal key={checkoutResult.id} order={checkoutResult} returnFocus={receiptReturnFocus} onPrint={handlePrint} onClose={closeReceipt} />}
       <fieldset ref={openShiftPanel} disabled={!!pending || !contextReady} style={{ border: 0, padding: 0, margin: 0 }}>
     <ShiftOpenScreen
+      lookup={shift.shiftLookup}
+      onRetry={shift.readActiveShift}
       openingCash={shift.openingCash}
       onOpeningCashChange={shift.setOpeningCash}
       onOpenShift={shift.handleOpenShift}
@@ -402,6 +457,9 @@ export default function POSCheckoutPage() {
           onClear={() => setCustomer(null)}
           onFeedback={showToast}
         />
+        {pickupReady && <button type="button" ref={pickupButton} aria-haspopup="dialog"
+          disabled={scannerBlocked && !showPickup} className="pos-topbar-action pickup-entry"
+          onClick={event => { event.currentTarget.focus(); setToast(null); setShowPickup(true); }}>保留交付</button>}
         <HoldOrderBar onFeedback={showToast} />
         <OfflineStatus />
         <ReorderForecastBadge forecasts={reorderForecast} />
@@ -428,9 +486,18 @@ export default function POSCheckoutPage() {
       <LegacyCheckoutNotice />
       <div className="pos-body">
         <div className="pos-product-area">
-          {(productsError || recommendationsError || forecastError) && (
+          {staff.isError && (
+            <div role="alert" className="pos-category-status">
+              無法確認銷售人員名單，請先重新查詢。
+              <button type="button" disabled={staff.isFetching} onClick={() => void staff.refetch()}>重新查詢人員</button>
+            </div>
+          )}
+          {(productsError || recommendationsError || forecastError || advisoryDenied) && (
             <div role="alert" style={{ padding: 12, color: 'var(--danger)' }}>
-              商品或庫存資料更新失敗，顯示資訊可能已過期。請重新整理後確認。
+              {advisoryDenied && <span>商品或庫存資料更新失敗。部分推薦或補貨資料無權查看，已隱藏。</span>}
+              {(productsError || recommendationsError || forecastError) && (
+                <span>商品或庫存資料更新失敗，顯示資訊可能已過期。請重新整理後確認。</span>
+              )}
               <button type="button" onClick={() => checkoutScope && refreshInventory(checkoutScope)}>
                 重新整理庫存
               </button>
@@ -494,6 +561,10 @@ export default function POSCheckoutPage() {
           onClose={() => setShowStaffModal(false)}
         />
       )}
+      {showPickup && pickupReady && selectedCustomer && checkoutScope && <ReservedPickupDialog
+        scope={checkoutScope} customer={selectedCustomer} shift={shift.activeShift}
+        sessionCurrent={pickupSessionCurrent} submit={handleReservedCheckout}
+        returnFocus={pickupButton.current} onClose={() => setShowPickup(false)} />}
       {showPaymentModal && (
         <PaymentModal
           suspended={!!adminPinPending}
@@ -516,10 +587,11 @@ export default function POSCheckoutPage() {
       )}
       {checkoutResult && (
         <ReceiptModal
+          key={checkoutResult.id}
           returnFocus={receiptReturnFocus}
           order={checkoutResult}
           onPrint={handlePrint}
-          onClose={() => setCheckoutResult(null)}
+          onClose={closeReceipt}
         />
       )}
       {shift.showCloseShift && (

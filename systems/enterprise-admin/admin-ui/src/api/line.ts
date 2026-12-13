@@ -1,32 +1,16 @@
-import api from './client';
-import type { ApiSuccess } from '@pharmasaas/types';
+import {
+    broadcastBody, broadcastResult, broadcastsResult, expectCustomer, readCustomerWire,
+    type BroadcastsPage, type LineSegment, type MessageBroadcast,
+} from '../../../packages/contracts/src/v1/customer';
+import { createLineBroadcastV1, listLineBroadcastsV1 } from './contract-client.generated';
 
-export type LineSegment = 'all' | 'vip' | 'first_time' | 'at_risk';
-
-export interface MessageBroadcast {
-    id: string;
-    tenantId: string;
-    title: string;
-    content: string;
-    targetSegment: LineSegment;
-    sentCount: number;
-    status: string;
-    sentAt: string | null;
-    createdAt: string;
-    createdBy: string;
-}
-
-export interface BroadcastsPage {
-    total: number;
-    page: number;
-    limit: number;
-    data: MessageBroadcast[];
-}
+export type { BroadcastsPage, LineSegment, MessageBroadcast };
 
 export const lineApi = {
     listBroadcasts: async (): Promise<BroadcastsPage> => {
-        const res = await api.get<ApiSuccess<BroadcastsPage>>('/line/broadcasts');
-        return res.data.data;
+        const result = readCustomerWire(broadcastsResult, await listLineBroadcastsV1()).data;
+        expectCustomer(result.page === 1 && result.limit === 20);
+        return result;
     },
 
     broadcast: async (payload: {
@@ -34,10 +18,10 @@ export const lineApi = {
         title: string;
         content: string;
     }): Promise<MessageBroadcast> => {
-        const res = await api.post<ApiSuccess<MessageBroadcast>>(
-            '/line/broadcast',
-            payload,
-        );
-        return res.data.data;
+        const body = broadcastBody.parse(payload);
+        const response = await createLineBroadcastV1(body, { _retry: true, timeout: 15000 });
+        const row = readCustomerWire(broadcastResult, response, 201).data;
+        expectCustomer(row.targetSegment === body.segment && row.title === body.title && row.content === body.content);
+        return row;
     },
 };

@@ -1,12 +1,12 @@
 import {useCallback, useLayoutEffect, useRef, useState} from 'react';
-import api from '../../api/client';
+import {receivingDraftsApi, receivingOriginalsApi} from '../../api/receivingDrafts';
+import type {OriginalSummary as Row} from '../../../../packages/contracts/src/v1/receiving';
 import ReceiptOcrReview from './ReceiptOcrReview';
 import type {DraftHandoff} from '../../domain/reviewedOriginalHandoff';
 import type {Binding} from '../../domain/receiptOcrReview';
 import {saveBlob} from '../../api/requestLifecycle';
 import {useAuth} from '../../hooks/authContext';
 
-type Row={id:string;byteLength:number;mediaType:string;readyAt:string};
 const hex=(input:ArrayBuffer)=>Array.from(new Uint8Array(input),v=>v.toString(16).padStart(2,'0')).join('');
 const digest=async (input:ArrayBuffer)=>hex(await crypto.subtle.digest('SHA-256',input));
 const v4=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -28,7 +28,6 @@ function OriginalsPanel({handoff,tenant,owner,draft,revision,onDenied,readOnly,r
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   const current=useRef<AbortController|null>(null);
   useLayoutEffect(()=>()=>{current.current?.abort();},[]);
-  const base='/receiving-drafts/'+encodeURIComponent(draft)+'/history/'+revision+'/originals';
   async function act(fn:(signal:AbortSignal)=>Promise<void>){
     if(current.current)return;
     const ac=new AbortController();current.current=ac;setBusy(true);setNotice('');
@@ -52,15 +51,13 @@ function OriginalsPanel({handoff,tenant,owner,draft,revision,onDenied,readOnly,r
     if(signal.aborted)return;
     let id=sessionStorage.getItem(slot);
     if(!id||!v4.test(id)){id=crypto.randomUUID();sessionStorage.setItem(slot,id);}
-    const {data}=await api.put(base+'/'+id,file,{headers:{'Content-Type':'image/png','X-Original-SHA256':sha},signal});
+    await receivingOriginalsApi.upload(draft,revision,id,file,sha,signal);
     if(signal.aborted)return;
-    if(data?.data?.id!==id||data.data.state!=='READY'||data.data.sha256!==sha||data.data.byteLength!==file.size)throw new Error('Unconfirmed original');
     setNotice('原圖已保存至草稿 v'+revision+'，尚未入庫或過帳。');setRows(null);
   }
   const confirmCurrentDraft=useCallback(async (signal:AbortSignal)=>{
     if(signal.aborted)return;
-    const {data}=await api.get('/receiving-drafts/'+encodeURIComponent(draft),{signal});
-    const d=data?.data;
+    const d=await receivingDraftsApi.get(draft,signal);
     if(d?.id!==draft||d.ownerId!==owner||d.tenantId!==tenant||d.revision!==revision)throw new Error('Draft changed');
   },[draft,owner,tenant,revision]);
   const confirmReviewAccess=useCallback(async (signal:AbortSignal)=>{
@@ -68,8 +65,8 @@ function OriginalsPanel({handoff,tenant,owner,draft,revision,onDenied,readOnly,r
     try{
       // Only READY rows under the authenticated draft/store/owner are listed.
       // The exact asset UUID is immutable; no need to transfer the PNG again.
-      const {data}=await api.get(base,{signal});
-      if(!data.data.some((r:Row)=>r.id===review.binding.assetId&&r.mediaType==='image/png'&&r.byteLength===review.blob.size))throw new Error('Stale original');
+      const originals=await receivingOriginalsApi.list(draft,revision,signal);
+      if(!originals.some((r:Row)=>r.id===review.binding.assetId&&r.mediaType==='image/png'&&r.byteLength===review.blob.size))throw new Error('Stale original');
       await confirmCurrentDraft(signal);
     }catch(e){
       if(!signal.aborted){
@@ -79,11 +76,11 @@ function OriginalsPanel({handoff,tenant,owner,draft,revision,onDenied,readOnly,r
       }
       throw e;
     }
-  },[base,confirmCurrentDraft,onDenied,read,readOnly,review]);
+  },[draft,revision,confirmCurrentDraft,onDenied,read,readOnly,review]);
   async function compare(row:Row,signal:AbortSignal){
     if(readOnly||!read)return;
     setReview(null);
-    const {data}=await api.get<Blob>(base+'/'+encodeURIComponent(row.id),{responseType:'blob',signal});
+    const data=await receivingOriginalsApi.download(draft,revision,row,signal);
     if(signal.aborted)return;
     if(data.size!==row.byteLength||data.size<33||data.size>8*1024*1024||row.mediaType!=='image/png')throw new Error('Unsupported original');
     const bytes=await data.arrayBuffer(),header=new DataView(bytes);
@@ -93,15 +90,15 @@ function OriginalsPanel({handoff,tenant,owner,draft,revision,onDenied,readOnly,r
     await confirmCurrentDraft(signal);
     if(!signal.aborted)setReview({binding:{schema:'receipt-original-binding/v1',assetId:row.id,draftId:draft,revision,sha256},blob:new Blob([bytes],{type:'image/png'})});
   }
-  async function list(signal:AbortSignal){setReview(null);setRows(null);const {data}=await api.get(base,{signal});if(!signal.aborted)setRows(data.data);}
+  async function list(signal:AbortSignal){setReview(null);setRows(null);const data=await receivingOriginalsApi.list(draft,revision,signal);if(!signal.aborted)setRows(data);}
   async function download(row:Row,signal:AbortSignal){
-    const {data}=await api.get<Blob>(base+'/'+encodeURIComponent(row.id),{responseType:'blob',signal});
+    const data=await receivingOriginalsApi.download(draft,revision,row,signal);
     if(!signal.aborted)saveBlob(data,row.mediaType==='image/png'?'receipt-original.png':'receipt-original.jpg');
   }
   return <section aria-label={readOnly?'歷史版本收貨原圖':'這個版本的收貨原圖'}>
     <h2>{readOnly?'歷史原圖':'收貨原圖'} · v{revision}</h2>
     {write&&<><p>支援標準 PNG，最多 8 MiB。不會自動辨識或過帳，也可以不附圖，繼續人工收貨。</p>
-      <label>選擇 PNG 原圖<input type="file" accept="image/png" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setNotice('');}} /></label>
+      <label className="receipt-original-file">選擇 PNG 原圖<input type="file" accept="image/png" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setNotice('');}} /></label>
       <button type="button" disabled={busy||!file} onClick={()=>void act(upload)}>保存原圖</button></>}
     {read&&<button type="button" disabled={busy} onClick={()=>void act(list)}>查詢已保存原圖</button>}
     {read&&rows!==null&&(rows.length===0?<p>此版本沒有已保存原圖。</p>:<ul>{rows.map(row=><li key={row.id}>

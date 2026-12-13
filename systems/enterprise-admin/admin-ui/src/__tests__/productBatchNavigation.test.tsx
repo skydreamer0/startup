@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextType } from '../hooks/authContext';
 import StockReconciliationPage from '../pages/Inventory/StockReconciliationPage';
 import ProductListPage from '../pages/Inventory/ProductListPage';
+import { currentAuthGeneration } from '../api/authSession';
 import { parseProductBatches } from '../api/productBatches';
 
 const { httpGet, httpPost, httpPut, httpDelete } = vi.hoisted(() => ({
@@ -30,17 +31,18 @@ function deferred<T>() {
     const promise = new Promise<T>(done => { resolve = done; });
     return { promise, resolve };
 }
-const batchRequest = vi.fn<(id: string, signal: AbortSignal) => Promise<{ data: unknown }>>();
+const batchRequest = vi.fn<(id: string, signal: AbortSignal) => Promise<{ status: number; data: unknown }>>();
 const clients: QueryClient[] = [];
 const readCount = (path: string) => httpGet.mock.calls.filter(([requestedPath]) => requestedPath === path).length;
+const readerPermissions = ['read:products', 'read:suppliers'];
 function Harness() {
     const location = useLocation();
     const navigate = useNavigate();
     const [identity, setIdentity] = useState('reader-a');
     const [allowed, setAllowed] = useState(true);
     const context: AuthContextType = {
-        user: { id: identity, email: 'synthetic@example.test', fullName: 'Synthetic reader', roles: [], permissions: allowed ? ['read:products'] : [] },
-        loading: false, login: vi.fn(), demoLogin: vi.fn(), logout: vi.fn(), hasPermission: () => allowed,
+        user: { id: identity, email: 'synthetic@example.test', fullName: 'Synthetic reader', roles: [], permissions: allowed ? readerPermissions : [] },
+        loading: false, login: vi.fn(), demoLogin: vi.fn(), logout: vi.fn(), hasPermission: permission => allowed && readerPermissions.includes(permission),
     };
     return <AuthContext.Provider value={context}>
         <button onClick={() => navigate(-1)}>Browser Back</button>
@@ -61,9 +63,9 @@ function setup(entry = '/inventory?page=2&lowStock=true') {
 }
 beforeEach(() => {
     vi.resetAllMocks();
-    batchRequest.mockImplementation(async id => ({ data: envelope(id, id === 'product-a' ? 'LOT-A' : 'LOT-B') }));
+    batchRequest.mockImplementation(async id => ({ status: 200, data: envelope(id, id === 'product-a' ? 'LOT-A' : 'LOT-B') }));
     httpGet.mockImplementation(async (path: string, options?: { params?: Record<string, string>; signal?: AbortSignal }) => {
-        if (path === '/inventory/stock-reconciliation') return { data: { success: true, data: {
+        if (path === '/inventory/stock-reconciliation') return { status: 200, data: { success: true, data: {
             page: 1, limit: 50, total: 1, observedAt: '2026-10-18T12:00:00.000Z', expiryCutoff: '2026-10-18T16:00:00.000Z',
             data: [{ id: 'product-a', name: '商品 product-a', sku: 'SKU-product-a', stockUnitLabel: null,
                 stockQuantity: 9, physicalBatchQuantity: 5, difference: 4, batchCount: 3,
@@ -71,12 +73,18 @@ beforeEach(() => {
                 eligibleReleasedQuantity: 7, negativeBatchCount: 1, untracedReceiptCount: 0,
                 reservedQuantity: null, availableQuantity: null, historyComplete: null }],
         } } };
-        if (path === '/inventory/products') return { data: { success: true, data: {
-            page: Number(options?.params?.page ?? 1), limit: 50, total: 101,
-            data: ['product-a', 'product-b'].map(id => ({ id, name: `商品 ${id}`, sku: `SKU-${id}`, costPrice: '10', retailPrice: '20', stockQuantity: 0, safetyStock: 1 })),
-        } } };
-        if (path === '/inventory/suppliers') return { data: { success: true, data: [] } };
-        if (path === '/tenants/me/plan') return { data: { success: true, data: { plan: 'free', features: [] } } };
+        if (path === '/inventory/products') {
+            const page = Number(options?.params?.page ?? 1);
+            const start = (page - 1) * 50;
+            const data = Array.from({ length: Math.max(0, Math.min(50, 101 - start)) }, (_, index) => {
+                const position = start + index;
+                const id = position === 50 ? 'product-a' : position === 51 ? 'product-b' : 'product-' + position;
+                return { id, name: `商品 ${id}`, sku: `SKU-${id}`, costPrice: '10', retailPrice: '20', stockQuantity: 0, safetyStock: 1 };
+            });
+            return { status: 200, data: { success: true, data: { page, limit: 50, total: 101, data } } };
+        }
+        if (path === '/inventory/suppliers') return { status: 200, data: { success: true, data: [] } };
+        if (path === '/tenants/me/plan') return { status: 200, data: { success: true, data: { plan: 'free', features: [] } } };
         if (path === '/product-batches') return batchRequest(options?.params?.productId ?? '', options?.signal as AbortSignal);
         throw new Error(`Unexpected synthetic read: ${path}`);
     });
@@ -88,7 +96,7 @@ afterEach(() => {
 
 describe('reconciliation negative batch investigation', () => {
     it('follows the real report link to signed batch rows and preserves browser Back/Forward without writes', async () => {
-        batchRequest.mockResolvedValue({ data: { success: true, data: [
+        batchRequest.mockResolvedValue({ status: 200, data: { success: true, data: [
             batch(), { ...batch('product-a', 'LOT-NEGATIVE'), quantity: -2 },
             { ...batch('product-a', 'LOT-ZERO'), quantity: 0 },
         ] } });
@@ -112,13 +120,13 @@ describe('reconciliation negative batch investigation', () => {
 
 describe('product → product-scoped batches → original product list', () => {
     it('defers hidden catalog and supplier reads on direct batch URLs until returning', async () => {
-        const pending = deferred<{ data: unknown }>();
+        const pending = deferred<{ status: number; data: unknown }>();
         batchRequest.mockImplementationOnce(() => pending.promise);
         setup('/inventory?page=2&lowStock=true&productId=product-a');
         await waitFor(() => expect(batchRequest).toHaveBeenCalledTimes(1));
         expect(readCount('/inventory/products')).toBe(0);
         expect(readCount('/inventory/suppliers')).toBe(0);
-        await act(async () => pending.resolve({ data: envelope() }));
+        await act(async () => pending.resolve({ status: 200, data: envelope() }));
         await screen.findByText('LOT-A');
         fireEvent.click(screen.getByRole('button', { name: 'Navigate B' }));
         await screen.findByText('LOT-B');
@@ -127,7 +135,7 @@ describe('product → product-scoped batches → original product list', () => {
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
         expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
-        expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '2', lowStock: 'true' } });
+        expect(httpGet).toHaveBeenCalledWith('/inventory/products', { signal: expect.any(AbortSignal), params: { page: '2', lowStock: 'true' } });
         expect(readCount('/inventory/products')).toBe(1);
         expect(readCount('/inventory/suppliers')).toBe(1);
     });
@@ -135,10 +143,14 @@ describe('product → product-scoped batches → original product list', () => {
         const { client } = setup();
         fireEvent.click(await screen.findByRole('button', { name: '商品操作 商品 product-a' }));
         const opener = await screen.findByRole('button', { name: '查看 商品 product-a 的批次' });
-        await waitFor(() => expect(client.getQueryState(['inventory', 'suppliers'])?.status).toBe('success'));
-        const productKey = ['inventory', 'products', { page: 2, lowStock: 'true' }];
+        const scope = JSON.stringify(['reader-a', currentAuthGeneration(), readerPermissions]);
+        const supplierKey = ['inventory', 'suppliers', 'choices', scope];
+        await waitFor(() => expect(client.getQueryState(supplierKey)?.status).toBe('success'));
+        const productKey = ['inventory', 'products', { page: 2, lowStock: 'true' }, scope];
         const savedProducts = client.getQueryData(productKey);
-        const savedSuppliers = client.getQueryData(['inventory', 'suppliers']);
+        const savedSuppliers = client.getQueryData(supplierKey);
+        expect(savedProducts).toMatchObject({ page: 2, limit: 50, total: 101 });
+        expect(savedSuppliers).toEqual([]);
         fireEvent.click(opener);
         await screen.findByText('LOT-A');
         httpGet.mockClear();
@@ -146,7 +158,7 @@ describe('product → product-scoped batches → original product list', () => {
         expect(readCount('/inventory/products')).toBe(0);
         expect(readCount('/inventory/suppliers')).toBe(0);
         expect(client.getQueryData(productKey)).toBe(savedProducts);
-        expect(client.getQueryData(['inventory', 'suppliers'])).toBe(savedSuppliers);
+        expect(client.getQueryData(supplierKey)).toBe(savedSuppliers);
         fireEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
         expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '低庫存' })).toHaveAttribute('aria-pressed', 'true');
@@ -204,7 +216,7 @@ describe('product → product-scoped batches → original product list', () => {
         expect(screen.getByLabelText('Current URL')).not.toHaveTextContent('productId');
     });
     it('an old product response cannot replace a newer selection', async () => {
-        const old = deferred<{ data: unknown }>();
+        const old = deferred<{ status: number; data: unknown }>();
         batchRequest.mockImplementationOnce(() => old.promise);
         setup('/inventory?page=2&lowStock=true&productId=product-a');
         await waitFor(() => expect(batchRequest).toHaveBeenCalledTimes(1));
@@ -212,18 +224,18 @@ describe('product → product-scoped batches → original product list', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Navigate B' }));
         await screen.findByText('LOT-B');
         expect(signal.aborted).toBe(true);
-        await act(async () => old.resolve({ data: envelope('product-a', 'LATE-A') }));
+        await act(async () => old.resolve({ status: 200, data: envelope('product-a', 'LATE-A') }));
         expect(screen.queryByText('LATE-A')).not.toBeInTheDocument();
         expect(screen.getByText('LOT-B')).toBeInTheDocument();
     });
     it('returning while a read is pending aborts it and never reopens the view', async () => {
-        const old = deferred<{ data: unknown }>();
+        const old = deferred<{ status: number; data: unknown }>();
         batchRequest.mockImplementationOnce(() => old.promise);
         setup('/inventory?page=2&lowStock=true&productId=product-a');
         await waitFor(() => expect(batchRequest).toHaveBeenCalledTimes(1));
         fireEvent.click(screen.getByRole('button', { name: '返回商品清單' }));
         expect(batchRequest.mock.calls[0][1].aborted).toBe(true);
-        await act(async () => old.resolve({ data: envelope('product-a', 'LATE-A') }));
+        await act(async () => old.resolve({ status: 200, data: envelope('product-a', 'LATE-A') }));
         expect(await screen.findByText('第 2 頁，共 3 頁')).toBeInTheDocument();
         expect(screen.queryByText('LATE-A')).not.toBeInTheDocument();
     });
@@ -236,23 +248,23 @@ describe('product → product-scoped batches → original product list', () => {
         expect(await screen.findByText('LOT-A')).toBeInTheDocument();
     });
     it('shows a successful empty result without inventing stock', async () => {
-        batchRequest.mockResolvedValueOnce({ data: { success: true, data: [] } });
+        batchRequest.mockResolvedValueOnce({ status: 200, data: { success: true, data: [] } });
         setup('/inventory?productId=product-a');
         expect(await screen.findByText('此商品目前沒有批次資料。')).toBeInTheDocument();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
     it('does not retain another identity’s cached result or a late response', async () => {
-        const old = deferred<{ data: unknown }>();
+        const old = deferred<{ status: number; data: unknown }>();
         batchRequest.mockImplementationOnce(() => old.promise);
         setup('/inventory?productId=product-a');
         await waitFor(() => expect(batchRequest).toHaveBeenCalledTimes(1));
         fireEvent.click(screen.getByRole('button', { name: 'Switch identity' }));
         expect(await screen.findByText('LOT-A')).toBeInTheDocument();
         expect(batchRequest.mock.calls[0][1].aborted).toBe(true);
-        await act(async () => old.resolve({ data: envelope('product-a', 'OLD-IDENTITY') }));
+        await act(async () => old.resolve({ status: 200, data: envelope('product-a', 'OLD-IDENTITY') }));
         expect(screen.queryByText('OLD-IDENTITY')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Revoke permission' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('權限不足');
+        expect(await screen.findByRole('alert')).toHaveTextContent('無法讀取商品，請確認權限。');
         expect(screen.queryByText('LOT-A')).not.toBeInTheDocument();
         expect(batchRequest).toHaveBeenCalledTimes(2);
     });
@@ -260,15 +272,15 @@ describe('product → product-scoped batches → original product list', () => {
         setup('/inventory?productId=product-a');
         await screen.findByText('LOT-A');
         fireEvent.click(screen.getByRole('button', { name: 'Revoke permission' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('權限不足');
+        expect(await screen.findByRole('alert')).toHaveTextContent('無法讀取商品，請確認權限。');
         expect(screen.queryByText('LOT-A')).not.toBeInTheDocument();
         expect(batchRequest).toHaveBeenCalledTimes(1);
-        const fresh = deferred<{ data: unknown }>();
+        const fresh = deferred<{ status: number; data: unknown }>();
         batchRequest.mockImplementationOnce(() => fresh.promise);
         fireEvent.click(screen.getByRole('button', { name: 'Restore permission' }));
         await waitFor(() => expect(batchRequest).toHaveBeenCalledTimes(2));
         expect(screen.queryByText('LOT-A')).not.toBeInTheDocument();
-        await act(async () => fresh.resolve({ data: envelope('product-a', 'FRESH-A') }));
+        await act(async () => fresh.resolve({ status: 200, data: envelope('product-a', 'FRESH-A') }));
         expect(await screen.findByText('FRESH-A')).toBeInTheDocument();
     });
     it('a failed background refetch hides the old result until explicit retry succeeds', async () => {

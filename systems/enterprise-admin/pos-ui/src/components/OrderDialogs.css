@@ -10,3 +10,12 @@
 .pos-order-lookup-dialog { width:min(560px,calc(100vw - 32px)); padding:4px; }
 .pos-order-disclosure { box-sizing:border-box; width:100%; border:0; background:transparent; color:inherit; text-align:left; font:inherit; }
 .pos-order-dialog .pos-order-disclosure:focus-visible { outline-offset:-4px; }
+
+.pos-refund-form { display:grid; gap:8px; margin-block-end:8px; min-width:0; }
+.pos-refund-form fieldset { display:grid; gap:8px; min-width:0; margin:0; }
+.pos-refund-form label { min-width:0; }
+.pos-refund-form select, .pos-refund-form input:not([type="checkbox"]) {
+  display:block; box-sizing:border-box; width:100%; max-width:100%; font-size:16px;
+}
+.pos-refund-form p { margin:0; overflow-wrap:anywhere; }
+.pos-refund-form button { white-space:normal; overflow-wrap:anywhere; }

@@ -8,11 +8,12 @@ import type { ApiFailure, ApiSuccess, InventoryProductPage, Product } from '@pha
 import { inventoryApi } from '../api/inventory';
 import ProductListPage from '../pages/Inventory/ProductListPage';
 import BatchListPage from '../pages/Inventory/BatchListPage';
+import { CatalogTestSession } from './helpers/CatalogTestSession';
 import { AuthProvider } from '../hooks/useAuth';
 
 type Params = { page?: string; lowStock?: string; search?: string };
 const { httpGet, httpPost, httpPut } = vi.hoisted(() => ({
-    httpGet: vi.fn<(path: string, options?: { params?: Params }) => Promise<{ data: ApiSuccess<unknown> }>>(),
+    httpGet: vi.fn<(path: string, options?: { params?: Params; signal?: AbortSignal }) => Promise<{ status: number; data: ApiSuccess<unknown> }>>(),
     httpPost: vi.fn(), httpPut: vi.fn(),
 }));
 vi.mock('../api/client', () => ({ default: { get: httpGet, post: httpPost, put: httpPut } }));
@@ -23,7 +24,7 @@ const product = (number: number): Product => ({
 });
 function envelope(page = 1, total = 51) {
     const start = (page - 1) * 50;
-    return { data: { success: true as const, data: {
+    return { status: 200, data: { success: true as const, data: {
         total, page, limit: 50,
         data: Array.from({ length: Math.max(0, Math.min(50, total - start)) }, (_, index) => product(start + index + 1)),
     } } };
@@ -47,7 +48,7 @@ function failureFor(kind: typeof failures[number]) {
         : kind === 'offline' ? new AxiosError('Network Error', 'ERR_NETWORK') : new Error('Synthetic product request failed');
 }
 const clients: QueryClient[] = [];
-function setup(page = <ProductListPage />, staleTime = 0) {
+function setup(page = <CatalogTestSession><ProductListPage /></CatalogTestSession>, staleTime = 0) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
     clients.push(client);
     render(<MemoryRouter><QueryClientProvider client={client}>{page}</QueryClientProvider></MemoryRouter>);
@@ -57,7 +58,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     productsRequest.mockImplementation(async (params) => {
         const page = Number(params.page ?? 1);
-        if (params.lowStock === 'true') {
+        if (params.lowStock === 'true' || params.search === 'SKU-51') {
             const response = envelope(page, 1);
             response.data.data.data = page === 1 ? [product(51)] : [];
             return response;
@@ -66,10 +67,12 @@ beforeEach(() => {
     });
     httpGet.mockImplementation(async (path, options) => {
         if (path === '/inventory/products') return productsRequest(options?.params ?? {});
-        if (path === '/inventory/suppliers') return { data: { success: true, data: [] } };
-        if (path === '/product-batches') return { data: { success: true, data: [] } };
-        if (path === '/auth/me') return { data: { success: true, data: { id: 'synthetic-reader', permissions: ['read:products', 'create:products'] } } };
-        if (path === '/tenants/me/plan') return { data: { success: true, data: { plan: 'free', features: [] } } };
+        if (path === '/inventory/suppliers') return { status: 200, data: { success: true, data: [] } };
+        if (path === '/product-batches') return { status: 200, data: { success: true, data: [] } };
+        if (path === '/auth/me') return { status: 200, data: { success: true, data: { id: 'synthetic-reader', email: 'reader@example.test',
+            fullName: 'Reader', roles: [], status: 'active', lastLoginAt: null, createdAt: '2026-01-01T00:00:00.000Z',
+            permissions: ['read:products', 'create:products'] } } };
+        if (path === '/tenants/me/plan') return { status: 200, data: { success: true, data: { plan: 'free', features: [] } } };
         throw new Error(`Unexpected synthetic request: ${path}`);
     });
 });
@@ -81,9 +84,71 @@ describe('product list pagination through the real inventory client', () => {
             ...product(1), stockQuantity: 0, description: null, categoryId: null, supplierId: null,
             supplier: null, category: null, isLowStock: true,
         }] };
-        httpGet.mockResolvedValueOnce({ data: { success: true, data: payload } });
+        httpGet.mockResolvedValueOnce({ status: 200, data: { success: true, data: payload } });
         expectTypeOf<ReturnType<typeof inventoryApi.getProducts>>().toEqualTypeOf<Promise<InventoryProductPage>>();
-        expect(await inventoryApi.getProducts({ page: '1', lowStock: 'true' })).toEqual(payload);
+        expect(await inventoryApi.getProducts({ page: '1', lowStock: 'true' }, undefined, ['read:products','read:reports'])).toEqual(payload);
+    });
+
+    it.each([202, 204])('does not turn HTTP %s into a confirmed empty page', async status => {
+        productsRequest.mockResolvedValueOnce({ ...envelope(1, 0), status });
+        setup();
+        expect(await screen.findByRole('alert')).toBeVisible();
+        expect(screen.queryByText('沒有符合條件的商品')).not.toBeInTheDocument();
+        expect(screen.queryByText('共 0 項商品')).not.toBeInTheDocument();
+        expect(productsRequest).toHaveBeenCalledTimes(1);
+        expect(httpPost).not.toHaveBeenCalled();
+        expect(httpPut).not.toHaveBeenCalled();
+    });
+
+    it('rejects a foreign nested version on an otherwise readable legacy page', async () => {
+        const reply = envelope(1, 1);
+        Object.assign(reply.data.data.data[0], { supplier: { id: 'vendor', name: 'Wrong version', schemaVersion: 2 } });
+        productsRequest.mockResolvedValueOnce(reply);
+        setup();
+        expect(await screen.findByRole('alert')).toBeVisible();
+        expect(screen.queryByText('Wrong version')).not.toBeInTheDocument();
+        expect(screen.queryByText('Synthetic product 1')).not.toBeInTheDocument();
+        expect(screen.queryByText('沒有符合條件的商品')).not.toBeInTheDocument();
+    });
+
+    it('drops legacy cost and supplier access before a reduced role can read again', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+        clients.push(client);
+        const page = (permissions: string[]) => <MemoryRouter><QueryClientProvider client={client}>
+            <CatalogTestSession permissions={permissions}><ProductListPage /></CatalogTestSession>
+        </QueryClientProvider></MemoryRouter>;
+        productsRequest.mockImplementation(async () => envelope(1, 1));
+        const { rerender } = render(page(['read:products', 'read:suppliers', 'update:products']));
+        const prices = () => screen.getByText('Synthetic product 1').closest('tr')!.querySelector('[data-label="成本／售價"]');
+        const supplierReads = () => httpGet.mock.calls.filter(([path]) => path === '/inventory/suppliers').length;
+        await screen.findByText('Synthetic product 1');
+        expect(prices()).toHaveTextContent('成本 $10');
+        expect(screen.getByRole('button', { name: '新增商品' })).toBeDisabled();
+        expect(supplierReads()).toBe(1);
+
+        const fresh = deferred<ReturnType<typeof envelope>>();
+        productsRequest.mockReturnValueOnce(fresh.promise);
+        rerender(page(['read:products']));
+        await waitFor(() => expect(productsRequest).toHaveBeenCalledTimes(2));
+        expect(screen.queryByText('Synthetic product 1')).not.toBeInTheDocument();
+        await act(async () => fresh.resolve(envelope(1, 1)));
+        await screen.findByText('Synthetic product 1');
+        expect(prices()).toHaveTextContent('成本 未提供');
+        expect(prices()).toHaveTextContent('$20');
+        expect(prices()).not.toHaveTextContent('$10');
+        fireEvent.click(screen.getByRole('button', { name: '商品操作 Synthetic product 1' }));
+        expect(screen.getByRole('button', { name: '編輯' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '新增商品' })).toBeDisabled();
+        expect(supplierReads()).toBe(1);
+
+        rerender(page(['read:products', 'create:products']));
+        await screen.findByText('Synthetic product 1');
+        expect(prices()).toHaveTextContent('成本 $10');
+        expect(screen.getByRole('button', { name: '新增商品' })).toBeEnabled();
+        expect(supplierReads()).toBe(1);
+        expect(productsRequest).toHaveBeenCalledTimes(3);
+        expect(httpPost).not.toHaveBeenCalled();
+        expect(httpPut).not.toHaveBeenCalled();
     });
 
     it('labels ledger stock and category without asserting saleability or hiding anomalies', async () => {
@@ -121,7 +186,7 @@ describe('product list pagination through the real inventory client', () => {
         await screen.findByText('Synthetic product 51');
         fireEvent.change(screen.getByLabelText('搜尋品名或 SKU'), { target: { value: '  SKU-51  ' } });
         fireEvent.click(screen.getByRole('button', { name: '搜尋' }));
-        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '1', lowStock: '', search: 'SKU-51' } }));
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { signal: expect.any(AbortSignal), params: { page: '1', lowStock: '', search: 'SKU-51' } }));
         expect(httpPost).not.toHaveBeenCalled();
     });
 
@@ -134,7 +199,7 @@ describe('product list pagination through the real inventory client', () => {
         expect(screen.getByText('共 51 項商品')).toBeInTheDocument();
         expect(screen.getByText('第 2 頁，共 2 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '下一頁' })).toBeDisabled();
-        expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '2', lowStock: '' } });
+        expect(httpGet).toHaveBeenCalledWith('/inventory/products', { signal: expect.any(AbortSignal), params: { page: '2', lowStock: '' } });
         expect(httpPost).not.toHaveBeenCalled();
         expect(httpPut).not.toHaveBeenCalled();
     });
@@ -145,7 +210,7 @@ describe('product list pagination through the real inventory client', () => {
         fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
         await screen.findByText('Synthetic product 51');
         fireEvent.click(screen.getByRole('button', { name: '低庫存' }));
-        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { params: { page: '1', lowStock: 'true' } }));
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/inventory/products', { signal: expect.any(AbortSignal), params: { page: '1', lowStock: 'true' } }));
         expect(await screen.findByText('符合條件：1 項商品')).toBeInTheDocument();
         expect(screen.getByText('第 1 頁，共 1 頁')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '上一頁' })).toBeDisabled();
@@ -302,7 +367,7 @@ describe('product list pagination through the real inventory client', () => {
         const supplier = { id: 'saved-supplier', name: 'Saved supplier' };
         const originalGet = httpGet.getMockImplementation()!;
         httpGet.mockImplementation((path, options) => path === '/inventory/suppliers'
-            ? Promise.resolve({ data: { success: true, data: [supplier] } }) : originalGet(path, options));
+            ? Promise.resolve({ status: 200, data: { success: true, data: [supplier] } }) : originalGet(path, options));
         const first = envelope();
         first.data.data.data[0] = { ...product(1), supplierId: supplier.id, supplier };
         productsRequest.mockResolvedValueOnce(first);

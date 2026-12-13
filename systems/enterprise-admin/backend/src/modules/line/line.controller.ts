@@ -1,5 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
 import { validateSignature } from '@line/bot-sdk';
+import {
+    broadcastBody, broadcastResult, broadcastsQuery, broadcastsResult, expectCustomer, lineWebhookBody,
+    noCustomerQuery, projectCustomerWire, pushBody, pushParams, pushResult, webhookResult,
+} from '../../kernel/v1/customer.generated';
+import { requireTenantId } from '../../lib/tenant.context';
 import { LineService } from './line.service';
 import { AppError } from '../../lib/errors';
 import { env } from '../../config/env';
@@ -7,16 +12,15 @@ import { env } from '../../config/env';
 export class LineController {
     static async broadcast(req: Request, res: Response, next: NextFunction) {
         try {
-            const { segment, title, content } = req.body ?? {};
-            if (!segment || !title || !content) {
-                throw new AppError(400, 'segment, title and content are required', 'VALIDATION_FAILED');
-            }
+            const { segment, title, content } = broadcastBody.parse(req.body);
             const userId = req.user?.userId;
             if (!userId) {
                 throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
             }
             const result = await LineService.broadcastToSegment(segment, title, content, userId);
-            res.status(201).json({ success: true, data: result });
+            expectCustomer(result.tenantId === requireTenantId() && result.createdBy === userId
+                && result.targetSegment === segment && result.content === content && result.title === title);
+            res.set('Cache-Control', 'private, no-store').status(201).json(projectCustomerWire(broadcastResult, result));
         } catch (err) {
             next(err);
         }
@@ -24,13 +28,11 @@ export class LineController {
 
     static async push(req: Request, res: Response, next: NextFunction) {
         try {
-            const customerId = req.params.customerId as string | undefined;
-            const { text } = req.body ?? {};
-            if (!customerId || !text) {
-                throw new AppError(400, 'customerId and text are required', 'VALIDATION_FAILED');
-            }
+            const { customerId } = pushParams.parse(req.params);
+            const { text } = pushBody.parse(req.body);
             const result = await LineService.pushMessage(customerId, text);
-            res.status(200).json({ success: true, data: result });
+            expectCustomer(result.customerId === customerId);
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(pushResult, result));
         } catch (err) {
             next(err);
         }
@@ -38,11 +40,10 @@ export class LineController {
 
     static async listBroadcasts(req: Request, res: Response, next: NextFunction) {
         try {
-            const result = await LineService.listBroadcasts({
-                page: req.query.page as string | undefined,
-                limit: req.query.limit as string | undefined,
-            });
-            res.status(200).json({ success: true, data: result });
+            const result = await LineService.listBroadcasts(broadcastsQuery.parse(req.query));
+            const tenantId = requireTenantId();
+            expectCustomer(result.data.every(row => row.tenantId === tenantId));
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(broadcastsResult, result));
         } catch (err) {
             next(err);
         }
@@ -64,9 +65,13 @@ export class LineController {
             if (!valid) {
                 throw new AppError(401, 'Invalid LINE signature', 'INVALID_SIGNATURE');
             }
-            const events = Array.isArray(req.body?.events) ? req.body.events : [];
-            const result = await LineService.handleWebhookEvents(events);
-            res.status(200).json({ success: true, data: result });
+            // Parse only after validating the original provider envelope.
+            const parsed = lineWebhookBody.safeParse(req.body);
+            if (!parsed.success || !noCustomerQuery.safeParse(req.query).success) {
+                throw new AppError(400, 'Invalid LINE webhook envelope', 'VALIDATION_FAILED');
+            }
+            const result = await LineService.handleWebhookEvents(parsed.data.events);
+            res.set('Cache-Control', 'private, no-store').json(projectCustomerWire(webhookResult, result));
         } catch (err) {
             next(err);
         }

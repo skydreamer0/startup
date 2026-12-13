@@ -1,18 +1,20 @@
 import { test, expect, origin, deferred, captureTrace } from './fixtures';
 import type { Page } from '@playwright/test';
 
-const batch = { id: 'synthetic-trace-batch', tenantId: 'synthetic-tenant', productId: 'synthetic-product',
+const batch = { id: 'synthetic-trace-batch', tenantId: 'synthetic-tenant', storeId: 'synthetic-store', productId: 'synthetic-product',
   batchNumber: '合成來源追溯批次-LONG-ID-1234567890-ABCDEFGHIJ-1234567890', quantity: 4, status: 'QUARANTINE',
-  expiryDate: '2026-10-20T00:00:00Z', receivedAt: '2026-10-01T00:00:00Z', costPrice: '20',
-  product: { name: '合成藥品長中文名稱用於核對來源明細在窄版是否可以正常換行閱讀', sku: 'SYNTHETIC-TRACE-ONLY' } };
+  expiryDate: '2026-10-20T00:00:00.000Z', receivedAt: '2026-10-01T00:00:00.000Z', costPrice: '20',
+  product: { id: 'synthetic-product', name: '合成藥品長中文名稱用於核對來源明細在窄版是否可以正常換行閱讀', sku: 'SYNTHETIC-TRACE-ONLY' } };
 function detail(count = 1, marker = '合成訂單', nullOrderNumber = false) {
   return { ...batch,
     receiptMovements: [{ id: 'synthetic-receipt-1234567890-ABCDEFGHIJ-1234567890-ABCDEFGHIJ', tenantId: batch.tenantId,
-      batchId: batch.id, type: 'IN', quantity: 7, createdAt: '2026-09-30T16:00:00Z' }],
+      batchId: batch.id, storeId: batch.storeId, productId: batch.productId, stockLocationId: null,
+      type: 'IN', quantity: 7, createdAt: '2026-09-30T16:00:00.000Z' }],
     saleAllocations: Array.from({ length: Math.min(count, 100) }, (_, index) => ({ id: `allocation-${index}`, tenantId: batch.tenantId,
-      batchId: batch.id, orderId: `order-${index}`, orderItemId: `synthetic-order-line-${index}-1234567890-ABCDEFGHIJ-1234567890`,
+      batchId: batch.id, storeId: batch.storeId, productId: batch.productId,
+      orderId: `order-${index}`, orderItemId: `synthetic-order-line-${index}-1234567890-ABCDEFGHIJ-1234567890`,
       movementId: `synthetic-movement-${index}-1234567890-ABCDEFGHIJ-1234567890`, quantity: 3,
-      createdAt: '2026-10-01T16:00:00Z', expiryDateAtSale: '2026-10-20T00:00:00Z', order: { id: `order-${index}`, orderNumber: nullOrderNumber && index === 0 ? null : `${marker}-${index}` } })),
+      createdAt: '2026-10-01T16:00:00.000Z', expiryDateAtSale: '2026-10-20T00:00:00.000Z', order: { id: `order-${index}`, orderNumber: nullOrderNumber && index === 0 ? null : `${marker}-${index}`, createdAt: '2026-10-01T16:00:00.000Z' } })),
     _count: { saleAllocations: count } };
 }
 function nonDetail(url: URL) {

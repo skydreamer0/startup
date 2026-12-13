@@ -31,6 +31,7 @@ export const commandCases = [
   'rolls back all writes after an injected Product.updateMany failure, then reuses the original command',
   'rolls back all writes after an injected ProductBatch.updateMany failure, then reuses the original command',
   'rolls back all writes after an injected Order.create failure, then reuses the original command',
+  'rolls back all writes after an injected Order.findFirst failure, then reuses the original command',
   'rolls back all writes after an injected InventoryTransaction.create failure, then reuses the original command',
   'rolls back all writes after an injected SaleBatchAllocation.createMany failure, then reuses the original command',
   'rolls back all writes after an injected CheckoutCommand.updateMany failure, then reuses the original command',
@@ -38,14 +39,80 @@ export const commandCases = [
   'rolls back after a real process crash before commit and recovers in a new process',
   'recovers a committed lost response after the command service process exits and restarts',
   'enforces tenant/order/result identity constraints in PostgreSQL',
+  'withholds inconsistent restored receipts without editing a sale or retrying the effect',
 ];
+export const stockCases = [
+  "binds the immutable unpaid acknowledgement to one actor, order, price and movement across simultaneous submissions",
+  "does not consume an order number, stock, a command key or CRM counters for a changed quote or actor",
+  "requires live roles after posting and will not disclose or replay an order across actors in the same store",
+  "rejects a batch already expired on the independent DB clock despite an earlier application date",
+  "rolls back POS after the last allocation crosses the local expiry boundary",
+  "rolls back order after the last allocation crosses the local expiry boundary",
+  "retains the original POS response when replayed on the expiry day",
+  "bounds the CRM totalSpent increment inside the stock transaction",
+  "bounds the CRM purchaseCount increment inside the stock transaction",
+  "keeps the four-place sale exact or rolls back every write when an integer CRM aggregate cannot represent it",
+  "persists an actual two-lot split for POS and reads it through a fresh DB client",
+  "persists an actual two-lot split for order and reads it through a fresh DB client",
+  "skips expired, expiry-day, quarantined and blocked batches for POS",
+  "skips expired, expiry-day, quarantined and blocked batches for order",
+  "rejects QUARANTINE-only stock without leaving any sale writes",
+  "rejects BLOCKED-only stock without leaving any sale writes",
+  "rejects EXPIRED-only stock without leaving any sale writes",
+  "rejects TODAY-only stock without leaving any sale writes",
+  "stops expiry-day stock at Taipei midnight rather than UTC midnight",
+  "rechecks quarantine eligibility after selection",
+  "rechecks midnight eligibility after selection",
+  "rolls back POS stock, order, movements and the first allocation when the next allocation fails",
+  "rolls back order stock, order, movements and the first allocation when the next allocation fails",
+  "defaults unreviewed batches to quarantine and rejects unknown/month-only expiry inputs",
+  "preserves referenced zero-stock batches and enforces allocation references and positive quantities in PostgreSQL",
+  "warns before expiry through day 30 and omits zero stock and day 31",
+  "does not register a refund for an uncollected general order with a real sale allocation",
+  "rechecks the first policy activation while a v1 refund waits for the order (revoked=false)",
+  "rechecks the first policy activation while a v1 refund waits for the order (revoked=true)",
+  "keeps product, lot, OUT movements and allocations unchanged after a money-only refund",
+  "rejects repeat refunds without adding stock or replacing the first reason and original discount note",
+  "allows only one concurrent refund status transition after both read completed",
+  "does not fabricate stock receipt or allocations for a historical untraceable order",
+  "rejects a refund from another tenant",
+  "rejects refunding pending orders without changing stock",
+  "rejects refunding cancelled orders without changing stock",
+  "rejects aggregate duplicate demand in POS without partial writes",
+  "rejects aggregate duplicate demand in order without partial writes",
+  "allows only one buyer of the last unit when POS races POS",
+  "allows only one buyer of the last unit when POS races order",
+  "shares batch availability between duplicate POS lines while preserving discounts",
+  "rolls back stock, batches and movements when order creation fails",
+  "rolls back product stock when batches cannot cover the sale",
+  "rejects a batch changed after selection without overwriting its new quantity",
+  "rolls back an earlier product debit if a later product has insufficient stock",
+  "rejects invalid service-level quantity 0",
+  "rejects invalid service-level quantity -1",
+  "rejects invalid service-level quantity 1.5",
+  "rejects invalid service-level quantity 2147483648",
+  "rejects a product from another tenant without debiting either tenant",
+  "locks multiple products consistently even when carts use opposite order",
+];
+export const mockCases = [
+  "rejects missing-version package and reserved commands before a transaction can claim inventory",
+  "throws 400 when shift is not OPEN",
+  "throws 400 when product has insufficient stock",
+  "creates order with correct totalAmount after discount",
+  "uses shift.staffId when salesStaffId not provided",
+  "rejects customer IDs outside the current tenant before creating an order",
+];
+
 export const suites = {
   native: { file: nativeFile, count: 11 },
   command: { file: 'src/__tests__/checkout-command.integration.test.ts', count: commandCases.length },
-  stock: { file: 'src/__tests__/stock-contention.integration.test.ts', count: 38 },
-  mock: { file: 'src/__tests__/pos.checkout.test.ts', count: 5 },
+  stock: { file: 'src/__tests__/stock-contention.integration.test.ts', count: stockCases.length },
+  mock: { file: 'src/__tests__/pos.checkout.test.ts', count: mockCases.length },
 };
 export const nativeCases = ['allocates distinct numbers to simultaneous different commands on different stock', 'separates simultaneous commands on opposite sides of Taipei midnight', 'reads the numbering date after earlier stock work instead of freezing arrival time', 'replays the immutable number after midnight and changed price and closed shift', 'rolls back a claimed number and all sale effects on late failure', 'allows 99999 once then explicitly rejects overflow without rollback gaps or wrapping', 'isolates counters and permits the same printed number in different tenants', 'database uniqueness rejects another order with the same tenant and number', 'fresh FEFO checks reject an expiring batch after the injected clock crosses midnight', 'reads persisted today orders at both Taipei midnight boundaries', 'isolates persisted today orders by tenant and optional shift'];
+
+export const caseTitles = Object.freeze({ native: nativeCases, command: commandCases, stock: stockCases, mock: mockCases });
+for (const tests of Object.values(caseTitles)) Object.freeze(tests);
 
 export function assertConnection(env) {
   // Narrower harness guard: no ambient URL, parameters, password, or alternate DB.
@@ -83,8 +150,9 @@ export function assertReport(report, kind) {
   assert.equal(suite.status, 'passed');
   assert.ok(suite.name.endsWith(file));
   assert.equal(suite.assertionResults.length, count);
-  const requiredCases = { native: nativeCases, command: commandCases }[kind];
-  if (requiredCases) assert.deepEqual(suite.assertionResults.map(test => test.title).sort(), [...requiredCases].sort());
+  // Exact published case inventory: wrong, substituted or duplicate titles must fail
+  // in all four suites, even when the successful test count has the right value.
+  assert.deepEqual(suite.assertionResults.map(test => test.title).sort(), [...caseTitles[kind]].sort());
   assert.ok(suite.assertionResults.every(test => test.status === 'passed'));
   return suite.assertionResults.map(({ title, status, duration }) => ({ title, status, duration }));
 }
@@ -196,7 +264,7 @@ async function main(mode) {
     for (const [kind, suite] of Object.entries(suites)) assert.equal(tests[kind].length, suite.count);
     for (const name of ['migration-duplicate.json', 'migration-upgrade.json', 'migration-cleanup.json', 'integration-migrations.json', 'integration-migrations-cleanup.json']) assert.equal(read(name).status, 'passed');
     save('accepted.json', { ...identity, status: 'passed', tests, cleanup: read('cleanup.json'), productionDataUsed: false });
-    console.log(`Acceptance passed: 11 native (9 sequence + 2 today-orders) + ${suites.command.count} command + 38 stock + 5 mock; upgrade checks; fixture rows zero; owned DB removed`);
+    console.log(`Acceptance passed: ${suites.native.count} native (9 sequence + 2 today-orders) + ${suites.command.count} command + ${suites.stock.count} stock + ${suites.mock.count} mock; upgrade checks; fixture rows zero; owned DB removed`);
     return;
   }
 

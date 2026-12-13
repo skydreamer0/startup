@@ -1,0 +1,4 @@
+{
+  "sha256": "f126bfc352eab07fcfb51c3f8bff474b4c160dab88ece2134ec8221b756b9b3e",
+  "fixtureImpact": "No checkout command is inserted by the admin reader fixture. Existing commands keep a null marker. A new POS_CHECKOUT request at payload version 2 requires package proof format 1. Changing the generation of an existing row is rejected."
+}

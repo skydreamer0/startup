@@ -40,6 +40,7 @@ if (databaseUrl) {
 const { basePrisma } = await import('../lib/prisma');
 const { tenantContext } = await import('../lib/tenant.context');
 const { CheckoutService } = await import('../modules/pos/checkout.service');
+const { orderWire, readTodayOrders } = await import('../modules/orders/public');
 const { CheckoutCommandService } = await import('../modules/pos/checkout-command.service');
 
 async function fixture() {
@@ -98,9 +99,27 @@ describe.skipIf(!databaseUrl)('Taipei order sequence (real PostgreSQL)', () => {
     const f = await fixture(); let reads = 0;
     const advancingClock = () => new Date(++reads <= 2 ? '2026-10-08T15:59:59.999Z' : '2026-10-08T16:00:00.000Z');
     const order = await inTenant(f, () => CheckoutService.checkout(f.payload(), advancingClock));
-    expect(reads).toBe(3);
     expect(order.orderNumber).toBe('POS-20261009-00001');
     expect(order.businessDate).toBe('2026-10-09T00:00:00.000Z');
+    // Two stock reads, the numbering day, then a last check before commit.
+    expect(reads).toBe(4);
+
+    // Crossing *after* numbering must roll back the sale, not reuse a stale day.
+    const late = await fixture(); const dto = late.payload(); let lateReads = 0;
+    const lateClock = () => new Date(++lateReads <= 3 ? '2026-10-08T15:59:59.999Z' : '2026-10-08T16:00:00.000Z');
+    await expect(inTenant(late, () => CheckoutService.checkout(dto, lateClock)))
+      .rejects.toMatchObject({ statusCode: 409, errorCode: 'SHIFT_CROSSED_MIDNIGHT' });
+    const where = { tenantId: late.tenantId };
+    for (const count of await Promise.all([
+      basePrisma.orderNumberCounter.count({ where }), basePrisma.order.count({ where }),
+      basePrisma.orderPayment.count({ where }), basePrisma.checkoutCommand.count({ where }),
+      basePrisma.inventoryTransaction.count({ where }), basePrisma.saleBatchAllocation.count({ where }),
+    ])) expect(count).toBe(0);
+    expect((await basePrisma.product.findUniqueOrThrow({ where: { id: late.products[0].id } })).stockQuantity).toBe(10);
+    expect((await basePrisma.productBatch.findFirstOrThrow({ where: { ...where, productId: late.products[0].id } })).quantity).toBe(10);
+    const retried = await inTenant(late, () => CheckoutService.checkout(dto, clock));
+    expect(retried.orderNumber).toBe('POS-20261009-00001');
+    expect(retried.businessDate).toBe('2026-10-09T00:00:00.000Z');
   });
 
   it('replays the immutable number after midnight and changed price and closed shift', async () => {
@@ -206,8 +225,14 @@ describe.skipIf(!databaseUrl)('Taipei order sequence (real PostgreSQL)', () => {
       expect(result.map(row => row.id)).toEqual(expectedIndexes.map(index => rows[index].id));
       expect(result.map(row => row.status)).toEqual(expectedIndexes.map(index => rows[index].status));
       expect(result.every(row => row.items.length === 1)).toBe(true);
-      expect(result[0].items[0].product).toEqual({
-        id: f.products[0].id, name: f.products[0].name, sku: f.products[0].sku,
+      // The private join needs tenantId for scope checks. The controller's
+      // validated public projection must preserve the three-field v1 shape.
+      const product = { id: f.products[0].id, name: f.products[0].name, sku: f.products[0].sku };
+      const reply = inTenant(f, () => readTodayOrders(orderWire(result)));
+      expect(reply.data.map(row => row.id)).toEqual(expectedIndexes.map(index => rows[index].id));
+      result.forEach((row, index) => {
+        expect(row.items[0].product).toEqual({ ...product, tenantId: f.tenantId });
+        expect(reply.data[index].items[0].product).toEqual(product);
       });
     }
     expect(await basePrisma.order.findMany({

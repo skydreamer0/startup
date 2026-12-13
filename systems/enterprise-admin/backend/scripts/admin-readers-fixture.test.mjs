@@ -59,10 +59,21 @@ test('fixture proves absent IDs before any insert and cleans only exact newly ow
     await seedReaderFixture(db, f, () => { });
     assert.equal(f.ownershipProven, true);
     assert.equal(calls.findIndex(call => call.op === 'createMany'), 12);
-    assert.equal(f.createdPermissions.length, 2);
+    assert.equal(f.createdPermissions.length, 3);
     assert.ok(Object.values(await cleanupReaderFixture(db, f)).every(value => value === 0));
     assert.deepEqual(rows.get('permission').map(row => row.id), [otherId]);
     assert.ok(calls.filter(call => call.op === 'deleteMany').every(call => Object.values(call.where).every(value => Array.isArray(value.in) && value.in.length > 0)));
+});
+test('permissions require named product access on authorized readers and never promote restricted or denied roles', async () => {
+    const f = buildReaderFixture(randomUUID()), { db, rows } = memoryDatabase();
+    await seedReaderFixture(db, f, () => {});
+    const resource = new Map(rows.get('permission').map(p => [p.id, p.resource]));
+    const grants = key => rows.get('rolePermission').filter(p => p.roleId === f.actors.find(a => a.key === key).roleId).map(p => resource.get(p.permissionId)).sort();
+    assert.deepEqual(grants('readerA'), ['analytics', 'products', 'reports', 'suppliers']);
+    assert.deepEqual(grants('catalogRestricted'), ['analytics', 'reports', 'suppliers']);
+    assert.deepEqual(grants('denied'), []);
+    f.actors.find(a => a.key === 'catalogRestricted').grants.push('products');
+    assert.throws(() => assertReaderFixture(f), /Exact named/);
 });
 test('existing ID collision cannot become cleanup authority', async () => {
     const f = buildReaderFixture(randomUUID()), { db, calls } = memoryDatabase({ collision: 'product' });
@@ -124,6 +135,16 @@ test('fixture supplies all required Prisma scalar inputs and retains exact full 
         ['20261207012000_scoped_shift_assignment', '9f21569f13565df109265e342b31d9a051498af3e96b0b6140699cd62af8645e'],
     ];
     inventory.push(...scopedMigrations.map(([name, sha256]) => ({ path: `/${name}/migration.sql`, sha256 })));
+    // Each subsequent migration has its own reviewed digest outside the SQL
+    // directory. Keep the two lists independent so unreviewed SQL cannot pass.
+    const reviews = new URL('../../infrastructure/verification/admin-readers-native/migration-reviews/', import.meta.url);
+    for (const file of fs.readdirSync(reviews).sort()) {
+        assert.match(file, /^\d{14}_[a-z0-9_]+\.json$/);
+        const { sha256, fixtureImpact } = JSON.parse(fs.readFileSync(new URL(file, reviews), 'utf8'));
+        assert.match(sha256, /^[a-f0-9]{64}$/);
+        assert.ok(typeof fixtureImpact === 'string' && fixtureImpact.trim().length > 0);
+        inventory.push({ path: `/${file.slice(0, -5)}/migration.sql`, sha256 });
+    }
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../prisma/migrations');
     const names = fs.readdirSync(root).filter(name => fs.statSync(path.join(root, name)).isDirectory()).sort();
     assert.equal(inventory.length, names.length, 'Every migration must have a reviewed inventory entry');

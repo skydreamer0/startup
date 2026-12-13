@@ -11,7 +11,9 @@ const input = (page: Page) => dialog(page).getByLabel('Excel File (.xlsx)');
 const button = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true });
 const summary = { created: 1, updated: 0, errors: [], warnings: [] };
 const preview = (letter = 'a'): ImportPreview => ({ ...summary, previewToken: `synthetic-token-${letter}`,
-  fileHash: `synthetic-hash-${letter}`, normalizedRevision: 'synthetic-v1', expiresAt: 1791648900000,
+  fileHash: digest(files[letter === 'b' ? 1 : 0].buffer),
+  normalizedRevision: digest(Buffer.from('synthetic-normalized-' + letter, 'utf8')),
+  expiresAt: 1791648900000,
   warnings: ['合成預覽：只更新商品資料，不變更實體庫存。'] });
 
 async function ready(page: Page, history = false) {

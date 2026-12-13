@@ -98,24 +98,29 @@ test('category brand paths never become API reads or allow arbitrary static requ
 const database = () => {
   const categories = [{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }, { id: 'c', name: '空' }];
   const products = [{ id: '1', sku: 'one', name: '甲', categoryId: 'a', stockQuantity: 5 }, { id: '2', sku: 'two', name: '乙', categoryId: 'b', stockQuantity: 5 }];
+  const wireProducts = products.map(({ categoryId, ...row }) => ({ ...row, category: categories.find(category => category.id === categoryId) }));
   const receipt = { beforeEmpty: true, afterEmpty: true, cancelled: null, before: { products }, after: { products },
     browser: { exitCode: 0, signal: null }, expected: { categories, products }, error: null };
   const requests = [
     ...Array.from({ length: 3 }, () => ({ path: '/api/v1/admin/pos/categories', body: { success: true, data: categories } })),
-    ...Array.from({ length: 15 }, () => ({ path: '/api/v1/admin/pos/products?inStockOnly=true', body: { success: true, data: products } })),
-    { path: '/api/v1/admin/pos/products?q=one&categoryId=a&inStockOnly=true', body: { success: true, data: [products[0]] } },
+    ...Array.from({ length: 15 }, () => ({ path: '/api/v1/admin/pos/products?inStockOnly=true', body: { success: true, data: wireProducts } })),
+    { path: '/api/v1/admin/pos/products?q=one&categoryId=a&inStockOnly=true', body: { success: true, data: [wireProducts[0]] } },
     { path: '/api/v1/admin/pos/products?q=missing&inStockOnly=true', body: { success: true, data: [] } },
   ];
   return { receipt, api: { requests: requests.map(row => ({ ...row, testCase: stableCases[0], phase: 'initial' })).concat(lifecycleCases.flatMap(testCase => [
       ...['initial', 'refetch-error'].flatMap(phase => Array.from({ length: 4 }, () => ({ path: '/api/v1/admin/pos/categories', body: { success: false }, testCase, phase, fault: faultPlan(testCase, phase, '/api/v1/admin/pos/categories', categories) }))),
       ...['recover', 'refetch-recover'].map(phase => ({ path: '/api/v1/admin/pos/categories', body: { success: true, data: categories }, testCase, phase })),
-      { path: '/api/v1/admin/pos/products?categoryId=a', body: { success: true, data: [products[0]] }, testCase, phase: 'rapid', fault: faultPlan(testCase, 'rapid', '/api/v1/admin/pos/products?categoryId=a', categories), finishedAt: 3 },
-      { path: '/api/v1/admin/pos/products?categoryId=b', body: { success: true, data: [products[1]] }, testCase, phase: 'rapid', fault: faultPlan(testCase, 'rapid', '/api/v1/admin/pos/products?categoryId=b', categories), finishedAt: 2 },
+      { path: '/api/v1/admin/pos/products?categoryId=a', body: { success: true, data: [wireProducts[0]] }, testCase, phase: 'rapid', fault: faultPlan(testCase, 'rapid', '/api/v1/admin/pos/products?categoryId=a', categories), finishedAt: 3 },
+      { path: '/api/v1/admin/pos/products?categoryId=b', body: { success: true, data: [wireProducts[1]] }, testCase, phase: 'rapid', fault: faultPlan(testCase, 'rapid', '/api/v1/admin/pos/products?categoryId=b', categories), finishedAt: 2 },
     ]), [{ path: '/api/v1/admin/pos/categories', body: { success: true, data: [] }, testCase: emptyCase, phase: 'initial' }]).map(row => ({ ...row, status: row.fault?.status ?? 200, fault: row.fault ?? faultPlan(row.testCase, row.phase, row.path, categories) })) } };
 };
 test('category and product HTTP bodies must agree with independent PG fixture rows', () => {
   const value = database(); assert.equal(assertDatabase(value.receipt, value.api).fixtureRowsRemoved, true);
-  for (const mutate of [v => { v.receipt.beforeEmpty = false; }, v => { v.receipt.afterEmpty = false; },
+  const firstProduct = v => v.api.requests.find(row => row.path.endsWith('/products?inStockOnly=true')).body.data[0];
+  for (const mutate of [v => { delete firstProduct(v).category; },
+    v => { firstProduct(v).category = v.receipt.expected.categories[1]; },
+    v => { const row = firstProduct(v); row.categoryId = row.category.id; row.category = v.receipt.expected.categories[1]; },
+    v => { v.receipt.beforeEmpty = false; }, v => { v.receipt.afterEmpty = false; },
     v => { v.receipt.cancelled = 'SIGTERM'; }, v => { v.receipt.after = { mutated: true }; },
     v => { v.receipt.browser.exitCode = 1; }, v => { v.api.requests[0].body.data = []; },
     v => { v.api.requests.at(-1).body.data = [v.receipt.expected.products[0]]; },

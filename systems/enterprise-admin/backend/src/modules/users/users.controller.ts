@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { UsersService, ServiceError } from './users.service';
 import type { ListUsersQuery } from './users.schema';
+import {
+    identityWire, usersResponse, userResponse, userCreatedResponse, userUpdatedResponse, userDeletedResponse,
+} from '../../kernel/v1/identity.generated';
 
 const usersService = new UsersService();
 
@@ -13,11 +16,7 @@ export class UsersController {
             const query = (req.validatedQuery || req.query) as unknown as ListUsersQuery;
             const result = await usersService.list(query);
 
-            res.json({
-                success: true,
-                data: result.users,
-                meta: result.meta,
-            });
+            res.json(identityWire(usersResponse, result.users, result.meta));
         } catch (error) {
             next(error);
         }
@@ -37,7 +36,7 @@ export class UsersController {
                 });
             }
 
-            res.json({ success: true, data: user });
+            res.json(identityWire(userResponse, user));
         } catch (error) {
             next(error);
         }
@@ -50,7 +49,7 @@ export class UsersController {
         try {
             const user = await usersService.create(req.body, req.user!.userId);
 
-            res.status(201).json({ success: true, data: user });
+            res.status(201).json(identityWire(userCreatedResponse, user));
         } catch (error) {
             if (error instanceof ServiceError) {
                 return res.status(error.statusCode).json({
@@ -67,9 +66,16 @@ export class UsersController {
      */
     async update(req: Request, res: Response, next: NextFunction) {
         try {
-            const user = await usersService.update(req.params.id as string, req.body, req.user!.userId);
+            // Wire version fields are not part of the stored audit change.
+            const { email, fullName, status, roleIds } = req.body;
+            const user = await usersService.update(req.params.id as string, {
+                ...(email !== undefined && { email }),
+                ...(fullName !== undefined && { fullName }),
+                ...(status !== undefined && { status }),
+                ...(roleIds !== undefined && { roleIds }),
+            }, req.user!.userId);
 
-            res.json({ success: true, data: user });
+            res.json(identityWire(userUpdatedResponse, user));
         } catch (error) {
             if (error instanceof ServiceError) {
                 return res.status(error.statusCode).json({
@@ -88,7 +94,7 @@ export class UsersController {
         try {
             const result = await usersService.delete(req.params.id as string, req.user!.userId);
 
-            res.json({ success: true, data: result });
+            res.json(identityWire(userDeletedResponse, result));
         } catch (error) {
             if (error instanceof ServiceError) {
                 return res.status(error.statusCode).json({

@@ -1,0 +1,8 @@
+{
+  "format": "operations/1",
+  "components": "9431c40c2a4c24ce8ef88e794bd371a741a9d215f977bcce7ad7e1b9bcc82034",
+  "operations": {
+    "POST /api/v1/admin/orders/v2/commands": "a396fac2fb2ad28820508f4afefb54a4fdf6384adb9a40666b60bdb4ddca6424",
+    "GET /api/v1/admin/orders/v2/commands/{commandId}": "afa4829451b914217e967ca472bc80101611c7c0996afca01c6d6b4a92eaeb89"
+  }
+}

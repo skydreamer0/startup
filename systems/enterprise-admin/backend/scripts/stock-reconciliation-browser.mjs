@@ -136,7 +136,9 @@ export async function runStockReconciliationJourney({ db, tenantId, browser, adm
         await expect(target.getByRole('cell').nth(1)).toHaveText('9');
         await expect(target.getByRole('cell').nth(2)).toHaveText('4');
         await expect(target).toContainText('需核對：5');
-        await expect(target).toContainText('可出庫候選 1');
+        await expect(target).toContainText('過期 1／到期前已放行 1');
+        await expect(target).not.toContainText('可出庫候選');
+        await expect(page.getByText(/未扣除保留量或封存庫位，不能據此承諾出貨/)).toBeVisible();
         await expect(target).toContainText('保留量／可承諾量：未知');
         await expect(target).toContainText('1 筆進貨未能追溯批次');
         await expect(target).toContainText('1 個批次為負數，需核對');

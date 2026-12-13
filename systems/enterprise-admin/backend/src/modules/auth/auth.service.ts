@@ -133,7 +133,7 @@ export class AuthService {
      */
     async getProfile(userId: string) {
         const user = await prisma.user.findUnique({
-            where: { id: userId, deletedAt: null },
+            where: { id: userId, deletedAt: null, status: 'active' },
             select: {
                 id: true,
                 email: true,
@@ -142,11 +142,13 @@ export class AuthService {
                 lastLoginAt: true,
                 createdAt: true,
                 userRoles: {
-                    include: {
+                    where: { role: { deletedAt: null } },
+                    select: {
                         role: {
-                            include: {
+                            select: {
+                                name: true,
                                 rolePermissions: {
-                                    include: { permission: true },
+                                    select: { permission: { select: { action: true, resource: true } } },
                                 },
                             },
                         },

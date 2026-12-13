@@ -32,7 +32,7 @@ export class ShiftService {
         ...(filters?.status ? { status: filters.status } : {}),
       },
       include: {
-        staff: { select: { id: true, fullName: true, email: true } },
+        staff: { select: { id: true, fullName: true } },
         _count: { select: { orders: true, settlements: true } },
       },
       orderBy: { openedAt: 'desc' },
@@ -44,7 +44,7 @@ export class ShiftService {
     const shift = await prisma.shift.findFirst({
       where: { id, tenantId },
       include: {
-        staff: { select: { id: true, fullName: true, email: true } },
+        staff: { select: { id: true, fullName: true } },
         orders: {
           select: { id: true, totalAmount: true, paymentMethod: true, status: true, createdAt: true },
           orderBy: { createdAt: 'desc' },
@@ -97,7 +97,7 @@ export class ShiftService {
         throw new AppError(409,'營業日已切換，請重新開班','SHIFT_CROSSED_MIDNIGHT');
       return tx.shift.create({
         data: { tenantId, storeId:scope.storeId,openedAt, staffId: data.staffId, openingCash: data.openingCash ?? 0, notes: data.notes, status: 'OPEN' },
-        include: { staff: { select: { id: true, fullName: true, email: true } } },
+        include: { staff: { select: { id: true, fullName: true } } },
       });
     };
     return withScopedTransaction(scope,open,'ReadCommitted');

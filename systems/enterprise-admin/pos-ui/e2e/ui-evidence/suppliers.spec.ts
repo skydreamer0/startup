@@ -13,7 +13,7 @@ async function setup(page: Page, guard: Guard, initial: SupplierMode) {
   await intercept(page, guard, origin, async (route, url) => {
     const path = url.pathname;
     if (path === '/api/v1/admin/auth/me') {
-      await success(route, { id: 'synthetic-user', fullName: '合成測試員', email: 'qa@example.test', roles: ['Admin'], permissions: ['*'] }); return true;
+      await success(route, { id: 'synthetic-user', fullName: '合成測試員', email: 'qa@example.test', roles: ['Admin'], permissions: ['*'], status: 'active', createdAt: '2026-10-01T00:00:00Z', lastLoginAt: null }); return true;
     }
     if (path === '/api/v1/admin/tenants/me/plan') { await success(route, { plan: 'starter', features: [] }); return true; }
     if (path === '/api/v1/admin/inventory/products') {

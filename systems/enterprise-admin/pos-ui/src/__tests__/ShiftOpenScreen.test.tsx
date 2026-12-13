@@ -80,3 +80,21 @@ describe('ShiftOpenScreen', () => {
     expect(localStorage.getItem('pos_accessToken')).toBeNull();
   });
 });
+
+it('shows no opening controls until the active shift query resolves and exposes an explicit retry', async () => {
+  const props = {
+    openingCash: 500, onOpeningCashChange: vi.fn(), onOpenShift: vi.fn(), shiftOpening: false,
+    toast: null, onDismissToast: vi.fn(), onRetry: vi.fn(),
+  };
+  const view = render(<ShiftOpenScreen {...props} lookup="loading" />);
+  expect(screen.getByRole('status')).toHaveTextContent('正在查詢目前班別');
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+  view.rerender(<ShiftOpenScreen {...props} lookup="failed" />);
+  expect(screen.getByRole('alert')).toHaveTextContent('避免重複開班');
+  expect(screen.queryByTestId('shift-open-button')).not.toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole('button', { name: '重新查回目前班別' }));
+  expect(props.onRetry).toHaveBeenCalledTimes(1);
+  expect(props.onOpenShift).not.toHaveBeenCalled();
+  view.rerender(<ShiftOpenScreen {...props} lookup="ready" />);
+  expect(screen.getByRole('spinbutton')).toHaveValue(500);
+});

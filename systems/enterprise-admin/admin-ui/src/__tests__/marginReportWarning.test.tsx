@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { currentTaipeiReportMonth } from '../pages/Reports/report-month';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
@@ -19,16 +20,16 @@ vi.mock('recharts', async importOriginal => {
 });
 
 const margin: MarginAnalysis = {
-    period: '2026-10',
+    period: currentTaipeiReportMonth(),
     summary: { totalRevenue: 1500, totalCogs: 1100, totalMargin: 400, totalMarginPct: 26.67 },
     products: [{ id: 'synthetic-1', name: 'Synthetic margin product', sku: 'SYN-1', qty: 3,
         revenue: 1500, cogs: 1100, margin: 400, marginPct: 26.67, contributionPct: 100 }],
 };
 const trend: Awaited<ReturnType<typeof reportsApi.getMarginTrend>> = [
-    { period: '2026-10', revenue: 1500, margin: 400, marginPct: 26.67 },
+    { period: currentTaipeiReportMonth(), revenue: 1500, margin: 400, marginPct: 26.67 },
 ];
 const ranking: Awaited<ReturnType<typeof reportsApi.getSalesRanking>> = {
-    period: '2026-10', categories: [{ category: 'Synthetic category', revenue: 2100, quantity: 9 }],
+    period: currentTaipeiReportMonth(), categories: [{ category: 'Synthetic category', revenue: 2100, quantity: 9 }],
     topProducts: [
         { id: 'synthetic-1', name: 'Revenue leader', sku: 'SYN-1', categoryName: 'Synthetic category',
             quantity: 3, revenue: 1500, margin: 400, marginPct: 26.67 },
@@ -36,7 +37,7 @@ const ranking: Awaited<ReturnType<typeof reportsApi.getSalesRanking>> = {
             quantity: 6, revenue: 600, margin: -60, marginPct: -10 },
     ],
 };
-function response<T>(data: T): { data: ApiSuccess<T> } { return { data: { success: true, data } }; }
+function response<T>(data: T): { status: number; data: ApiSuccess<T> } { return { status: 200, data: { success: true, data } }; }
 function deferred() {
     let resolve!: (value: { data: ApiSuccess<unknown> }) => void;
     let reject!: (reason: Error) => void;
@@ -45,9 +46,9 @@ function deferred() {
 }
 function successfulReads() {
     httpGet.mockImplementation(async path => {
-        if (path.startsWith('/reports/margin/trend?')) return response(trend);
-        if (path.startsWith('/reports/margin?')) return response(margin);
-        if (path.startsWith('/reports/sales-ranking?')) return response(ranking);
+        if (path === '/reports/margin/trend') return response(trend);
+        if (path === '/reports/margin') return response(margin);
+        if (path === '/reports/sales-ranking') return response(ranking);
         throw new Error(`Unexpected synthetic request: ${path}`);
     });
 }
@@ -63,9 +64,9 @@ afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear())
 const noticeName = '目前成本估算，非歷史實際毛利';
 const pages = [
     { name: 'margin', element: <MarginAnalysisPage />, loading: 'Loading margin data...', product: 'Synthetic margin product',
-        request: (period: string) => `/reports/margin?period=${period}` },
+        path: '/reports/margin', params: (period: string) => ({ period }) },
     { name: 'ranking', element: <SalesRankingPage />, loading: 'Loading sales ranking...', product: 'Revenue leader',
-        request: (period: string) => `/reports/sales-ranking?period=${period}&sort=revenue&limit=20` },
+        path: '/reports/sales-ranking', params: (period: string) => ({ period, sort: 'revenue', limit: '20' }) },
 ];
 
 describe('current-cost margin disclosure', () => {
@@ -153,7 +154,7 @@ describe('current-cost margin disclosure', () => {
         const request = deferred();
         httpGet.mockReset().mockReturnValue(request.promise);
         fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-        await waitFor(() => expect(httpGet).toHaveBeenCalledWith(page.request(period), { signal: expect.any(AbortSignal) }));
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith(page.path, { params: page.params(period), signal: expect.any(AbortSignal) }));
         expect(screen.getByRole('note', { name: noticeName })).toBeVisible();
         expect(screen.getByText(page.product)).toBeInTheDocument();
         await act(async () => { request.reject(new Error('Synthetic refresh failure')); });
@@ -169,13 +170,13 @@ describe('current-cost margin disclosure', () => {
         const input = container.querySelector('input[type="month"]')!;
         const nextPeriod = (input as HTMLInputElement).value === '2026-09' ? '2026-08' : '2026-09';
         const request = deferred();
-        httpGet.mockReset().mockImplementation(path => path.includes('/trend?') ? Promise.resolve(response(trend)) : request.promise);
+        httpGet.mockReset().mockImplementation(path => path.endsWith('/trend') ? Promise.resolve(response(trend.map(row => ({ ...row, period: nextPeriod })))) : request.promise);
         fireEvent.change(input, { target: { value: nextPeriod } });
         expect(screen.getByRole('note', { name: noticeName })).toBeVisible();
         expect(screen.getByText(page.loading)).toBeInTheDocument();
         expect(screen.queryByText(page.product)).not.toBeInTheDocument();
-        await waitFor(() => expect(httpGet).toHaveBeenCalledWith(page.request(nextPeriod), { signal: expect.any(AbortSignal) }));
-        if (page.name === 'margin') expect(httpGet).toHaveBeenCalledWith(`/reports/margin/trend?to=${nextPeriod}`, { signal: expect.any(AbortSignal) });
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith(page.path, { params: page.params(nextPeriod), signal: expect.any(AbortSignal) }));
+        if (page.name === 'margin') expect(httpGet).toHaveBeenCalledWith('/reports/margin/trend', { params: { to: nextPeriod }, signal: expect.any(AbortSignal) });
         await act(async () => { request.resolve(response(page.name === 'margin'
             ? { ...margin, period: nextPeriod } : { ...ranking, period: nextPeriod })); });
         await screen.findByText(page.product);
@@ -193,8 +194,8 @@ describe('current-cost margin disclosure', () => {
         fireEvent.change(screen.getByRole('combobox'), { target: { value: 'quantity' } });
         expect(screen.getByRole('note', { name: noticeName })).toBeVisible();
         expect(screen.getByText('Loading sales ranking...')).toBeInTheDocument();
-        await waitFor(() => expect(httpGet).toHaveBeenCalledWith(`/reports/sales-ranking?period=${period}&sort=quantity&limit=20`, { signal: expect.any(AbortSignal) }));
-        await act(async () => { request.resolve(response({ ...ranking, topProducts: [...ranking.topProducts].reverse() })); });
+        await waitFor(() => expect(httpGet).toHaveBeenCalledWith('/reports/sales-ranking', { params: { period, sort: 'quantity', limit: '20' }, signal: expect.any(AbortSignal) }));
+        await act(async () => { request.resolve(response({ ...ranking, period, topProducts: [...ranking.topProducts].reverse() })); });
         await screen.findByText('Quantity leader');
         expect(screen.getByRole('combobox')).toHaveValue('quantity');
         expect(screen.getAllByRole('row')[1]).toHaveTextContent('Quantity leader');

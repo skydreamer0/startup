@@ -1,0 +1,10 @@
+{
+  "GET /api/v1/admin/pos/checkout-intents": {"auth":true,"guards":["permission:manage:pos"],"validation":false},
+  "GET /api/v1/admin/pos/checkout-intents/:commandId": {"auth":true,"guards":["permission:manage:pos"],"validation":true},
+  "GET /api/v1/admin/pos/checkout-reviews": {"auth":true,"guards":["permission:manage:pos"],"validation":false},
+  "POST /api/v1/admin/pos/checkout-intents": {"auth":true,"guards":["permission:manage:pos"],"validation":true},
+  "POST /api/v1/admin/pos/checkout-intents/:commandId/ack": {"auth":true,"guards":["permission:manage:pos"],"validation":true},
+  "POST /api/v1/admin/pos/checkout-intents/:commandId/identify": {"auth":true,"guards":["permission:manage:pos"],"validation":true},
+  "POST /api/v1/admin/pos/checkout-intents/:commandId/review": {"auth":true,"guards":["permission:manage:pos"],"validation":true},
+  "POST /api/v1/admin/pos/checkout-reviews/:commandId/resolve": {"auth":true,"guards":["permission:manage:pos"],"validation":true}
+}

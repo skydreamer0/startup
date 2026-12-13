@@ -4,7 +4,8 @@ import type { IncomingMessage } from 'node:http';
 import { crc32, createInflate } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { AppError } from '../../lib/errors';
-export const maxOriginalBytes=8*1024*1024;
+import { maxOriginalBytes, originalRequestHeaders } from '../../kernel/v1/receiving.generated';
+export { maxOriginalBytes };
 const invalid=()=>new AppError(422,'Unsupported or damaged PNG','ORIGINAL_INVALID');
 export const uploadPath='/api/v1/admin/receiving-drafts/:id/history/:revision/originals/:assetId';
 export function originalHeaders(req:Pick<IncomingMessage,'headers'>){
@@ -14,7 +15,7 @@ export function originalHeaders(req:Pick<IncomingMessage,'headers'>){
   if(typeof size!=='string'||!/^[1-9][0-9]{0,8}$/.test(size)||req.headers['transfer-encoding']!==undefined)
     throw new AppError(411,'Exact original length required','ORIGINAL_LENGTH_REQUIRED');
   if(Number(size)>maxOriginalBytes) throw new AppError(413,'Original too large','ORIGINAL_TOO_LARGE');
-  if(typeof sha256!=='string'||sha256.length!==64||!/^[0-9a-f]+$/.test(sha256))
+  if(typeof sha256!=='string'||!originalRequestHeaders.safeParse(req.headers).success)
     throw new AppError(400,'Original SHA-256 required','ORIGINAL_SHA_REQUIRED');
   return {sha256,byteLength:Number(size),mediaType:'image/png' as const};
 }

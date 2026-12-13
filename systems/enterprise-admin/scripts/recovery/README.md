@@ -1,5 +1,7 @@
 # Isolated recovery preflight (#200, #201)
 
+For the Mac mini deployment target follow [ADR-011](../../infrastructure/adr/adr_011_production_deployment.md) and [same-version host gates](../../infrastructure/standards/production_runbook.md#mac-mini-rc2-gates). A Linux extraction, native PostgreSQL rehearsal or successful file check alone is not a Mac mini Compose store restore.
+
 This directory verifies recovery evidence, not deployment readiness. The first
 manifest version still works. Callers must own an immutable, isolated bundle and
 have an independently captured asset reference inventory from PostgreSQL. A hash
@@ -35,12 +37,7 @@ pending, uncertain, or out-of-scope results must stay unresolved. The tool does
 not attach the hold to the application, allow writes, dispatch externally, or
 implement a database fencing protocol.
 
-Store restore remains blocked on the actual #194 asset reference model,
-maintenance/fencing authority, an independently authenticated expected backup
-manifest and schema provenance, runtime hold wiring before business writes and
-outbox dispatch, and approved operational policies. Do not copy live PostgreSQL
-data files, use this test's synthetic roles for a store, or substitute test
-artifacts for an operational backup.
+The first synthetic rehearsal above is not the latest restore implementation: the [coordinated PostgreSQL + READY restore](#coordinated-postgresql--ready-original-backup-and-fresh-held-restore) below uses actual READY references and a held target. Operational fencing, external trust in the expected backup digest, independent same-version recovery on the target hardware and approved return to service remain separate. Never copy live PostgreSQL data files, promote a test database, or substitute synthetic artifacts for a store backup.
 
 PostgreSQL references: [pg_dump](https://www.postgresql.org/docs/15/app-pgdump.html),
 [pg_restore](https://www.postgresql.org/docs/15/app-pgrestore.html).
@@ -215,6 +212,41 @@ the development Compose database or use its example passwords for a real store.
 starts and removes three owned socket-only clusters; previous migration → current,
 a contending publisher actually observed in pg_locks (not a sleep), corrupt bundle,
 original rollback inventory and held pending command checks. No real store data.
+
+### Held original audit
+
+This optional #194 check runs only on one authorized, private, quiescent
+`restore-held` copy. Keep the database in Recovery Hold with all other clients
+disconnected. Use the same trusted PostgreSQL 15 binaries, migration set, Unix
+socket, owner and build as the successful rehearsal. Never point it at a store,
+the source image root, or a shared directory.
+
+For an already authorized **fresh** restore, append `--issue-original-audit` to
+the `restore-held` command above. The default path has no extra query. Keep
+`originalAuditSha256` from its successful response independently with the
+approved source and manifest digests. A null or missing receipt cannot cover an
+older copy. A digest never grants permission. Do not rerun a restore on that
+target or generate receipts from suspect files.
+
+Run the read-only check from `systems/enterprise-admin`.
+
+```sh
+node scripts/recovery/audit-originals.mjs "$PGBIN" "$FRESH_SOCKET" "$PORT" "$OWNER" \
+  ph_restore_candidate "$NEW_PRIVATE_ORIGINAL_ROOT" "$FULL_BUILD_SHA" \
+  "$TRUSTED_MANIFEST_SHA256" "$ORIGINAL_AUDIT_SHA256"
+```
+
+| Exit | Status | Interpretation |
+|---|---|---|
+| 0 | `MATCHED` | All READY bytes match. STAGED bytes omitted by #271 are expected. Keep the hold. |
+| 1 | `REVIEW` | Check the counts for missing, altered, staged, temporary, unsafe, unknown and unreferenced objects in this copy. Retain all evidence for authorized review. |
+| 2 | `INCOMPLETE` | Scope, inventory, file stability or resource checks failed. No partial counts. Preserve the copy and verify the independent receipts and isolation first. |
+
+No result permits deletion, publication, repair or activation. See
+[ADR-035](../../infrastructure/adr/adr_035_held_original_audit.md) for limits
+and local incident labels. The script does not assess files excluded from the
+original backup. For disposable synthetic coverage run
+`node scripts/recovery/audit-originals-native.mjs "$PGBIN" "$(git rev-parse HEAD)"`.
 
 ### Operating policy officers
 

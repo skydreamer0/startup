@@ -1,0 +1,410 @@
+{
+  "base":{
+    "schema": "pharmacy.host.snapshot/v2",
+    "mode": "SYNTHETIC",
+    "revision": "s-41",
+    "source": "6465da76960b3d924196a13562b5d68d895d00a6",
+    "installRef": "I-A",
+    "generation": "G-9",
+    "writerEpoch": "E-3",
+    "scopeRef": "store-A",
+    "observedAt": "2026-12-13T05:00:00.000Z",
+    "validUntil": "2026-12-13T05:00:30.000Z",
+    "releaseAllowed": false,
+    "service": {
+      "meta": {
+        "sourceId": "LOCAL",
+        "generation": "G-9",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "validUntil": "2026-12-13T05:00:30.000Z",
+        "freshness": "fresh",
+        "confidence": "verified"
+      },
+      "state": "READY",
+      "hold": false,
+      "kit": "PASS",
+      "bind": "PASS",
+      "pgIdentity": "PASS",
+      "role": "PASS",
+      "ready": "PASS"
+    },
+    "runtime": {
+      "meta": {
+        "sourceId": "RUNTIME",
+        "generation": "G-9",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "validUntil": "2026-12-13T05:00:30.000Z",
+        "freshness": "fresh",
+        "confidence": "verified"
+      },
+      "app": "A · 2.0.0-rc.2",
+      "node": "22.20.0",
+      "postgres": "15.20"
+    },
+    "lan": {
+      "meta": {
+        "sourceId": "ENTRY",
+        "generation": "G-9",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "validUntil": "2026-12-13T05:00:30.000Z",
+        "freshness": "fresh",
+        "confidence": "verified"
+      },
+      "state": "LAN_ON",
+      "port": 8444,
+      "certificateUntil": "2027-01-12T05:00:00.000Z",
+      "until": "2026-12-13T09:00:00.000Z"
+    },
+    "terminals": [
+      {
+        "meta": {
+          "sourceId": "TILL_A",
+          "generation": "G-9",
+          "observedAt": "2026-12-13T05:00:00.000Z",
+          "validUntil": "2026-12-13T05:00:30.000Z",
+          "freshness": "fresh",
+          "confidence": "verified"
+        },
+        "id": "A",
+        "mode": "LOCAL",
+        "dns": "NA",
+        "portCheck": "NA",
+        "tls": "NA",
+        "login": "PASS",
+        "lastHeartbeat": "2026-12-13T04:59:59.000Z",
+        "reconciliation": "PASS",
+        "state": "REPORTED"
+      },
+      {
+        "meta": {
+          "sourceId": "TILL_B",
+          "generation": "G-9",
+          "observedAt": "2026-12-13T05:00:00.000Z",
+          "validUntil": "2026-12-13T05:00:30.000Z",
+          "freshness": "fresh",
+          "confidence": "verified"
+        },
+        "id": "B",
+        "mode": "DNS",
+        "dns": "PASS",
+        "portCheck": "PASS",
+        "tls": "PASS",
+        "login": "PASS",
+        "lastHeartbeat": "2026-12-13T04:59:56.000Z",
+        "reconciliation": "PASS",
+        "state": "REPORTED"
+      },
+      {
+        "meta": {
+          "sourceId": "TILL_C",
+          "generation": "G-9",
+          "observedAt": "2026-12-13T05:00:00.000Z",
+          "validUntil": "2026-12-13T05:00:30.000Z",
+          "freshness": "fresh",
+          "confidence": "verified"
+        },
+        "id": "C",
+        "mode": "DNS",
+        "dns": "PASS",
+        "portCheck": "PASS",
+        "tls": "PASS",
+        "login": "PASS",
+        "lastHeartbeat": "2026-12-13T04:59:51.000Z",
+        "reconciliation": "PASS",
+        "state": "REPORTED"
+      }
+    ],
+    "ledger": {
+      "meta": {
+        "sourceId": "LEDGER",
+        "generation": "G-9",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "validUntil": "2026-12-13T05:00:30.000Z",
+        "freshness": "fresh",
+        "confidence": "verified"
+      },
+      "allWritersCovered": true,
+      "paymentTill": null,
+      "unconfirmedOrder": 0,
+      "paymentWithoutOrder": 0,
+      "paymentUnknown": 0,
+      "refundUnknown": 0,
+      "stockHeld": 0,
+      "printUnknown": 0,
+      "messageUnknown": 0,
+      "jobsPending": 0,
+      "supervisorQueue": 0
+    },
+    "protection": {
+      "meta": {
+        "sourceId": "BACKUP",
+        "generation": "G-9",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "validUntil": "2026-12-13T05:00:30.000Z",
+        "freshness": "fresh",
+        "confidence": "verified"
+      },
+      "integrity": "TREE_VERIFIED",
+      "lastSuccessAt": "2026-12-12T18:00:00.000Z",
+      "isolatedRead": "PASS",
+      "readbackAt": "2026-12-13T04:31:40.000Z",
+      "readbackPoint": "2026-12-13T04:30:00.000Z",
+      "d08": {
+        "source": "D08",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "confidence": "verified",
+        "freshness": "fresh",
+        "releaseAllowed": false,
+        "data": {
+          "dataState": "verified",
+          "reasonCodes": [],
+          "sourceAvailable": true,
+          "lagSeconds": 120,
+          "heartbeatAgeSeconds": 20,
+          "recoverableThrough": "2026-12-13T04:58:00.000Z",
+          "scope": "synthetic-cloud",
+          "releaseAllowed": false
+        }
+      }
+    },
+    "resource": {
+      "meta": {
+        "sourceId": "RESOURCE",
+        "generation": "G-9",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "validUntil": "2026-12-13T05:00:30.000Z",
+        "freshness": "fresh",
+        "confidence": "verified"
+      },
+      "backupTotalBytes": "300000000000",
+      "backupFreeBytes": "164000000000",
+      "dataFreeBytes": "218000000000",
+      "cpuPercent": 21,
+      "memoryPercent": 57
+    },
+    "candidate": {
+      "meta": {
+        "sourceId": "PACKAGE",
+        "generation": "G-9",
+        "observedAt": "2026-12-13T05:00:00.000Z",
+        "validUntil": "2026-12-13T05:00:30.000Z",
+        "freshness": "fresh",
+        "confidence": "verified"
+      },
+      "app": "B · 2.0.0-rc.3",
+      "node": "22.20.0",
+      "postgres": "15.20",
+      "protocol": "PASS",
+      "seal": "PASS"
+    },
+    "report": {
+      "sourceId": "REPORT",
+      "generation": "G-9",
+      "observedAt": "2026-12-13T05:00:00.000Z",
+      "validUntil": "2026-12-13T05:00:30.000Z",
+      "freshness": "fresh",
+      "confidence": "verified"
+    }
+  },
+  "cases":{
+    "orders": {
+      "name": "收款待核對",
+      "changes": {
+        "terminals": {"1":{"meta":{"confidence":"degraded"},"reconciliation":"FAIL"},"2":{"meta":{"confidence":"degraded"},"reconciliation":"UNKNOWN"}},
+        "ledger": {"meta":{"confidence":"degraded"},"paymentTill":"B","unconfirmedOrder":1,"paymentWithoutOrder":1,"stockHeld":1},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,true],"ledgerComplete":false,"reasons":["RECONCILE_TILL","PAYMENT_WITHOUT_ORDER","ORIGINAL_UNCONFIRMED","STOCK_HELD","LEDGER_INCOMPLETE"]}
+    },
+    "ok": {
+      "name": "各櫃已回報",
+      "changes": {},
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,true],"ledgerComplete":true,"reasons":[]}
+    },
+    "missing": {
+      "name": "缺少一櫃",
+      "changes": {
+        "terminals": {"2":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"MISSING"}},
+        "ledger": {"meta":{"confidence":"degraded"},"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,false],"ledgerComplete":false,"reasons":["MISSING_TERMINAL","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE"]}
+    },
+    "late": {
+      "name": "心跳過期",
+      "changes": {
+        "terminals": {"2":{"meta":{"freshness":"expired","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":"2026-12-13T04:59:30.000Z","reconciliation":"UNKNOWN","state":"UNKNOWN"}},
+        "ledger": {"meta":{"confidence":"degraded"},"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,false],"ledgerComplete":false,"reasons":["TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE"]}
+    },
+    "cert": {
+      "name": "憑證過期",
+      "changes": {
+        "lan": {"meta":{"confidence":"degraded"},"state":"LAN_OFF","certificateUntil":"2026-12-13T04:56:00.000Z","until":null},
+        "terminals": {"1":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"},"2":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"}},
+        "ledger": {"meta":{"confidence":"degraded"},"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":false,"connected":[true,false,false],"ledgerComplete":false,"reasons":["CERT_EXPIRED","ENTRY_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE"]}
+    },
+    "entry": {
+      "name": "入口開啟，連線未驗",
+      "changes": {
+        "terminals": {"1":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"},"2":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"mode":"IP","dns":"NA","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"}},
+        "ledger": {"meta":{"confidence":"degraded"},"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,false,false],"ledgerComplete":false,"reasons":["TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE"]}
+    },
+    "port": {
+      "name": "連接埠未確認",
+      "changes": {
+        "terminals": {"1":{"meta":{"confidence":"degraded"},"portCheck":"FAIL","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN"}},
+        "ledger": {"meta":{"confidence":"degraded"},"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,false,true],"ledgerComplete":false,"reasons":["TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE"]}
+    },
+    "wal": {
+      "name": "WAL 缺段",
+      "changes": {
+        "protection": {"meta":{"confidence":"degraded"},"d08":{"confidence":"degraded","data":{"dataState":"degraded","reasonCodes":["WAL_GAP","STALE_CRITICAL"],"lagSeconds":1200,"recoverableThrough":"2026-12-13T04:40:00.000Z"}}},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,true],"ledgerComplete":true,"reasons":["WAL_GAP","STALE_CRITICAL"]}
+    },
+    "ocr": {
+      "name": "原圖不符",
+      "changes": {
+        "protection": {"meta":{"confidence":"degraded"},"d08":{"confidence":"degraded","data":{"dataState":"degraded","reasonCodes":["IMAGE_GAP","STALE_CRITICAL"],"lagSeconds":780,"recoverableThrough":"2026-12-13T04:47:00.000Z"}}},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,true],"ledgerComplete":true,"reasons":["IMAGE_GAP","STALE_CRITICAL"]}
+    },
+    "disk": {
+      "name": "備份磁碟已滿",
+      "changes": {
+        "protection": {"meta":{"confidence":"degraded"},"d08":{"confidence":"degraded","data":{"dataState":"degraded","reasonCodes":["CAPACITY_LIMIT"]}}},
+        "resource": {"meta":{"confidence":"degraded"},"backupFreeBytes":"0"},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,true],"ledgerComplete":true,"reasons":["CAPACITY_LIMIT","BACKUP_SPACE"]}
+    },
+    "unknown": {
+      "name": "主機未知",
+      "changes": {
+        "service": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"state":"UNKNOWN","hold":null,"kit":"UNKNOWN","bind":"UNKNOWN","pgIdentity":"UNKNOWN","role":"UNKNOWN","ready":"UNKNOWN"},
+        "runtime": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"app":null,"node":null,"postgres":null},
+        "lan": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"state":"UNKNOWN","port":null,"certificateUntil":null,"until":null},
+        "terminals": {"0":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"},"1":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"},"2":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"}},
+        "ledger": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"allWritersCovered":null,"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "resource": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"backupTotalBytes":null,"backupFreeBytes":null,"dataFreeBytes":null,"cpuPercent":null,"memoryPercent":null},
+        "candidate": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"app":null,"node":null,"postgres":null,"protocol":"UNKNOWN","seal":"UNKNOWN"},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":false,"entryActive":false,"connected":[false,false,false],"ledgerComplete":false,"reasons":["LOCAL_UNCONFIRMED","ENTRY_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE","RESOURCE_UNKNOWN","RUNTIME_UNKNOWN","VERSION_REVIEW"]}
+    },
+    "stale": {
+      "name": "快照過期",
+      "changes": {
+        "observedAt": "2026-12-13T04:59:30.000Z",
+        "validUntil": "2026-12-13T05:00:00.000Z",
+        "service": {"meta":{"freshness":"expired","confidence":"unknown"},"state":"UNKNOWN","hold":null,"kit":"UNKNOWN","bind":"UNKNOWN","pgIdentity":"UNKNOWN","role":"UNKNOWN","ready":"UNKNOWN"},
+        "runtime": {"meta":{"freshness":"expired","confidence":"unknown"},"app":null,"node":null,"postgres":null},
+        "lan": {"meta":{"freshness":"expired","confidence":"unknown"},"state":"UNKNOWN","port":null,"certificateUntil":null,"until":null},
+        "terminals": {"0":{"meta":{"freshness":"expired","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"UNKNOWN"},"1":{"meta":{"freshness":"expired","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"UNKNOWN"},"2":{"meta":{"freshness":"expired","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"UNKNOWN"}},
+        "ledger": {"meta":{"freshness":"expired","confidence":"unknown"},"allWritersCovered":null,"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "protection": {"meta":{"freshness":"expired","confidence":"unknown"},"integrity":"UNKNOWN","lastSuccessAt":null,"isolatedRead":"UNKNOWN","readbackAt":null,"readbackPoint":null,"d08":{"observedAt":null,"confidence":"unknown","freshness":"expired","data":{"dataState":"unknown","reasonCodes":["OBSERVATION_MISSING"],"sourceAvailable":null,"lagSeconds":null,"heartbeatAgeSeconds":null,"recoverableThrough":null}}},
+        "resource": {"meta":{"freshness":"expired","confidence":"unknown"},"backupTotalBytes":null,"backupFreeBytes":null,"dataFreeBytes":null,"cpuPercent":null,"memoryPercent":null},
+        "candidate": {"meta":{"freshness":"expired","confidence":"unknown"},"app":null,"node":null,"postgres":null,"protocol":"UNKNOWN","seal":"UNKNOWN"},
+        "report": {"freshness":"expired","confidence":"unknown"}
+      },
+      "assert": {"localReady":false,"entryActive":false,"connected":[false,false,false],"ledgerComplete":false,"reasons":["SNAPSHOT_EXPIRED","LOCAL_UNCONFIRMED","ENTRY_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE","OBSERVATION_MISSING","BACKUP_UNVERIFIED","READBACK_UNVERIFIED","NO_JOINT_EVIDENCE","RESOURCE_UNKNOWN","RUNTIME_UNKNOWN","VERSION_REVIEW"]}
+    },
+    "offline": {
+      "name": "主機失聯",
+      "changes": {
+        "service": {"meta":{"freshness":"disconnected","confidence":"unknown"},"state":"UNKNOWN","hold":null,"kit":"UNKNOWN","bind":"UNKNOWN","pgIdentity":"UNKNOWN","role":"UNKNOWN","ready":"UNKNOWN"},
+        "runtime": {"meta":{"freshness":"disconnected","confidence":"unknown"},"app":null,"node":null,"postgres":null},
+        "lan": {"meta":{"freshness":"disconnected","confidence":"unknown"},"state":"UNKNOWN","port":null,"certificateUntil":null,"until":null},
+        "terminals": {"0":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"},"1":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"},"2":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"}},
+        "ledger": {"meta":{"freshness":"disconnected","confidence":"unknown"},"allWritersCovered":null,"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "protection": {"meta":{"freshness":"disconnected","confidence":"unknown"},"integrity":"UNKNOWN","lastSuccessAt":null,"isolatedRead":"UNKNOWN","readbackAt":null,"readbackPoint":null,"d08":{"observedAt":null,"confidence":"unknown","freshness":"disconnected","data":{"dataState":"unknown","reasonCodes":["OBSERVATION_MISSING"],"sourceAvailable":null,"lagSeconds":null,"heartbeatAgeSeconds":null,"recoverableThrough":null}}},
+        "resource": {"meta":{"freshness":"disconnected","confidence":"unknown"},"backupTotalBytes":null,"backupFreeBytes":null,"dataFreeBytes":null,"cpuPercent":null,"memoryPercent":null},
+        "candidate": {"meta":{"freshness":"disconnected","confidence":"unknown"},"app":null,"node":null,"postgres":null,"protocol":"UNKNOWN","seal":"UNKNOWN"},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":false,"entryActive":false,"connected":[false,false,false],"ledgerComplete":false,"reasons":["LOCAL_UNCONFIRMED","ENTRY_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE","OBSERVATION_MISSING","BACKUP_UNVERIFIED","READBACK_UNVERIFIED","NO_JOINT_EVIDENCE","RESOURCE_UNKNOWN","RUNTIME_UNKNOWN","VERSION_REVIEW"]}
+    },
+    "legacy": {
+      "name": "舊版健康回報",
+      "changes": {
+        "service": {"meta":{"confidence":"degraded"},"hold":null,"kit":"UNKNOWN","bind":"UNKNOWN","pgIdentity":"UNKNOWN","role":"UNKNOWN","ready":"UNKNOWN"},
+        "runtime": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"app":null,"node":null,"postgres":null},
+        "lan": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"state":"UNKNOWN","port":null,"certificateUntil":null,"until":null},
+        "terminals": {"0":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"},"1":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"},"2":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"}},
+        "ledger": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"allWritersCovered":null,"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "protection": {"meta":{"confidence":"degraded"},"integrity":"LEGACY_FILES_ONLY","lastSuccessAt":null,"isolatedRead":"UNKNOWN","readbackAt":null,"readbackPoint":null,"d08":{"observedAt":null,"confidence":"unknown","freshness":"unknown","data":{"dataState":"unknown","reasonCodes":["OBSERVATION_MISSING"],"sourceAvailable":null,"lagSeconds":null,"heartbeatAgeSeconds":null,"recoverableThrough":null}}},
+        "resource": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"backupTotalBytes":null,"backupFreeBytes":null,"dataFreeBytes":null,"cpuPercent":null,"memoryPercent":null},
+        "candidate": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"app":null,"node":null,"postgres":null,"protocol":"UNKNOWN","seal":"UNKNOWN"},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":false,"entryActive":false,"connected":[false,false,false],"ledgerComplete":false,"reasons":["LOCAL_UNCONFIRMED","ENTRY_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE","OBSERVATION_MISSING","BACKUP_UNVERIFIED","READBACK_UNVERIFIED","NO_JOINT_EVIDENCE","RESOURCE_UNKNOWN","RUNTIME_UNKNOWN","VERSION_REVIEW"]}
+    },
+    "hold": {
+      "name": "復原隔離中",
+      "changes": {
+        "service": {"meta":{"confidence":"degraded"},"state":"RECOVERY_HOLD","hold":true,"ready":"FAIL"},
+        "lan": {"meta":{"confidence":"degraded"},"state":"LAN_OFF","until":null},
+        "terminals": {"0":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"},"1":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"},"2":{"meta":{"freshness":"disconnected","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","reconciliation":"UNKNOWN","state":"DISCONNECTED"}},
+        "ledger": {"meta":{"confidence":"degraded"},"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":false,"entryActive":false,"connected":[false,false,false],"ledgerComplete":false,"reasons":["RECOVERY_HOLD","LOCAL_UNCONFIRMED","ENTRY_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE"]}
+    },
+    "upgrade": {
+      "name": "候選跨版本",
+      "changes": {
+        "candidate": {"meta":{"confidence":"degraded"},"postgres":"18.7","protocol":"FAIL"},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,true],"ledgerComplete":true,"reasons":["VERSION_REVIEW"]}
+    },
+    "external": {
+      "name": "列印與外送未明",
+      "changes": {
+        "terminals": {"2":{"meta":{"confidence":"degraded"},"reconciliation":"FAIL"}},
+        "ledger": {"meta":{"confidence":"degraded"},"refundUnknown":1,"printUnknown":1,"messageUnknown":1},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":true,"entryActive":true,"connected":[true,true,true],"ledgerComplete":false,"reasons":["RECONCILE_TILL","OUTCOME_UNKNOWN","FUNDS_UNCONFIRMED","LEDGER_INCOMPLETE"]}
+    },
+    "conflict": {
+      "name": "來源互相矛盾",
+      "changes": {
+        "service": {"meta":{"confidence":"degraded"},"pgIdentity":"FAIL"},
+        "terminals": {"0":{"meta":{"confidence":"degraded"}},"1":{"meta":{"confidence":"degraded"}},"2":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"}},
+        "ledger": {"meta":{"confidence":"degraded"},"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "report": {"confidence":"degraded"}
+      },
+      "assert": {"localReady":false,"entryActive":true,"connected":[false,false,false],"ledgerComplete":false,"reasons":["LOCAL_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE"]}
+    },
+    "fallback": {
+      "name": "新格式無法判讀",
+      "changes": {
+        "service": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"state":"UNKNOWN","hold":null,"kit":"UNKNOWN","bind":"UNKNOWN","pgIdentity":"UNKNOWN","role":"UNKNOWN","ready":"UNKNOWN"},
+        "runtime": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"app":null,"node":null,"postgres":null},
+        "lan": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"state":"UNKNOWN","port":null,"certificateUntil":null,"until":null},
+        "terminals": {"0":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"},"1":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"},"2":{"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"dns":"UNKNOWN","portCheck":"UNKNOWN","tls":"UNKNOWN","login":"UNKNOWN","lastHeartbeat":null,"reconciliation":"UNKNOWN","state":"UNKNOWN"}},
+        "ledger": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"allWritersCovered":null,"unconfirmedOrder":null,"paymentWithoutOrder":null,"paymentUnknown":null,"refundUnknown":null,"stockHeld":null,"printUnknown":null,"messageUnknown":null,"jobsPending":null,"supervisorQueue":null},
+        "protection": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"integrity":"UNKNOWN","lastSuccessAt":null,"isolatedRead":"UNKNOWN","readbackAt":null,"readbackPoint":null,"d08":{"observedAt":null,"confidence":"unknown","freshness":"unknown","data":{"dataState":"unknown","reasonCodes":["OBSERVATION_MISSING"],"sourceAvailable":null,"lagSeconds":null,"heartbeatAgeSeconds":null,"recoverableThrough":null}}},
+        "resource": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"backupTotalBytes":null,"backupFreeBytes":null,"dataFreeBytes":null,"cpuPercent":null,"memoryPercent":null},
+        "candidate": {"meta":{"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"},"app":null,"node":null,"postgres":null,"protocol":"UNKNOWN","seal":"UNKNOWN"},
+        "report": {"observedAt":null,"validUntil":null,"freshness":"unknown","confidence":"unknown"}
+      },
+      "assert": {"localReady":false,"entryActive":false,"connected":[false,false,false],"ledgerComplete":false,"reasons":["INVALID_SNAPSHOT","LOCAL_UNCONFIRMED","ENTRY_UNCONFIRMED","TERMINAL_UNCONFIRMED","RECONCILE_TILL","LEDGER_INCOMPLETE","OBSERVATION_MISSING","BACKUP_UNVERIFIED","READBACK_UNVERIFIED","NO_JOINT_EVIDENCE","RESOURCE_UNKNOWN","RUNTIME_UNKNOWN","VERSION_REVIEW"]}
+    }
+  }
+}

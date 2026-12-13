@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { processOwner } from '../ui-evidence/owned-process.mjs';
-import { expectedCases } from './cases.mjs';
+import { cameraLiteral, cameraPackageId, expectedCases } from './cases.mjs';
 import { assertCameraEvidence } from './camera-evidence.mjs';
 import { generateCameraFixture } from './camera-fixture.mjs';
 import { createRunScope, cleanupRunProcesses } from './owned-run.mjs';
@@ -46,7 +46,7 @@ export function assertEvidence(ledgers, nonce) {
     if (cameraHandoff) {
       assert.equal(entry.expectedWrites[1].method, 'POST');
       assert.equal(entry.expectedWrites[1].path, '/api/v1/admin/pos/packages/resolve');
-      assert.deepEqual(entry.expectedWrites[1].body, { identifier: { namespace: 'MANUFACTURER', value: '  001aBc\u001dhttps://example.invalid/camera  ' }, packageId: 'synthetic-camera-package', revision: 1 });
+      assert.deepEqual(entry.expectedWrites[1].body, { identifier: { namespace: 'MANUFACTURER', value: cameraLiteral }, packageId: cameraPackageId, revision: 1 });
     }
     assert.deepEqual(entry.expectedWrites[0], { method: 'POST', path: '/api/v1/admin/pos/staff-login', body: { employeeCode: 'SYNTHETIC-CASHIER' } });
     if (submits) {

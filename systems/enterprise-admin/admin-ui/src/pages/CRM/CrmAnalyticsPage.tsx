@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import api from '../../api/client';
+import { readAnalyticsRfmV1, readChurnRiskV1 } from '../../api/contract-client.generated';
+import { useAuth } from '../../hooks/authContext';
+import { useReaderSession } from '../../hooks/useReaderSession';
+import { useGuardedRead } from '../../hooks/useGuardedRead';
+import ReportReadNotice, { isReportAccessDenied } from '../../components/ReportReadNotice';
+import { analyticsContact, churnRiskResult, readCustomerWire, rfmResult } from '../../../../packages/contracts/src/v1/customer';
 
 interface RfmCustomer {
     id: string;
@@ -43,25 +47,46 @@ const RISK_CONFIG: Record<string, { badge: string }> = {
     low: { badge: 'badge-success' },
 };
 
+function customerCell(customer: { name: string | null; phone: string | null }, readable: boolean) {
+    if (!readable || (!customer.name && !customer.phone)) return <span className="text-muted">未提供</span>;
+    return <>
+        <div className="font-semibold">{customer.name || '未提供'}</div>
+        <div className="text-sm text-muted">{customer.phone || '未提供'}</div>
+    </>;
+}
+
 export default function CrmAnalyticsPage() {
     const [activeTab, setActiveTab] = useState<'rfm' | 'churn'>('rfm');
 
-    const rfmQuery = useQuery({
-        queryKey: ['analytics', 'rfm'],
-        queryFn: async () => {
-            const res = await api.get<{ success: boolean; data: RfmResult }>('/analytics/rfm');
-            return res.data.data;
+    const { hasPermission } = useAuth();
+    const { user, loading, scope } = useReaderSession();
+    const allowed = !!user && !loading && hasPermission('read:analytics');
+    const contacts = allowed && hasPermission('read:crm');
+    const owner = { scope, contacts };
+    // Credential or grant changes detach both observers, including the hidden
+    // tab. An old API may return contact fields even when they must be hidden.
+    const rfmQuery = useGuardedRead<RfmResult>({
+        queryKey: ['analytics', 'rfm', owner], enabled: allowed, gcTime: 0, retry: false,
+        queryFn: async ({ signal }) => {
+            const { summary, customers } = readCustomerWire(rfmResult, await readAnalyticsRfmV1({ signal })).data;
+            return { summary, customers: customers.map(row => analyticsContact(row, contacts)) };
+        },
+    });
+    const churnQuery = useGuardedRead<ChurnRiskCustomer[]>({
+        queryKey: ['analytics', 'churn-risk', owner], enabled: allowed, gcTime: 0, retry: false,
+        queryFn: async ({ signal }) => {
+            const result = readCustomerWire(churnRiskResult, await readChurnRiskV1({ signal })).data;
+            return result.map(row => analyticsContact(row, contacts));
         },
     });
 
-    const churnQuery = useQuery({
-        queryKey: ['analytics', 'churn-risk'],
-        queryFn: async () => {
-            const res = await api.get<{ success: boolean; data: ChurnRiskCustomer[] }>('/analytics/churn-risk');
-            return res.data.data;
-        },
-    });
-
+    if (!allowed) return <p role="status">{loading ? '正在核對權限…' : '目前無法查看顧客分析。'}</p>;
+    // Both routes require read:analytics and the same plan. A denied refresh
+    // must not leave previously read contacts available on the other tab.
+    const denied = [rfmQuery.error, churnQuery.error].find(isReportAccessDenied);
+    if (denied) return <ReportReadNotice label="顧客分析" error={denied} isError hasData={false}
+        isFetching={rfmQuery.isFetching || churnQuery.isFetching}
+        onRetry={() => { void rfmQuery.refetch(); void churnQuery.refetch(); }} />;
     return (
         <div>
             <header className="page-header">
@@ -90,7 +115,10 @@ export default function CrmAnalyticsPage() {
             {/* ══════════ RFM Tab ══════════ */}
             {activeTab === 'rfm' && (
                 <div className="space-y-24">
-                    {rfmQuery.isLoading ? (
+                    {rfmQuery.isError ? (
+                        <ReportReadNotice label="RFM 分群" error={rfmQuery.error} isError hasData={false}
+                            isFetching={rfmQuery.isFetching} onRetry={() => { void rfmQuery.refetch(); }} />
+                    ) : rfmQuery.isPending || rfmQuery.isFetching ? (
                         <div className="stat-grid stagger-fade" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
                             {[...Array(5)].map((_, i) => (
                                 <div key={i} className="skeleton-card">
@@ -98,14 +126,6 @@ export default function CrmAnalyticsPage() {
                                     <div className="skeleton" style={{ height: 30, width: '50%' }} />
                                 </div>
                             ))}
-                        </div>
-                    ) : rfmQuery.isError ? (
-                        <div className="card">
-                            <div className="empty-state">
-                                <div className="empty-state-icon">❌</div>
-                                <div className="empty-state-title">Failed to Load</div>
-                                <div className="empty-state-text">Could not fetch RFM segmentation data. Please try again later.</div>
-                            </div>
                         </div>
                     ) : (
                         <>
@@ -145,8 +165,7 @@ export default function CrmAnalyticsPage() {
                                             {rfmQuery.data?.customers.slice(0, 50).map((c) => (
                                                 <tr key={c.id}>
                                                     <td>
-                                                        <div className="font-semibold">{c.name || 'Unknown'}</div>
-                                                        <div className="text-sm text-muted">{c.phone || '—'}</div>
+                                                        {customerCell(c, contacts)}
                                                     </td>
                                                     <td>
                                                         <span className={`badge ${SEGMENT_CONFIG[c.segment].badge}`}>
@@ -181,19 +200,14 @@ export default function CrmAnalyticsPage() {
             {/* ══════════ Churn Risk Tab ══════════ */}
             {activeTab === 'churn' && (
                 <div className="space-y-24">
-                    {churnQuery.isLoading ? (
+                    {churnQuery.isError ? (
+                        <ReportReadNotice label="流失風險" error={churnQuery.error} isError hasData={false}
+                            isFetching={churnQuery.isFetching} onRetry={() => { void churnQuery.refetch(); }} />
+                    ) : churnQuery.isPending || churnQuery.isFetching ? (
                         <div className="card section-card">
                             <div className="skeleton skeleton-title" />
                             <div className="skeleton skeleton-subtitle" style={{ marginBottom: 20 }} />
                             <div className="skeleton skeleton-chart" style={{ height: 200 }} />
-                        </div>
-                    ) : churnQuery.isError ? (
-                        <div className="card">
-                            <div className="empty-state">
-                                <div className="empty-state-icon">❌</div>
-                                <div className="empty-state-title">Failed to Load</div>
-                                <div className="empty-state-text">Could not fetch Churn Risk data. Please try again later.</div>
-                            </div>
                         </div>
                     ) : (
                         <div className="card section-card">
@@ -220,8 +234,7 @@ export default function CrmAnalyticsPage() {
                                         {churnQuery.data?.map((c) => (
                                             <tr key={c.id}>
                                                 <td>
-                                                    <div className="font-semibold">{c.name || 'Unknown'}</div>
-                                                    <div className="text-sm text-muted">{c.phone || '—'}</div>
+                                                    {customerCell(c, contacts)}
                                                 </td>
                                                 <td>
                                                     <span className={`badge ${RISK_CONFIG[c.riskLevel].badge}`}>

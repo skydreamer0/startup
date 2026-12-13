@@ -1,55 +1,100 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { accountingApi } from '../api/accounting';
 import PlanGate from '../components/PlanGate';
+import { useReaderSession } from '../hooks/useReaderSession';
+import { useGuardedRead } from '../hooks/useGuardedRead';
+import { isReportAccessDenied } from '../components/ReportReadNotice';
+import { UnkeyedReviewNotice, unkeyedResultUnknown, useUnkeyedReview } from '../hooks/useUnkeyedReview';
+import { simulationId, syncOrderParams } from '../../../packages/contracts/src/v1/customer';
 
-type ApiError = {
-    response?: {
-        data?: {
-            error?: {
-                message?: string;
-            };
-        };
-    };
-};
-
-function AccountingSyncPageInner() {
+function AccountingSyncPageInner({ scope, canManage }: { scope: string; canManage: boolean }) {
     const [orderId, setOrderId] = useState('');
-    const queryClient = useQueryClient();
-
-    const { data: provider, isLoading: providerLoading } = useQuery({
-        queryKey: ['accounting', 'provider'],
-        queryFn: () => accountingApi.getProviderInfo(),
+    const [feedback, setFeedback] = useState('');
+    const [writeDenied, setWriteDenied] = useState(false);
+    const [simulationUnavailable, setSimulationUnavailable] = useState(false);
+    const providerRead = useGuardedRead({
+        queryKey: ['accounting', 'provider', scope],
+        queryFn: accountingApi.getProviderInfo, retry: false, gcTime: 0,
+    });
+    const statusRead = useGuardedRead({
+        queryKey: ['accounting', 'sync-status', scope],
+        queryFn: () => accountingApi.getSyncStatus({ limit: 50 }), retry: false, gcTime: 0,
     });
 
-    const { data: statusData, isLoading: statusLoading } = useQuery({
-        queryKey: ['accounting', 'sync-status'],
-        queryFn: () => accountingApi.getSyncStatus({ limit: 50 }),
-    });
+    const denied = writeDenied || isReportAccessDenied(providerRead.error) || isReportAccessDenied(statusRead.error);
+    const failed = denied || statusRead.isError;
+    const fetching = providerRead.isFetching || statusRead.isFetching;
+    const visible = !failed && !fetching && statusRead.isSuccess;
+    const provider = visible && providerRead.isSuccess && !providerRead.isError ? providerRead.data : undefined;
+    const logs = visible ? statusRead.data?.data : undefined;
+    const review = useUnkeyedReview('拋轉紀錄', scope, denied);
+    const verified = provider?.name === 'mock' && provider.configured && provider.simulationVerified === true && !simulationUnavailable;
+    const canSimulate = canManage && verified && !!logs;
+    const blocked = !canSimulate || review.blocked;
 
-    const syncOrderMutation = useMutation({
-        mutationFn: (id: string) => accountingApi.syncOrder(id),
-        onSuccess: (result) => {
-            queryClient.invalidateQueries({ queryKey: ['accounting', 'sync-status'] });
-            if (result.alreadySynced) {
-                alert(`Order already synced (externalId: ${result.log.externalId ?? '-'})`);
-            } else {
-                alert(`Sync succeeded — externalId: ${result.log.externalId ?? '-'}`);
+    function clearDraft() {
+        setOrderId('');
+        setFeedback('');
+    }
+    useEffect(() => {
+        if (denied) clearDraft();
+    }, [denied]);
+
+    async function reload() {
+        const [configuration, history] = await Promise.all([
+            providerRead.refetch({ throwOnError: true }), statusRead.refetch({ throwOnError: true }),
+        ]);
+        if (!configuration.isSuccess || configuration.fetchStatus !== 'idle') throw new Error('無法確認提供者');
+        return history;
+    }
+    async function retryRead() {
+        try {
+            const result = await reload();
+            if (result.isSuccess && review.active.current) {
+                setWriteDenied(false);
+                if (simulationUnavailable) setFeedback('');
+                setSimulationUnavailable(false);
+            }
+        } catch {
+            // Query errors are displayed below. Never retry the original POST.
+        }
+    }
+
+    async function handleSync(e: React.FormEvent) {
+        e.preventDefault();
+        if (blocked || !provider) return;
+        const input = syncOrderParams.safeParse({ orderId: orderId.trim() });
+        if (!input.success) {
+            setFeedback('請確認訂單 ID 格式。');
+            return;
+        }
+        if (!review.begin()) return;
+        setFeedback('');
+        try {
+            const result = await accountingApi.syncOrder(input.data.orderId);
+            // The adapter checks the original entity and mock receipt, including
+            // alreadySynced. An old external log cannot confirm this simulation.
+            const matches = result.log.provider === 'mock';
+            if (!review.settle(!matches)) return;
+            if (!matches) {
+                setFeedback('回條與目前提供者不符，請查核原始紀錄。');
+                return;
             }
             setOrderId('');
-        },
-        onError: (err: unknown) => {
-            const message = (err as ApiError).response?.data?.error?.message || 'Sync failed';
-            alert(message);
-        },
-    });
-
-    const logs = statusData?.data || [];
-
-    function handleSync(e: React.FormEvent) {
-        e.preventDefault();
-        if (!orderId.trim()) return;
-        syncOrderMutation.mutate(orderId.trim());
+            setFeedback(result.alreadySynced ? '此訂單已有本機模擬紀錄，未重複建立。' : '已建立本機模擬紀錄，未送至外部。');
+            void retryRead();
+        } catch (err) {
+            const unknown = unkeyedResultUnknown(err);
+            if (!review.settle(unknown)) return;
+            const status = (err as { response?: { status?: number } } | null)?.response?.status;
+            if (isReportAccessDenied(err)) setWriteDenied(true);
+            else if (status === 404 || status === 405) {
+                // The source may be absent or an older server may have taken
+                // the POST. Do not change paths, retry, or drop the order ID.
+                setSimulationUnavailable(true);
+                setFeedback('找不到本機模擬服務或原訂單。請先核對版本與訂單，再重新查詢。');
+            } else setFeedback(unknown ? '未取得可確認的本機模擬回條。' : '模擬要求遭拒，請確認訂單與權限。');
+        }
     }
 
     return (
@@ -57,28 +102,34 @@ function AccountingSyncPageInner() {
             <header className="page-header" style={{ marginBottom: '32px' }}>
                 <h1 className="page-title">會計系統拋轉</h1>
                 <p className="page-subtitle" style={{ color: 'var(--text-muted)' }}>
-                    將訂單與費用同步至外部會計系統 (QuickBooks / Xero)
+                    查閱歷史紀錄或在本機模擬訂單拋轉。本頁不會送往外部會計平台。
                 </p>
             </header>
 
             {/* Provider info card */}
             <div className="card" style={{ marginBottom: '24px', padding: '20px' }}>
                 <h2 style={{ marginBottom: '12px', fontSize: '16px', fontWeight: 700 }}>目前提供者</h2>
-                {providerLoading ? (
-                    <p style={{ color: 'var(--text-muted)' }}>Loading...</p>
+                {failed || providerRead.isError ? (
+                    <div role="alert">
+                        <p>{denied ? '拋轉存取被拒絕，請確認權限。' : statusRead.isError
+                            ? '無法核對提供者和拋轉紀錄，暫停顯示先前資料。' : '無法確認提供者設定，僅可查閱歷史紀錄。'}</p>
+                        <button className="btn btn-ghost" type="button" disabled={fetching} onClick={retryRead}>重新查詢提供者與紀錄</button>
+                    </div>
+                ) : !visible ? (
+                    <p role="status">正在讀取提供者與紀錄…</p>
                 ) : provider ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                         <div style={{ fontSize: '18px', fontWeight: 600, textTransform: 'capitalize' }}>
                             {provider.name}
                         </div>
-                        <span className={`badge ${provider.configured ? 'badge-success' : 'badge-warning'}`}>
-                            {provider.configured ? '已設定' : '未設定'}
+                        <span className={`badge ${verified ? 'badge-info' : 'badge-warning'}`}>
+                            {verified ? '僅限本機模擬' : '僅供查閱'}
                         </span>
-                        {!provider.configured && provider.name !== 'mock' && (
-                            <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
-                                請設定環境變數以啟用此提供者
-                            </span>
-                        )}
+                        {!verified && provider.name === 'mock' && provider.configured && <>
+                            <p role="status">尚未確認服務支援本機模擬，目前只可查閱歷史紀錄。</p>
+                            <button className="btn btn-ghost" type="button" disabled={fetching || review.notice.phase === 'sending'}
+                                onClick={retryRead}>重新查詢提供者與紀錄</button>
+                        </>}
                     </div>
                 ) : (
                     <p style={{ color: 'var(--text-muted)' }}>無法取得提供者資訊</p>
@@ -87,11 +138,14 @@ function AccountingSyncPageInner() {
 
             {/* Manual sync */}
             <div className="card" style={{ marginBottom: '24px', padding: '20px' }}>
-                <h2 style={{ marginBottom: '12px', fontSize: '16px', fontWeight: 700 }}>手動拋轉訂單</h2>
-                <form onSubmit={handleSync} style={{ display: 'flex', gap: '12px', alignItems: 'flex-end' }}>
+                <h2 style={{ marginBottom: '12px', fontSize: '16px', fontWeight: 700 }}>訂單拋轉模擬</h2>
+                {!canManage && <p>目前只可查詢，沒有本機模擬權限。</p>}
+                {canManage && !denied && <form onSubmit={handleSync} style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
                     <div className="input-group" style={{ flex: 1, marginBottom: 0 }}>
-                        <label className="input-label">訂單 ID</label>
+                        <label className="input-label" htmlFor="sync-order-id">訂單 ID</label>
                         <input
+                            id="sync-order-id"
+                            disabled={blocked}
                             className="input-field"
                             type="text"
                             placeholder="輸入訂單 ID"
@@ -102,11 +156,21 @@ function AccountingSyncPageInner() {
                     <button
                         type="submit"
                         className="btn btn-primary"
-                        disabled={syncOrderMutation.isPending || !orderId.trim()}
+                        disabled={blocked || !orderId.trim()}
                     >
-                        {syncOrderMutation.isPending ? '拋轉中...' : '拋轉'}
+                        {review.notice.phase === 'sending' ? '模擬中…' : '執行本機模擬'}
                     </button>
-                </form>
+                </form>}
+                {visible && feedback && <p role={review.uncertain ? 'alert' : 'status'}>{feedback}</p>}
+                <UnkeyedReviewNotice {...review.notice} action="本機模擬" pendingLabel="正在建立本機模擬紀錄，請勿重複操作。"
+                    key={JSON.stringify([denied, providerRead.data?.name, providerRead.data?.simulationVerified])}
+                    hint="請核對原訂單與模擬紀錄，最近 50 筆可能不含原單。清單沒有紀錄不代表操作未執行。"
+                    acknowledgement="已核對帳務，清除原單另選訂單" onAcknowledged={clearDraft}
+                    canReview={canManage && !denied && !providerRead.isError
+                        && providerRead.data?.name === 'mock' && providerRead.data.configured
+                        && providerRead.data.simulationVerified === true && !simulationUnavailable}
+                    fetching={fetching} reload={reload}
+                    visibleAt={logs ? statusRead.dataUpdatedAt : undefined} />
             </div>
 
             {/* Recent sync logs */}
@@ -114,8 +178,10 @@ function AccountingSyncPageInner() {
                 <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)' }}>
                     <h2 style={{ fontSize: '16px', fontWeight: 700 }}>近期拋轉紀錄</h2>
                 </div>
-                {statusLoading ? (
-                    <div style={{ padding: '20px' }}><p>Loading...</p></div>
+                {failed ? (
+                    <p>目前無法確認拋轉紀錄，請重新查詢，勿重送。</p>
+                ) : !logs ? (
+                    <p role="status">正在讀取拋轉紀錄…</p>
                 ) : (
                     <table className="table">
                         <thead>
@@ -142,16 +208,21 @@ function AccountingSyncPageInner() {
                                         <td>{log.entityType}</td>
                                         <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>
                                             {log.entityId.slice(0, 12)}…
+                                            {log.entityType === 'order' && log.entityId === orderId.trim() && <strong> 本次訂單</strong>}
                                         </td>
                                         <td style={{ textTransform: 'capitalize' }}>{log.provider}</td>
                                         <td>
                                             <span className={`badge ${
-                                                log.status === 'synced' ? 'badge-success'
+                                                log.status === 'synced' ? 'badge-info'
                                                     : log.status === 'failed' ? 'badge-danger'
                                                         : 'badge-warning'
                                             }`}>
                                                 {log.status}
                                             </span>
+                                            <p style={{ whiteSpace: 'normal' }}>{log.provider !== 'mock'
+                                                ? '歷史紀錄，外部結果待核對。'
+                                                : log.status === 'synced' && (!log.syncedAt || !log.externalId || !simulationId.test(log.externalId))
+                                                    ? '僅本機模擬，舊回條待核對。' : '僅本機模擬，未送往外部。'}</p>
                                         </td>
                                         <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>
                                             {log.externalId || '-'}
@@ -174,9 +245,12 @@ function AccountingSyncPageInner() {
 }
 
 export default function AccountingSyncPage() {
+    const { user, loading, scope } = useReaderSession();
+    if (loading) return <p role="status">確認登入中…</p>;
+    if (!user?.permissions.includes('read:accounting')) return <p role="alert">無法核對拋轉紀錄，請確認讀取權限。</p>;
     return (
         <PlanGate plan="pro">
-            <AccountingSyncPageInner />
+            <AccountingSyncPageInner key={scope} scope={scope} canManage={user.permissions.includes('manage:accounting')} />
         </PlanGate>
     );
 }

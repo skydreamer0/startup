@@ -10,6 +10,22 @@ function setup({request=req(),status=200,body={success:true,data:{total:61,page:
 for(const [name,url,method,resource]of[
  ['POST',origin+'/api/v1/admin/inventory/products?page=2','POST','fetch'],['wrong port','http://127.0.0.1:4291/api/v1/admin/inventory/products?page=2','GET','fetch'],['external','https://other.example/api/v1/admin/inventory/products?page=2','GET','fetch'],['hash',origin+'/api/v1/admin/inventory/products?page=2#token','GET','fetch'],['unknown query',origin+'/api/v1/admin/auth/me?token=secret','GET','fetch'],['duplicate query',origin+'/api/v1/admin/inventory/products?page=2&page=1','GET','fetch'],['similar prefix',origin+'/api/v1/admin/inventory/products-more?page=2','GET','fetch'],['document',origin+'/api/v1/admin/inventory/products?page=2','GET','document'],['script',origin+'/api/v1/admin/inventory/products?page=2','GET','script'],['wrong namespace',origin+'/api/v1/admin2/inventory/products?page=2','GET','fetch'],['userinfo','http://user@127.0.0.1:4290/api/v1/admin/auth/me','GET','fetch'],['page3',origin+'/api/v1/admin/inventory/products?page=3','GET','fetch']])test('exact scope rejects '+name,async()=>{const x=setup({request:req(url,method,resource)});await createDispatch(x.state)(x.route);assert.equal(x.seen.fetches.length,0);assert.equal(x.seen.aborts,1);assert.equal(JSON.stringify(x.state).includes('secret'),false);});
 test('real document route and assets bypass API faults',async()=>{for(const request of [req(origin+'/inventory/batches','GET','document'),req(origin+'/assets/main.js','GET','script')]){const x=setup({request});x.state.mode='http500';await createDispatch(x.state)(x.route);assert.equal(x.seen.continues,1);assert.equal(x.seen.fulfills.length,0);}});
+test('explicit no-grant fixture check stays a genuine 403, not an application read', async () => {
+  const request = req();
+  request.headers = () => ({ authorization: 'Bearer synthetic-only', 'x-batch-entry-check': 'denied-api' });
+  const x = setup({ request, status: 403, body: { success: false } });
+  await assert.rejects(createDispatch(x.state, { pace: async () => true })(x.route), { name: 'AssertionError' });
+  assert.equal(x.seen.fetches.length, 0);
+  const state = createState({ nonce: randomUUID(), tokens: { deniedA: 'synthetic-only' } }, cases.find(row => row.kind === 'denied'));
+  state.stage = 'denied';
+  await createDispatch(state, { pace: async () => true })(x.route);
+  assert.equal(state.requests[0].deniedApiCheck, true);
+  assert.equal(state.requests[0].status, 403);
+  assert.equal(state.requests[0].delivered, true);
+  assert.equal(x.seen.fetches.length, 1);
+  assert.equal(x.seen.disposed, 1);
+  assert.equal(state.controllers.size, 0);
+});
 test('response hash and owned actor preserved without headers in evidence',async()=>{const x=setup();await createDispatch(x.state,{pace:async()=>true})(x.route);assert.equal(x.state.requests[0].delivered,true);assert.equal(x.seen.fetches[0].maxRedirects,0);assert.equal(x.seen.fetches[0].maxRetries,0);assert.equal(x.seen.disposed,1);assert.equal(x.state.controllers.size,0);assert.equal(JSON.stringify(x.state.requests).includes('synthetic-only'),false);});
 for(const mode of ['http500','malformed'])test(mode+' fault uses real source first and binds dispatched mode',async()=>{const x=setup({fetcher:async response=>{x.state.mode='normal';return response;}});x.state.mode=mode;await createDispatch(x.state,{pace:async()=>true})(x.route);const row=x.state.requests[0],delivered=JSON.parse(x.seen.fulfills[0].body);assert.equal(row.fault,mode);assert.equal(row.status,200);assert.equal(row.deliveredSha256,digest(delivered));assert.equal(x.seen.fulfills[0].status,mode==='http500'?500:200);assert.equal(mode==='malformed'?delivered.data.data[0]:delivered.success,mode==='malformed'?null:false);});
 test('later mode cannot inject into already dispatched request',async()=>{const x=setup({fetcher:async response=>{x.state.mode='http500';return response;}});await createDispatch(x.state,{pace:async()=>true})(x.route);assert.equal(x.state.requests[0].fault,undefined);assert.equal(x.seen.fulfills[0].response,x.response);});
