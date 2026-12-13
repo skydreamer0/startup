@@ -9,8 +9,8 @@ concurrency:
   group: pharmacy-rc2-317-four-runtime-cases
   cancel-in-progress: false
 env:
-  EXPECTED_SHA: '9f5b2f2dbe83013e80cd240b632a03b4ea733390'
-  EXPECTED_TREE: '70b5b77b3742d42eb895ee0b889f757f1ab91d0b'
+  EXPECTED_SHA: 'bfc71d191c69e8ee90549d3b7e97487f90775ced'
+  EXPECTED_TREE: '024471254fa24ee6402530e0e1f330f7a9d1a9cb'
 jobs:
   native-receipts:
     name: RC.2 four owned PostgreSQL runtime cases
@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: skydreamer0/startup
-          ref: '9f5b2f2dbe83013e80cd240b632a03b4ea733390'
+          ref: 'bfc71d191c69e8ee90549d3b7e97487f90775ced'
           persist-credentials: false
           fetch-depth: 1
           path: candidate
