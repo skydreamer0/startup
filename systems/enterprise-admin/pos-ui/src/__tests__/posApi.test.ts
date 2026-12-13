@@ -14,6 +14,28 @@ describe('posApi', () => {
     vi.clearAllMocks();
   });
 
+  it('keeps verified durable checkout metadata, rejects partial or unknown protocols', async () => {
+    const { posApi } = await import('../api/pos');
+    const identity = { tenantId: 'tenant-A', userId: 'user-A' };
+    const protocol = { checkoutRecoveryVersion: 2, checkoutDraftWatermark: 'snapshot', canReconcileCheckout: false };
+    get.mockResolvedValueOnce({ status: 200, data: { success: true, data: { ...identity, ...protocol, ignored: 'not-public' } } });
+    expect((await posApi.getCheckoutContext()).data.data).toEqual({ ...identity, ...protocol });
+    for (const invalid of [{ ...protocol, checkoutRecoveryVersion: 3 }, { checkoutRecoveryVersion: 2 },
+      { ...protocol, checkoutDraftWatermark: '' }, { ...protocol, canReconcileCheckout: 'true' }]) {
+      get.mockResolvedValueOnce({ status: 200, data: { success: true, data: { ...identity, ...invalid } } });
+      await expect(posApi.getCheckoutContext()).rejects.toThrow();
+    }
+  });
+
+  it('reads the package journal as v2 but refuses v3 delivery in the cart journal', async () => {
+    const { checkoutIntents } = await import('../api/checkoutIntents');
+    const intent = { commandId: 'cmd', shiftId: 'shift', status: 'PREPARED', payloadHash: 'b'.repeat(64), payloadVersion: 2 };
+    get.mockResolvedValueOnce({ status: 200, data: { success: true, data: intent } });
+    expect(await checkoutIntents.get('cmd')).toEqual(intent);
+    get.mockResolvedValueOnce({ status: 200, data: { success: true, data: { ...intent, payloadVersion: 3 } } });
+    await expect(checkoutIntents.get('cmd')).rejects.toThrow();
+  });
+
   it('requests products with query, category, and in-stock params', async () => {
     const { posApi } = await import('../api/pos');
 
@@ -106,7 +128,7 @@ describe('posApi', () => {
     }
     get.mockResolvedValueOnce({ status: 200, data: { success: true, data: null } });
     expect((await posApi.getActiveShift()).data.data).toBeNull();
-    expect(get).toHaveBeenCalledWith('/pos/shift/active', { timeout: 15000 });
+    expect(get).toHaveBeenCalledWith('/pos/shift/active', { timeout: 15000, headers: { 'Cache-Control': 'no-store' } });
   });
 
   it('projects older staff and product rows before returning them to the page', async () => {

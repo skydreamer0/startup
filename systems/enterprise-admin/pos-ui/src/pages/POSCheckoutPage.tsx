@@ -201,7 +201,13 @@ function CheckoutWorkspace() {
 
   const { data: forecast, isError: forecastError, isFetching: fetchingForecast } = useQuery({
     queryKey: ['pos-reorder-forecast', checkoutScope],
-    queryFn: () => readAdvisory(posApi.getReorderForecast(8).then((r) => r.data.data)),
+    queryFn: () => readAdvisory(posApi.getReorderForecast(8).then((r) => r.data.data).catch(error => {
+      // A plan without forecasts must forget the old rows but can keep selling.
+      // Other denials still replace stale advice and show the access warning.
+      if (isAxiosError(error) && error.response?.status === 403
+          && error.response.data?.error?.code === 'PLAN_UPGRADE_REQUIRED') return [];
+      throw error;
+    })),
     staleTime: 60_000,
     gcTime: 0,
     retry: false,
@@ -488,7 +494,7 @@ function CheckoutWorkspace() {
           )}
           {(productsError || recommendationsError || forecastError || advisoryDenied) && (
             <div role="alert" style={{ padding: 12, color: 'var(--danger)' }}>
-              {advisoryDenied && <span>部分推薦或補貨資料無權查看，已隱藏。</span>}
+              {advisoryDenied && <span>商品或庫存資料更新失敗。部分推薦或補貨資料無權查看，已隱藏。</span>}
               {(productsError || recommendationsError || forecastError) && (
                 <span>商品或庫存資料更新失敗，顯示資訊可能已過期。請重新整理後確認。</span>
               )}

@@ -92,7 +92,7 @@ describe('posted margin reader', () => {
     expect(estimatePath).toBe(selected === 'margin' ? '/reports/margin/trend' : '/reports/sales-ranking');
     expect(estimateOptions.params).toEqual(selected === 'margin'
       ? { to: '2024-02' }
-      : { period: '2024-02', sort: 'revenue', limit: 20 });
+      : { period: '2024-02', sort: 'revenue', limit: '20' });
     expect(estimateOptions.signal).toBeInstanceOf(AbortSignal);
   });
 

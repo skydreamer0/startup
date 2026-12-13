@@ -463,7 +463,9 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       if (!mounted.current || !sessionValid.current || useCheckoutRecoveryStore.getState().scope !== scope) return;
       try { useCheckoutRecoveryStore.getState().assertSharedIntent(); }
       catch {
-        setRecoveryError('另一個分頁的結帳紀錄已變更，或無法讀取紀錄；本次操作未執行。請保留紀錄並重新載入，核對原意圖，勿另開新單');
+        const fresh = !useCheckoutRecoveryStore.getState().pending;
+        setRecoveryError((fresh ? '無法保存結帳意圖，尚未送出。' : '') +
+          '另一個分頁的結帳紀錄已變更，或無法讀取紀錄。請保留紀錄並重新載入，核對原意圖，勿另開新單');
         return;
       }
       await work();

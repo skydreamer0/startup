@@ -73,7 +73,7 @@ describe('real POS page + scanner native candidate keyboard integration', () => 
     render(<QueryClientProvider client={client}><POSCheckoutPage /></QueryClientProvider>);
     await screen.findByTestId('product-card-p1');
     fireEvent.keyDown(document.body, { key: 'F6' });
-    const input = screen.getByPlaceholderText('搜尋姓名、員工代碼或 email');
+    const input = screen.getByPlaceholderText('搜尋銷售人員姓名');
     fireEvent.keyDown(input, { key: 'Escape', ...ime });
     expect(input).toHaveFocus();
     fireEvent.keyDown(input, { key: 'Escape' });
