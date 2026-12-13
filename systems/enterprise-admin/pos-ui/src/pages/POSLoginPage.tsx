@@ -1,4 +1,5 @@
 import { posLocation } from '../posLocation';
+import { isImeKey } from '../lib/ime';
 import { useEffect, useRef, useState } from 'react';
 import { loginAdminV1, loginPosStaffV1 } from '../api/contract-client.generated';
 import { decodeIdentity, identityPayloadV1, loginSchema, readAdminLoginV1 } from '../../../packages/contracts/src/v1/identity';
@@ -74,7 +75,7 @@ export default function POSLoginPage() {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter') handleLogin(code);
+    if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) handleLogin(code);
   }
 
   return (

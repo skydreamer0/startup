@@ -47,7 +47,7 @@ export type { PosProduct, PosStaff, ActiveShift, CheckoutPayload, CheckoutResult
 const checkoutVersion = checkoutSchema.body.pick({
   commandId: true, version: true, resultVersion: true, payloadVersion: true, schemaVersion: true,
 });
-function checkoutCart(payload: CheckoutPayload) {
+function checkoutCart(payload: CheckoutPayload, reservationToken?: string) {
   if (![undefined, 1, 2].includes(payload.payloadVersion) || 'reservationId' in payload) throw new Error('Unsupported cart checkout');
   checkoutIntent.parse(payload);
   payload.payments?.forEach(entry => checkoutIntent.parse(entry));
@@ -59,7 +59,8 @@ function checkoutCart(payload: CheckoutPayload) {
     for (const line of payload.cartItems) checkoutIntent.parse(line);
   }
   const send = payload.payloadVersion === 2 ? postPackageCheckoutV2 : postCheckoutV1;
-  return send(payload).then(response => {
+  const options = reservationToken ? { headers: { 'X-Checkout-Reservation': reservationToken } } : undefined;
+  return send(payload, options).then(response => {
     if (response.status !== 200 && response.status !== 201) throw new Error('Unconfirmed checkout');
     const data: ApiSuccess<CheckoutResult> = readCheckoutSaleV1(response.data, payload.payloadVersion ?? 1);
     return { ...response, data };
@@ -178,7 +179,16 @@ export const posApi = {
     if (response.status !== 200 || !raw || typeof raw !== 'object' || !('success' in raw)
         || raw.success !== true || !('data' in raw)) throw new Error('Unconfirmed checkout identity');
     const context = checkoutResponseDataV1({ ...raw, success: true, data: raw.data }, 1);
-    const data: ApiSuccess<CheckoutContext> = { success: true, data: parseCheckoutContextV1(context) };
+    const identity = parseCheckoutContextV1(context);
+    const { checkoutRecoveryVersion, checkoutDraftWatermark, canReconcileCheckout } = context as Record<string, unknown>;
+    type Context = CheckoutContext & { checkoutRecoveryVersion?: 2; checkoutDraftWatermark?: string; canReconcileCheckout?: boolean };
+    let validated: Context = identity;
+    if (checkoutRecoveryVersion !== undefined || checkoutDraftWatermark !== undefined || canReconcileCheckout !== undefined) {
+      if (checkoutRecoveryVersion !== 2 || typeof checkoutDraftWatermark !== 'string' || !checkoutDraftWatermark
+          || typeof canReconcileCheckout !== 'boolean') throw new Error('Unconfirmed checkout recovery protocol');
+      validated = { ...identity, checkoutRecoveryVersion, checkoutDraftWatermark, canReconcileCheckout };
+    }
+    const data: ApiSuccess<Context> = { success: true, data: validated };
     return { ...response, data };
   },
 

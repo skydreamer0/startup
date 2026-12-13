@@ -19,7 +19,20 @@ export async function recordPackageProof(tx: Audit, scope: RequestScope, command
     newValue: packageProof(lines, scope, commandId, orderId) } });
 }
 
-export async function matchesPackageProof(tx: Audit & Pick<typeof prisma, 'checkoutCommand'>,
+type ProofReader = {
+  auditLog: {
+    findMany(args: {
+      where: { tenantId: string; storeId: string; action: string; resourceType: string; OR: ({ commandId: string } | { resourceId: string })[] };
+      select: { resourceId: true; userId: true; commandId: true; newValue: true }; take: number;
+    }): PromiseLike<{ resourceId: string | null; userId: string | null; commandId: string | null; newValue: string | null }[]>;
+  };
+  checkoutCommand: {
+    findFirst(args: { where: RequestScope & { kind: 'POS_CHECKOUT'; commandId: string; orderId: string; status: 'SUCCEEDED';
+      payloadVersion: 2; resultVersion: 1; expectedRevision: 0; packageProofVersion: null }; select: { id: true } }):
+      PromiseLike<{ id: string } | null>;
+  };
+};
+export async function matchesPackageProof(tx: ProofReader,
   scope: RequestScope, commandId: string,
   orderId: string, lines: readonly Line[], command?: CheckoutDto, fresh = false) {
   if (command) {

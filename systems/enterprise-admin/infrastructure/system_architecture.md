@@ -3,7 +3,7 @@
 ## Current architecture and document purpose
 
 For the implemented architecture, read [the repository overview](../../../docs/architecture.md)
-and [system context](../CONTEXT.md). The active system has two React/Vite SPAs,
+and [system context](../CONTEXT.md); for the actual host/terminal decision and diagram read [ADR-011](adr/adr_011_production_deployment.md). The active system has two React/Vite SPAs,
 `admin-ui` and `pos-ui`, sharing one Express/Prisma/PostgreSQL modular monolith.
 The Windows loopback label agent is a separate workstation component, not a
 cloud inventory service. POS is already implemented; no new POS system is planned

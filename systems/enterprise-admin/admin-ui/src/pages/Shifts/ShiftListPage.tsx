@@ -48,7 +48,7 @@ const emptyCloseForm: CloseShiftForm = {
 
 const emptySettlementForm: SettlementForm = {
     shiftId: '',
-    date: new Date().toISOString().split('T')[0],
+    date: '',
     totalSales: '',
     totalOrders: '',
     cashAmount: '',
@@ -59,6 +59,18 @@ const emptySettlementForm: SettlementForm = {
 };
 
 const amount = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 4 });
+// Legacy dates are recorded instants, not formal store-day labels. Keep the
+// original device rendering, and make another calendar date explicit when it differs.
+function LegacySettlementDate({ value }: { value: string }) {
+    const stamp = new Date(value);
+    const deviceDate = stamp.toLocaleDateString('zh-TW');
+    const taipeiDate = stamp.toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
+    return <>
+        {deviceDate !== taipeiDate && <span>裝置日期 </span>}
+        <time dateTime={value} title={value}>{deviceDate}</time>
+        {deviceDate !== taipeiDate && <small style={{ display: 'block' }}>台北日期 {taipeiDate}</small>}
+    </>;
+}
 
 export default function ShiftListPage() {
     const { user, loading, scope } = useReaderSession();
@@ -217,6 +229,17 @@ function ShiftLists({ scope, canManage }: { scope: string; canManage: boolean })
         if (!body.success) return setWriteMessage('請確認收班金額。');
         void submit('shifts', () => shiftsApi.close(showCloseShift.id, body.data));
     }
+
+    // --- Settlement actions ---
+
+    function openCreateSettlement() {
+        // The date input is a calendar label; opening again reads today's Taipei date.
+        const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
+        clearEditor();
+        setSettlementForm({ ...emptySettlementForm, date });
+        setShowCreateSettlement(true);
+    }
+
 
     async function handleCalculate() {
         if (!showCalculate || !canManage || !shiftReady || !settlementReady || calculating
@@ -397,7 +420,7 @@ function ShiftLists({ scope, canManage }: { scope: string; canManage: boolean })
                             試算日結
                         </button>
                         <button className="btn btn-primary" disabled={!canEditSettlement || !shiftReady || editing || showCalculate}
-                            onClick={() => { clearEditor(); setSettlementForm({ ...emptySettlementForm, date: new Date().toISOString().slice(0, 10) }); setShowCreateSettlement(true); }}>
+                            onClick={openCreateSettlement}>
                             + 建立日結
                         </button>
                     </div>
@@ -437,7 +460,7 @@ function ShiftLists({ scope, canManage }: { scope: string; canManage: boolean })
                                         settlements.map((s) => (
                                             <tr key={s.id}>
                                                 <td style={{ fontWeight: 600 }}>
-                                                    {new Date(s.date).toLocaleDateString('zh-TW', { timeZone: 'UTC' })}
+                                                    <LegacySettlementDate value={s.date} />
                                                 </td>
                                                 <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                                     {s.shift?.staff?.fullName || s.shiftId.slice(0, 8)}

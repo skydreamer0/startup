@@ -39,9 +39,9 @@ describe('customer request draft boundary (synthetic API)', () => {
       cart.bindCheckoutScope('other:cashier'); useCheckoutRecoveryStore.getState().hydrate('other:cashier');
       cart.bindCheckoutScope('tenant:cashier'); useCheckoutRecoveryStore.getState().hydrate('tenant:cashier');
     } else if (kind === 'pending ABA') {
-      useCheckoutRecoveryStore.getState().prepare({ commandId: 'synthetic-command', cartItems: [{ productId: 'p', quantity: 1, discountRate: 0 }],
+      useCheckoutRecoveryStore.getState().prepare({ commandId: '10000000-0000-4000-8000-000000000000', cartItems: [{ productId: 'p', quantity: 1, discountRate: 0 }],
         paymentMethod: 'CASH', shiftId: 'synthetic-shift', orderDiscountAmount: 0 }, cart);
-      useCheckoutRecoveryStore.getState().confirm('synthetic-command');
+      useCheckoutRecoveryStore.getState().confirm('10000000-0000-4000-8000-000000000000');
     }
   }
   it.each(['hold', 'recall', 'clear', 'scope ABA', 'pending ABA'])('ignores a late lookup after %s', async (kind) => {
@@ -109,7 +109,7 @@ describe('customer request draft boundary (synthetic API)', () => {
     expect(feedback).not.toHaveBeenCalled(); expect(useCartStore.getState().customerId).toBeNull();
   });
   it('blocks lookup/create while a frozen checkout is pending', async () => {
-    useCheckoutRecoveryStore.getState().prepare({ commandId: 'synthetic-command', cartItems: [{ productId: 'p', quantity: 1, discountRate: 0 }],
+    useCheckoutRecoveryStore.getState().prepare({ commandId: '10000000-0000-4000-8000-000000000000', cartItems: [{ productId: 'p', quantity: 1, discountRate: 0 }],
       paymentMethod: 'CASH', shiftId: 'synthetic-shift', orderDiscountAmount: 0 }, useCartStore.getState());
     const user = userEvent.setup(); render(<Panel />); await user.type(screen.getByLabelText('客戶查詢'), 'A');
     await user.click(screen.getByRole('button', { name: '查詢客戶' })); expect(lookupCustomer).not.toHaveBeenCalled();

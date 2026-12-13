@@ -175,9 +175,15 @@ export function readTill<T extends z.ZodType>(schema: T, response: { status: num
 export function readStaffLogin(raw: unknown) {
   return readCatalog(tillResponses.login, raw).data;
 }
+export class SkuMismatchError extends Error {
+  constructor(readonly mixed: boolean) {
+    super('商品回條與查詢代碼不符');
+  }
+}
+
 export function readSku(raw: unknown, code: string) {
   const result = readCatalog(tillCompat.lookup, raw);
-  if (result.data.some(row => row.sku !== code)) throw new Error('商品回條與查詢代碼不符');
+  if (result.data.some(row => row.sku !== code)) throw new SkuMismatchError(result.data.some(row => row.sku === code));
   return result;
 }
 export function readPackageHistory(raw: unknown, productId: string) {

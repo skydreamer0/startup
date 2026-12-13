@@ -87,6 +87,38 @@ limits: `../infrastructure/verification/pos-manufacturer-barcode-contract/README
 
 `useCheckout` 和 `checkoutRecoveryStore` 沿用原收銀員的凍結鍵。支援 Web Locks 時，同源分頁互斥取得該鍵。保留交易另存原餘量、已交量與期限，不保存會員檔案或批號。失聯、身分不明、查無結果或失權僅能查原鍵。核對訂單、商品、付款、交付回執及查回雜湊後才解除。已知衝突保持鎖定。v1 及 v2 的重送維持原意圖與端點。詳見 [工作流程、負測與未驗範圍](../infrastructure/verification/reserved-pos/README.md)。
 
+保留交付（v3）不是普通購物車的伺服器意圖（v1、v2）。前者以會員、批號、庫位、存量保留版本及原命令查回，不接受普通購物車的保留憑據；後者先核對伺服器意圖，再依原來的命令、版本及內容摘要執行。兩者同樣先鎖定原草稿，付款不明不得另收一次。普通交易的主管核對或結束購物車不會釋放 v3 庫存。
+
+### Checkout across same-account tabs
+
+The native host advertises `checkoutRecoveryVersion:2`. The POS freezes its command,
+cart, displayed amount and server-issued draft watermark before reserving the transaction.
+Only the creator of a fresh server reservation can send its first payment. Recovery after
+reload, reconnect or a lost response queries the original ID, version, scope and hash.
+A confirmed receipt remains on the server until the cashier acknowledges it. If browser
+storage cannot be read, the authenticated operator can still consult server records.
+
+Two commands with equal baskets can belong to different customers. The server returns
+the matching transaction and records the candidate ID. The cashier can explicitly link
+the IDs to read the original, or retain an editable second cart and confirm its own
+payment. This also covers drafts opened before another device acknowledged its receipt.
+A frozen conflict or unknown payment can be left on the server for the appointed
+supervisor. Their review records its evidence and decision without posting a sale. The
+register can continue with unrelated carts. `CheckoutCases` provides the server record
+list and supervisor actions.
+
+Web Locks still coordinate the local frozen draft. Older open tabs are refused new sale
+writes by the native server and may recover already committed commands. Non-native
+deployments that do not advertise this protocol retain their existing lookup/replay API.
+The older two-tab HTTP fixture remains available via `cross-tab.test-config.ts`.
+For an extracted native candidate, use its bundled Node to run
+`pos-ui/e2e/native-business-trial.mjs <candidate-kit> <19fe60d-kit> <candidate-manifest-sha256> <output-parent> <chrome>`
+from the checkout with locked POS dependencies. Use a clean environment and a
+separate output directory. The driver verifies both sealed trees and creates
+its own Unix-socket PostgreSQL cluster, synthetic operators, loopback HTTP/TLS
+servers and Chromium profiles. The output records Chrome's input emulation and
+real transaction outcomes. Physical Windows and iPad acceptance remain separate.
+
 ### Split payment and manager PIN keyboard ownership
 
 `SplitPaymentModal` owns its focus, cancellation and function keys while editable;

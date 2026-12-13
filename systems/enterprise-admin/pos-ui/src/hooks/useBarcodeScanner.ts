@@ -2,6 +2,7 @@ import { draftStockLimit, parseLookupProducts } from '../lib/product-stock';
 import { MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { PosProduct } from '../api/pos';
 import { lookupProduct } from '../api/productLookup';
+import { SkuMismatchError } from '../../../packages/contracts/src/v1/till';
 import { classifyScanLiteral } from '../../../packages/contracts/src/v1/scan-input';
 import { previewProductLabel, reservedScanMessage } from '../services/labelPreview';
 import { useCartStore } from '../store/cartStore';
@@ -222,6 +223,15 @@ export function useBarcodeScanner(
         latest.current.searchRef.current?.focus();
       })().catch(async (error: unknown) => {
         if (!await canPublish()) return;
+        if (error instanceof SkuMismatchError) {
+          const message = error.mixed
+            ? '查詢結果含不相符的代碼，未加入購物車，請使用人工搜尋'
+            : '沒有完全相符的商品，請使用人工搜尋';
+          publishStatus({ kind: error.mixed ? 'error' : 'not-found', message });
+          latest.current.showToast({ type: 'error', message });
+          latest.current.searchRef.current?.focus();
+          return;
+        }
         const forbidden = (error as { response?: { status?: number } } | null)?.response?.status === 403;
         const message = forbidden ? '沒有商品查詢權限，請聯絡管理員；草稿已保留'
           : '查詢商品失敗，請保留草稿並重新掃描或使用人工搜尋';

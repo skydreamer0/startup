@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { checkoutPayloadHash } from './checkout-payload-hash';
 import { isDeepStrictEqual } from 'node:util';
 import { runCommandTransaction, isConfirmedTransactionAbort } from '../../platform/commands/command-executor';
 import { claimAndPost } from '../../platform/commands/result-repository';
@@ -14,29 +14,10 @@ import { fulfillCapabilities, matchesDeliveryEvent } from '../inventory/public';
 import { reservedReceipt } from './reserved-checkout.generated';
 import { checkoutSchema, packageCheckoutSchema, reservedCheckoutSchema, type CheckoutDto } from './pos.schema';
 
-export const CHECKOUT_COMMAND_KIND = 'POS_CHECKOUT';
+import { guardDeliveryCommand, beginPosting, durableCheckoutEnabled, legacyIntentResult, postingJournal, recordPostingRejection } from './checkout-intent.service';
 
-// An explicit allowlist keeps credentials and transport metadata out of the hash.
-// Line/payment order is significant; defaults match HTTP validation and direct calls.
-export function checkoutPayloadHash(dto: CheckoutDto): string {
-  const businessPayload = {
-    version: dto.payloadVersion ?? 1,
-    ...(dto.payloadVersion === 3 ? { reservationId: dto.reservationId?.toLowerCase(),
-      expectedRevision: dto.expectedRevision, expectedAmount: dto.expectedAmount } : {}),
-    shiftId: dto.shiftId.toLowerCase(),
-    customerId: dto.customerId?.toLowerCase() ?? null,
-    salesStaffId: dto.salesStaffId?.toLowerCase() ?? null,
-    cartItems: dto.cartItems.map((item) => ({
-      productId: item.productId.toLowerCase(), quantity: item.quantity, discountRate: item.discountRate ?? 0,
-      ...(dto.payloadVersion === 2 ? {packageRevisionId:item.packageRevisionId?.toLowerCase() ?? null, packageCount:item.packageCount ?? null} : {}),
-    })),
-    paymentMethod: dto.paymentMethod,
-    payments: dto.payments?.length ? dto.payments.map(({ method, amount }) => ({ method, amount })) : [],
-    orderDiscountAmount: dto.orderDiscountAmount ?? 0,
-    orderDiscountNote: dto.orderDiscountNote ?? '',
-  };
-  return createHash('sha256').update(JSON.stringify(businessPayload)).digest('hex');
-}
+export { checkoutPayloadHash };
+export const CHECKOUT_COMMAND_KIND = 'POS_CHECKOUT';
 
 type JsonResult<T> = T extends Date | Prisma.Decimal ? string
   : T extends (infer U)[] ? JsonResult<U>[]
@@ -88,6 +69,7 @@ export class CheckoutCommandService {
   // post must use only the supplied tx: no provider transfers, printing or notifications.
   static async execute<T extends { id: string }>(input: CheckoutDto,
     post: (tx: CheckoutTransaction, dto: CheckoutDto, beforeCommit: (check: () => void) => void) => Promise<T>,
+    intentReservation?: string,
   ): Promise<JsonResult<T>> {
     const tenant = tenantPersistence();
     const schema = input.payloadVersion === 3 ? reservedCheckoutSchema
@@ -98,9 +80,25 @@ export class CheckoutCommandService {
     const payloadHash = checkoutPayloadHash(dto);
     const key = tenant.where({ kind: CHECKOUT_COMMAND_KIND, commandId: dto.commandId });
 
+    // A v3 stock allocation is not a v1/v2 cashier intent. Its original
+    // command, reservation revision and delivery proof are the recovery key.
+    const durableScope = durableCheckoutEnabled() && dto.payloadVersion !== 3 ? requireRequestScope() : undefined;
+    if (dto.payloadVersion === 3 && intentReservation !== undefined) {
+      throw new AppError(409, '保留交付不接受普通結帳的付款憑據', 'COMMAND_PAYLOAD_CONFLICT');
+    }
+    if (durableScope && dto.payloadVersion !== 3) {
+      const started = await beginPosting({
+        commandId: dto.commandId, payloadHash, shiftId: dto.shiftId, payloadVersion: dto.payloadVersion ?? 1, payload: dto,
+      }, intentReservation);
+      if (started.receipt) return started.receipt as JsonResult<T>;
+    }
     const versioned = dto.payloadVersion === 2 || dto.payloadVersion === 3;
-    const scope = versioned || tenantContext.getStore()?.actorId ? requireRequestScope() : undefined;
+    const scope = durableScope ?? (versioned || tenantContext.getStore()?.actorId ? requireRequestScope() : undefined);
     const attempt = () => prisma.$transaction(async tx => {
+      const finish = durableScope ? await postingJournal(tx, durableScope, dto.commandId) : undefined;
+      if (dto.payloadVersion === 3 && scope && durableCheckoutEnabled()) {
+        await guardDeliveryCommand(tx, scope, dto.commandId);
+      }
       const authorize = async () => {
         if (!scope) return;
         await requireCapability(tx, scope, 'manage:pos');
@@ -109,8 +107,8 @@ export class CheckoutCommandService {
         }
       };
       await authorize();
-      const version = versioned && scope ? {
-        storeId: scope.storeId, actorId: scope.actorId, payloadVersion: dto.payloadVersion,
+      const version = (versioned || durableScope) && scope ? {
+        storeId: scope.storeId, actorId: scope.actorId, payloadVersion: dto.payloadVersion ?? 1,
         resultVersion: 1, expectedRevision: dto.expectedRevision ?? 0,
         ...(dto.payloadVersion === 2 ? { packageProofVersion: 1 } : {}),
       } : {};
@@ -123,22 +121,28 @@ export class CheckoutCommandService {
         fresh = true;
         return { result: JSON.parse(JSON.stringify(order)) as Prisma.InputJsonObject, orderId: order.id };
       }, authorize, dto.payloadVersion === 3 ? undefined : (receipt, orderId) => confirmPostedSale(tx, receipt, {
-        orderId, tenantId: tenant.tenantId, storeId: dto.payloadVersion === 2 && scope ? scope.storeId : tenant.tenantId, payloadHash,
+        orderId, tenantId: tenant.tenantId, storeId: scope && (durableScope || dto.payloadVersion === 2) ? scope.storeId : tenant.tenantId, payloadHash,
         packageCommand: dto.payloadVersion === 2 && scope ? { scope, commandId: dto.commandId, fresh } : undefined,
-      }, dto));
+      }, dto), undefined, Boolean(durableScope));
       if (scope && dto.payloadVersion === 3) {
         const saved = await readDelivery(tx, scope, dto.commandId, dto);
         if (!saved || saved.payloadHash !== payloadHash || !isDeepStrictEqual(result, saved.result)) {
           throw new AppError(500, '交付結果待查回', 'COMMAND_UNKNOWN');
         }
       }
+      await finish?.();
       // The product, number and shift writes can also wait for locks.
       await authorize();
       for (const check of checks) check();
       return result as JsonResult<T>;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
-    return runCommandTransaction(attempt, isConfirmedTransactionAbort);
+    try {
+      return await runCommandTransaction(attempt, isConfirmedTransactionAbort);
+    } catch (error) {
+      if (durableScope) await recordPostingRejection(durableScope, dto.commandId, error);
+      throw error;
+    }
   }
 
   static async getVersionedResult(key: string, payloadVersion: 2 | 3) {
@@ -165,6 +169,7 @@ export class CheckoutCommandService {
   }
 
   private static readSale(commandId: string, requestVersion: 1 | 2) {
+    if (durableCheckoutEnabled()) return legacyIntentResult(commandId, requestVersion);
     const { tenantId } = tenantPersistence();
     const scope = requestVersion === 2 || tenantContext.getStore()?.actorId ? requireRequestScope() : undefined;
     const identity = requestVersion === 2 && scope ? {

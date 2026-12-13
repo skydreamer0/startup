@@ -71,7 +71,7 @@ function priceLegacySale(dto: CheckoutDto, products: Map<string, Product>, lines
 }
 
 export class CheckoutService {
-  static async checkout(dto: CheckoutDto, clock: Clock = systemClock) {
+  static async checkout(dto: CheckoutDto, clock: Clock = systemClock, intentReservation?: string) {
     const tenant = tenantPersistence();
 
     return CheckoutCommandService.execute(dto, async (tx, dto, beforeCommit) => {
@@ -90,7 +90,7 @@ export class CheckoutService {
         ...(needsOwnShift && scope ? { storeId: scope.storeId, staffId: scope.actorId } : {}) }) });
       if(needsOwnShift && (!shift||shift.status!=='OPEN'))throw new AppError(409,'請確認本人在本店的當班收銀櫃','SHIFT_NOT_OPEN');
       if (!shift) throw new AppError(404, 'Shift not found');
-      if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open');
+      if (shift.status !== 'OPEN') throw new AppError(400, 'Shift is not open', 'SHIFT_NOT_OPEN');
 
       // 2. Resolve salesStaffId
       const salesStaffId = dto.salesStaffId ?? shift.staffId;
@@ -146,10 +146,17 @@ export class CheckoutService {
         if(taipeiBusinessDay(shift.openedAt).date !== businessDay.date)
           throw new AppError(409,'跨日請先交班後重新開班','SHIFT_CROSSED_MIDNIGHT');
         await guardPostingDay(tx,scope,businessDay.date);
-        const [stillOpen]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM shifts WHERE id=${shift.id} AND tenant_id=${scope.tenantId} AND store_id=${scope.storeId} AND staff_id=${scope.actorId} AND status='OPEN' FOR SHARE`;
-        if(!stillOpen)throw new AppError(409,'班別已交班，請重新確認','SHIFT_NOT_OPEN');
-        if(taipeiBusinessDay(clock()).date!==businessDay.date)throw new AppError(409,'營業日已切換，請重新確認','SHIFT_CROSSED_MIDNIGHT');
       }
+      // Shift close takes the same row FOR UPDATE. Recheck after stock waits
+      // and keep it open until commit, including stores without an active policy.
+      const [stillOpen] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM shifts
+        WHERE id = ${shift.id} AND tenant_id = ${tenant.tenantId}
+          AND store_id = ${shift.storeId} AND staff_id = ${shift.staffId}
+          AND status = 'OPEN' FOR SHARE`;
+      if (!stillOpen) throw new AppError(409, '班別已交班，請重新確認', 'SHIFT_NOT_OPEN');
+      if (needsOwnShift && scope && taipeiBusinessDay(clock()).date !== businessDay.date)
+        throw new AppError(409, '營業日已切換，請重新確認', 'SHIFT_CROSSED_MIDNIGHT');
       const { orderNumber, businessDate } = await allocateOrderNumber(tx, businessDay.date);
       beforeCommit(() => assertSaleWindow(lines, clock(), businessDay.date));
 
@@ -193,7 +200,7 @@ export class CheckoutService {
 
       if (claim) return { ...order, reservation: await claim.record(order.id) };
       return order;
-    });
+    }, intentReservation);
   }
 
   // Compatibility for consumers of the original POS service API.

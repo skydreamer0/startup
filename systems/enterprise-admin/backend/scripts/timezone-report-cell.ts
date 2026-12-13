@@ -34,7 +34,7 @@ const expected:Record<string,number>={'2023-12':1,'2024-01':6,'2024-02':536,'202
 async function run(){
  const tenant=await owner.tenant.create({data:{slug:'default',name:'Synthetic timezone only', plan:'pro'}});
  const role=await owner.role.create({data:{name:'Synthetic reports',tenantId:tenant.id}});
- for(const [action,resource] of [['read','reports'],['read','orders'],['read','shifts'],['manage','pos']]){
+ for(const [action,resource] of [['read','reports'],['read','orders'],['read','shifts'],['manage','shifts'],['manage','pos']]){
    const p=await owner.permission.upsert({where:{action_resource:{action,resource}}, create:{action,resource},update:{}});
    await owner.rolePermission.create({data:{permissionId:p.id,roleId:role.id}});
  }
@@ -61,8 +61,8 @@ async function run(){
    const oracle=[want,want*0.25,want,want];
    obs.push({month:m,expected:oracle,actual:got,pass:got.every((x,i)=>x===oracle[i])});
  }
- const browser=process.env.MATRIX_BROWSER ? await (await import('./timezone-report-browser.mjs')).checkReportBrowser(app,email,password,process.env.MATRIX_BROWSER) : undefined;
- const readContracts=await verifyReadContracts(owner,tenant.id,cust.id,staff.id,login.body.data.accessToken);
+ const {shiftId,...readContracts}=await verifyReadContracts(owner,tenant.id,cust.id,staff.id,login.body.data.accessToken);
+ const browser=process.env.MATRIX_BROWSER ? await (await import('./timezone-report-browser.mjs')).checkReportBrowser(app,email,password,process.env.MATRIX_BROWSER,shiftId) : undefined;
  let stock;
  if(process.env.MATRIX_STOCK==='yes'){
    const moduleName='./timezone-stock-cell.ts'; // Supplied by the independent stock candidate, never a silent fallback.

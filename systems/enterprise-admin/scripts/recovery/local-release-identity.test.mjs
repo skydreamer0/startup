@@ -80,3 +80,19 @@ test('resume health failure stops only containers started by this invocation',as
   await assert.rejects(resumeInstalled({engine,collect:f.collect,expected:witness,wait:async()=>{}}));
   assert.deepEqual(f.actions,[['start',id],['stop','--time','10',id]]);
 });
+
+test('operator diagnostics distinguish inspect states without side effects; stop only verified IDs',async()=>{
+  const {hostHealth,stopInstalled}=await import('./local-release-identity.mjs');
+  const f=fixture(true);
+  for(const [i,h] of ['healthy','starting',undefined,'unhealthy','healthy'].entries()){
+    if(h)f.cont[i].State.Health={Status:h};
+  }
+  f.cont[4].State.Status='exited';f.cont[4].NetworkSettings.Ports=null;
+  const {witness:expected}=await f.collect();
+  assert.deepEqual(await hostHealth({collect:f.collect,expected}),['HEALTHY','STARTING','RUNNING_NO_PROBE','UNHEALTHY','STOPPED']);
+  assert.deepEqual(f.actions,[]);
+  await assert.rejects(stopInstalled({collect:f.collect,expected:'0'.repeat(64),engine:f.engine}),e=>e.code==='WITNESS');
+  assert.deepEqual(f.actions,[]);
+  await stopInstalled({collect:f.collect,expected,engine:f.engine});
+  assert.deepEqual(f.actions,[...f.cont.slice(0,4)].reverse().map(c=>['stop','--time','10',c.Id]));
+});

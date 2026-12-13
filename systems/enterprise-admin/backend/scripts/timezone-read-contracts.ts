@@ -23,6 +23,13 @@ export async function verifyReadContracts(owner: PrismaClient, tenantId:string, 
     for(const ms of [-1,0]) await owner.dailySettlement.create({data:{tenantId,shiftId:shift.id,date:new Date(Date.parse(boundary)+ms)}});
     const legacy=await api('/daily-settlements').query({startDate:boundary,endDate:boundary}).expect(200);
     assert.deepEqual(legacy.body.data.map((x:{date:string})=>x.date),[boundary]);
+    const legacyCreate=(date:string)=>request(app).post('/api/v1/admin/daily-settlements')
+        .set('Authorization','Bearer '+token).send({shiftId:shift.id,date,totalSales:0,totalOrders:0});
+    await legacyCreate('2024-03-10').expect(400);
+    const labelIso='2024-03-10T00:00:00.000Z';
+    const written=(await legacyCreate(labelIso).expect(201)).body.data;
+    assert.equal(written.date,labelIso);
+    assert.equal((await api('/daily-settlements/'+written.id).expect(200)).body.data.date,labelIso);
     // Query the real "today" endpoint with two inclusions and two exclusions; fixture amounts are not a policy oracle.
     const utcDateAtTaipei = new Date(Date.now()+8*3600_000).toISOString().slice(0,10);
     const start=Date.parse(utcDateAtTaipei+'T00:00:00+08:00'),end=start+86400_000;
@@ -33,5 +40,5 @@ export async function verifyReadContracts(owner: PrismaClient, tenantId:string, 
     }
     const today=await api('/pos/orders/today').expect(200);
     assert.deepEqual(today.body.data.map((x:{id:string})=>x.id).sort(),inDay.sort());
-    return {csvUtcDate:true,excelIsoInstant:true,legacyReadInstant:true,todayIncludesStartExcludesEnd:true};
+    return {csvUtcDate:true,excelIsoInstant:true,legacyReadInstant:true,legacyDateCarrierReadBack:true,todayIncludesStartExcludesEnd:true,shiftId:shift.id};
 }

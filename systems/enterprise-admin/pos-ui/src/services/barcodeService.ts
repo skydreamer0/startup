@@ -1,5 +1,6 @@
 import type { ScanResultV1 } from '@pharmasaas/types';
 import { captureKeyboardScan } from './scanInput';
+import { isImeKey } from '../lib/ime';
 
 // Keep the existing decoder: gaps > 300ms reset the buffer; Enter emits
 // trimmed codes with at least three characters. Sequence events only describe
@@ -54,7 +55,7 @@ function handleKeydown(e: KeyboardEvent) {
   // Native control activation belongs to that control, never the scanner.
   // In particular Space must not start a sequence and remove a choice before click.
   const target = e.target;
-  if (e.defaultPrevented || (target instanceof Element && target.closest(
+  if (e.defaultPrevented || isImeKey(e) || (target instanceof Element && target.closest(
     'button, [role="button"], a[href], [role="link"], select, textarea, [contenteditable]:not([contenteditable="false"])',
   ))) {
     endSequence('cancelled');

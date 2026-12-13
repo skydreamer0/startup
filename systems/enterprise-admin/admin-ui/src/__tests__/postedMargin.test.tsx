@@ -86,7 +86,14 @@ describe('posted margin reader', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回目前成本估算' }));
     expect(screen.getByRole('note')).toHaveTextContent('目前成本估算');
     expect(screen.queryByText('合成商品')).toBeNull();
-    expect(get.mock.calls[get.mock.calls.length - 1]?.[0]).toContain('2024-02');
+    // Generated clients send the selected month as an Axios query parameter,
+    // never as an interpolated path. Assert the exact path and parameters.
+    const [estimatePath, estimateOptions] = get.mock.calls[get.mock.calls.length - 1]!;
+    expect(estimatePath).toBe(selected === 'margin' ? '/reports/margin/trend' : '/reports/sales-ranking');
+    expect(estimateOptions.params).toEqual(selected === 'margin'
+      ? { to: '2024-02' }
+      : { period: '2024-02', sort: 'revenue', limit: 20 });
+    expect(estimateOptions.signal).toBeInstanceOf(AbortSignal);
   });
 
   it.each(['read:reports', 'read:products', 'read:shifts'])('requires %s to offer the additional read', grant => {

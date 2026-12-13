@@ -35,6 +35,7 @@ export async function claimAndPost(
   assertReceiptAccess?: () => Promise<void>,
   checkResult?: (result: unknown, orderId: string | null) => void | Promise<void>,
   checkConflict?: () => Promise<void>,
+  requireNew = false,
 ) {
   const { tenantId, kind, commandId, payloadHash } = identity;
   // v1 was keyed by tenant and never recorded an actor. Its store was
@@ -48,6 +49,7 @@ export async function claimAndPost(
   // On denial a new pending claim rolls back with this same transaction.
   await assertReceiptAccess?.();
   if (!claim.count) {
+    if (requireNew) throw new AppError(409, '請查核原始交易', 'COMMAND_PAYLOAD_CONFLICT');
     const row = await tx.checkoutCommand.findFirst({ where: key });
     if (!row || row.payloadHash !== payloadHash) {
       // A domain can withhold a conflict verdict if its immutable facts

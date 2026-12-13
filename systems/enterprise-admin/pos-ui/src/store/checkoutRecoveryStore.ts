@@ -12,10 +12,14 @@ export interface CheckoutDraft {
   currentSalesStaffId: string | null;
 }
 
-interface CartIntent {
+export interface CartIntent {
   reserved?: never;
   payload: CheckoutPayload;
   draft: CheckoutDraft;
+  matchingCommandId?: string;
+  draftWatermark?: string;
+  observedTotal?: string;
+  distinctFrom?: string;
   status: 'pending' | 'unknown' | 'conflict';
 }
 
@@ -119,6 +123,8 @@ function readFrozenIntent(raw: unknown, scope: string): PendingCheckout {
         || actual.packageRevisionId !== item.packageRevisionId || actual.packageCount !== item.packageCount;
     })) throw invalid();
   } else if (p.cartItems.some(v => v.packageRevisionId !== undefined || v.packageCount !== undefined)) throw invalid();
+  if (raw.matchingCommandId !== undefined && (typeof raw.matchingCommandId !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(raw.matchingCommandId))) throw invalid();
   return raw as unknown as PendingCheckout;
 }
 
@@ -126,10 +132,13 @@ interface RecoveryState {
   scope: string | null;
   pending: PendingCheckout | null;
   hydrate: (scope: string) => PendingCheckout | null;
-  prepare: (payload: CheckoutPayload, draft: CheckoutDraft) => CartIntent;
+  assertSharedIntent: () => void;
+  prepare: (payload: CheckoutPayload, draft: CheckoutDraft, metadata?: Pick<CartIntent,'draftWatermark'|'observedTotal'|'distinctFrom'>) => CartIntent;
+  rememberMatch: (candidateId: string, originalId: string) => void;
+  bindOriginal: (candidateId: string, originalId: string) => CartIntent;
   prepareReserved: (intent: ReservedIntent) => ReservedIntent;
   mark: (status: PendingCheckout['status']) => void;
-  confirm: (commandId: string) => boolean;
+  confirm: (commandId: string, serverReviewed?: boolean) => boolean;
 }
 
 export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
@@ -144,12 +153,24 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     set({ scope, pending });
     return pending;
   },
-  prepare: (payload, draft) => {
+  assertSharedIntent: () => {
+    const { scope, pending } = get();
+    if (!scope) throw new Error('CHECKOUT_IDENTITY');
+    const raw = localStorage.getItem(storageKey(scope));
+    const saved = raw === null ? null : readFrozenIntent(JSON.parse(raw), scope);
+    // Run under the per-scope Web Lock: another tab's changed intent must
+    // never be replaced, retried, marked, or cleared by this stale tab.
+    if (!!saved !== !!pending || (saved && pending && (
+      !ownsRecord(scope, pending) ||
+      (saved.status === 'conflict') !== (pending.status === 'conflict')
+    ))) throw new Error('CHECKOUT_OTHER_TAB');
+  },
+  prepare: (payload, draft, metadata) => {
     const { scope, pending } = get();
     if (!scope) throw new Error('尚未確認結帳身分，請稍後再試');
     if (pending?.reserved) throw Error('請先查回保留交付');
     if (pending) return pending;
-    const intent: CartIntent = JSON.parse(JSON.stringify({ payload: safePayload(payload), draft: safeDraft(draft), status: 'pending' }));
+    const intent: CartIntent = JSON.parse(JSON.stringify({ payload: safePayload(payload), draft: safeDraft(draft), ...metadata, status: 'pending' }));
     // A storage exception must occur before the caller can send any request.
     saveNew(scope, intent);
     set({ pending: intent });
@@ -163,12 +184,37 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
     set({ pending: intent });
     return intent;
   },
+  rememberMatch: (candidateId, originalId) => {
+    const state = get();
+    state.assertSharedIntent();
+    if (!state.scope || state.pending?.reserved || state.pending?.payload.commandId !== candidateId) throw new Error('CHECKOUT_OTHER_TAB');
+    const pending = readFrozenIntent({...state.pending, status:'unknown', matchingCommandId:originalId}, state.scope);
+    localStorage.setItem(storageKey(state.scope), JSON.stringify(pending));
+    set({pending});
+  },
+  bindOriginal: (candidateId, originalId) => {
+    const state = get();
+    state.assertSharedIntent();
+    if (!state.scope || state.pending?.reserved || state.pending?.payload.commandId !== candidateId) throw new Error('CHECKOUT_OTHER_TAB');
+    if (state.pending.matchingCommandId !== originalId) throw new Error('CHECKOUT_OTHER_TAB');
+    const original = readFrozenIntent({...state.pending, matchingCommandId:undefined, status:'unknown', payload:{...state.pending.payload, commandId:originalId}}, state.scope);
+    if (original.reserved) throw new Error('CHECKOUT_OTHER_TAB');
+    localStorage.setItem(storageKey(state.scope), JSON.stringify(original));
+    set({ pending:original });
+    return original;
+  },
   mark: (status) => {
     const { scope, pending } = get();
     if (!scope || !pending) return;
     // A known payload conflict requires manual investigation. Transport failures
     // and later lookups cannot downgrade this evidence or re-enable submission.
     if (pending.status === 'conflict') return;
+    try {
+      const raw = localStorage.getItem(storageKey(scope));
+      const saved = raw === null ? null : readFrozenIntent(JSON.parse(raw), scope);
+      if (!saved || JSON.stringify({ ...saved, status: pending.status }) !== JSON.stringify(pending)) return;
+      if (saved.status === 'conflict') { set({ pending: { ...pending, status: 'conflict' } }); return; }
+    } catch { return; }
     const next = { ...pending, status };
     set({ pending: next });
     // Even if this write fails, the pre-submit frozen intent remains recoverable.
@@ -176,10 +222,10 @@ export const useCheckoutRecoveryStore = create<RecoveryState>((set, get) => ({
       if (ownsRecord(scope, pending)) localStorage.setItem(storageKey(scope), JSON.stringify(next));
     } catch { /* retain prior intent */ }
   },
-  confirm: (commandId) => {
+  confirm: (commandId, serverReviewed = false) => {
     const { scope, pending } = get();
-    if (!scope || pending?.payload.commandId !== commandId) return false;
-    if (pending.status === 'conflict' || !ownsRecord(scope, pending)) return false;
+    if (!scope || !pending || pending.payload.commandId !== commandId) return false;
+    if ((pending.status === 'conflict' && (!serverReviewed || pending.reserved)) || !ownsRecord(scope, pending)) return false;
     localStorage.removeItem(storageKey(scope));
     set({ pending: null });
     return true;

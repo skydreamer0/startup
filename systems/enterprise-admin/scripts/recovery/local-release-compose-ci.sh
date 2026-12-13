@@ -39,7 +39,7 @@ root=$(mktemp -d "$scratch/phrc.XXXXXX")
 mkdir "$root/private" "$root/extracted"
 product=systems/enterprise-admin
 source_kit="pharmacy-rc1-$sha-v2.tar.gz"
-node --test "$product/scripts/recovery/source-kit-gzip.test.mjs" "$product/scripts/recovery/local-release-identity.test.mjs"
+node --test "$product/scripts/recovery/source-kit-gzip.test.mjs" "$product/scripts/recovery/local-release-identity.test.mjs" "$product/scripts/recovery/host-preflight.test.mjs"
 manifest=$(node "$product/scripts/recovery/package-local-release.mjs" "$sha" "$root")
 digests=$(node -e '
 const m=JSON.parse(process.argv[1]);
