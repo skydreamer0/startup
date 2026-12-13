@@ -144,7 +144,11 @@ async function preparePartial() {
   ]) fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 }
 it('evicts only the current cashier’s inactive order snapshots on an uncertain card refund', async () => {
-  get.mockResolvedValue(options);
+  get.mockResolvedValue({ status: 200, data: { success: true, data: {
+    ...options.data.data, revision: 1, remainingAmount: '40',
+    lines: [{ orderItemId: itemId, productId, remainingQuantity: '2', remainingAmount: '40' }],
+    payments: [{ paymentId, method: 'CARD', remainingAmount: '40' }],
+  } } });
   post.mockRejectedValue(new Error('lost reply'));
   const { confirm } = mount({ ...order, paymentMethod: 'CARD', paymentStatus: 'partially_refunded' });
   const current = ['pos-today-orders', scope, 'shift', '2026-12-03'];
@@ -159,6 +163,7 @@ it('evicts only the current cashier’s inactive order snapshots on an uncertain
   await screen.findByRole('button', { name: '查回原退款' });
   expect(client.getQueryData(current)).toBeUndefined();
   expect(client.getQueryData(other)).toEqual(['untouched']);
+  expect(post.mock.calls[0][1]).toMatchObject({ expectedRevision: 1, amount: '20', paymentId });
   expect(confirm).not.toHaveBeenCalled();
   expect(post).toHaveBeenCalledOnce();
   expect(sessionStorage.getItem(key)).not.toBeNull();
@@ -166,7 +171,9 @@ it('evicts only the current cashier’s inactive order snapshots on an uncertain
 
 it('offers no new refund against a verified zero balance', async () => {
   get.mockResolvedValue({ ...options, data: { success: true, data: {
-    ...options.data.data, remainingAmount: '0', lines: [], payments: [],
+    ...options.data.data, revision: 2, remainingAmount: '0',
+    lines: [{ orderItemId: itemId, productId, remainingQuantity: '0', remainingAmount: '0' }],
+    payments: [{ paymentId, method: 'CASH', remainingAmount: '0' }],
   } } });
   const { confirm } = mount({ ...order, paymentStatus: 'refunded' });
   expect(await screen.findByText('可退款餘額 0 TWD')).toBeVisible();

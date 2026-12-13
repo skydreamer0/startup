@@ -74,7 +74,7 @@ it('acknowledges only the matching refunded status and never retains notes, addr
     shippingAddress: 'private', customerId: 'private' }));
   const response = await posApi.refundOrder(orderId, ' 合成測具 ');
   expect(response.data).toEqual({ success: true, data: { id: orderId, status: 'refunded' } });
-  expect(post).toHaveBeenCalledWith('/pos/orders/' + orderId + '/refund', { reason: '合成測具' });
+  expect(post).toHaveBeenCalledWith('/pos/orders/' + orderId + '/refund', { reason: '合成測具' }, { timeout: 15_000 });
 });
 
 it.each([

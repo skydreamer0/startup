@@ -7,6 +7,7 @@ import type { PosOrderSummary } from '../api/pos';
 import { refundBody, refundFields, readMatchingRefund, readRefundOptions } from '../../../packages/contracts/src/v2/refund';
 import { freezePost, readPendingPost, finishPost, recordPostFailure, type PendingPost } from '../../../packages/contracts/src/v2/browser-command';
 
+import { forgetInactiveOrderLists } from './refundDisplay';
 import { readRefundSnapshot, refundKey, refundPath as path, refundPaths as paths } from './partialRefundIntent';
 
 type RefundOptions = ReturnType<typeof readRefundOptions>['data'];
@@ -95,11 +96,6 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
   const hasBalance = (value: string) => value !== '0';
   const fullAnchor = (d?: RefundOptions | null) =>
     d?.lines.find(l => hasBalance(l.remainingAmount) && l.remainingQuantity !== '0');
-  function forgetInactiveOrderLists() {
-    // A POST can commit even when its reply is lost. Do not reopen the
-    // cashier's ten-second snapshot. Never refetch another user's orders.
-    client.removeQueries({ queryKey: ['pos-today-orders', scope], type: 'inactive' });
-  }
   const posting = useRef(false);
   const [mismatch, setMismatch] = useState(false);
   function forgetOptions() {
@@ -154,7 +150,7 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
       if (response.status !== 200) throw new Error('Unexpected lookup status');
       try {
         const result = readMatchingRefund(response.data, saved.body, order.id);
-        if (result.status === 'SUCCEEDED') forgetInactiveOrderLists();
+        if (result.status === 'SUCCEEDED') forgetInactiveOrderLists(client, scope);
         setMismatch(false);
         setMessage(result.status === 'UNKNOWN'
           ? '尚未查到退款紀錄（UNKNOWN）。原命令已保留，請勿另開退款。'
@@ -221,7 +217,7 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
         setMessage('原退款命令格式無法核對，已保留且未送出。');
         return;
       }
-      forgetInactiveOrderLists();
+      forgetInactiveOrderLists(client, scope);
       const response = await registerRefundV2(intent.body);
       if (!ownsSession()) { setSessionLost(true); return; }
       if (response.status !== 201) throw new Error('Unexpected refund status');

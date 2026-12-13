@@ -212,7 +212,7 @@ export const posApi = {
   refundOrder: async (orderId: string, reason?: string) => {
     const id = refundOrderSchema.params.parse({ orderId }).orderId;
     const body = refundOrderSchema.body.parse({ reason });
-    const response = await registerLegacyRefundV1({ orderId: id }, body);
+    const response = await registerLegacyRefundV1({ orderId: id }, body, { timeout: 15_000 });
     if (response.status !== 200) throw new Error('Unconfirmed refund');
     return { ...response, data: readRefundOrder(response.data, id) };
   },
