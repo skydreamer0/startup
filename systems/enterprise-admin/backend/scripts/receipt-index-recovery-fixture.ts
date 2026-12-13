@@ -148,7 +148,8 @@ async function exercise(db: PrismaClient) {
     assert.equal((await event(eventId)).fence, 5);
     return stale;
   }
-  const lost = await add('lost');
+  // Place this command after the deterministic first page below.
+  const lost = { ...await add('lost'), commandId: 'f0000000-0000-4000-8000-000000000001' };
   await assert.rejects(run(a, lost), ineligible);
   const expired = await exhaust(lost);
   const race = await add('race');
@@ -438,6 +439,58 @@ async function exercise(db: PrismaClient) {
   assert.deepEqual(await lookup(a, lost), confirmed);
   await totals(2);
   console.log('PASS audit and command content drift with all rows present', auditChanges.length, receiptChanges.length);
+  // Partial restore: the command and audit agree on the wrong delivery.
+  // Keep both original command identities and the original audit contents.
+  {
+    const evidence = async () => [
+      await db.receiptPostedIndex.findMany({ orderBy: { eventId: 'asc' } }),
+      await db.auditLog.findMany({ where: { action }, orderBy: { id: 'asc' } }),
+      await db.checkoutCommand.findMany({ where: { kind }, orderBy: { id: 'asc' } }),
+    ];
+    const intact = await evidence();
+    assert.deepEqual(await db.receiptPostedIndex.delete({ where: { eventId } }), originalIndex);
+    const redirected = { ...savedResult, eventId: race.eventId, sourceCommandId: race.sourceCommandId };
+    assert.deepEqual(await db.checkoutCommand.update({ where: { id: saved.id }, data: { result: redirected } }),
+      { ...saved, result: redirected });
+    assert.deepEqual(await db.auditLog.update({ where: { id: audit.id }, data: { resourceId: race.eventId } }),
+      { ...audit, resourceId: race.eventId });
+    const damaged = await evidence();
+    assert.deepEqual(damaged.map(rows => rows.length), [2, 2, 2]);
+    const outcome = async (op: Promise<{ status: string }>) =>
+      op.then(value => value.status, (error: { errorCode?: string }) => error.errorCode);
+    const states = [
+      await outcome(inspect(lost)), await outcome(lookup(a, lost)),
+      await outcome(run(a, lost)), await outcome(run(b, { ...lost, commandId: randomUUID() })),
+    ];
+    const after = await evidence();
+    console.log('RECOVERY_LINKED_DRIFT', JSON.stringify({ states, counts: after.map(rows => rows.length) }));
+    assert.deepEqual(states, Array(4).fill(inconsistent.errorCode));
+    assert.deepEqual(after, damaged);
+    assert.equal(await snapshot(), before);
+    // A page of unrelated receipts must not hide the original hash. These
+    // owner-only rows model a partial restore, never executed by the worker.
+    const padding = Array.from({ length: 128 }, (_, i) => ({
+      ...saved, id: randomUUID(), result: redirected,
+      commandId: '00000000-0000-4000-8000-' + i.toString(16).padStart(12, '0'),
+      payloadHash: createHash('sha256').update('unrelated-' + i).digest('hex'),
+    }));
+    assert.equal((await db.checkoutCommand.createMany({ data: padding })).count, padding.length);
+    const paged = await evidence();
+    assert.deepEqual(paged.map(rows => rows.length), [2, 2, 130]);
+    await assert.rejects(inspect(lost), inconsistent);
+    await assert.rejects(run(b, { ...lost, commandId: randomUUID() }), inconsistent);
+    assert.deepEqual(await evidence(), paged);
+    assert.equal((await db.checkoutCommand.deleteMany({
+      where: { ...scope, kind, id: { in: padding.map(row => row.id) } },
+    })).count, padding.length);
+    assert.deepEqual(await evidence(), damaged);
+    console.log('PASS original identity still blocks a misdirected event after 128 unrelated successes');
+    await db.checkoutCommand.update({ where: { id: saved.id }, data: { result: savedResult } });
+    await db.auditLog.update({ where: { id: audit.id }, data: { resourceId: eventId } });
+    await db.receiptPostedIndex.create({ data: originalIndex });
+    assert.deepEqual(await evidence(), intact);
+    console.log('PASS misdirected receipt and audit cannot hide the original recovery or change either delivery');
+  }
   await db.auditLog.update({ where: { id: audit.id }, data: { reason: 'WRONG_REASON' } });
   await assert.rejects(inspect(lost), inconsistent);
   await assert.rejects(lookup(a, lost), inconsistent);
