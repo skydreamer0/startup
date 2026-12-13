@@ -11,19 +11,38 @@ const sha = /^[0-9a-f]{40}$/;
 const hash = /^[0-9a-f]{64}$/;
 const ancestry = new Map([[309,308], [310,308], [313,307], [314,305], [316,311]]);
 const expectedAssembly = 'b5ba1fe362ca8f99b3f5c70c1572c2ec3f5f029590fa3dfb3c31760d0c0259cf';
+const expectedScope = '10cff540846b37101c72c45efa644bb64c230e3bad2179466067d96e252ecc7c';
+// Independent of the order in the work list. A valid task on the wrong PR
+// must be rejected even if all of its check IDs are internally consistent.
+const assignments = new Map([
+  [305, ['D','擴充','AR-16','庫存複核','01,02,03']],
+  [306, ['B','財務','AR-12','庫存複核','01,02,05']],
+  [307, ['C','背景任務','AR-13','原圖複核','01,02,03,04,05']],
+  [308, ['A','庫存','AR-11','財務複核','01,02,03']],
+  [309, ['E','庫存後台','AR-11','契約複核','02,03']],
+  [310, ['F','收銀','AR-11','庫存複核','02,03']],
+  [311, ['G','契約','AR-02','擴充複核','01,02,04']],
+  [312, ['I','原圖','AR-14','背景任務複核','04']],
+  [313, ['H','背景復原','AR-13','契約複核','03']],
+  [314, ['J','補貨試算','AR-16','財務複核','01,02,03,04']],
+  [315, ['K','追溯','AR-23','跨線審查複核','03,05,06']],
+  [316, ['L','契約','AR-02','收銀複核','01,02,03,04']],
+]);
 const priorAssembly = '4094d2eef077e49def2b51ef09b5f1cf1c9eb982';
 const empty = digest('');
 
 export function readPhaseTwo() {
   const bytes = readFileSync(join(phase, 'assembly.json'));
   assert.equal(digest(bytes), expectedAssembly, 'review changes to the source and conflict record');
+  const scope = readFileSync(join(phase, 'scope.json'));
+  assert.equal(digest(scope), expectedScope, 'review changes to scope, supplemental checks and commands');
   return {
     assembly: JSON.parse(bytes),
     plan: readJson(join(root, planDir, 'manifest.json')),
     status: readJson(join(directory, 'status.json')),
     earlier: readJson(join(directory, 'integration.json')),
     candidates: readJson(join(directory, 'candidates.json')),
-    work: readJson(join(phase, 'scope.json')),
+    work: JSON.parse(scope),
   };
 }
 
@@ -84,6 +103,8 @@ export function checkPhaseTwo(data) {
   assert.equal(work.snapshot, assembly.subject.sha);
   assert.equal(work.prior, priorAssembly);
   assert.equal(work.delivery.candidate, '432ffcd17ef33ceb9087aa574707fee14cbf1fff');
+  assert.equal(work.delivery.live, '19fe60d2beeb1b207d724bd47b7890a9b2cb550b');
+  assert.equal(work.delivery.livePrefix, work.delivery.live.slice(0,7));
   assert.deepEqual(work.delivery.excluded, ['#303','WB-0067']);
   assert.deepEqual(plan.decisions.map(item => item.status), Array(9).fill('UNAPPROVED'));
   assert.equal(work.activation, 'BLOCKED');
@@ -111,6 +132,15 @@ export function checkPhaseTwo(data) {
   assert.deepEqual(work.drafts.map(row => row.pr), assembly.sources.map(s => s.pr));
   for (const [i, row] of work.drafts.entries()) {
     const source = assembly.sources[i], e = row.evidence;
+    const [lane, owner, task, reviewer, checksForTask] = assignments.get(row.pr);
+    assert.deepEqual([row.lane,row.owner,e.taskId,e.review.reviewer], [lane,owner,task,reviewer]);
+    assert.equal(e.executor, '本機總控');
+    assert.equal(e.recordedAt, work.recordedAt);
+    assert.deepEqual(e.checkIds, checksForTask.split(',').map(n => task+'-AC'+n));
+    assert.equal(row.commandDirectory, row.pr>=315 ? 'repository'
+      : row.pr===312 ? 'systems/enterprise-admin' : 'systems/enterprise-admin/backend');
+    assert(row.additionalChecks.trim() && e.scope.trim() && row.test !== e.scope);
+    if (row.pr===307) assert(e.command.includes('receipt-outbox-native.mjs --index-order'));
     const previous = candidates.find(p => p.pr === row.pr);
     assert.equal(row.previous, previous?.evidence.id ?? null);
     assert.deepEqual(validateEvidence(e), []);
