@@ -83,7 +83,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
   const dialog = useOrderDialog(onClose, false, returnFocus);
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  const { data, isPending, isError, isFetching, refetch } = useTodayOrders(checkoutScope, shiftId);
+  const { data, isPending, isError, isFetching, isPaused, refetch } = useTodayOrders(checkoutScope, shiftId);
   const orders = data ?? [];
 
   const filtered = orders.filter((o) =>
@@ -115,11 +115,12 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
 
         {/* List */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '8px 0' }}>
-          {isPending && <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>載入中...</div>}
-          {!isPending && !isError && data !== null && filtered.length === 0 && (
+          {isPaused && <div role="alert">等待連線核對今日訂單。暫停新增退款。</div>}
+          {isPending && !isPaused && <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>載入中...</div>}
+          {!isPending && !isPaused && !isError && data !== null && filtered.length === 0 && (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>今日無訂單紀錄</div>
           )}
-          {(isError || data === null) && (
+          {!isPaused && (isError || data === null) && (
             <div role="alert" style={{ padding: '16px 24px', color: 'var(--danger)', fontSize: 13 }}>
               {data === null ? '今日訂單存取被拒絕，不顯示先前資料。'
                 : '今日訂單載入失敗' + (orders.length > 0 ? '，目前顯示的紀錄可能已過期。' : '。')}
@@ -130,7 +131,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
             const registered = registeredRefund(order);
             const description = titleId + '-payment-' + order.id;
             const canOpen = order.status === 'completed' && order.paymentStatus !== 'refunded'
-              && order.paymentStatus !== 'unpaid' && !isError && !isFetching;
+              && order.paymentStatus !== 'unpaid' && !isError && !isFetching && !isPaused;
             return (
               <div key={order.id} style={{ borderBottom: '1px solid var(--border)' }}>
                 {/* Row */}
@@ -154,7 +155,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
                     <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
                       {new Date(order.createdAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}
                       {' · '}
-                      {PAYMENT_LABELS[order.paymentMethod as PaymentMethod] ?? order.paymentMethod}
+                      付款摘要 {PAYMENT_LABELS[order.paymentMethod as PaymentMethod] ?? order.paymentMethod}
                       {' · '}
                       {order.items.length} 件
                     </span>

@@ -21,6 +21,7 @@ import PosToast, { PosToastMessage } from '../components/PosToast';
 import AdminPinModal from '../components/AdminPinModal';
 import HoldOrderBar from '../components/HoldOrderBar';
 import OrderLookupModal from '../components/OrderLookupModal';
+import { forgetInactiveOrderLists } from '../components/refundDisplay';
 import RefundModal from '../components/RefundModal';
 import ShiftReportModal from '../components/ShiftReportModal';
 import { prepareReceipt } from '../services/receiptService';
@@ -256,6 +257,7 @@ function CheckoutWorkspace() {
     if (!scope) return;
     setRefundLoading(true);
     try {
+      forgetInactiveOrderLists(queryClient, scope);
       await posApi.refundOrder(orderId, reason);
       const sameScope = useCheckoutRecoveryStore.getState().scope === scope;
       // A late refund must not fetch the previous tenant using a new login.
@@ -267,6 +269,9 @@ function CheckoutWorkspace() {
     } catch (err: unknown) {
       if (useCheckoutRecoveryStore.getState().scope !== scope) return;
       const code = (err as { response?: { data?: { error?: { code?: unknown } } } } | null)?.response?.data?.error?.code;
+      // v1 has no idempotency key. Require a fresh read before allowing a new attempt.
+      setRefundTarget(null);
+      setShowOrderLookup(false);
       showToast({ type: 'error', message: code === 'VERSIONED_REFUND_REQUIRED'
         ? '此單需使用逐筆退款登記，請重新查詢原單。'
         : '未能核對退款結果，請先重查原單，勿重複登記。' });

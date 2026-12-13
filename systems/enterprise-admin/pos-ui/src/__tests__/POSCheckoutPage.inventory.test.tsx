@@ -336,24 +336,34 @@ describe('POS inventory refresh after confirmed mutations (synthetic API, real q
     await waitFor(() => expect(posApi.getProducts).toHaveBeenCalledTimes(2));
     expect(within(screen.getByTestId('product-card-product-1')).getByText('帳面 3 件')).toBeInTheDocument();
     expect(client.getQueryState(productKey(scope, 'vitamin', 'category-1'))?.isInvalidated).toBe(true);
-    expect(client.getQueryState(todayOrdersKey(scope))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(todayOrdersKey(scope))).toBeUndefined();
     expect(client.getQueryState(productKey(otherScope))?.isInvalidated).toBe(false);
     expect(client.getQueryState(todayOrdersKey(otherScope))?.isInvalidated).toBe(false);
     expect(useCheckoutRecoveryStore.getState().pending).toEqual(pending);
     expect(useCartStore.getState().items).toEqual(draft.items);
   });
 
-  it.each([new Error('Lost response'), { response: { status: 400 } }, { response: { status: 409 } }])('does not refresh or claim a failed refund succeeded: %j', async (failure) => {
+  it.each([new Error('Lost response'), { response: { status: 400 } }, { response: { status: 409 } }])('requires a new order read after an unverified legacy refund without repeating the post: %j', async (failure) => {
     vi.mocked(posApi.refundOrder).mockRejectedValue(failure);
     const { client } = renderPage(); await screen.findByText('帳面 3 件');
     await openRefund();
     fireEvent.click(screen.getByRole('button', { name: '確認退款' }));
     expect(await screen.findByText('未能核對退款結果，請先重查原單，勿重複登記。')).toBeInTheDocument();
     expect(screen.queryByText('退款已登記，庫存不變')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '確認退款' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '確認退款' })).toBeNull();
     expect(posApi.getProducts).toHaveBeenCalledTimes(1);
     expect(client.getQueryState(productKey())?.isInvalidated).toBe(false);
-    expect(client.getQueryState(todayOrdersKey(scope))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(todayOrdersKey(scope))).toBeUndefined();
+    vi.mocked(posApi.getTodayOrders).mockResolvedValueOnce(
+      response([{ ...order, status: 'refunded', paymentStatus: 'paid' }]) as Awaited<ReturnType<typeof posApi.getTodayOrders>>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '📋 訂單 (F7)' }));
+    fireEvent.click(await screen.findByText(order.orderNumber));
+    expect(posApi.getTodayOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('本機已登記退款')).toBeVisible();
+    expect(screen.getByText(/若為混合付款，請逐筆核對/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '退款此訂單' })).toBeNull();
+    expect(posApi.refundOrder).toHaveBeenCalledTimes(1);
     expect(useCartStore.getState().items).toHaveLength(1);
   });
 
