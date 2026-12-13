@@ -8,19 +8,46 @@ const rejection = 'PostgresError { code: "23514", message: "stock_posting_inelig
 const connectorRejection = 'Error occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, kind: QueryError('
   + rejection + '), transient: false })';
 
-// Only translate the database's own, definite rejection. Preserve connection
-// loss, unknown outcomes, other check violations and the command retry policy.
-export function rethrowStockPostingError(error: unknown): never {
+// Keep the exact rejection local to this Error instance. Regular checkout,
+// receipt, return and movement callers still see their original CONFLICT.
+// The stock ledger may have already translated the database error before
+// the caller knows this is a reserved sale. Never infer rollback from text.
+const confirmed = new WeakSet<AppError>();
+
+export function reservationIneligible() {
+  return new AppError(409, '批次或庫位已失效，請重新確認', 'RESERVATION_INELIGIBLE');
+}
+
+function conflict(certain: boolean) {
+  const failure = new AppError(409, '批次、庫位或保留狀態已變更，請重新確認');
+  if (certain) confirmed.add(failure);
+  return failure;
+}
+
+function stockFailure(error: unknown): unknown {
   if (error instanceof Prisma.PrismaClientUnknownRequestError
       && error.message.endsWith(connectorRejection)) {
-    throw new AppError(409, '批次、庫位或保留狀態已變更，請重新確認');
+    return conflict(error.clientVersion === '6.19.3'
+      && (error.message === connectorRejection || error.message.endsWith('\n' + connectorRejection)));
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2004') {
     const detail = error.meta?.database_error;
     if (typeof detail === 'string' && (detail === 'stock_posting_ineligible' ||
         /^PostgresError \{ code: "23514", message: "stock_posting_ineligible", severity: "ERROR",/.test(detail))) {
-      throw new AppError(409, '批次、庫位或保留狀態已變更，請重新確認');
+      return conflict(detail === 'stock_posting_ineligible' || detail === rejection);
     }
   }
-  throw error;
+  return error;
+}
+
+export function rethrowStockPostingError(error: unknown): never {
+  throw stockFailure(error);
+}
+
+export function rethrowReservationPostingError(error: unknown): never {
+  const failure = stockFailure(error);
+  if (failure instanceof AppError && confirmed.has(failure)) {
+    throw reservationIneligible();
+  }
+  throw failure;
 }

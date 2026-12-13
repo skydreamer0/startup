@@ -141,6 +141,22 @@ async function run() {
   }
   const setArchive = (tx: Prisma.TransactionClient, archived: boolean) => tx.stockLocation.update({
     where: { id: stockLocationId }, data: { archivedAt: archived ? new Date() : null } });
+  // The same lock wait without retirement must not cause a false rejection.
+  async function eligibleAfterWait(path: string, input: object, table: string, status: number) {
+    let pending!: Promise<request.Response>;
+    await owner.$transaction(async tx => {
+      const holder = await blockerPid(tx);
+      await tx.$queryRaw`SELECT id FROM stock_locations WHERE id=${stockLocationId} FOR NO KEY UPDATE`;
+      pending = post(path, input).then(r => r);
+      await blockedBy(holder, table);
+    });
+    const res = await pending;
+    assert.equal(res.status, status, JSON.stringify([path, res.status, res.body.error]));
+    assert.equal(res.body.success, true);
+    assert.equal('error' in res.body, false);
+    console.log('RESERVATION_ELIGIBLE_WAIT', JSON.stringify({ path, table, status }));
+    return res.body.data;
+  }
   async function conflict(label: string, path: string, input: object, table: string,
     lock: (tx: Prisma.TransactionClient) => Promise<unknown> = tx => setArchive(tx, true), until?: string) {
     await unchanged(label, async () => {
@@ -157,7 +173,17 @@ async function run() {
       });
       const res = await pending;
       assert.equal(res.status, 409, JSON.stringify([label, res.status, res.body.error]));
-      assert.equal(res.body.error.code, 'CONFLICT');
+      const code = path === reservations || path === fulfillment ? 'RESERVATION_INELIGIBLE' : 'CONFLICT';
+      assert.equal(res.body.success, false, label);
+      assert.equal('data' in res.body, false, label);
+      assert.equal(res.body.error.code, code, label);
+      if (path === checkout || path === fulfillment) {
+        const command = res.body.error.command;
+        assert.match(command.requestId, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(command, { requestId: command.requestId, code: 'CONFLICT',
+          outcomeStatus: 'REJECTED', retryability: 'NONE' });
+      }
+      console.log('RESERVATION_REJECTED_WAIT', JSON.stringify({ label, table, code }));
     });
   }
 
@@ -169,7 +195,7 @@ async function run() {
   const charged = sale(2);
   const order = await ok(checkout, charged, 201);
   const partial = ship(hold.reservationId, 1);
-  const delivered = await ok(fulfillment, partial, 201);
+  const delivered = await eligibleAfterWait(fulfillment, partial, 'stock_entries', 201);
   assert.deepEqual([delivered.reservation.revision, delivered.reservation.remaining], [2, 3]);
   const allocation = await owner.saleBatchAllocation.findFirstOrThrow({ where: { ...where, orderId: order.id } });
   const returned = await operate('returns', { allocationId: allocation.id, observedBatchId: batchId, stockLocationId, quantity: 2, reason });
@@ -229,13 +255,14 @@ async function run() {
 
   // Guard deliveries with no movement, transfers back to RELEASED,
   // quarantine intake/removal and new reservations, at their actual insert.
+  const blockedReserve = reserve();
   const races: [string, string, object, string][] = [
     ['delivery', ops + 'deliveries', regular, 'stock_entries'],
     ['all rejected', ops + 'deliveries', rejected, 'receipt_deliveries'],
     ['quarantine intake', ops + 'returns', incoming, 'stock_entries'],
     ['inspection transfer', ops + 'return-releases', release, 'stock_entries'],
     ['quarantine removal', ops + 'return-dispositions', removal, 'stock_entries'],
-    ['new reservation', reservations, reserve(), 'stock_reservation_events'],
+    ['new reservation', reservations, blockedReserve, 'stock_reservation_events'],
   ];
   for (const [label, path, data, table] of races) {
     await conflict('archive before ' + label, path, data, table);
@@ -249,9 +276,29 @@ async function run() {
   assert.deepEqual([(await balance()).quantity, (await balance()).reserved], [9, 0]);
 
   const tail = reserve(2);
-  await ok(reservations, tail);
-  await conflict('archive before partial delivery', fulfillment, ship(tail.reservationId, 1), 'stock_entries');
+  const held = await eligibleAfterWait(reservations, tail, 'stock_reservation_events', 200);
+  assert.deepEqual([held.commandId, held.reservationId, held.revision, held.remaining],
+    [tail.commandId, tail.reservationId, 1, 2]);
+  const renewal = { ...step(tail.reservationId, 1, 'RENEW'), expiresAt: deadline(900_000) };
+  await conflict('archive before renewal', reservations, renewal, 'stock_reservation_events');
+  await setArchive(owner, false);
+  const attempted = ship(tail.reservationId, 1);
+  await conflict('archive before partial delivery', fulfillment, attempted, 'stock_entries');
   assert.equal((await balance()).reserved, 2);
+  await unchanged('no receipt for rolled back commands, earlier receipts unchanged', async () => {
+    for (const { commandId, action } of [blockedReserve, renewal]) {
+      assert.deepEqual(await get(ops + 'reservation-commands/' + commandId + '?action=' + action),
+        { commandId, status: 'UNKNOWN' });
+    }
+    assert.deepEqual(await get(fulfillment + '/' + attempted.commandId),
+      { commandId: attempted.commandId, status: 'UNKNOWN' });
+    const original = await get(ops + 'reservation-commands/' + tail.commandId + '?action=RESERVE');
+    assert.equal(original.status, 'SUCCEEDED');
+    assert.deepEqual({ ...original.result, commandId: original.commandId }, held);
+    assert.deepEqual(await ok(reservations, tail), held);
+    const prior = await get(fulfillment + '/' + partial.commandId);
+    assert.deepEqual([prior.status, prior.commandId, prior.result], ['SUCCEEDED', partial.commandId, delivered]);
+  });
   await ok(reservations, step(tail.reservationId, 1, 'CANCEL'));
   await setArchive(owner, false);
 
