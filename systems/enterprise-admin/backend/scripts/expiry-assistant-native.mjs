@@ -191,6 +191,17 @@ await isolated(bin, async ({ cluster, backend, base }) => {
     select(seed.otherStoreId, true);
     assert.equal((await read().expect(200)).body.data.config, null);
     await read().set('x-store-id', seed.otherStoreId).expect(403);
+    const denials = () => owner.auditLog.findMany({ where: { action: 'MODULE_READ_DENIED' }, orderBy: { resourceId: 'asc' },
+      select: { tenantId: true, storeId: true, userId: true, resourceType: true, resourceId: true, reason: true,
+        commandId: true, ipAddress: true, userAgent: true, oldValue: true, newValue: true } });
+    const denied = resourceId => ({ tenantId: seed.tenantId, storeId: seed.tenantId, userId: seed.actorId,
+      resourceType: 'extensions', resourceId, reason: 'DISABLED',
+      commandId: null, ipAddress: null, userAgent: null, oldValue: null, newValue: null });
+    assert.deepEqual(await denials(), []);
+    select(seed.tenantId, false);
+    assert.equal((await read().expect(200)).body.data.config, null);
+    assert.deepEqual(await denials(), [denied('near-expiry-assistant')]);
+    console.log('PASS disabled expiry reader withheld settings and recorded one scoped denial');
     select(seed.tenantId, true);
     assert.equal((await read().expect(200)).body.data.config.previewLimit, 3);
     if (withPreview) {
