@@ -65,3 +65,28 @@ it.each([
     expect(refund).toHaveBeenCalledWith(original);
   } else expect(refund).not.toHaveBeenCalled();
 });
+
+it('labels lines rather than units in the F7 row and keeps the original items', async () => {
+  const original = { ...order, totalAmount: '50', items: [
+    { ...order.items[0], quantity: 2 },
+    { ...order.items[0], id: 'item-2', productId: 'other', product: { id: 'other', sku: 'OTHER', name: 'Other item' },
+      quantity: 1, unitPrice: '10', finalUnitPrice: '10' },
+  ] };
+  const { refund } = mount(original);
+  const row = await screen.findByRole('button', { name: /展開訂單 SYN-001/ });
+  expect(row).toHaveTextContent('2 筆明細');
+  expect(row).not.toHaveTextContent('2 件');
+  expect(row).toHaveAccessibleDescription(/2 筆明細/);
+  expect(row).toHaveTextContent('原單金額$50');
+  fireEvent.click(row);
+  expect(screen.getByText('Synthetic item × 2')).toBeVisible();
+  expect(screen.getByText('Other item × 1')).toBeVisible();
+  expect(refund).not.toHaveBeenCalled();
+});
+
+it('does not turn missing line detail into a zero-quantity claim', async () => {
+  mount({ ...order, items: [] });
+  const row = await screen.findByRole('button', { name: /展開訂單 SYN-001/ });
+  expect(row).toHaveTextContent('0 筆明細');
+  expect(row).not.toHaveTextContent('0 件');
+});

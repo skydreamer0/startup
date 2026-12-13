@@ -139,7 +139,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
                   type="button"
                   aria-expanded={expanded === order.id}
                   aria-controls={`${titleId}-${order.id}`}
-                  aria-describedby={description}
+                  aria-describedby={description + ' ' + description + '-lines'}
                   aria-label={`${expanded === order.id ? '收合' : '展開'}訂單 ${order.orderNumber ?? order.id.slice(0, 8)}`}
                   className="pos-order-disclosure"
                   style={{ padding: '12px 24px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
@@ -157,7 +157,7 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
                       {' · '}
                       付款摘要 {PAYMENT_LABELS[order.paymentMethod as PaymentMethod] ?? order.paymentMethod}
                       {' · '}
-                      {order.items.length} 件
+                      <span id={description + '-lines'}>{order.items.length} 筆明細</span>
                     </span>
                   </span>
                   <span style={{ textAlign: 'right' }}>
