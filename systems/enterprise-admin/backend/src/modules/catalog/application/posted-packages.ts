@@ -1,4 +1,4 @@
-import type { prisma } from '../../../lib/prisma';
+import type { Prisma } from '@prisma/client';
 
 export type PackageAtSale = {
   productId: string;
@@ -12,7 +12,7 @@ export type PackageAtSale = {
 // Reads only the revision named on the posted line. The original unit label
 // and package contents are immutable once reviewed. Retirement, future labels,
 // identifiers, current price and the current package head do not select it.
-export async function matchesPostedPackages(tx: Pick<typeof prisma, 'productPackageRevision'>,
+export async function matchesPostedPackages(tx: Pick<Prisma.TransactionClient, 'productPackageRevision'>,
   tenantId: string, lines: readonly PackageAtSale[], requiresPackage: boolean) {
   const ids = new Set<string>();
   for (const line of lines) {
