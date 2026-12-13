@@ -31,7 +31,7 @@ type Source = Omit<MovementSource, 'productId' | 'batchId'>;
 export class InventoryPostingService {
   static async receiveBatch(tx: StockTransaction,
     data: { productId: string; batchNumber: string; expiryDate: string; quantity: number; costPrice: number; status?: BatchStockStatus },
-    actorId?: string, reason?: string) {
+    actorId?: string, reason?: string, reauthorize?: () => Promise<void>) {
     if (!Number.isSafeInteger(data.quantity) || data.quantity <= 0 || data.quantity > 2_147_483_647) {
       throw new AppError(400, '進貨數量必須為有效正整數');
     }
@@ -45,6 +45,7 @@ export class InventoryPostingService {
     const status = data.status ?? 'QUARANTINE';
     const expiryDate = new Date(data.expiryDate);
     await incrementPhysical(tx, scope.tenantId, data.productId, data.quantity);
+    if (reauthorize) await reauthorize();
     if (status === 'RELEASED' && expiryDate < saleExpiryCutoff()) throw new AppError(400, '到期當日或過期批次不可驗收為可售');
     const batch = await tx.productBatch.create({
       data: { tenantId: scope.tenantId, storeId: scope.storeId, id: lotId, productId: data.productId, batchNumber: data.batchNumber,
