@@ -607,6 +607,21 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         do {try p.run();p.waitUntilExit();if p.terminationStatus==0 {return true}}catch{}
         result.stringValue="這個套件未綁定所選門市。請確認 App 及安裝版本。";return false
     }
+    func settlementSummary(_ value:[String:Any])->String {
+        guard let numbers=value["counts"] as? [String:NSNumber], numbers.count==4,
+              numbers.values.allSatisfy({ CFGetTypeID($0) != CFBooleanGetTypeID() &&
+                  ["q","i","s"].contains(String(cString:$0.objCType)) && $0.int64Value <= 9007199254740991 }),
+              let fields=value["counts"] as? [String:Int], fields.count==4,
+              let open=fields["openShifts"],let pending=fields["pending"],
+              let missing=fields["paymentWithoutOrder"],let mismatch=fields["ledgerMismatch"],
+              fields.values.allSatisfy({$0>=0}) else {return "無法核對交易。請暫停維護並聯絡主管。"}
+        let first="未關班 \(open)　待確認交易 \(pending)　主管註記已收款但無原單 \(missing)　原單或付款差異 \(mismatch)"
+        let action:String
+        if missing>0 {action="請暫停維護。由主管查對實收與原單，勿再次收款。"}
+        else if fields.values.contains(where:{$0>0}) {action="請先核對原單與收款，處理未決交易並確認交班。"}
+        else {action="本次四項未見差異。仍需核實各櫃台、離線交易與實收，另行確認停機。"}
+        return first+"\n"+action
+    }
     func healthSummary(_ value:[String:Any], labels:[String:String])->String {
         let source=String((value["source"] as? String ?? "未知版本").prefix(10))
         let service=labels[value["service"] as? String ?? ""] ?? "服務狀態未確認。"
@@ -685,8 +700,8 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         buttons.append(overviewButton)
         st.addArrangedSubview(NSStackView(views:[title,overviewButton]))
         st.addArrangedSubview(NSTextField(labelWithString:"PostgreSQL 僅限本機私有 socket；關閉本視窗不會停止服務。"))
-        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止","健康與備份檢查"],["開啟後台","開啟收銀","檢視試用帳號","產生離線 OCR 建議"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","延長入口","關閉私有 HTTPS","複製後台網址","複製收銀網址","憑證與續期"]]
-        let ops=[["diagnose","init","status","start","stop","health-report"],["admin","pos","credentials","ocr"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-renew","lan-disable","copy-admin","copy-pos","certificates"]]
+        let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止","健康與備份檢查"],["開啟後台","開啟收銀","檢視試用帳號","產生離線 OCR 建議","停機前對帳"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","延長入口","關閉私有 HTTPS","複製後台網址","複製收銀網址","憑證與續期"]]
+        let ops=[["diagnose","init","status","start","stop","health-report"],["admin","pos","credentials","ocr","settlement-check"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-renew","lan-disable","copy-admin","copy-pos","certificates"]]
         for (i,r) in rows.enumerated(){let row=NSStackView();row.spacing=6
             for (j,text) in r.enumerated(){let b=NSButton(title:text,target:self,action:#selector(clicked(_:)));b.identifier=NSUserInterfaceItemIdentifier(ops[i][j]);row.addArrangedSubview(b);buttons.append(b)}
             st.addArrangedSubview(row)}
@@ -819,7 +834,11 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 let labels=["NATIVE_TOOLS_READY":"原生套件、Node 與 PostgreSQL 版本已核對。","INSTALLED_STOPPED":"全新合成門市已建立，目前已停止。","READY":"後端與原資料庫就緒。","STOPPED":"已停止，原資料保留。","COLD_BACKUP_VERIFIED":"已建立並核對停機備份。","VERIFIED_COPY_HELD":"隔離副本的內容、目錄及權限已核對，維持停用。","LEGACY_HASH_COPY_HELD":"舊備份已還原至隔離副本。只能核對原檔雜湊，目錄結構與權限另待驗證。","NO_VERIFIED_UPDATE":"目前沒有已獨立放行的升級套件。","SOURCE_SWITCHED_STOPPED":"已切換版本；請從新套件啟動。","PREVIOUS_PROGRAM_RESTORED_STOPPED":"已回到上一版，資料未回捲。請開舊套件並啟動。","LOGIN_PLAN_ONLY":"已準備登入啟動描述，尚未啟用。","LOGIN_ENABLED_STOP_RETAINED":"已啟用本人登入後啟動；人工停止仍有效。","LOGIN_DISABLED":"已停用登入啟動。","DEGRADED":"健康檢查未通過。","OFFLINE_UNCONFIRMED":"連線或程序狀態不明，尚未證明停止。"]
                 self.result.stringValue=labels[code] ?? ("拒絕或未成功："+(value["code"] as? String ?? "未知")+"。不得當作完成。")
                 if code=="HEALTH_REPORT" {self.result.stringValue=self.healthSummary(value,labels:labels)}
-                if code=="LAN_ON" || code=="LAN_OFF" {self.updateEntry(value)} else {self.refreshEntry()}
+                if op=="settlement-check" {
+                    self.result.stringValue = (code=="SETTLEMENT_SNAPSHOT" && value.count==2 && p.terminationStatus==0)
+                        ? self.settlementSummary(value) : "未取得完整對帳結果。請暫停維護，待主機穩定後再查。"
+                }
+                if code=="LAN_ON" || code=="LAN_OFF" {self.updateEntry(value)} else if op != "settlement-check" {self.refreshEntry()}
                 if code=="LAN_ON",let raw=value["origin"] as? String,let u=URL(string:raw),u.scheme=="https",u.host != nil,u.user==nil,u.password==nil{
                     let href=op=="copy-pos" ? u.appendingPathComponent("pos/"):u.appendingPathComponent("")
                     if copyURL {let pb=NSPasteboard.general;pb.clearContents();pb.setString(href.absoluteString,forType:.string)}
@@ -828,6 +847,8 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 let lanErrors=["INSTALL_INCOMPLETE_OR_UNKNOWN":"這個資料夾缺少完整安裝身分。請保留現況、等候進行中的首次安裝，並依 NATIVE-HOST.md「首次安裝中斷」處理。","NEW_INSTALL_ONLY":"首次安裝需要全新資料夾與私有 socket。已有安裝請從原 App 核對狀態。","INVALID_LAN_DEADLINE":"關閉時間需晚於現在，且在 24 小時內。","CERT_EXPIRES_BEFORE_ENTRY":"憑證會先到期，請縮短開放時間或先續發憑證。","LAN_INACTIVE":"入口已關閉。請重新核對指定終端再開放。","RENEW_MUST_EXTEND":"新的到期時間需晚於目前到期時間。","LAN_GRANT_CHANGED":"入口狀態已變更。請重新核對後再續期。","START_LOCAL_FIRST":"請先以本機模式啟動主機。","INTERFACE_CHANGED":"指定 IPv4 不在本機實體介面上；請核對網路。","INVALID_PEER_LIST":"請填入同一網段各台指定裝置的 IP。","INVALID_LAN_NAME":"名稱必須是指定的內網 IP 或本地 .local 名稱。","CERT_NAME_MISMATCH":"網址不在憑證 SAN 列表。","CERT_KEY_MISMATCH":"憑證和私鑰不配對。","INVALID_LEAF":"憑證已過期、尚未生效或無法供 HTTPS 使用。","UNSAFE_PEM":"請選有效 PEM 檔，私鑰須由本帳號持有且不供其他人讀取。","LAN_CONFIG_OR_BIND":"未能讀取憑證或開啟選定的私網連接埠。","LAN_ALREADY_ENABLED":"已開啟；要更改裝置或憑證請先關閉。"]
                 if let err=value["code"] as? String,let hint=lanErrors[err]{self.result.stringValue=hint}
                 let maintenanceErrors=[
+                    "CHECK_REQUIRES_READY":"服務未就緒，無法核對交易。請保留現況並檢查主機狀態。",
+                    "CHECK_UNAVAILABLE":"未取得完整對帳結果。請暫停維護，待主機穩定後再查。",
                     "REVIEW_DB_AND_POLICY_CHANGE":"後端交易、權限或資料結構不同。切換已拒絕，請使用原版，另行安排相容性驗收。",
                     "BACKUP_WRONG_INSTALL":"備份版本或門市不符。請保留備份，核對目前使用的完整套件。",
                     "BACKUP_CHANGED":"備份內容或目錄已變更。請保留原檔並改查其他已驗證備份。",

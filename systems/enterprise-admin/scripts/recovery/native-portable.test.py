@@ -23,6 +23,89 @@ class PortableTests(unittest.TestCase):
             for action in ('check-install','lan-status','lan-renew'):
                 with self.assertRaisesRegex(ValueError,'INSTALL_IDENTITY'):h.process(action)
             self.assertEqual(len(calls),1)
+    def test_settlement_requires_online_owned_host_and_complete_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            h=object.__new__(host.Host);h.state=Path(d).resolve()
+            h.meta=h.state/'host.json';h.meta.touch(mode=0o600)
+            (h.state/'operator.lock').touch(mode=0o600)
+            m={'runtime':'test-runtime','owner':'must-not-be-passed'}
+            h.checked=lambda:m
+            h.sock=h.state/'socket';h.sock.mkdir(0o700)
+            h.pg=h.state/'bin';h.env={}
+            calls=[]
+            h.verify=lambda:calls.append('verify')
+            h.pgowned=lambda x:calls.append('identity')
+            h.service_status=lambda x:{'status':'STOPPED'}
+            with patch.object(host,'run') as run:
+                with self.assertRaisesRegex(ValueError,'CHECK_REQUIRES_READY'):h.process('settlement-check')
+                self.assertEqual(calls,['verify'])
+                run.assert_not_called()
+                h.service_status=lambda x:{'status':'READY'}
+                counts={'pending':0,'openShifts':1,'paymentWithoutOrder':1,'ledgerMismatch':0}
+                run.return_value=json.dumps(counts)
+                self.assertEqual(h.process('settlement-check'),{'status':'SETTLEMENT_SNAPSHOT','counts':counts})
+                self.assertEqual(calls,['verify','verify','identity'])
+                (argv,env),opts=run.call_args
+                self.assertEqual(argv[argv.index('-h')+1],h.sock)
+                self.assertEqual(argv[argv.index('-U')+1],'pharmacy_runtime')
+                self.assertEqual(env['PGPASSWORD'],m['runtime'])
+                self.assertNotIn(m['runtime'],argv)
+                self.assertIn('default_transaction_read_only=on',env['PGOPTIONS'])
+                self.assertIn('statement_timeout=3000',env['PGOPTIONS'])
+                self.assertIn('lock_timeout=500',env['PGOPTIONS'])
+                self.assertLessEqual(opts['timeout'],10)
+                self.assertIn('REPEATABLE READ READ ONLY',opts['input'])
+                self.assertIn('public.pharmacy_active_scope',opts['input'])
+                self.assertNotIn(m['runtime'],opts['input'])
+                self.assertNotIn(m['owner'],str(run.call_args))
+                for invalid in (None,{},counts|{'private':'x'},counts|{'pending':-1},counts|{'pending':1.0},counts|{'openShifts':False},counts|{'pending':2**53}):
+                    run.return_value=json.dumps(invalid)
+                    with self.assertRaisesRegex(ValueError,'CHECK_UNAVAILABLE'):h.process('settlement-check')
+                run.return_value='{"pending":1,'+json.dumps(counts)[1:]
+                with self.assertRaisesRegex(ValueError,'CHECK_UNAVAILABLE'):h.process('settlement-check')
+                run.return_value=json.dumps(counts)
+                statuses=iter(['READY','DEGRADED'])
+                h.service_status=lambda x:{'status':next(statuses)}
+                with self.assertRaisesRegex(ValueError,'CHECK_REQUIRES_READY'):h.process('settlement-check')
+                h.service_status=lambda x:{'status':'READY'}
+                run.side_effect=host.sp.TimeoutExpired('psql',8)
+                with self.assertRaisesRegex(ValueError,'CHECK_UNAVAILABLE'):h.process('settlement-check')
+                run.reset_mock()
+                h.pgowned=lambda x:host.require(False,'PG_IDENTITY')
+                with self.assertRaisesRegex(ValueError,'PG_IDENTITY'):h.process('settlement-check')
+                run.assert_not_called()
+                h.checked=lambda:host.require(False,'RECOVERY_HOLD')
+                with self.assertRaisesRegex(ValueError,'RECOVERY_HOLD'):h.process('settlement-check')
+                run.assert_not_called()
+    def test_settlement_does_not_create_or_follow_a_lock_or_join_replaced_generation(self):
+        with tempfile.TemporaryDirectory() as d:
+            h=object.__new__(host.Host);h.state=Path(d).resolve()
+            h.meta=h.state/'host.json';h.meta.touch(mode=0o600)
+            h.sock=h.state/'socket';h.sock.mkdir(0o700)
+            h.checked=lambda:{'version':1}
+            lock=h.state/'operator.lock'
+            def denied():
+                with self.assertRaisesRegex(ValueError,'CHECK_UNAVAILABLE'):h.process('settlement-check')
+            def forbidden(_):self.fail('an invalid lock cannot reach the query')
+            h.settlement_check=forbidden
+            denied();self.assertFalse(lock.exists())
+            lock.symlink_to(h.meta);denied();lock.unlink()
+            lock.touch(mode=0o600)
+            with lock.open('rb') as occupied:
+                host.fcntl.flock(occupied, host.fcntl.LOCK_EX|host.fcntl.LOCK_NB)
+                denied()
+            host.atomic(h.state/'recovery.json',{'status':'CLEANUP_UNCONFIRMED'})
+            denied();(h.state/'recovery.json').unlink()
+            def replace(_):
+                host.atomic(lock,{})
+                return {'status':'SETTLEMENT_SNAPSHOT'}
+            h.settlement_check=replace
+            denied()
+            def change(_):
+                host.atomic(h.state/'desired.json',{'enabled':False})
+                return {'status':'SETTLEMENT_SNAPSHOT'}
+            h.settlement_check=change
+            denied()
     def cold_fixture(self,root):
         h=object.__new__(host.Host);h.state=root;h.source='synthetic-sha';h.offline=lambda:None
         for name in ['backups','maintenance','postgres','originals','postgres/pg_notify']:

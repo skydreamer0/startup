@@ -473,6 +473,124 @@ class Host:
         report['service']=result['status']
         if 'recovery' in result:report['recovery']=result['recovery']
         return report
+    def settlement_check(self,m):
+        # Explicit operator action only. A snapshot cannot authorize maintenance or close a shift.
+        self.verify()
+        require(self.service_status(m)['status']=='READY','CHECK_REQUIRES_READY')
+        private_dir(self.sock)
+        self.pgowned(m)
+        # Run the business query with the restricted role. Never return IDs, amounts, or rows.
+        # The synthetic install enrolls one fixed supervisor. Never pick the first user or
+        # use owner visibility to count records. psql \gset requires exactly one row.
+        query=r"""
+        BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+        SELECT set_config('pharmacy.tenant',t.id,true) AS trial_tenant,
+               set_config('pharmacy.store',t.id,true) AS trial_store,
+               set_config('pharmacy.actor',u.id,true) AS trial_actor
+          FROM public.tenants t JOIN public.users u ON u.tenant_id=t.id
+          JOIN public.audit_logs a ON (a.tenant_id,a.store_id,a.resource_id)=(t.id,t.id,u.id)
+          JOIN public.user_roles ur ON (ur.tenant_id,ur.user_id)=(t.id,u.id)
+          JOIN public.roles r ON (r.tenant_id,r.id)=(t.id,ur.role_id)
+         WHERE current_user='pharmacy_runtime' AND current_setting('transaction_read_only')='on'
+           AND (SELECT count(*) FROM public.tenants)=1 AND NOT t.has_secondary_stock_scope
+           AND u.email='supervisor@example.test' AND u.deleted_at IS NULL AND u.status='active'
+           AND a.action='RC1_OPERATOR_ENROLLMENT' AND a.resource_type='StoreOperator'
+           AND a.reason='Explicit local synthetic trial' AND a.id=a.command_id
+           AND CASE WHEN a.action='RC1_OPERATOR_ENROLLMENT' THEN a.new_value::jsonb->>'profile' END='SUPERVISOR'
+           AND r.name='RC1_OPERATOR_SUPERVISOR' AND r.is_system AND r.deleted_at IS NULL
+           AND (SELECT count(DISTINCT (p.action,p.resource))
+                  FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
+                 WHERE rp.role_id=r.id AND (p.action,p.resource) IN
+                   (('manage','pos'),('manage','shifts'),('read','orders'),('read','shifts')))=4
+        \gset
+        -- A linked alias has no independent payment. Count its verified target
+        -- once, including a target resolved as NO_PAYMENT or POST_REJECTED.
+        WITH intents AS (
+            SELECT command_id, actor_id, payload_hash, status, result->>'status' AS state,
+                   result->>'decision' AS decision, result->>'shiftId' AS shift_id,
+                   result->>'originalCommandId' AS original_id
+              FROM public.checkout_commands
+             WHERE (tenant_id,store_id)=(:'trial_tenant',:'trial_store') AND kind='POS_CHECKOUT_INTENT'
+        ), payments AS (
+            SELECT order_id, sum(amount) AS paid FROM public.order_payments
+             WHERE (tenant_id,store_id)=(:'trial_tenant',:'trial_store') GROUP BY order_id
+        ), sales AS (
+            SELECT c.command_id, c.status AS posted, c.payload_hash AS sale_hash,
+                   o.id AS actual_order, o.shift_id AS sale_shift, o.total_amount, p.paid
+              FROM public.checkout_commands c LEFT JOIN public.orders o
+                ON (o.tenant_id,o.store_id,o.id)=(c.tenant_id,c.store_id,c.order_id)
+              LEFT JOIN payments p ON p.order_id=o.id
+             WHERE (c.tenant_id,c.store_id)=(:'trial_tenant',:'trial_store') AND c.kind='POS_CHECKOUT'
+        ), journal AS (
+            SELECT *, state='ACKNOWLEDGED' OR (state='RECONCILED' AND decision='ORIGINAL_VERIFIED') AS confirmed
+              FROM intents FULL JOIN sales USING (command_id)
+        )
+        SELECT json_build_object(
+            'openShifts', (SELECT count(*) FROM public.shifts WHERE (tenant_id,store_id)=(:'trial_tenant',:'trial_store')
+                              AND status IS DISTINCT FROM 'CLOSED'),
+            'pending', (SELECT count(*) FROM journal j WHERE status IS NOT NULL AND
+                           (status<>'SUCCEEDED' OR NOT coalesce(
+                              confirmed OR (state='RECONCILED' AND decision IN ('PAYMENT_VERIFIED','NO_PAYMENT','POST_REJECTED'))
+                              OR (state='LINKED' AND EXISTS (
+                                  SELECT FROM journal x WHERE x.command_id=j.original_id AND x.actor_id=j.actor_id
+                                   AND x.state NOT IN ('LINKED','IDENTIFY')
+                                   AND x.shift_id=j.shift_id AND x.payload_hash=j.payload_hash)),false))),
+            'paymentWithoutOrder', (SELECT count(*) FROM journal WHERE decision='PAYMENT_VERIFIED' AND actual_order IS NULL),
+            'ledgerMismatch', (SELECT count(*) FROM journal WHERE
+                (posted IS NOT NULL AND (posted<>'SUCCEEDED' OR actual_order IS NULL OR total_amount IS DISTINCT FROM paid
+                    OR decision IN ('NO_PAYMENT','POST_REJECTED','PAYMENT_VERIFIED') OR state='LINKED'))
+                OR (confirmed AND (actual_order IS NULL OR sale_hash IS DISTINCT FROM payload_hash
+                    OR sale_shift IS DISTINCT FROM shift_id)))
+        ) WHERE public.pharmacy_active_scope(:'trial_tenant',:'trial_store')
+              AND EXISTS (SELECT FROM public.store_policy_officers
+                           WHERE (tenant_id,store_id,actor_id)=(:'trial_tenant',:'trial_store',:'trial_actor'))
+              AND row_security_active('public.checkout_commands') AND row_security_active('public.orders')
+              AND row_security_active('public.shifts') AND row_security_active('public.order_payments');
+        ROLLBACK;
+        """
+        env=self.env|{'PGPASSWORD':m['runtime'],'PGCONNECT_TIMEOUT':'3',
+                      'PGOPTIONS':'-c default_transaction_read_only=on -c statement_timeout=3000 -c lock_timeout=500 -c search_path=pg_catalog,public,pg_temp'}
+        def unique(pairs):
+            data=dict(pairs)
+            require(len(data)==len(pairs),'CHECK_UNAVAILABLE')
+            return data
+        try:
+            counts=json.loads(run([self.pg/'psql','-XqAtw','-v','ON_ERROR_STOP=1','-h',self.sock,
+                                   '-p','5432','-U','pharmacy_runtime','-d','pharmacy','-f','-'],env,input=query,timeout=8),object_pairs_hook=unique)
+        except (OSError,ValueError,sp.SubprocessError) as exc:
+            raise ValueError('CHECK_UNAVAILABLE') from exc
+        require(isinstance(counts,dict) and set(counts)=={'openShifts','pending','paymentWithoutOrder','ledgerMismatch'}
+                and all(type(v) is int and 0<=v<=2**53-1 for v in counts.values()),'CHECK_UNAVAILABLE')
+        require(self.service_status(m)['status']=='READY','CHECK_REQUIRES_READY')
+        return {'status':'SETTLEMENT_SNAPSHOT','counts':counts}
+    def locked_settlement(self):
+        # No create-on-read. Never accept a stale or replaced lock, host witness or service generation.
+        lock=self.state/'operator.lock'
+        def stamp(path):
+            try:s=path.lstat()
+            except FileNotFoundError:return None
+            require(not stat.S_ISLNK(s.st_mode),'CHECK_UNAVAILABLE')
+            return (s.st_dev,s.st_ino,s.st_ctime_ns,s.st_mtime_ns,s.st_size)
+        def observation():
+            return tuple(stamp(p) for p in (lock,self.meta,self.state/'desired.json',self.state/'recovery.json',
+                         self.state/'postgres/postmaster.pid',self.sock/'host.sock'))
+        try:
+            with os.fdopen(os.open(lock,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as fd:
+                st=os.fstat(fd.fileno())
+                require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid()
+                        and st.st_nlink==1 and not st.st_mode&0o077,'CHECK_UNAVAILABLE')
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                before=observation()
+                require(os.path.samestat(st,lock.lstat()) and not self.recovery_blocked(),'CHECK_UNAVAILABLE')
+                require(not os.path.lexists(self.state/'RECOVERY-HOLD'),'RECOVERY_HOLD')
+                witness=self.checked()
+                snapshot=self.settlement_check(witness)
+                require(not os.path.lexists(self.state/'RECOVERY-HOLD'),'RECOVERY_HOLD')
+                require(self.checked()==witness and observation()==before
+                        and os.path.samestat(st,lock.lstat()),'CHECK_UNAVAILABLE')
+                return snapshot
+        except OSError as exc:
+            raise ValueError('CHECK_UNAVAILABLE') from exc
     def label(self,m):return 'local.pharmacy.trial.'+m['install']
     def login_path(self,m):
         parent=Path.home()/'Library/LaunchAgents';st=parent.lstat()
@@ -590,6 +708,7 @@ class Host:
         if cmd in ('switch-source','rollback-source'):return self.update(cmd=='rollback-source')
         if cmd=='serve':return self.serve(self.checked())
         if cmd=='guard':return self.guard(self.checked())
+        if cmd=='settlement-check':return self.locked_settlement()
         if cmd=='check-install':
             self.checked();return {'status':'INSTALL_VERIFIED'}
         if cmd=='lan-status':
@@ -627,7 +746,7 @@ class Host:
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','dashboard','health-report','init','start','stop','serve','guard','status','check-install','lan-status','lan-enable','lan-renew','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','dashboard','health-report','settlement-check','init','start','stop','serve','guard','status','check-install','lan-status','lan-enable','lan-renew','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
     for key in ['prior-kit','expected-manifest','confirm','lan-name','lan-bind','lan-cert','lan-key','lan-until','lan-revision']:a.add_argument('--'+key)
     a.add_argument('--lan-port',type=int,default=8443);a.add_argument('--lan-peer',action='append');a.add_argument('--port',type=int,default=18771);opts=a.parse_args()
