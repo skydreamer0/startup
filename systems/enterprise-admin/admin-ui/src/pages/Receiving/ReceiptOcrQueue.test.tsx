@@ -200,6 +200,40 @@ it.each([
   expect(api.post).not.toHaveBeenCalled();
 });
 
+it.each(['CANCELLING','CANCELLED'])('keeps %s through a hidden tab and foreground reauthorization',async(ack)=>{
+  const visibility=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
+  try {
+    const authorize=vi.fn(async (_signal:AbortSignal)=>{});
+    api.get.mockResolvedValueOnce(observed('RUNNING',2))
+      .mockResolvedValueOnce(observed(ack,2))
+      .mockResolvedValueOnce(observed('DONE',1))
+      .mockResolvedValueOnce(observed('CANCELLED',2))
+      .mockResolvedValueOnce(observed('DONE',1,nextId));
+    api.delete.mockResolvedValueOnce(wrap(attempt(ack,2)));
+    mount(authorize);
+    await click('查詢主機辨識進度');
+    await click('取消這次辨識');
+    await screen.findByText(ack==='CANCELLING'?/正在停止辨識/:/已取消辨識/);
+    visibility.mockReturnValue('hidden');
+    fireEvent(document,new Event('visibilitychange'));
+    await screen.findByText(/暫不顯示核對內容/);
+    expect(screen.queryByRole('group',{name:'主機離線辨識'})).toBeNull();
+    visibility.mockReturnValue('visible');
+    fireEvent(document,new Event('visibilitychange'));
+    await screen.findByRole('group',{name:'主機離線辨識'});
+    expect(authorize).toHaveBeenCalledTimes(3);
+    await click('查詢主機辨識進度');
+    await expectUnconfirmed(3);
+    await click('查詢主機辨識進度');
+    await screen.findByText(/已取消辨識/);
+    await click('查詢主機辨識進度');
+    await screen.findByRole('button',{name:'開啟建議並人工核對'});
+    expect(api.get.mock.calls.map(([path])=>path)).toEqual(Array(5).fill(base));
+    expect(api.post).not.toHaveBeenCalled();
+    expect(api.delete).toHaveBeenCalledTimes(1);
+  } finally { visibility.mockRestore(); }
+});
+
 it('keeps a confirmed cancellation across a missing job and a manual successor, and opens only for human review',async()=>{
   const apply=vi.fn(),authorize=vi.fn(async (_signal:AbortSignal)=>{});
   api.get.mockResolvedValueOnce(observed('RUNNING',2))
