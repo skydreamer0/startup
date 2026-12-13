@@ -1,15 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
-  digest,
-  commandUuid,
   readWatermark,
   draftWatermark,
   validateIdentity,
   saleSummary,
-  type Identity,
-  type Reservation,
 } from './checkout-intent-identity';
-export { prepareIntentSchema, reportIntentSchema } from './checkout-intent-identity';
+import { digest, type Identity, type Reservation, type resolveIntentSchema } from './checkout-intent.schema';
+export { prepareIntentSchema, reportIntentSchema, identifyIntentSchema, ackIntentSchema, resolveIntentSchema } from './checkout-intent.schema';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
@@ -23,14 +20,6 @@ import { policyOffice } from '../store-policy/public';
 // the sale's recovery state. Only POS_CHECKOUT can carry a posted sale.
 const kind = 'POS_CHECKOUT_INTENT';
 const originalKind = 'POS_CHECKOUT';
-export const identifyIntentSchema = { body: z.strictObject({ originalCommandId: commandUuid }) };
-export const resolveIntentSchema = {
-  body: z.strictObject({
-    decision: z.enum(['ORIGINAL_VERIFIED', 'NO_PAYMENT', 'PAYMENT_VERIFIED']),
-    note: z.string().trim().min(1).max(300),
-  }),
-};
-export const ackIntentSchema = { body: z.strictObject({ payloadHash: digest }) };
 type Decision = z.infer<typeof resolveIntentSchema.body>;
 type Meta = {
   shiftId: string;

@@ -1,41 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { z } from 'zod';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/errors';
 import type { RequestScope } from '../../platform/access/request-context';
 import { checkoutPayloadHash } from './checkout-payload-hash';
-import { checkoutSchema, packageCheckoutSchema, type CheckoutDto } from './pos.schema';
-
-export const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const commandUuid = z.uuid().transform((value) => value.toLowerCase());
-const observedAmount = z.string().regex(/^\d{1,12}(\.\d{1,4})?$/);
-const identity = z.strictObject({
-  commandId: commandUuid,
-  shiftId: commandUuid,
-  payloadHash: digest,
-  payloadVersion: z.union([z.literal(1), z.literal(2)]),
-});
-const payloadSchema = z.union([packageCheckoutSchema.body, checkoutSchema.body]);
-export const prepareIntentSchema = {
-  body: identity.extend({
-    draftWatermark: z.string().max(16384),
-    distinctFrom: commandUuid.optional(),
-    payload: payloadSchema,
-    observedTotal: observedAmount.optional(),
-  }),
-};
-export const reportIntentSchema = {
-  body: identity
-    .omit({ commandId: true })
-    .extend({
-      reason: z.enum(['UNKNOWN', 'CONFLICT']),
-      payload: payloadSchema.optional(),
-      observedTotal: observedAmount.optional(),
-    }),
-};
-export type Identity = z.infer<typeof identity> & { payload?: CheckoutDto; observedTotal?: string };
-export type Reservation = z.infer<typeof prepareIntentSchema.body>;
+import { digest, type Identity } from './checkout-intent.schema';
 
 export function validateIdentity(b: Identity) {
   const p = b.payload;

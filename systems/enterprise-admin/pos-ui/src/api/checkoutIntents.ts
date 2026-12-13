@@ -1,4 +1,7 @@
-import api from './client';
+import {
+  reserveCheckoutIntentV2, readCheckoutIntentV2, reportCheckoutIntentV2, identifyCheckoutIntentV2,
+  listCheckoutIntentsV2, acknowledgeCheckoutIntentV2, listCheckoutReviewsV2, resolveCheckoutReviewV2,
+} from './contract-client.generated';
 import type { ApiSuccess, CheckoutPayload } from '@pharmasaas/types';
 import { checkoutResponseDataV1 } from '../../../packages/contracts/src/v1/checkout-result';
 
@@ -27,8 +30,6 @@ export interface CheckoutIntent extends IntentKey {
 
 }
 
-const path = (commandId: string) => '/pos/checkout-intents/' + encodeURIComponent(commandId);
-
 function readIntent(value: unknown): CheckoutIntent {
   if (!value || typeof value !== 'object') throw new Error('原交易紀錄格式錯誤');
   const row = value as CheckoutIntent;
@@ -38,27 +39,39 @@ function readIntent(value: unknown): CheckoutIntent {
   return row;
 }
 
-function readJournal(envelope: ApiSuccess<CheckoutIntent>) {
+function readJournal(value: unknown) {
+  const envelope = value as ApiSuccess<CheckoutIntent>;
   const version = envelope?.data?.payloadVersion;
   if (version !== 1 && version !== 2) throw new Error('原交易版本不符');
   return readIntent(checkoutResponseDataV1(envelope, version));
 }
 
-function readList(envelope: ApiSuccess<CheckoutIntent[]>) {
+function readList(value: unknown) {
+  const envelope = value as ApiSuccess<CheckoutIntent[]>;
   if (envelope?.success !== true || !Array.isArray(envelope.data)) throw new Error('無法讀取待核對清單');
   return envelope.data.map(readIntent);
 }
 
 export const checkoutIntents = {
-  reserve: async (key: IntentKey & {draftWatermark:string;payload:CheckoutPayload;observedTotal?:string;distinctFrom?:string}) => readJournal((await api.post<ApiSuccess<CheckoutIntent>>('/pos/checkout-intents', key)).data),
-  get: async (commandId: string) => readJournal((await api.get<ApiSuccess<CheckoutIntent>>(path(commandId))).data),
+  reserve: async (key: IntentKey & {draftWatermark:string;payload:CheckoutPayload;observedTotal?:string;distinctFrom?:string}) =>
+    readJournal((await reserveCheckoutIntentV2(key)).data),
+  get: async (commandId: string) => readJournal((await readCheckoutIntentV2({ commandId })).data),
   review: async ({ commandId, ...key }: IntentKey & {payload?:CheckoutPayload;observedTotal?:string}, reason: 'UNKNOWN' | 'CONFLICT') =>
-    readJournal((await api.post<ApiSuccess<CheckoutIntent>>(path(commandId) + '/review', { ...key, reason })).data),
+    readJournal((await reportCheckoutIntentV2({ commandId }, { ...key, reason })).data),
   identify: async (candidateId:string, originalCommandId:string) =>
-    readJournal((await api.post<ApiSuccess<CheckoutIntent>>(path(candidateId) + '/identify', {originalCommandId})).data),
-  list: async () => readList((await api.get<ApiSuccess<CheckoutIntent[]>>('/pos/checkout-intents')).data),
-  ack: (key: IntentKey) => api.post<ApiSuccess<{commandId:string;checkoutDraftWatermark?:string}>>(path(key.commandId) + '/ack', {payloadHash:key.payloadHash}),
-  listReviews: async () => readList((await api.get<ApiSuccess<CheckoutIntent[]>>('/pos/checkout-reviews')).data),
+    readJournal((await identifyCheckoutIntentV2({ commandId: candidateId }, { originalCommandId })).data),
+  list: async () => readList((await listCheckoutIntentsV2()).data),
+  ack: async (key: IntentKey) => {
+    const response = await acknowledgeCheckoutIntentV2({ commandId: key.commandId }, { payloadHash: key.payloadHash });
+    const envelope = response.data as ApiSuccess<{commandId:string;checkoutDraftWatermark?:string}>;
+    const data = checkoutResponseDataV1(envelope);
+    if (data.commandId !== key.commandId ||
+        (data.checkoutDraftWatermark !== undefined && typeof data.checkoutDraftWatermark !== 'string')) {
+      throw new Error('原交易簽收回覆不符');
+    }
+    return { ...response, data: envelope };
+  },
+  listReviews: async () => readList((await listCheckoutReviewsV2()).data),
   resolve: async (commandId: string, decision: ReviewDecision, note: string) =>
-    readJournal((await api.post<ApiSuccess<CheckoutIntent>>('/pos/checkout-reviews/' + encodeURIComponent(commandId) + '/resolve', { decision, note })).data),
+    readJournal((await resolveCheckoutReviewV2({ commandId }, { decision, note })).data),
 };

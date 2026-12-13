@@ -386,6 +386,9 @@
     ]
   },
   "pos-ui": {
+    "acknowledgeCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
     "closeShiftV1": [
       "call:api/pos.ts"
     ],
@@ -401,6 +404,15 @@
     ],
     "getPackageCheckoutV2": [
       "call:api/pos.ts"
+    ],
+    "identifyCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "listCheckoutIntentsV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "listCheckoutReviewsV2": [
+      "call:api/checkoutIntents.ts"
     ],
     "listPosCategoriesV1": [
       "call:api/pos.ts"
@@ -447,6 +459,9 @@
       "call:api/pos.ts"
     ],
     "readAdminProfileV1": [],
+    "readCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
     "readCurrentTenantPlanV1": [],
     "readDueProductsV1": [
       "call:api/pos.ts"
@@ -491,6 +506,15 @@
     ],
     "registerRefundV2": [
       "call:components/PartialRefundForm.tsx"
+    ],
+    "reportCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "reserveCheckoutIntentV2": [
+      "call:api/checkoutIntents.ts"
+    ],
+    "resolveCheckoutReviewV2": [
+      "call:api/checkoutIntents.ts"
     ],
     "resolvePosPackageV1": [
       "call:api/productPackages.ts"

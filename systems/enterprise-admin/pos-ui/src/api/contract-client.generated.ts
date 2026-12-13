@@ -10,6 +10,11 @@ function segment(value: string) {
     return encodeURIComponent(value);
 }
 
+export function acknowledgeCheckoutIntentV2(params: { commandId: string }, body: unknown, options?: Options) {
+    const url = '/pos/checkout-intents/' + segment(params.commandId) + '/ack';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
 export function closeShiftV1(params: { id: string }, body: unknown, options?: Options) {
     const url = '/shifts/' + segment(params.id) + '/close';
     return options ? api.patch<unknown>(url, body, options) : api.patch<unknown>(url, body);
@@ -37,6 +42,21 @@ export function getCheckoutContextV1(options?: Options) {
 
 export function getPackageCheckoutV2(params: { commandId: string }, options?: Options) {
     const url = '/pos/package-checkouts/' + segment(params.commandId);
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function identifyCheckoutIntentV2(params: { commandId: string }, body: unknown, options?: Options) {
+    const url = '/pos/checkout-intents/' + segment(params.commandId) + '/identify';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
+export function listCheckoutIntentsV2(options?: Options) {
+    const url = '/pos/checkout-intents';
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
+export function listCheckoutReviewsV2(options?: Options) {
+    const url = '/pos/checkout-reviews';
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
@@ -125,6 +145,11 @@ export function readAdminProfileV1(options?: Options) {
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
 }
 
+export function readCheckoutIntentV2(params: { commandId: string }, options?: Options) {
+    const url = '/pos/checkout-intents/' + segment(params.commandId);
+    return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
+}
+
 export function readCurrentTenantPlanV1(options?: Options) {
     const url = '/tenants/me/plan';
     return options ? api.get<unknown>(url, options) : api.get<unknown>(url);
@@ -207,6 +232,21 @@ export function registerLegacyRefundV1(params: { orderId: string }, body: unknow
 
 export function registerRefundV2(body: unknown, options?: Options) {
     const url = '/pos/refund-commands';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
+export function reportCheckoutIntentV2(params: { commandId: string }, body: unknown, options?: Options) {
+    const url = '/pos/checkout-intents/' + segment(params.commandId) + '/review';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
+export function reserveCheckoutIntentV2(body: unknown, options?: Options) {
+    const url = '/pos/checkout-intents';
+    return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
+}
+
+export function resolveCheckoutReviewV2(params: { commandId: string }, body: unknown, options?: Options) {
+    const url = '/pos/checkout-reviews/' + segment(params.commandId) + '/resolve';
     return options ? api.post<unknown>(url, body, options) : api.post<unknown>(url, body);
 }
 

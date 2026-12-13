@@ -36,6 +36,18 @@ describe('posApi', () => {
     await expect(checkoutIntents.get('cmd')).rejects.toThrow();
   });
 
+  it('binds the generated cashier acknowledgement to the original command, not a different successful receipt', async () => {
+    const { checkoutIntents } = await import('../api/checkoutIntents');
+    const key = { commandId: 'cmd', shiftId: 'shift', payloadHash: 'a'.repeat(64), payloadVersion: 1 };
+    const ack = { commandId: key.commandId, checkoutDraftWatermark: 'after-sale' };
+    post.mockResolvedValueOnce({ data: { success: true, data: ack } });
+    expect((await checkoutIntents.ack(key)).data.data).toEqual(ack);
+    expect(post).toHaveBeenCalledWith('/pos/checkout-intents/cmd/ack', { payloadHash: key.payloadHash });
+    post.mockResolvedValueOnce({ data: { success: true, data: { ...ack, commandId: 'other-command' } } });
+    await expect(checkoutIntents.ack(key)).rejects.toThrow('原交易簽收回覆不符');
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it('requests products with query, category, and in-stock params', async () => {
     const { posApi } = await import('../api/pos');
 
