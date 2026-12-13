@@ -5,11 +5,11 @@
 **RC.2 uses native Mac services as its primary path. Docker/Compose-specific procedures below apply only to fallback or historical kits; for current release qualification use the [native H1–H8 matrix](#mac-mini-rc2-gates).**
 
 
-**決策入口：[ADR-011](../adr/adr_011_production_deployment.md)。** 本手冊說明如何驗收，不另定架構，也不是門市開站指令。依 [ROADMAP](../../ROADMAP.md) 與 [#37](https://github.com/skydreamer0/startup/issues/37) 追蹤缺口。先看 [Mac mini 放行表](#mac-mini-rc2-gates)；需要同機試用時再看 [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md)。
+**決策入口：[ADR-011](../adr/adr_011_production_deployment.md)。** 本手冊說明如何驗收，不另定架構，也不是門市開站指令。依 [ROADMAP](../../ROADMAP.md) 與 [#37](https://github.com/skydreamer0/startup/issues/37) 追蹤缺口。先看 [Mac mini 放行表](#mac-mini-rc2-gates)；同機合成試用請看 [Mac mini 原生手冊](../../scripts/recovery/NATIVE-HOST.md)。只有另行核准的舊 Compose 套件才看 [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md)。
 
 **跨裝置試用尚未驗收。** 原生套件預設只開放主機 loopback，另有預設關閉、限指定終端的私有 HTTPS 入口；同版主機本機 TLS 驗證不代表實體終端已受信或可用。4070 Chrome 與 iPad Safari 的憑證信任、登入及跨裝置流程仍須實測，正式門市尚未放行。依 [原生主機操作手冊](../../scripts/recovery/NATIVE-HOST.md) 使用受控入口；不得放寬 Origin／權限或以 Tunnel 代替驗收。六月 scaffold 的直接部署與覆寫還原指令已從本入口移除；歷史版本仍保存在 git，不能充當門市操作手冊。
 
-本輪 `19fe60d` 與營業時段候選各有獨立的程式、資料及連接埠。原生主機切版會核對後端與 SQL 身分；交易協定變更的候選使用 `PharmacyCandidate.app` 和新合成門市演練。復原演練需比對原單、付款、庫存、待對帳命令與原圖，並在隔離副本保留 Recovery Hold。跨裝置試用按 4070、iPad 的實際登入結果各自登記。[驗收範圍與固定版本](../../ROADMAP.md#current-status)
+既有安裝 `19fe60d` 與獨立候選必須分開程式、資料及連接埠。原生主機切版會核對後端與 SQL 身分；交易協定變更的候選使用 `PharmacyCandidate.app` 和新合成門市演練。復原演練需比對原單、付款、庫存、待對帳命令與原圖，並在隔離副本保留 Recovery Hold。跨裝置試用按 4070、iPad 的實際登入結果各自登記。[驗收範圍與固定版本](../../ROADMAP.md#current-status)
 
 ## 1. Deployment Topology
 
@@ -35,7 +35,7 @@ Nginx route contract:
 
 ## 2. Secret And Environment Ownership
 
-The example file is an inventory of variable names only; the base Compose file does not inject it. Never use development secrets for a trial or a store. For the guarded local kit use the private, generated key file described in [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md).
+The example file is an inventory of variable names only; the base Compose file does not inject it. Never use development secrets for a trial or a store. For the legacy Compose kit only, use the private, generated key file described in [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md).
 
 | Variable | Owner | Rotation / handling |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ Do not record real values in git, shell history, screenshots or reports. Separat
 
 ## 3. Approved rehearsal entry
 
-For an explicitly authorized **isolated loopback** installation, use [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md), not the bare Compose file or `make prod`. Verify the exact source kit, private secrets and installation target before first install; use the installed witness on later status, stop and resume. Do not start a second stack on a previously occupied target. The release receipt and architecture gates are in §11.
+For an explicitly authorized **legacy Compose loopback** installation only, use [LOCAL-RC](../../scripts/recovery/LOCAL-RC.md), not the bare Compose file or `make prod`. Verify the exact source kit, private secrets and installation target before first install; use the installed witness on later status, stop and resume. Do not start a second stack on a previously occupied target. The release receipt and architecture gates are in §11.
 
 ## 4. Migration boundary
 
@@ -142,9 +142,11 @@ docker compose logs --tail=200 nginx backend postgres admin-ui pos-ui
 
 ## 10. 單店本地部署、隔離還原與設備驗收計畫（尚未執行）
 
+> 本節記錄舊 Compose 套件的演練計畫，不是原生主機安裝流程。共通的停寫、覆核及對帳原則仍適用；原生套件請按 [§11](#mac-mini-rc2-gates) 驗收。
+
 ### 10.1 邊界與責任
 
-- 沿用 ADR-011 的單套 **Docker Compose + nginx**：店內主機提供 PostgreSQL、backend、admin-ui、pos-ui，收銀端以瀏覽器進入 `/pos/`。這是單店部署目標，不是已裝妥的店內系統；不導入 Electron 或 Tauri，也不移除既有 tenant 隔離。
+- 舊套件採單套 **Docker Compose + nginx**：店內主機提供 PostgreSQL、backend、admin-ui、pos-ui，收銀端以瀏覽器進入 `/pos/`。本段僅供舊套件對照，不代表已安裝或核准部署；不導入 Electron 或 Tauri，也不移除既有 tenant 隔離。
 - 藥局負責人決定可接受的停業／資料損失範圍、核准切換與恢復營業；主機／DB 負責人準備隔離環境、備份、權限與回退方案；現場驗收人員持實際掃碼器／印表機完成操作。執行前填具人名與聯絡方式，不能以「CI 通過」代替任何簽核。
 - 本次只整理手冊。不得據此自行啟動主機／資料庫、讀取正式憑證、還原正式資料、調整防火牆／安全權限或部署。另行批准演練時，也只可操作明確指定的隔離目標；正式切換需另外核准。
 - **RPO、RTO、備份頻率／保存期限、異地副本位置與演練週期均待人決定**。演練用備份不代表已排程，不能自行推定 RPO=24 小時，更不能承諾 RTO。記錄決定人、目標值、核准日期；尚未決定或未量測時不得標為通過。
@@ -211,10 +213,14 @@ docker compose logs --tail=200 nginx backend postgres admin-ui pos-ui
 
 | 已有來源／證據 | 已證明 | 未證明 |
 | --- | --- | --- |
-| [#271](https://github.com/skydreamer0/startup/pull/271)、[#274](https://github.com/skydreamer0/startup/pull/274) | 首店初始化、同一恢復點的 PostgreSQL 與 READY 原圖、缺圖不得放行；固定舊版來源套件有 Linux 託管環境冷啟動證據。 | 最終 Mac mini 的 Compose、定時異機備份、完整還原後開店。 |
+| [#271](https://github.com/skydreamer0/startup/pull/271)、[#274](https://github.com/skydreamer0/startup/pull/274) | 首店初始化、同一恢復點的 PostgreSQL 與 READY 原圖、缺圖不得放行；固定舊版來源套件有 Linux 託管環境冷啟動證據。 | 原生 Mac mini 的定時異機備份、完整還原後開店。 |
 | [#278](https://github.com/skydreamer0/startup/pull/278)、[Vision 覆核流程](../../../../scripts/ocr-evaluation/vision/README.md) | 本機合成資料測過受限收銀員；套件收錄 Mac Vision revision 3 原始碼／wrapper。由操作人員匯入對應 READY 原圖的候選、覆核，再另存草稿。 | 登入不等於政策核准。Vision 是 macOS 原生伴隨工具，非 Linux 容器服務、瀏覽器內建或常駐 OCR 佇列；沒有自動驗收、寫庫存或過帳。 |
 | [#280](https://github.com/skydreamer0/startup/pull/280)、[#284](https://github.com/skydreamer0/startup/pull/284) | Mac AppKit 曾實機顯示表單；安裝、停機建首庫位與啟停另有 Linux 合成 smoke；Windows 試用啟動器有原生測試。 | 不能把 Mac 畫面與 Linux 結果拼成 Mac Compose 實測。WSL2/WinForms/MSI 保留為備用研究，不擋主線；Windows 瀏覽器仍須驗。 |
 | RC.2 `c9d9381` 本機試用與封包紀錄 | Apple Silicon 的 Finder 試用入口與同機瀏覽器、合成 PostgreSQL 有該版本紀錄；舊驗收與 RC.1 成品保留。 | 非現場安裝程式、非 Mac mini Compose／LAN 驗收，不證明下一個 SHA 或任何實體 iPad、列印設備通過。 |
+
+**CI 與主機驗收分開判定。** 整合候選的 PR 檢查使用 PostgreSQL 15 服務容器，並建置後端、後台及收銀映像。只跑結帳中斷重試工作流程，不能取代四項必要檢查。記錄受測提交、合併測試樹與工作流程編號；CI 成功不授權安裝或遷移。
+
+**D08 尚為草案。** 目標是可復原時間點落後不超過 5 分鐘、60 分鐘內完成還原和對帳、保留連續 30 天可復原區間。須在獨立設備核對備份鏈、金鑰、WAL、原圖及帳務；單機測時或檔案存在都不算達標。
 
 **現行原生 H1–H8。** 下列門檻延續原證據強度，Docker、nginx、映像 digest 只對備用 Compose 路徑適用。
 僅使用隔離合成資料。不得因為單次測試通過，就把門市或 H8 標成通過。

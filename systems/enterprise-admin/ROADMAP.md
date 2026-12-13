@@ -13,6 +13,19 @@
 
 ## Current Status
 
+### 2026-12-13｜主線、現役與候選分開核對
+
+| 版本 | 本次核對範圍 |
+| --- | --- |
+| `master`：`535e64b2` | 主線基準。下方既有紀錄以各自日期和提交為準。 |
+| 既有原生安裝：`19fe60d2` | 保持原套件及原資料。不可接手已寫入新版保留、對帳紀錄的資料庫。 |
+| [#303](https://github.com/skydreamer0/startup/pull/303)：`6465da76` | 包含 #300 與 #301。這支 PR 的檢查只涵蓋該版本，不代表整合候選已通過。 |
+| 原生整合候選：`3a8025fbaab0bc4f4ab37c618e2088427ccab389` | 保留獨立的 Git 與套件身分。含 #305 至 #316 的歷史；#303 並非其 Git 祖先。比主線多六份遷移，不能用相容切版替代試遷、核帳與核准。 |
+
+以表列主線為基準，#303 改動的 95 個路徑中，56 個在整合候選的內容和檔案模式相同，39 個有差異。直接試合有 26 個衝突路徑。這是差異清單，不代表功能缺失或完整承接。結帳防重、斷線復原、掃碼、交班與原生套件仍須逐項比對，保留原 PR 和收據。
+
+Architecture V2 維持凍結。原始清冊、演練與失敗紀錄留在原處，沒有新增營運授權。以 [#37](https://github.com/skydreamer0/startup/issues/37) 追蹤同一版本的 CI、原生實測、資料恢復與裝置缺口。舊版測試、文件修訂或備份校驗均不替新版放行。
+
 ### 2026-12-13 財務與經營分析開發線（隔離候選）
 
 [#185](https://github.com/skydreamer0/startup/issues/185)、[#188](https://github.com/skydreamer0/startup/issues/188)、[#192](https://github.com/skydreamer0/startup/issues/192) 沿用原交易、退款及日結。候選新增可追溯出庫成本與已過帳月報，從毛利或排行切換，商品可連回庫存工作台。[#306](https://github.com/skydreamer0/startup/pull/306) 再補逐日收付、舊單缺明細處理及同頁 Excel 匯出。匯出先重驗門市權限與報表內容。請按[驗收矩陣](infrastructure/verification/posted-margin/README.md)核對同一提交。混價估值、全月明細匯出、投影重建、跨模組整合、負載與裝置驗收仍開放。RC.2 交付另由 #303 追蹤。
@@ -39,7 +52,7 @@ Mac mini 目前使用 `19fe60d`。候選分支 `fix/rc2-business-trial` 承接�
 | RC.2 後台 | #283、#292–#294 已合併冷色導覽、工作台、部分收貨／OCR 與批次畫面。#290 的登入測試阻礙經 #283 同版驗收後已結案，歷史失敗仍保留。 | 不是全站換版；#288 的真實 iPad/Safari、IME、輔具及門市人員試用仍待驗。 |
 | 時間與庫存 | #296 效期查詢、#297 門市庫存唯讀摘要、#298 庫存工作台依序合併；#295 台北月份報表其後合併。主線核對點 `c9d9381`。 | 依同版真 PostgreSQL、瀏覽器及必要 CI 整合；不代表歷史時間資料已遷移、正式門市上線或 iPad／輔具驗收。 |
 | OCR | #275 人工覆核、#277 手動帶入未儲存草稿與 #278 來源包已合併。正式方向優先使用 Mac mini 原生 Apple Vision；候選需人工逐欄確認、另存與過帳。 | 並非已有自動主機 OCR 服務。#195 的持久作業、權限及復原仍待驗；Windows 引擎 #291 是暫停的備用研究，不作本路線放行條件。 |
-| 主機、終端與恢復 | [ADR-011](infrastructure/adr/adr_011_production_deployment.md) 定錨 Mac mini 原生 Node/PostgreSQL 與門市瀏覽器，Compose 僅備用。舊版 Linux Compose／Mac 原生合成驗收分開保留；同機入口見 [LOCAL-RC](scripts/recovery/LOCAL-RC.md)。 | [Mac mini 同版驗收順序、證據與缺口](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)：原生主機生命週期、LAN HTTPS、多台 POS、重啟／復原、實體設備、真人試用與營運核准仍有門檻。Windows 瀏覽器仍須驗收；WSL2／WinForms／MSI 主機研究暫停，保留歷史證據。 |
+| 主機、終端與恢復 | [ADR-011](infrastructure/adr/adr_011_production_deployment.md) 定錨 Mac mini 原生 Node/PostgreSQL 與門市瀏覽器，Compose 僅備用。舊版 Linux Compose／Mac 原生合成驗收分開保留；同機試用先看 [Mac mini 原生手冊](scripts/recovery/NATIVE-HOST.md)，[LOCAL-RC](scripts/recovery/LOCAL-RC.md) 只供舊 Compose 套件查閱。 | [Mac mini 同版驗收順序、證據與缺口](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates)：原生主機生命週期、LAN HTTPS、多台 POS、重啟／復原、實體設備、真人試用與營運核准仍有門檻。Windows 瀏覽器仍須驗收；WSL2／WinForms／MSI 主機研究暫停，保留歷史證據。 |
 
 **2026-12-12 原圖核對隔離候選**　[#194](https://github.com/skydreamer0/startup/issues/194) AR-14-AC04 沿用 #271 的 Recovery Hold，在指定還原複本內唯讀核對遺失、內容不符、暫存及未引用檔。見 [ADR-035](infrastructure/adr/adr_035_held_original_audit.md)。來源主機未納入備份的檔案、保存政策、清理與正式復原仍待驗。
 

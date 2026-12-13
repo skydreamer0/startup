@@ -10,7 +10,7 @@ and PostgreSQL database. This is a modular monolith, not separate POS microservi
 
 ## Important sources
 
-The [Architecture V2 phase-two register](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) records each draft's base and head, the integration-only edits and outstanding acceptance conditions. See [proposed ADR-037](infrastructure/adr/adr_037_candidate_evidence_and_writers.md) for command recovery and the single-generation writer boundary. The decision workbench is offline and unapproved.
+The frozen [Architecture V2 phase-two register](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) records each draft's base and head, the integration-only edits and outstanding acceptance conditions. See [proposed ADR-037](infrastructure/adr/adr_037_candidate_evidence_and_writers.md) for command recovery and the single-generation writer boundary. The decision workbench is offline and unapproved.
 
 | Question | Read and authority |
 | -------- | ------------------ |
@@ -36,7 +36,7 @@ but do not silently promote them to current requirements or passed gates.
 | Backend | [backend/MODULE.md](backend/MODULE.md), `backend/src/server.ts` → `backend/src/app.ts` | Shared `/api/v1/admin` route tree, auth/RBAC, tenant-aware services and transactions. |
 | Shared types | [packages/types/MODULE.md](packages/types/MODULE.md) | Frontend/shared wire types and local scan evidence; not a second persistence authority. |
 | Infrastructure | `infrastructure/` | ADRs, API contracts, standards and bounded verification records. |
-| Local RC trial | [scripts/recovery/LOCAL-RC.md](scripts/recovery/LOCAL-RC.md) | Guarded source-kit installation, macOS candidate launcher and recovery boundaries; [device gates](scripts/recovery/TRIAL-DEVICES.md) remain unverified. |
+| Local RC trial | [Native Mac mini guide](scripts/recovery/NATIVE-HOST.md) | Finder manages native Node.js 22 and PostgreSQL 15. Keep the installed program and isolated candidate separate. [Same-version hardware gates](infrastructure/standards/production_runbook.md#mac-mini-rc2-gates) still apply. [LOCAL-RC](scripts/recovery/LOCAL-RC.md) is the legacy Compose fallback only. |
 | First-party extensions | [ADR-033](infrastructure/adr/adr_033_inventory_extension_slot.md), [ADR-036](infrastructure/adr/adr_036_replenishment_preview.md), `backend/src/composition/module-registry.ts` | The expiry assistant and per-product replenishment preview independently check live product permission, store activation and version compatibility. Both use the existing workbench snapshot. Manual targets stay in memory. |
 | Local print agent | [local-print-agent/README.md](local-print-agent/README.md) | Separately installed Windows Python/Bleak loopback label service; device-specific, separate from POS receipts and the central backend; not required for ordinary browser use. |
 
