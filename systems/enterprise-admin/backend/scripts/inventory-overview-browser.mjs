@@ -11,11 +11,12 @@ import express from 'express';
 const {chromium, expect}=createRequire(new URL('../../pos-ui/package.json',import.meta.url))('@playwright/test');
 async function site(api,dist){
     const web=express();web.use('/api',(req,res)=>{req.url='/api'+req.url;api(req,res);});
-    web.use(express.static(dist));web.get(/.*/u,(_req,res)=>res.sendFile(join(dist,'index.html')));
+    web.use(express.static(dist));web.get(/.*/u,(_req,res)=>res.sendFile('index.html',{root:dist}));
     const server=web.listen(0,'127.0.0.1');await once(server,'listening');return [server,'http://127.0.0.1:'+server.address().port];
 }
 async function login(page,origin,{email,password}){
-    await page.goto(origin+'/login');await page.locator('#login-email').fill(email);
+    assert.equal((await page.goto(origin+'/login'))?.status(),200,'inventory fixture entry');
+    await page.locator('#login-email').fill(email);
     await page.locator('#login-password').fill(password);await page.locator('#login-submit').click();
     await page.waitForFunction(()=>!!localStorage.getItem('accessToken'));
 }
