@@ -383,7 +383,13 @@ role. Local Compose separates these jobs. The HTTP server checks its production 
 before listening. New facts and existing store-scoped transaction tables have RLS.
 Organization provisioning happens when tenants/users are inserted. The public bootstrap
 and existing tenant catalog use application predicates. The role permission replacement
-and redacted audit record commit atomically.
+and redacted audit record commit atomically. For authenticated permission denials
+on `PUT /roles/:id/permissions`, the server records `ROLE_PERMISSIONS_DENIED`
+at entry, at the first database check, or after waiting for the role lock.
+Only the authenticated editor, store, tenant and fixed operation and stage are
+recorded. A refusal cannot stage changes to the role. Invalid input, a missing
+target and a version conflict keep their existing responses. A recovery hold
+or failed audit write cannot be acknowledged as a recorded denial.
 
 For the inventory cutover, quiesce V1 writers, apply the migrations and install the
 new writer release together. Run `prisma/roles/activate-inventory-ledger.sql` as

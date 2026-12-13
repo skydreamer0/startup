@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tenantContext } from '../lib/tenant.context';
 import { RolesController } from '../modules/roles/roles.controller';
 import { updateRolePermissionsRequest, updateRolePermissionsSchema } from '../modules/roles/roles.schema';
-import { RolesService } from '../modules/roles/roles.service';
+import { AppError } from '../lib/errors';
+import { RolesService, auditRoleReplacementDenied } from '../modules/roles/roles.service';
 
 const db = vi.hoisted(() => ({
-    transaction: vi.fn(), access: vi.fn(),
+    transaction: vi.fn(), access: vi.fn(), writeOpen: vi.fn(),
     tx: {
         $queryRaw: vi.fn(),
         rolePermission: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
@@ -19,6 +20,7 @@ vi.mock('../lib/prisma', () => ({ prisma: {} }));
 vi.mock('../lib/password', () => ({ hashPassword: vi.fn() }));
 vi.mock('../platform/access/scoped-db', () => ({ withScopedTransaction: db.transaction }));
 vi.mock('../platform/access/capabilities', () => ({ requireCapability: db.access }));
+vi.mock('../platform/recovery/runtime-hold', () => ({ assertDatabaseWriteOpen: db.writeOpen }));
 
 const scope = { tenantId: 'store', storeId: 'store', actorId: 'editor' };
 const tx = db.tx;
@@ -59,6 +61,66 @@ describe('role permission replacement at the target lock', () => {
         tx.role.findUniqueOrThrow.mockResolvedValue({
             id: roleId, name: 'Fixture', description: null, rolePermissions: [{ permission }],
         });
+    });
+
+    function expectRefusal(reason: string) {
+        expect(db.transaction).toHaveBeenCalledTimes(1);
+        expect(db.transaction).toHaveBeenCalledWith(scope, expect.any(Function));
+        expect(db.writeOpen).toHaveBeenCalledExactlyOnceWith(tx);
+        expect(tx.auditLog.create.mock.calls).toEqual([[{ data: {
+            tenantId: scope.tenantId, storeId: scope.storeId, userId: scope.actorId,
+            action: 'ROLE_PERMISSIONS_DENIED', resourceType: 'roles', resourceId: 'permissions', reason,
+        } }]]);
+        expect(db.writeOpen.mock.invocationCallOrder[0]).toBeLessThan(tx.auditLog.create.mock.invocationCallOrder[0]);
+        expect(tx.rolePermission.findMany).not.toHaveBeenCalled();
+        expect(tx.rolePermission.deleteMany).not.toHaveBeenCalled();
+        expect(tx.rolePermission.createMany).not.toHaveBeenCalled();
+        expect(tx.role.findUniqueOrThrow).not.toHaveBeenCalled();
+    }
+
+    it('records only the authenticated editor and a fixed operation on entry refusal', async () => {
+        await tenantContext.run({ ...scope, plan: 'pro' }, auditRoleReplacementDenied);
+        expectRefusal('ENTRY');
+        expect(tx.$queryRaw).not.toHaveBeenCalled();
+        expect(db.access).not.toHaveBeenCalled();
+    });
+
+    it.each(['CHECK', 'AFTER_LOCK'])('commits a %s refusal before reporting the permission error', async stage => {
+        const denied = new AppError(403, 'Permission denied');
+        if (stage === 'AFTER_LOCK') db.access.mockResolvedValueOnce(undefined);
+        db.access.mockRejectedValueOnce(denied);
+        let completed = false;
+        db.transaction.mockImplementationOnce(async (_scope: unknown, run: (instance: typeof tx) => Promise<unknown>) => {
+            const result = await run(tx);
+            expectRefusal(stage);
+            completed = true;
+            return result;
+        });
+        await expect(replace(version(['update']))).rejects.toBe(denied);
+        expect(completed).toBe(true);
+        expect(tx.$queryRaw).toHaveBeenCalledTimes(stage === 'AFTER_LOCK' ? 1 : 0);
+    });
+
+    it('never reports a recorded refusal while held or if the audit write fails', async () => {
+        const hold = new AppError(503, 'Recovery hold');
+        db.writeOpen.mockRejectedValueOnce(hold);
+        db.access.mockRejectedValueOnce(new AppError(403, 'Permission denied'));
+        await expect(replace()).rejects.toBe(hold);
+        expectUnchanged();
+        const failed = new Error('audit unavailable');
+        tx.auditLog.create.mockRejectedValueOnce(failed);
+        db.access.mockRejectedValueOnce(new AppError(403, 'Permission denied'));
+        await expect(replace()).rejects.toBe(failed);
+        expect(tx.rolePermission.deleteMany).not.toHaveBeenCalled();
+        expect(tx.rolePermission.createMany).not.toHaveBeenCalled();
+    });
+
+    it('propagates database errors without inventing a role refusal', async () => {
+        const unavailable = new AppError(503, 'Unavailable');
+        db.access.mockRejectedValueOnce(unavailable);
+        await expect(replace()).rejects.toBe(unavailable);
+        expectUnchanged();
+        expect(db.writeOpen).not.toHaveBeenCalled();
     });
 
     it('checks the same scope after the tenant role lock and before reading the old set', async () => {

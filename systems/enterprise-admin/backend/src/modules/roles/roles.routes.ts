@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { RolesController } from './roles.controller';
+import { auditRoleReplacementDenied } from './roles.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/rbac.middleware';
 import { noQuery, validate } from '../../middleware/validate.middleware';
@@ -22,7 +23,7 @@ router.post(
 
 router.put(
     '/:id/permissions',
-    requirePermission('update:roles'),
+    requirePermission('update:roles', auditRoleReplacementDenied),
     validate({ params: roleIdParamSchema, body: updateRolePermissionsRequest }),
     controller.updatePermissions.bind(controller),
 );
