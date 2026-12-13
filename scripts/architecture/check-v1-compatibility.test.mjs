@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compatible, compareOperations, compareFeatures, features } from './check-v1-compatibility.mjs';
+import { compatible, checkCheckout, compareOperations, compareFeatures, features } from './check-v1-compatibility.mjs';
 
 const featurePin = readFileSync(new URL('../../systems/enterprise-admin/infrastructure/api/feature-compatibility.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 test('feature contracts cannot silently change or disappear from an integrated release', t => {
@@ -72,6 +72,50 @@ const jsonSchema = value => value.content['application/json'].schema;
 const request = spec => jsonSchema(spec.paths[sale].post.requestBody);
 const cart = spec => request(spec).properties.cartItems;
 const outcomes = spec => jsonSchema(spec.paths[lookup].get.responses[200]).properties.data.oneOf;
+
+const v1File = new URL('../../systems/enterprise-admin/infrastructure/api/checkout-read-compatibility-baseline.json', import.meta.url);
+const v1Spec = readFileSync(v1File, 'utf8').replaceAll('\r\n', '\n');
+test('keeps the independent #250 read and command snapshot', () => {
+  assert.equal(createHash('sha256').update(v1Spec).digest('hex'),
+    'c4c61e77288afdaba0bf9a47794a3be95df5ae69c1841db677d75e03fd23423d');
+});
+
+for (const [name, previous, route, filename] of [
+  ['v1/checkout-command', JSON.parse(v1Spec).contracts['v1/checkout-command'], '/api/v1/admin/pos/checkout', 'v1/checkout-command'],
+  ['package-checkout', published, sale, 'v2/package-checkout'],
+]) {
+  test(name + ' retains only the enumerated request restrictions and keeps replay intact', () => {
+    const current = JSON.parse(readFileSync(new URL('../../systems/enterprise-admin/packages/contracts/src/' + filename + '.openapi.json', import.meta.url), 'utf8'));
+    const saved = structuredClone(previous);
+    checkCheckout(name, previous, current);
+    assert.deepEqual(previous, saved);
+    assert.throws(() => compatible(previous.paths, current.paths), /quantity\/maximum/);
+    const reject = change => {
+      const copy = structuredClone(current);
+      const body = jsonSchema(copy.paths[route].post.requestBody).properties;
+      change(body, body.cartItems.items.properties, body.payments.items.properties, copy);
+      assert.throws(() => checkCheckout(name, previous, copy), { code: 'ERR_ASSERTION' });
+    };
+    for (const maximum of [2_147_483_646, 2_147_483_648, Number.MAX_SAFE_INTEGER]) {
+      reject((_, line) => { line.quantity.maximum = maximum; });
+    }
+    reject((_, line) => { line.quantity.minimum = 0; });
+    reject((_, line) => { line.quantity.type = 'number'; });
+    for (const site of [0, 1, 2]) {
+      for (const key of ['reservationId', 'expectedRevision', 'expectedAmount', 'packageId', 'storeId',
+        'actorId', 'tenantId', 'packageRevisionId', 'packageCount']) {
+        reject((...groups) => { delete groups[site][key]; });
+        reject((...groups) => { groups[site][key] = { not: { type: 'string' } }; });
+      }
+    }
+    if (route === sale) {
+      reject((_, line) => { line.packageRevisionId = { not: {} }; });
+      reject((_, line) => { line.packageCount = { not: {} }; });
+    }
+    reject((a, b, c, doc) => { delete doc.paths[route].post.responses[201]; });
+    reject((a, b, c, doc) => { delete doc.paths[Object.keys(doc.paths).find(path => path.endsWith('/{commandId}'))]; });
+  });
+}
 
 test('preserves the published package checkout from 535e64b, independent of generation', () => {
   assert.equal(createHash('sha256').update(packageSpec).digest('hex'),
