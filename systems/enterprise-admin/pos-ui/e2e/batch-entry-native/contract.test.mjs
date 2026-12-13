@@ -2,6 +2,39 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {assertEvidence,digest,cases,assertReport} from './contract.mjs';import {goodEvidence} from './test-support.mjs';
 const check=e=>assertEvidence(e.database,e.browsers,e.api);
 test('complete read-only receipt with both fault kinds is accepted',()=>assert.equal(check(goodEvidence()).financialWrites,0));
+// Re-hash both sides: each mutation must fail on the policy or data, not a stale digest.
+function rewriteRows(e, key, endpoint, page, change) {
+  const request = e.api.requests.find(r => r.actor === key && r.path.endsWith(endpoint) && r.page === page);
+  request.body = structuredClone(request.body);
+  const data = request.body.data;
+  change(Array.isArray(data) ? data : data.data);
+  request.sha256 = digest(request.body);
+  e.browsers.flatMap(b => b.requests).find(r => r.id === request.id).sha256 = request.sha256;
+}
+for (const [endpoint, page] of [['/product-batches', null], ['/inventory/products', 1], ['/inventory/products', 2]]) {
+  for (const [label, actor, mutate, error] of [
+    ['reader cost disclosure', 'readerA', rows => { rows[0].costPrice = 10; }, /reader cost must be absent/],
+    ['reader null cost', 'readerA', rows => { rows[0].costPrice = null; }, /reader cost must be absent/],
+    ['receiver missing cost', 'receiverA', rows => { delete rows[0].costPrice; }, /receiver cost is required/],
+    ['receiver wrong cost', 'receiverA', rows => { rows[0].costPrice = 999; }, /receiver cost mismatch/],
+    ['missing reader row', 'readerA', rows => rows.pop(), assert.AssertionError],
+    ['duplicate reader row', 'readerA', rows => rows.push(rows[0]), assert.AssertionError],
+  ]) test('projection rejects ' + label + ' on ' + endpoint + ':' + page, () => {
+    const e = goodEvidence();
+    rewriteRows(e, actor, endpoint, page, mutate);
+    assert.throws(() => check(e), error);
+  });
+}
+test('reader batch cannot expose a joined product cost', () => {
+  const e = goodEvidence();
+  rewriteRows(e, 'readerA', '/product-batches', null, rows => { rows[0].product = { costPrice: 10 }; });
+  assert.throws(() => check(e), /reader joined cost must be absent/);
+});
+test('both raw batch snapshots still carry the correct cost', () => {
+  const e = goodEvidence();
+  for (const snap of [e.database.before, e.database.after]) snap.product_batches[0].cost_price++;
+  assert.throws(() => check(e), /stored batch cost mismatch/);
+});
 const mutations={
  'missing balances in both snapshots':e=>{e.database.before.stock_balances=[];e.database.after.stock_balances=[];},
  'wrong balance store in both snapshots':e=>{for(const snapshot of [e.database.before,e.database.after])snapshot.stock_balances[0].store_id=e.f.ids.tenantB;},

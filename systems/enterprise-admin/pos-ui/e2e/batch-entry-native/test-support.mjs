@@ -17,6 +17,11 @@ export function goodEvidence(){
  if(path.endsWith('/auth/me'))data={id:actor.userId,permissions:actor.grants};
  if(path.endsWith('/product-batches'))data=f.productBatch.filter(row=>row.tenantId===actor.tenantId);
  if(path.endsWith('/inventory/products')){const products=f.product.filter(row=>row.tenantId===actor.tenantId).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));data={total:products.length,page,limit:50,data:products.slice((page-1)*50,page*50)};}
+ if (actor.key === 'readerA' && restricted) {
+   const omitCost = ({ costPrice: _costPrice, ...visible }) => visible;
+   if (Array.isArray(data)) data = data.map(omitCost);
+   else data.data = data.data.map(omitCost);
+ }
  const body=status===403?{success:false,error:{message:'Forbidden'}}:{success:true,data};
  const row={id:f.nonce+':'+randomUUID(),caseId:browser.caseId,actor:actor.key,method:'GET',path,page,status,sha256:digest(body),dispatched:true,delivered:true,cancelled:false};
  api.requests.push({...row,body,userId:actor.userId,tenantId:actor.tenantId});
