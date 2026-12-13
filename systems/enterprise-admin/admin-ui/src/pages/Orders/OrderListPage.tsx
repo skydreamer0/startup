@@ -444,9 +444,10 @@ function ScopedOrders({ scope, actorId, permissions }: { scope: string; actorId:
                                         onChange={(e) => setOrderForm({ ...orderForm, shippingAddress: e.target.value })} />
                                 </div>
                             </fieldset>)}
+                            <p id="general-order-stock-effect" role="note">一般訂單建立後立即扣庫存，款項仍待收取。僅需預留商品時請勿送出。日後將訂單標為取消，不會自動回補庫存。</p>
                             <div className="modal-actions">
                                 <button type="button" className="btn btn-ghost" disabled={saving} onClick={closeCreate}>Cancel</button>
-                                <button type="submit" className="btn btn-primary" disabled={saving || !canSubmit}>
+                                <button type="submit" aria-describedby="general-order-stock-effect" className="btn btn-primary" disabled={saving || !canSubmit}>
                                     {saving ? '核對中…' : pending ? '確認相同內容並重送' : 'Create Order'}
                                 </button>
                             </div>
