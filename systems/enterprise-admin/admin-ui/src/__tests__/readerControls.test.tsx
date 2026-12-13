@@ -48,7 +48,7 @@ beforeEach(() => {
     stylesheet = document.createElement('style'); stylesheet.textContent = sharedRules + '\n' + localCss; document.head.append(stylesheet);
 });
 afterEach(() => { cleanup(); client.clear(); stylesheet.remove(); });
-function mount(Component: typeof CashFlowPage) { return render(<QueryClientProvider client={client}><Component /></QueryClientProvider>); }
+function mount(Component: () => ReactNode) { return render(<QueryClientProvider client={client}><Component /></QueryClientProvider>); }
 
 describe('five-reader scoped control contracts (CSS/DOM, not native geometry)', () => {
     for (const subject of subjects) {

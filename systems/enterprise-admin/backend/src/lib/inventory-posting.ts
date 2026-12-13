@@ -13,7 +13,7 @@ import {
 } from './stock-ledger';
 
 interface SaleLine { productId: string; quantity: number }
-interface DebitedLine extends SaleLine {
+export interface DebitedLine extends SaleLine {
   id: string;
   allocations: { batchId: string; quantity: number; expiryDateAtSale: Date }[];
   entries: { batchId: string; stockLocationId: string | null; disposition: 'RELEASED'; delta: number }[];

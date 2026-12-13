@@ -1,13 +1,8 @@
-import { z } from 'zod';
 import { policyChangeV1, type PolicyHistory } from '../../../packages/contracts/src/v1/identity';
+import { pendingPolicyReferenceV1 as pendingRecord } from '../../../packages/contracts/src/v1/policy-pointer';
 
-export type PolicyChange = z.output<typeof policyChangeV1>;
-const pendingRecord = z.strictObject({
-    version: z.literal(1), id: z.uuid(), kind: z.enum(['PROPOSE', 'ACTIVATE', 'REVOKE']),
-    revision: z.int().nonnegative().max(2_147_483_646),
-    fingerprint: z.string().regex(/^[a-f0-9]{64}$/), acknowledged: z.boolean(),
-});
-export type PolicyPointer = z.output<typeof pendingRecord>;
+export type PolicyChange = ReturnType<typeof policyChangeV1.parse>;
+export type PolicyPointer = ReturnType<typeof pendingRecord.parse>;
 export type PolicyCheck = 'matched' | 'superseded' | 'absent' | 'inconsistent';
 
 // The current admin session serves the actor's one primary store. Each tab

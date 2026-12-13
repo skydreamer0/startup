@@ -336,7 +336,7 @@ describe('Taipei analytics calendar', () => {
     const next = new Date('2026-02-28T16:00:00Z');
     it.each(['2026-02', '2026-02-28', '2026-01-31T16:00:00Z', '2026-02-28T23:59:59.999+08:00'])(
         'uses the same exclusive end for %s under any host TZ', period => {
-            expect(parsePeriodFromRequest({ query: { period } } as Parameters<typeof parsePeriodFromRequest>[0]))
+            expect(parsePeriodFromRequest({ query: { period } }))
                 .toEqual({ startDate: first, endDate: next });
         },
     );

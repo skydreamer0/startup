@@ -336,7 +336,7 @@ it('scopes ABC lines and supplier rollups to the tenant and excludes next-month 
         product: { tenantId: 'test-tenant-id' },
     } }));
     await ProductAnalyticsService.getSupplierRanking(first, next);
-    const [sql, ...args] = mockQueryRaw.mock.calls.at(-1)!;
+    const [sql, ...args] = mockQueryRaw.mock.calls[mockQueryRaw.mock.calls.length - 1];
     expect(Array.from(sql as TemplateStringsArray).join('?')).toContain('o.created_at < ?');
     expect(Array.from(sql as TemplateStringsArray).join('?')).toContain('oi.tenant_id = o.tenant_id AND oi.store_id = o.store_id');
     expect(args.slice(-2)).toEqual([first, next]);
