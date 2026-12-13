@@ -210,8 +210,16 @@ describe.skipIf(!databaseUrl)('Batch field audit with real PostgreSQL and authen
     expect(await basePrisma.productBatch.count({ where: { tenantId: f.tenantId } })).toBe(1);
     expect(await basePrisma.inventoryTransaction.count({ where: { tenantId: f.tenantId } })).toBe(0);
     expect(await basePrisma.productBatchChange.count({ where: { tenantId: f.tenantId } })).toBe(0);
-    // Body actor fields cannot choose the recorded operator; the controller supplies req.user.
-    const response = await request(app).post('/batches').set('Authorization', `Bearer ${f.token()}`).send({ ...body, actorId: foreign.user.id });
+    // The strict request rejects actor fields before any write. Only a clean
+    // request may record the authenticated operator through the controller.
+    const refused = await request(app).post('/batches').set('Authorization', `Bearer ${f.token()}`).send({ ...body, actorId: foreign.user.id });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ success: false, error: { code: 'VALIDATION_FAILED', details: [{ code: 'unrecognized_keys' }] } });
+    expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(4);
+    expect(await basePrisma.productBatch.count({ where: { tenantId: f.tenantId } })).toBe(1);
+    expect(await basePrisma.inventoryTransaction.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    expect(await basePrisma.productBatchChange.count({ where: { tenantId: f.tenantId } })).toBe(0);
+    const response = await request(app).post('/batches').set('Authorization', `Bearer ${f.token()}`).send(body);
     expect(response.status).toBe(201);
     expect((await basePrisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stockQuantity).toBe(7);
     expect(await basePrisma.inventoryTransaction.findMany({ where: { tenantId: f.tenantId } })).toMatchObject([{ batchId: response.body.data.id, type: 'IN', quantity: 3 }]);
