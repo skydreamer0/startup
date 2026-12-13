@@ -389,9 +389,15 @@ const run = async () => {
   // Duplicate claims wait on the unique command write, without entering
   // the product callback. Prove a *real* waiting INSERT before revocation.
   const originalReservation = async () => ({
-    card: await owner.stockReservation.findUniqueOrThrow({ where: { id: hold.reservationId } }),
-    events: await owner.stockReservationEvent.findMany({ where: { reservationId: hold.reservationId }, orderBy: { revision: 'asc' } }),
-    claim: await owner.checkoutCommand.findFirstOrThrow({ where: { tenantId, commandId: hold.commandId } }),
+    card: await owner.stockReservation.findUniqueOrThrow({ where: {
+      tenantId_storeId_id: { tenantId, storeId, id: hold.reservationId },
+    } }),
+    events: await owner.stockReservationEvent.findMany({ where: {
+      tenantId, storeId, reservationId: hold.reservationId,
+    }, orderBy: { revision: 'asc' } }),
+    claim: await owner.checkoutCommand.findFirstOrThrow({ where: {
+      tenantId, storeId, kind: 'STOCK_RESERVATION', commandId: hold.commandId,
+    } }),
     balance: await balance(lot.id),
   });
   const beforeRetry = await originalReservation();

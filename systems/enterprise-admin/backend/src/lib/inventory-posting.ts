@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type BatchStockStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from './errors';
+import { reservationIneligible } from './stock-posting-error';
 import { markLedgerWriter } from '../platform/access/ledger-cutover';
 import { applyPostingScope, postingScope } from './stock-scope';
 import { deductSaleStock } from './sale-stock';
@@ -137,10 +138,16 @@ export class InventoryPostingService {
         const changed = await tx.productBatch.updateMany({ where: { id: batch.id, tenantId, storeId, productId: item.productId,
           quantity: { gte: allocated }, status: 'RELEASED', expiryDate: { equals: batch.expiryDate, gte: saleExpiryCutoff(clock()) } },
         data: { quantity: { decrement: allocated } } });
-        if (changed.count !== 1) throw new AppError(400, `商品「${product.name}」批次庫存或效期狀態已變更，請重新確認`);
+        if (changed.count !== 1) {
+          if (held) throw reservationIneligible();
+          throw new AppError(400, `商品「${product.name}」批次庫存或效期狀態已變更，請重新確認`);
+        }
         line.allocations.push({ batchId: batch.id, quantity: allocated, expiryDateAtSale: batch.expiryDate });
       }
-      if (remaining > 0) throw new AppError(400, `商品「${product.name}」無足夠可出庫批次（到期當日、過期、隔離或封鎖批次不可出庫）`);
+      if (remaining > 0) {
+        if (held) throw reservationIneligible();
+        throw new AppError(400, `商品「${product.name}」無足夠可出庫批次（到期當日、過期、隔離或封鎖批次不可出庫）`);
+      }
       lines.push(line);
     }
     return { products, lines };

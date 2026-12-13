@@ -15,6 +15,7 @@ import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { tenantPersistence } from '../../lib/tenant-persistence';
 import { InventoryPostingService } from '../../lib/inventory-posting';
+import { rethrowReservationPostingError } from '../../lib/stock-posting-error';
 import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecast } from '../analytics/public';
 import { createPosCustomer, lookupPosCustomer } from '../crm/public';
 import { CheckoutDto } from './pos.schema';
@@ -172,7 +173,12 @@ export class CheckoutService {
       });
 
       // 8. Log the already-debited stock in the same transaction as the order.
-      await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
+      try {
+        await InventoryPostingService.recordSale(tx, order.id, lines, `POS sale — ${orderNumber}`, dto.commandId);
+      } catch (error) {
+        if (claim) rethrowReservationPostingError(error);
+        throw error;
+      }
 
       if (claim) return { ...order, reservation: await claim.record(order.id) };
       return order;
