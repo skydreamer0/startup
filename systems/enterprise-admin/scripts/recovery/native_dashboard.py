@@ -352,6 +352,83 @@ def _read_d08(state):
     except (OSError, UnicodeError):
         return None
 
+# No enrollment for this trial. A future reviewed kit may pin (scope, Ed25519 SPKI hex)
+# pairs in its sealed release. Never accept trust material from a receipt, CLI or state.
+_D08_PINS = ()
+_D08_VERIFY = """
+const crypto = require('node:crypto');
+const [key, payload, sig] = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const publicKey = crypto.createPublicKey({key:Buffer.from(key,'hex'),type:'spki',format:'der'});
+if (publicKey.asymmetricKeyType === 'ed25519' &&
+    crypto.verify(null, Buffer.from(payload, 'ascii'), publicKey, Buffer.from(sig, 'hex'))) {
+    process.stdout.write('MATCH');
+}
+"""
+
+
+def _attested_d08(raw, host, witness, intent, owners, pg, report, clock, run):
+    """Authenticate a bounded diagnostic observation, not a recovery point or an operating grant.
+
+    The issuer binds the existing host witness plus start intent, postmaster and control
+    file identities. These are runtime incarnations, not proof of a ledger cutoff or of
+    all terminals having stopped. No query, new command, sign operation or trust file.
+    """
+    import hashlib
+    import json
+    import subprocess
+
+    def canonical(value):
+        return json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(',', ':'), allow_nan=False)
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError('duplicate key')
+        return obj
+
+    def hex_value(value, size):
+        return type(value) is str and re.fullmatch('[a-f0-9]{%d}' % size, value) and int(value, 16) != 0
+
+    try:
+        if type(raw) is not str or not 0 < len(raw.encode('utf-8')) <= 4096:
+            return None
+        item = json.loads(raw, object_pairs_hook=unique)
+        if type(item) is not dict:
+            return None
+        # Existing unsigned records remain subject to all warnings-only v1 checks.
+        if item.get('schema') == 'pharmacy.d08.status.v1':
+            return raw
+        if (set(item) != {'schema', 'provider', 'binding', 'checkpoint', 'status', 'signature'}
+                or item['schema'] != 'pharmacy.d08.attested.v1' or item['provider'] != 'pgBackRest/2.60.1'
+                or not hex_value(item['checkpoint'], 64) or not hex_value(item['signature'], 128)
+                or pg != '15.20' or report.get('service') != 'READY'
+                or report.get('recovery') == 'CLEANUP_UNCONFIRMED' or intent.get('enabled') is not True
+                or len(owners) != 2 or not all(owners)):
+            return None
+        record = item['status']
+        # LOCAL_TRIAL never consumes operational receipts, not even a correctly signed one.
+        if (type(record) is not dict or record.get('scope') != 'synthetic'
+                or d08_status(record, clock())['asOf'] is None):
+            return None
+        ids = [witness[k] for k in ('install', 'system', 'source', 'manifest')] + [intent['intent']]
+        if (not all(type(x) is str and x for x in ids)
+                or not re.fullmatch('[1-9][0-9]{0,19}', ids[1])
+                or not hex_value(ids[2], 40) or not hex_value(ids[3], 64)
+                or item['binding'] != hashlib.sha256(canonical(ids + list(owners)).encode('ascii')).hexdigest()):
+            return None
+        signature = item.pop('signature')
+        message = canonical(item)
+        for scope, key in _D08_PINS:
+            if scope != record['scope'] or not hex_value(key, 88) or not key.startswith('302a300506032b6570032100'):
+                continue
+            if run([host.node, '-e', _D08_VERIFY], host.env, timeout=2,
+                   input=canonical([key, message, signature])) == 'MATCH':
+                return record if _recent(utc(record['asOf']), clock()) else None
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def collect(host, check_directory, read_state, run, clock):
     import fcntl
     import os
@@ -427,7 +504,10 @@ def collect(host, check_directory, read_state, run, clock):
             _, data = resource(host.dat)
             if os.path.lexists(host.state / 'RECOVERY-HOLD'):
                 return unavailable('RECOVERY_HOLD')
-            evidence = _read_d08(host.state)
+            receipt = _read_d08(host.state)
+            evidence = _attested_d08(receipt, host, m, intent, before[-2:], pg, report, clock, run)
+            if isinstance(evidence, dict) and _read_d08(host.state) != receipt:
+                return unavailable('OBSERVATION_CHANGED')
             if (not os.path.samestat(path.lstat(), f) or host.checked() != m
                     or read_state(host.state / 'desired.json') != intent or generation() != before):
                 return unavailable('OBSERVATION_CHANGED')
