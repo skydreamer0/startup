@@ -154,6 +154,99 @@ it.each([
   expect(api.post).not.toHaveBeenCalled();
 });
 
+const attempt=(state:string,fence:number,key=id)=>({...job(state,key),fence});
+const observed=(state:string,fence:number,key=id)=>wrap({enabled:true,job:attempt(state,fence,key)});
+
+async function expectUnconfirmed(reads:number) {
+  await waitFor(()=>{
+    expect(api.get).toHaveBeenCalledTimes(reads);
+    expect(screen.getByRole('alert').textContent).toContain('未確認辨識狀態');
+    expect((screen.getByRole('button',{name:'查詢主機辨識進度'}) as HTMLButtonElement).disabled).toBe(false);
+  });
+  expect(screen.queryByText('開啟建議並人工核對')).toBeNull();
+  expect(screen.queryByText('送出離線辨識')).toBeNull();
+  expect(screen.queryByText('重新排入辨識')).toBeNull();
+  expect(screen.queryByText('取消這次辨識')).toBeNull();
+  expect(screen.queryByLabelText('批號人工核對值')).toBeNull();
+}
+
+it.each([
+  ['CANCELLING',1], ['CANCELLING',2], ['CANCELLING',3],
+  ['CANCELLED',1], ['CANCELLED',2], ['CANCELLED',3],
+] as const)('remembers %s after a lost status read and rejects the same job DONE at fence %i',async(receipt,fence)=>{
+  api.get.mockResolvedValueOnce(observed('RUNNING',2))
+    .mockRejectedValueOnce(new Error('status unavailable'))
+    .mockResolvedValueOnce(observed('DONE',fence))
+    .mockResolvedValueOnce(observed('CANCELLED',2));
+  api.delete.mockResolvedValueOnce(wrap(attempt(receipt,2)));
+  const authorize=vi.fn(async (_signal:AbortSignal)=>{});
+  mount(authorize);
+  await click('查詢主機辨識進度');
+  await click('取消這次辨識');
+  await expectUnconfirmed(2);
+  await click('查詢主機辨識進度');
+  await expectUnconfirmed(3);
+  expect(api.get.mock.calls.map(([path])=>path)).toEqual([base,base,base]);
+  expect(api.delete).toHaveBeenCalledTimes(1);
+  expect(api.delete.mock.calls[0][0]).toBe(base+'/'+id);
+  expect(api.delete.mock.calls[0][1]._retry).toBe(true);
+  expect(api.post).not.toHaveBeenCalled();
+  await click('查詢主機辨識進度');
+  await screen.findByText(/已取消辨識/);
+  await screen.findByRole('button',{name:'重新排入辨識'});
+  expect(authorize).toHaveBeenCalledTimes(4);
+  expect(api.get).toHaveBeenCalledTimes(4);
+  expect(api.delete).toHaveBeenCalledTimes(1);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('keeps a confirmed cancellation across a missing job and a manual successor, and opens only for human review',async()=>{
+  const apply=vi.fn(),authorize=vi.fn(async (_signal:AbortSignal)=>{});
+  api.get.mockResolvedValueOnce(observed('RUNNING',2))
+    .mockResolvedValueOnce(observed('CANCELLED',2))
+    .mockResolvedValueOnce(wrap({enabled:true,job:null}))
+    .mockResolvedValueOnce(observed('CANCELLING',2))
+    .mockResolvedValueOnce(observed('CANCELLED',2))
+    .mockResolvedValueOnce(observed('READY',0,nextId))
+    .mockResolvedValueOnce(observed('DONE',2))
+    .mockResolvedValueOnce(observed('DONE',1,nextId))
+    .mockResolvedValueOnce(wrap(proposal));
+  api.delete.mockResolvedValueOnce(wrap(attempt('CANCELLING',2)));
+  api.post.mockResolvedValueOnce(wrap(attempt('READY',0,nextId)));
+  render(<ReceiptOcrReview binding={binding} blob={new Blob(['synthetic'])} onClose={()=>{}}
+    reauthorize={authorize} handoff={{lines:[],apply}}/>);
+  await click('查詢主機辨識進度');
+  await click('取消這次辨識');
+  await screen.findByText(/已取消辨識/);
+  await click('查詢主機辨識進度');
+  await expectUnconfirmed(3);
+  await click('查詢主機辨識進度');
+  await expectUnconfirmed(4);
+  await click('查詢主機辨識進度');
+  await screen.findByText(/已取消辨識/);
+  expect(api.post).not.toHaveBeenCalled();
+  await click('重新排入辨識');
+  await screen.findByText(/已排隊/);
+  expect(api.post.mock.calls[0].slice(0,2)).toEqual([base,{sha256:binding.sha256,predecessor:id}]);
+  expect(api.post.mock.calls[0][2]._retry).toBe(true);
+  await click('查詢主機辨識進度');
+  await expectUnconfirmed(7);
+  await click('查詢主機辨識進度');
+  await screen.findByText(/建議已備妥/);
+  expect(api.get.mock.calls.map(([path])=>path)).toEqual(Array(8).fill(base));
+  expect(screen.queryByLabelText('批號人工核對值')).toBeNull();
+  await click('開啟建議並人工核對');
+  await screen.findByText(/已逐欄核對 0\/6/);
+  expect((screen.getByLabelText('批號人工核對值') as HTMLInputElement).value).toBe('');
+  expect((screen.getByRole('button',{name:'將已核對值帶入草稿（不保存）'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(api.get).toHaveBeenCalledTimes(9);
+  expect(api.get.mock.calls[8][0]).toBe(base+'/'+nextId+'/proposal');
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.delete).toHaveBeenCalledTimes(1);
+  expect(authorize).toHaveBeenCalledTimes(9);
+  expect(apply).not.toHaveBeenCalled();
+});
+
 it('does not accept a cancellation for an older attempt of the same job',async()=>{
   api.get.mockResolvedValueOnce(wrap({ enabled:true, job:{ ...job('RUNNING'), fence:2 } }));
   api.delete.mockResolvedValueOnce(wrap(job('CANCELLED')));

@@ -44,6 +44,9 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
   const [error,setError] = useState('');
   const [pending,setPending] = useState(false);
   const active = useRef(false);
+  // Keep acknowledged cancellations for this review even when a failed read
+  // hides the visible job or a manual requeue returns a different job ID.
+  const cancellations = useRef(new Map<string, Job>());
   const focus = useRef<HTMLParagraphElement>(null);
   const original = { id: binding.draftId, revision: String(binding.revision), assetId: binding.assetId };
   const job = current?.job;
@@ -56,6 +59,9 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
     setError('');
     try {
       await verify(async signal=>{
+        // Only the commit returned to verify may retain this receipt, after
+        // the parent has checked access to the same original and revision.
+        let cancellation: Job | undefined;
         try {
           const config = { signal, timeout: 8_000 };
           const mutation = { ...config, _retry: true };
@@ -75,14 +81,24 @@ export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
           if (action === 'cancel' && job) {
             const receipt = readOcrReply(ocrCancelResponse, await cancelReceiptOcrV1({ ...original, jobId: job.id }, mutation));
             if (!follows(job, receipt.data)) throw new Error();
+            cancellation = receipt.data;
             expected = receipt.data;
           }
           const next = readOcrReply(ocrStatusResponse, await readReceiptOcrStatusV1(original, config)).data;
           if (expected && !follows(expected, next.job)) throw new Error();
           if (!expected && job && job.id === next.job?.id && !follows(job, next.job)) throw new Error();
-          return ()=>setCurrent(next);
+          const prior = next.job && cancellations.current.get(next.job.id.toLowerCase());
+          if (prior && !follows(prior, next.job)) throw new Error();
+          if (!next.job && cancellations.current.size > 0) throw new Error();
+          return ()=>{
+            if (next.job?.state === 'CANCELLING' || next.job?.state === 'CANCELLED') {
+              cancellations.current.set(next.job.id.toLowerCase(), next.job);
+            }
+            setCurrent(next);
+          };
         } catch {
           return ()=>{
+            if (cancellation) cancellations.current.set(cancellation.id.toLowerCase(), cancellation);
             setCurrent(null);
             setError(action==='view'?'無法核對這份建議的格式或來源。未帶入任何欄位。':
               '未確認辨識狀態，請先重新查詢。仍可選擇本機建議檔或人工收貨。');
