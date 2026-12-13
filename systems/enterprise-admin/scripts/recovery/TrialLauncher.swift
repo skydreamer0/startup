@@ -266,7 +266,326 @@ func readTrialAccounts(_ state:URL, verify:()->Bool)->[String:String]? {
           !accounts.isEmpty else{return nil}
     return accounts
 }
+// A read-only sheet: keep the pre-existing management controls out of this workflow.
+// The Python projection never returns live identifiers. Render/export only typed values
+// and known labels, never the raw subprocess output, its diagnostics or the LAN grant.
+private struct HostSummary: Decodable {
+    struct Backup: Decodable {
+        let scope, state: String
+        let asOf, lastRestorableAt: String?
+        let rpoSeconds, rtoSeconds, retentionDays: Int?
+        let independentDomain: Bool?
+        let operationAllowed: Bool
+    }
+    let schema, mode, source, health: String
+    let observedAt, validUntil, node, postgres, lastBackup, lastReadback: String?
+    let axes, reasons: [String]
+    let localReady, entryActive, entryOff, ledgerComplete: Bool
+    let connected, reconciled: [Bool]
+    let counts: [String: Int?]
+    let dataFreeBytes, backupFreeBytes: Int64?
+    let operationAllowed, maintenanceAllowed, releaseAllowed, policyApplied: Bool
+    let d08: Backup
+
+    static let axesV2 = ["health","terminals","versions","ledger","resources","candidate","backup","diagnostics"]
+    static let healthLabels = [
+        "READY_ONLY":"收到 READY，未獨立核對角色、連接埠與資料庫身分",
+        "HELD":"復原副本隔離中，不可接手營業", "STOPPED":"本機已停止，不等於全櫃已停寫",
+        "OFFLINE":"本機失聯，不能視為已停止", "UNKNOWN":"本機狀態未知", "STALE":"資料已過期"
+    ]
+    static let actions = [
+        "PAYMENT_WITHOUT_ORDER":"有款項未對到原單。保留付款證據，請主管查核，不要再收款。",
+        "RECOVERY_HOLD":"復原副本仍在隔離，不可啟用。",
+        "INSTALL_IDENTITY":"程式與原安裝不符。請由原版本核對，不要自行換版。",
+        "OPERATOR_BUSY":"有其他維運操作，請等它完成再重新讀取。",
+        "OBSERVATION_MISSING":"無法查核原安裝或控制鎖，主機狀態未知。請保留原檔，不要重新安裝。",
+        "OBSERVATION_CHANGED":"查核期間安裝或執行狀態有變化，請重新讀取。",
+        "INSTALL_INCOMPLETE_OR_UNKNOWN":"找不到完整的安裝身分。請保留原有資料，不要重做初始化。",
+        "INVALID_SNAPSHOT":"查核證據不完整，主機狀態未知。請核對原安裝。",
+        "SNAPSHOT_EXPIRED":"資料已過期，不可沿用。請按「重新讀取」。",
+        "VERSION_REVIEW":"尚未證明版本、資料庫與政策相容。保留原版本。",
+        "OUTCOME_UNKNOWN":"列印、訊息或背景工作尚未確認。查回原工作，不重送。",
+        "ORIGINAL_UNCONFIRMED":"原單待查，不要另開新單。",
+        "FUNDS_UNCONFIRMED":"付款或退款待核對，不要再次扣款或退款。",
+        "STOCK_HELD":"庫存仍保留，不要自行釋放。",
+        "BACKUP_UNVERIFIED":"尚無可信的停機備份。保留原檔，暫停還原。",
+        "READBACK_UNVERIFIED":"尚未確認隔離讀回。不能拿備份完成時間當成可復原時間。",
+        "LEDGER_INCOMPLETE":"先核對各櫃原單與收退款。主管清單空白不代表已對帳。",
+        "LOCAL_UNCONFIRMED":"先核對同一安裝的主機與資料庫，不要強制重啟。",
+        "RECONCILE_TILL":"逐櫃核對帳務與未完成交易。",
+        "WAL_GAP":"交易日誌缺段，暫停還原。",
+        "IMAGE_GAP":"原圖與清單不符，先保留原件。",
+        "BACKUP_SPACE":"備份卷已滿，保留舊備份並請維護者處理。",
+        "DATA_FULL":"資料卷已滿，請維護者處理。",
+        "D08_TARGET":"復原指標已逾警示值或證據有矛盾。",
+        "D08_STALE":"復原證據已過期，請核對最新回報。",
+        "D08_BLOCKED":"復原驗證受阻，不能據此還原。",
+        "D08_SYNTHETIC":"這是合成演練，不代表門市備份可用。",
+        "SCOPE_MISMATCH":"復原回報與本機試用身分不符，未採用。",
+        "NOT_INDEPENDENT":"尚未驗證異機復原與獨立保管的金鑰。",
+        "WAL_CORRUPT":"交易日誌損毀，請保留原件。",
+        "RECON_MISMATCH":"還原後帳務不符，請逐櫃對帳，勿重送。",
+        "KEY_UNAVAILABLE":"尚未取得復原金鑰的驗證結果。",
+        "KEY_INVALID":"復原金鑰未通過核對。",
+        "RETENTION_GAP":"尚未證明可連續復原最近 30 天的資料。"
+    ]
+    func date(_ raw: String?) -> Date? {
+        guard let raw = raw else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        return f.date(from: raw)
+    }
+    func checked(at now: Date) -> Bool {
+        guard schema == "pharmacy.host.summary/v2", axes == Self.axesV2,
+              mode == "LOCAL_TRIAL", source.range(of: "^[0-9a-f]{10}$", options: .regularExpression) != nil,
+              !operationAllowed, !maintenanceAllowed, !releaseAllowed, !policyApplied, !d08.operationAllowed,
+              ["unknown","synthetic"].contains(d08.scope), ["unknown","blocked"].contains(d08.state),
+              d08.lastRestorableAt == nil, d08.rpoSeconds == nil, d08.rtoSeconds == nil,
+              d08.retentionDays == nil, d08.independentDomain != true,
+              connected.count == 3, reconciled.count == 3, Self.healthLabels[health] != nil,
+              !entryActive, !entryOff, !localReady, health != "READY", !ledgerComplete,
+              !connected.contains(true), !reconciled.contains(true),
+              reasons.contains("WRITE_FREEZE_UNPROVEN"),
+              let observed = date(observedAt), let expiry = date(validUntil),
+              observed <= now, now < expiry, expiry.timeIntervalSince(observed) <= 30 else { return false }
+        if d08.scope == "synthetic" {
+            guard let sample = date(d08.asOf), sample <= now, now.timeIntervalSince(sample) < 30,
+                  expiry.timeIntervalSince(sample) <= 30 else { return false }
+        } else if d08.asOf != nil || d08.state != "unknown" { return false }
+        return true
+    }
+    // This version intentionally accepts only the no-write local adapter, not imported scenarios.
+    var nextStep: String {
+        for code in reasons {
+            if let action = Self.actions[code] { return action }
+        }
+        return "本次查核沒有足夠證據。請核對原安裝，不要強制啟停。"
+    }
+    func sections() -> [(String,String)] {
+        func when(_ value: String?) -> String {
+            guard let d = date(value) else { return "未知" }
+            return DateFormatter.localizedString(from:d, dateStyle:.medium, timeStyle:.medium)
+        }
+        func version(_ value: String?) -> String {
+            guard let v = value, v.range(of:"^[0-9]{1,3}(\\.[0-9]{1,3}){1,2}$",options:.regularExpression) != nil
+            else { return "未知" }
+            return v
+        }
+        func capacity(_ value: Int64?) -> String {
+            guard let v = value, v >= 0 else { return "未知" }
+            return ByteCountFormatter.string(fromByteCount:v, countStyle:.file)
+        }
+        let runtime = "版本 " + source + "　Node " + version(node) + "　PostgreSQL " + version(postgres)
+        let backup = "停機封存核對：" + when(lastBackup) + "\n隔離讀回：" + when(lastReadback)
+        let d08Label = d08.scope == "synthetic" ? "僅合成演練，觀測於 " + when(d08.asOf) : "尚無可採用的回報"
+        let usage = "資料卷可用 " + capacity(dataFreeBytes) + "　備份卷可用 " + capacity(backupFreeBytes)
+        let actions = reasons.compactMap { Self.actions[$0] }
+        return [
+            ("本機服務", (Self.healthLabels[health] ?? "未知") + "\n來源：本機管理程式　查核時間：" + when(observedAt)),
+            ("櫃台與私有入口", "本機 POS、4070、iPad：連線、登入與逐櫃對帳均未知。\n本頁不查詢可能連帶關閉入口的命令；入口開啟也不等於終端已登入。"),
+            ("安裝版本", runtime + "\n以上是套件內的工具版本，不代表正在執行的程序已核對。"),
+            ("交易與對帳", "未接到全櫃彙總。原單、收退款、庫存、列印與背景工作筆數均未知，不能視為零。"),
+            ("儲存空間", usage + "\n兩個目錄可能位於同一磁碟，不代表已有異機備份。"),
+            ("停機與換版", "未取得同一世代的停寫回執與候選相容性證明。不可停機、切換或回退。"),
+            ("備份與還原", backup + "\n資料庫與原圖共同復原點：未知（" + d08Label + "）。" +
+             "\n尚未證明資料損失不超過 5 分鐘、60 分鐘內恢復營業或可回復過去 30 天。"),
+            ("異常診斷", actions.isEmpty ? nextStep : actions.joined(separator:"\n"))
+        ]
+    }
+}
+
+private final class HostOverview: NSObject {
+    let sheet = NSWindow(contentRect:NSRect(x:0,y:0,width:730,height:510),
+                         styleMask:[.titled,.resizable], backing:.buffered, defer:false)
+    let title = NSTextField(wrappingLabelWithString:"主機總覽｜唯讀，維護未放行")
+    let text = NSTextView()
+    let reload = NSButton(), save = NSButton()
+    weak var controller: NativeController?
+    var latest: HostSummary?
+    var generation = 0
+    var expiry: Timer?
+    var started = Date()
+
+    func present(_ owner: NativeController) {
+        controller = owner
+        sheet.title = "主機總覽｜合成試用"
+        sheet.contentMinSize = NSSize(width:420,height:310)
+        sheet.isReleasedWhenClosed = false
+        let body = sheet.contentView!
+        title.font = .boldSystemFont(ofSize:18)
+        let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:680,height:380))
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.borderType = .bezelBorder
+        text.frame = NSRect(origin:.zero, size:scroll.contentSize)
+        text.minSize = NSSize(width:0,height:0)
+        text.maxSize = NSSize(width:CGFloat.greatestFiniteMagnitude,height:CGFloat.greatestFiniteMagnitude)
+        text.isEditable = false
+        text.isSelectable = true
+        text.isRichText = true
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.autoresizingMask = [.width]
+        text.textContainerInset = NSSize(width:10,height:10)
+        text.textContainer?.widthTracksTextView = true
+        text.textContainer?.containerSize = NSSize(width:scroll.contentSize.width,height:CGFloat.greatestFiniteMagnitude)
+        text.setAccessibilityLabel("八項主機查核結果與下一步")
+        scroll.documentView = text
+        let done = NSButton(title:"關閉", target:self, action:#selector(closeSheet))
+        done.keyEquivalent = "\u{1b}"
+        reload.title = "重新讀取"
+        reload.target = self
+        reload.action = #selector(refresh)
+        reload.keyEquivalent = "r"
+        reload.keyEquivalentModifierMask = [.command]
+        save.title = "匯出去識別診斷…"
+        save.target = self
+        save.action = #selector(exportReport)
+        let row = NSStackView(views:[reload,save,done])
+        row.spacing = 10
+        for v in [title as NSView,scroll,row] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            body.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            title.topAnchor.constraint(equalTo:body.topAnchor,constant:16),
+            title.leadingAnchor.constraint(equalTo:body.leadingAnchor,constant:18),
+            title.trailingAnchor.constraint(equalTo:body.trailingAnchor,constant:-18),
+            scroll.topAnchor.constraint(equalTo:title.bottomAnchor,constant:12),
+            scroll.leadingAnchor.constraint(equalTo:body.leadingAnchor,constant:16),
+            scroll.trailingAnchor.constraint(equalTo:body.trailingAnchor,constant:-16),
+            scroll.bottomAnchor.constraint(equalTo:row.topAnchor,constant:-12),
+            row.leadingAnchor.constraint(greaterThanOrEqualTo:body.leadingAnchor,constant:12),
+            row.trailingAnchor.constraint(equalTo:body.trailingAnchor,constant:-16),
+            row.bottomAnchor.constraint(equalTo:body.bottomAnchor,constant:-14)
+        ])
+        sheet.initialFirstResponder = text
+        owner.window.beginSheet(sheet) { [weak owner] _ in owner?.overview = nil }
+        refresh()
+    }
+
+    func clear(_ message: String) {
+        latest = nil
+        save.isEnabled = false
+        expiry?.invalidate()
+        text.string = message
+        text.font = .systemFont(ofSize:15)
+        text.textColor = .labelColor
+        text.scrollToBeginningOfDocument(nil)
+    }
+
+    @objc func closeSheet() {
+        generation += 1
+        clear("")
+        controller?.window.endSheet(sheet)
+    }
+    @objc func refresh() {
+        guard let owner = controller, reload.isEnabled else { return }
+        generation += 1
+        let request = generation
+        let p = owner.operation("dashboard")
+        p.environment = ["PATH":"/usr/bin:/bin", "HOME":NSHomeDirectory(), "LANG":"C",
+                         "PYTHONDONTWRITEBYTECODE":"1", "PYTHONNOUSERSITE":"1"]
+        p.standardInput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        let output = Pipe()
+        p.standardOutput = output
+        reload.isEnabled = false
+        started = Date()
+        clear("正在核對原安裝、備份封存及服務狀態…")
+        expiry = Timer.scheduledTimer(withTimeInterval:30,repeats:false) { [weak self] _ in
+            self?.clear("主機查核逾時，狀態未知。請等讀取完成再試。")
+        }
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let summary: HostSummary? = {
+                do {
+                    try p.run()
+                    let data = output.fileHandleForReading.readDataToEndOfFile()
+                    p.waitUntilExit()
+                    guard p.terminationStatus == 0, data.count <= 16384 else { return nil }
+                    return try JSONDecoder().decode(HostSummary.self, from:data)
+                } catch { return nil }
+            }()
+            DispatchQueue.main.async {
+                guard let self = self, self.generation == request else { return }
+                self.reload.isEnabled = true
+                let now = Date()
+                guard let value = summary, value.checked(at:now), now >= self.started,
+                      now.timeIntervalSince(self.started) < 30, let deadline = value.date(value.validUntil) else {
+                    let problem = summary?.nextStep ?? "讀取失敗，狀態未知。請確認完整套件與安裝身分。"
+                    self.clear(problem + "\n\n櫃台連線、版本、交易對帳、磁碟容量、換版條件與可復原時間皆未確認。")
+                    return
+                }
+                self.clear("")
+                self.latest = value
+                let lines = NSMutableAttributedString(string:"")
+                for (title, content) in value.sections() {
+                    lines.append(NSAttributedString(string:title + "\n",
+                        attributes:[.font:NSFont.boldSystemFont(ofSize:15),.foregroundColor:NSColor.labelColor]))
+                    lines.append(NSAttributedString(string:content + "\n\n",
+                        attributes:[.font:NSFont.systemFont(ofSize:14),.foregroundColor:NSColor.labelColor]))
+                }
+                self.text.textStorage?.setAttributedString(lines)
+                self.text.scrollToBeginningOfDocument(nil)
+                self.save.isEnabled = true
+                let ttl = min(deadline.timeIntervalSince(now), 30 - now.timeIntervalSince(self.started))
+                let timer = Timer(timeInterval:max(0.01,ttl), repeats:false) { [weak self] _ in
+                    self?.clear("資料已過期，不可沿用。請按「重新讀取」。")
+                }
+                RunLoop.main.add(timer, forMode:.common)
+                self.expiry = timer
+            }
+        }
+    }
+
+    @objc func exportReport() {
+        guard let value = latest, value.checked(at:Date()), let owner = controller else { return }
+        let panel = NSSavePanel()
+        panel.title = "儲存去識別診斷"
+        panel.nameFieldStringValue = "主機診斷.txt"
+        panel.message = "只儲存本頁顯示的查核摘要，不含網址、路徑、帳號、原單或原始日誌。請選本機新檔。"
+        panel.canCreateDirectories = false
+        panel.beginSheetModal(for:sheet) { [weak self] response in
+            guard let self = self, response == .OK, let dest = panel.url, dest.isFileURL else { return }
+            let resolved = dest.standardizedFileURL
+            let directory = resolved.deletingLastPathComponent()
+            let roots = [owner.kit,owner.state].map {
+                $0.resolvingSymlinksInPath().standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
+            }
+            let folder = directory.path.precomposedStringWithCanonicalMapping.lowercased()
+            guard self.latest != nil, value.checked(at:Date()), directory.path == directory.resolvingSymlinksInPath().path,
+                  !roots.contains(where:{ folder == $0 || folder.hasPrefix($0 + "/") }),
+                  (try? directory.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal) == true,
+                  resolved.pathExtension.lowercased() == "txt" else {
+                self.clear("資料已過期或位置不適用。請重新讀取，另選套件與門市資料夾以外的本機文字檔。")
+                return
+            }
+            let report = "合成試用｜唯讀，維護未放行\n\n" +
+                value.sections().map { $0.0 + "\n" + $0.1 }.joined(separator:"\n\n")
+            let dir = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard dir >= 0 else { self.clear("未寫入檔案，請另選資料夾。"); return }
+            defer { close(dir) }
+            let fd = openat(dir, resolved.lastPathComponent, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
+            guard fd >= 0 else { self.clear("未寫入檔案。請重新讀取後選擇新的檔名。"); return }
+            let file = FileHandle(fileDescriptor:fd, closeOnDealloc:true)
+            do {
+                try file.write(contentsOf:Data(report.utf8))
+                try file.close()
+                self.clear("已儲存去識別診斷。需要查看最新狀態時，請重新讀取。")
+            } catch { self.clear("檔案可能不完整，不要使用。請重新讀取並另存新檔。") }
+        }
+    }
+}
+
 final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    fileprivate var overview: HostOverview?
+    @objc func presentOverview() {
+        guard !busy, !pollInFlight, overview == nil else { return }
+        monitorGeneration += 1
+        let sheet = HostOverview()
+        overview = sheet
+        sheet.present(self)
+    }
     var window:NSWindow!, result=NSTextField(wrappingLabelWithString:"只在這台 Mac 上管理原生服務；沒有 Docker 也可使用。")
     var buttons:[NSButton]=[], busy=false, origin:URL?
     let manager = FileManager.default
@@ -321,7 +640,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         }
     }
     func refreshEntry() {
-        guard !busy && !pollInFlight else{return}
+        guard !busy && !pollInFlight && overview == nil else{return}
         let generation=monitorGeneration,p=operation("lan-status"),out=Pipe()
         p.standardInput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice;p.standardOutput=out;pollInFlight=true
         DispatchQueue.global().async {
@@ -360,7 +679,11 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:850,height:460),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
         window.title=candidate ? "藥局 RC.2｜獨立候選試用" : "藥局 RC.2｜Mac 原生主機";window.delegate=self
         let st=NSStackView(); st.orientation = .vertical; st.alignment = .leading; st.spacing=12
-        let title=NSTextField(labelWithString:candidate ? "獨立候選試用｜合成門市" : "門市主機管理｜本機合成試用");title.font = .boldSystemFont(ofSize:21);st.addArrangedSubview(title)
+        let title=NSTextField(labelWithString:candidate ? "獨立候選試用｜合成門市" : "門市主機管理｜本機合成試用");title.font = .boldSystemFont(ofSize:21)
+        let overviewButton = NSButton(title:"主機總覽（唯讀）", target:self, action:#selector(presentOverview))
+        overviewButton.identifier = NSUserInterfaceItemIdentifier("dashboard")
+        buttons.append(overviewButton)
+        st.addArrangedSubview(NSStackView(views:[title,overviewButton]))
         st.addArrangedSubview(NSTextField(labelWithString:"PostgreSQL 僅限本機私有 socket；關閉本視窗不會停止服務。"))
         let rows=[["環境檢查","首次安裝（合成）","狀態","啟動","停止","健康與備份檢查"],["開啟後台","開啟收銀","檢視試用帳號","產生離線 OCR 建議"],["建立停機備份","還原至隔離副本","檢查更新","切換已驗證版本","回到上一版"],["準備登入啟動","允許／啟用登入啟動","停用登入啟動"],["開啟私有 HTTPS","延長入口","關閉私有 HTTPS","複製後台網址","複製收銀網址","憑證與續期"]]
         let ops=[["diagnose","init","status","start","stop","health-report"],["admin","pos","credentials","ocr"],["backup","restore-verify","update-check","switch-source","rollback-source"],["login-plan","enable-login","disable-login"],["lan-enable","lan-renew","lan-disable","copy-admin","copy-pos","certificates"]]
@@ -446,7 +769,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         }
     }
     @objc func clicked(_ b:NSButton) {
-        guard !busy, let op=b.identifier?.rawValue else{return}
+        guard !busy, overview == nil, let op=b.identifier?.rawValue else{return}
         if op=="ocr" {prepareOCRReview();return}
         if op=="certificates" {
             let assistant=root.appendingPathComponent("PharmacyTrialCertificates.app")

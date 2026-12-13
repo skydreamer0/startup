@@ -579,6 +579,9 @@ class Host:
                 atomic(self.meta,new)
                 return {'status':'PREVIOUS_PROGRAM_RESTORED_STOPPED' if backwards else 'SOURCE_SWITCHED_STOPPED','source':target.source}
     def process(self,cmd):
+        if cmd=='dashboard':
+            import native_dashboard
+            return native_dashboard.collect(self, private_dir, load, run, time.time)
         if cmd=='diagnose':
             self.verify();return {'status':'NATIVE_TOOLS_READY'}
         if cmd=='init':return self.install()
@@ -624,7 +627,7 @@ class Host:
                 self.offline();return {'status':'NO_VERIFIED_UPDATE','activeSource':self.source}
             raise ValueError('NOT_SUPPORTED')
 def main():
-    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','health-report','init','start','stop','serve','guard','status','check-install','lan-status','lan-enable','lan-renew','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
+    a=argparse.ArgumentParser();a.add_argument('action',choices=('diagnose','dashboard','health-report','init','start','stop','serve','guard','status','check-install','lan-status','lan-enable','lan-renew','lan-disable','backup','restore-verify','login-plan','enable-login','disable-login','update-check','switch-source','rollback-source'))
     for x in ['state','kit','node','pg-bin']:a.add_argument('--'+x,required=True)
     for key in ['prior-kit','expected-manifest','confirm','lan-name','lan-bind','lan-cert','lan-key','lan-until','lan-revision']:a.add_argument('--'+key)
     a.add_argument('--lan-port',type=int,default=8443);a.add_argument('--lan-peer',action='append');a.add_argument('--port',type=int,default=18771);opts=a.parse_args()
