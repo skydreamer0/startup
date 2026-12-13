@@ -137,6 +137,15 @@ it('aborts the previous reader, ignores a late response and hides the editor on 
     expect(document.body).not.toHaveTextContent(/QA-CONTACT|QA-NUMBER/);
 });
 
+it('distinguishes an unpaid stock debit from a reservation before submission', async () => {
+    render(renderAs(grants));
+    await fillOrder();
+    const note = screen.getByText('一般訂單建立後立即扣庫存，款項仍待收取。僅需預留商品時請勿送出。日後將訂單標為取消，不會自動回補庫存。');
+    expect(note).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create Order' })).toHaveAccessibleDescription(note.textContent!);
+    expect(post).not.toHaveBeenCalled();
+});
+
 it('does not treat a failed picker as empty or allow a create', async () => {
     products.mockRejectedValueOnce({ response: { status: 403 } });
     render(renderAs(grants));
