@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const keyNames = ['tenantA', 'tenantB', 'tenantEmpty', 'supplierA', 'supplierA2', 'supplierB', 'categoryA', 'categoryB', 'productA', 'productA2', 'productLinked', 'productB', 'customerA', 'customerB', 'orderA', 'orderA2', 'orderB', 'itemA', 'itemA2', 'itemA3', 'itemLinked', 'itemForeign', 'itemB', 'batchA', 'receiptA', 'receiptForeign', 'expenseA', 'expenseB', 'readerA', 'readerB', 'readerEmpty', 'denied', 'inactive', 'roleA', 'roleB', 'roleEmpty', 'roleDenied', 'roleInactive'];
+const keyNames = ['tenantA', 'tenantB', 'tenantEmpty', 'supplierA', 'supplierA2', 'supplierB', 'categoryA', 'categoryB', 'productA', 'productA2', 'productLinked', 'productB', 'customerA', 'customerB', 'orderA', 'orderA2', 'orderB', 'itemA', 'itemA2', 'itemA3', 'itemLinked', 'itemForeign', 'itemB', 'batchA', 'receiptA', 'receiptForeign', 'expenseA', 'expenseB', 'readerA', 'readerB', 'readerEmpty', 'denied', 'inactive', 'roleA', 'roleB', 'roleEmpty', 'roleDenied', 'roleInactive', 'catalogRestricted', 'roleCatalogRestricted'];
 export const readerPeriod = '2026-01';
-export const readerPermissionResources = ['reports', 'analytics', 'suppliers'];
+// The general analytics role does not imply permission to read product-based margin.
+const reportAndSupplierReads = Object.freeze(['reports', 'analytics', 'suppliers']);
+export const readerPermissionResources = Object.freeze([...reportAndSupplierReads, 'products']);
+const roleGrants = key => key === 'denied' ? [] : key === 'catalogRestricted' ? reportAndSupplierReads : readerPermissionResources;
 export function buildReaderFixture(nonce) {
     assert.match(nonce, uuid);
     const ids = Object.fromEntries(keyNames.map(key => [key, randomUUID()]));
@@ -50,8 +53,8 @@ export function buildReaderFixture(nonce) {
         ],
         expense: [{ id: ids.expenseA, tenantId: ids.tenantA, type: 'RENT', amount: 7, period: readerPeriod, description: '合成讀取支出' }, { id: ids.expenseB, tenantId: ids.tenantB, type: 'OTHER', amount: 999, period: readerPeriod, description: 'FOREIGN_READER_EXPENSE' }],
     };
-    const actors = [['readerA', 'roleA', 'tenantA'], ['readerB', 'roleB', 'tenantB'], ['readerEmpty', 'roleEmpty', 'tenantEmpty'], ['denied', 'roleDenied', 'tenantA'], ['inactive', 'roleInactive', 'tenantA']];
-    fixture.actors = actors.map(([user, role, tenant]) => ({ userId: ids[user], roleId: ids[role], tenantId: ids[tenant], key: user, grants: user === 'denied' ? [] : readerPermissionResources }));
+    const actors = [['readerA', 'roleA', 'tenantA'], ['readerB', 'roleB', 'tenantB'], ['readerEmpty', 'roleEmpty', 'tenantEmpty'], ['denied', 'roleDenied', 'tenantA'], ['inactive', 'roleInactive', 'tenantA'], ['catalogRestricted', 'roleCatalogRestricted', 'tenantA']];
+    fixture.actors = actors.map(([user, role, tenant]) => ({ userId: ids[user], roleId: ids[role], tenantId: ids[tenant], key: user, grants: [...roleGrants(user)] }));
     fixture.user = fixture.actors.map(actor => ({ id: actor.userId, tenantId: actor.tenantId, email: `${actor.userId}@reader.example.test`, fullName: '合成唯讀使用者', passwordHash: 'synthetic-non-login-placeholder', status: actor.key === 'inactive' ? 'suspended' : 'active' }));
     fixture.role = fixture.actors.map(actor => ({ id: actor.roleId, tenantId: actor.tenantId, name: `Synthetic reader ${actor.key}` }));
     assertReaderFixture(fixture);
@@ -64,7 +67,7 @@ export function assertReaderFixture(f) {
     for (const value of Object.values(f.ids))
         assert.match(value, uuid);
     assert.equal(new Set(Object.values(f.ids)).size, keyNames.length);
-    const modelKeys = { tenant: ['tenantA', 'tenantB', 'tenantEmpty'], supplier: ['supplierA', 'supplierA2', 'supplierB'], productCategory: ['categoryA', 'categoryB'], product: ['productA', 'productA2', 'productLinked', 'productB'], customer: ['customerA', 'customerB'], order: ['orderA', 'orderA2', 'orderB'], orderItem: ['itemA', 'itemA2', 'itemA3', 'itemLinked', 'itemForeign', 'itemB'], productBatch: ['batchA'], inventoryTransaction: ['receiptA', 'receiptForeign'], expense: ['expenseA', 'expenseB'], user: ['readerA', 'readerB', 'readerEmpty', 'denied', 'inactive'], role: ['roleA', 'roleB', 'roleEmpty', 'roleDenied', 'roleInactive'] };
+    const modelKeys = { tenant: ['tenantA', 'tenantB', 'tenantEmpty'], supplier: ['supplierA', 'supplierA2', 'supplierB'], productCategory: ['categoryA', 'categoryB'], product: ['productA', 'productA2', 'productLinked', 'productB'], customer: ['customerA', 'customerB'], order: ['orderA', 'orderA2', 'orderB'], orderItem: ['itemA', 'itemA2', 'itemA3', 'itemLinked', 'itemForeign', 'itemB'], productBatch: ['batchA'], inventoryTransaction: ['receiptA', 'receiptForeign'], expense: ['expenseA', 'expenseB'], user: ['readerA', 'readerB', 'readerEmpty', 'denied', 'inactive', 'catalogRestricted'], role: ['roleA', 'roleB', 'roleEmpty', 'roleDenied', 'roleInactive', 'roleCatalogRestricted'] };
     for (const [model, keys] of Object.entries(modelKeys))
         assert.deepEqual(f[model].map(row => row.id).sort(), keys.map(key => f.ids[key]).sort());
     const tenantIds = new Set(f.tenant.map(row => row.id));
@@ -115,7 +118,9 @@ export function assertReaderFixture(f) {
             assert.equal(category.tenantId, row.tenantId);
         }
     }
+    assert.deepEqual(f.actors.map(row => row.key), ['readerA', 'readerB', 'readerEmpty', 'denied', 'inactive', 'catalogRestricted']);
     for (const actor of f.actors) {
+        assert.deepEqual(actor.grants, roleGrants(actor.key), 'Exact named synthetic reader grants');
         assert.equal(f.user.find(u => u.id === actor.userId)?.tenantId, actor.tenantId);
         assert.equal(f.role.find(r => r.id === actor.roleId)?.tenantId, actor.tenantId);
     }

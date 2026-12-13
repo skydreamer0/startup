@@ -301,6 +301,7 @@ export function assertReadersNativeAcceptance(result) {
     assert.equal(result.pgNegativeControls.scopedRevenue, 67);
     assert.equal(result.pgNegativeControls.oldSupplierDenominator, 17844);
     assert.equal(result.pgNegativeControls.scopedSupplierDenominator, 62);
+    assert.deepEqual(result.catalogRestrictedStatuses, { '/analytics/product-abc': 403, '/analytics/supplier-ranking': 200 });
     for (const endpoint of readerEndpoints) {
         assert.deepEqual(result.httpStatuses[endpoint], { readerA: 200, readerB: 200, readerEmpty: 200, unauthenticated: 401, denied: 403, inactive: 401, crossTenantHeader: 401 });
     }
@@ -356,8 +357,10 @@ export async function runAdminReadersNative({ db, browser, adminOrigin, signAcce
     const origin = new URL(adminOrigin);
     assert.equal(origin.protocol, 'http:');
     assert.equal(origin.hostname, '127.0.0.1');
-    const f = buildReaderFixture(nonce), contexts = [], network = [], forbidden = [], responses = [], pending = [], cases = [], httpStatuses = {}, initialErrorRecovered = [], authorizedEmpty = [], holds = [], tableScroll = [], coldEntries = [], emptyCases = [];
+    const f = buildReaderFixture(nonce), contexts = [], network = [], forbidden = [], responses = [], pending = [], cases = [], httpStatuses = {}, initialErrorRecovered = [], authorizedEmpty = [], holds = [], tableScroll = [], coldEntries = [], emptyCases = [], catalogRestrictedStatuses = {};
     const expected = Object.fromEntries(['readerA', 'readerB', 'readerEmpty'].map(actor => [actor, readerExpected(f, actor)])), tokens = {};
+    // Restricted actor is a distinct persisted role in the same synthetic tenant.
+    expected.catalogRestricted = expected.readerA;
     let stage = 'fixture', failure = null, failureDetail = null, before, after, fixtureCleaned = false, databaseGrantLookup = false, lateScopeSuppressed = false, pgNegativeControls;
     const budget = createReaderBudget();
     let expired = false, nextRequestId = 0;
@@ -577,6 +580,23 @@ export async function runAdminReadersNative({ db, browser, adminOrigin, signAcce
                     assertReaderResponse(endpoint, result.body.data, expected[actor]);
                     databaseGrantLookup = true;
                 }
+            }
+        }
+        stage = 'real product-specific catalog grant probes';
+        for (const [endpoint, expectedStatus] of [
+            ['/analytics/product-abc', 403], ['/analytics/supplier-ranking', 200],
+        ]) {
+            const value = await probe.page.evaluate(async ({ url, token }) => {
+                const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+                return { status: response.status, body: await response.json() };
+            }, { url: adminOrigin + '/api/v1/admin' + query(endpoint), token: tokens.catalogRestricted });
+            assert.equal(value.status, expectedStatus, `Catalog-restricted actor: ${endpoint}`);
+            catalogRestrictedStatuses[endpoint] = value.status;
+            if (expectedStatus === 200) assertReaderResponse(endpoint, value.body.data, expected.catalogRestricted);
+            else {
+                assert.equal(value.body.success, false);
+                assert.equal(value.body.error.code, 'FORBIDDEN');
+                assert.equal(Object.hasOwn(value.body, 'data'), false);
             }
         }
         for (const sort of ['revenue', 'quantity']) {
@@ -893,7 +913,7 @@ export async function runAdminReadersNative({ db, browser, adminOrigin, signAcce
         else
             write('admin-readers-cleanup.json', { status: 'not-required', reason: 'no absent-ID ownership acquired' });
     }
-    const result = { nonce, status: failure ? 'failed' : 'passed', failure, failureDetail, coverage: 'one shared lifecycle; three independent five-reader cold entries', cases, coldEntries, emptyCases, httpStatuses, initialErrorRecovered, authorizedEmpty, tableScroll, pgNegativeControls, databaseGrantLookup, lateScopeSuppressed, fixtureCleaned, network, forbidden, readOnlySnapshotEqual: !!before && !!after && isDeepStrictEqual(before, after), beforeSha256: before ? hash(before) : null, afterSha256: after ? hash(after) : null, rawSnapshotTables: before ? Object.keys(before).length : 0, scope: 'Built five Admin reader entries -> actual GET/JWT/persisted role permissions -> owned synthetic PG. Current estimates only. No login UI, physical equipment, native zoom or financial-policy approval.', analyticsPacingMs: 2150, responseTimeoutMs: readerResponseTimeoutMs, budget: budget.receipt() };
+    const result = { nonce, status: failure ? 'failed' : 'passed', failure, failureDetail, coverage: 'one shared lifecycle; three independent five-reader cold entries', cases, coldEntries, emptyCases, httpStatuses, catalogRestrictedStatuses, initialErrorRecovered, authorizedEmpty, tableScroll, pgNegativeControls, databaseGrantLookup, lateScopeSuppressed, fixtureCleaned, network, forbidden, readOnlySnapshotEqual: !!before && !!after && isDeepStrictEqual(before, after), beforeSha256: before ? hash(before) : null, afterSha256: after ? hash(after) : null, rawSnapshotTables: before ? Object.keys(before).length : 0, scope: 'Built five Admin reader entries -> actual GET/JWT/persisted role permissions -> owned synthetic PG. Current estimates only. No login UI, physical equipment, native zoom or financial-policy approval.', analyticsPacingMs: 2150, responseTimeoutMs: readerResponseTimeoutMs, budget: budget.receipt() };
     if (!failure) {
         try { assertReadersNativeAcceptance(result); }
         catch (error) { result.status = 'failed'; result.failure = 'Reader acceptance contract failed'; result.failureDetail = safeTraceFailure(error); }
