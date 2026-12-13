@@ -461,14 +461,28 @@ const run = async () => {
   // Continue from the persisted due set after the first 25-row pass.
   const pages = await product('AR11-EXPIRY-PAGES');
   const paged = await receive(pages.id, 'PAGED', a.id, 26);
-  const end = new Date(Date.now() + 2200).toISOString();
-  for (let i = 0; i < 26; i++) await ok(reservations, { ...reserve(pages.id, paged.id, 1), expiresAt: end });
+  // This checks the 25+1 cursor and two worker passes, not whether 26
+  // serial HTTP requests finish before a single fixture clock expires.
+  // Keep each creation window at 2200 ms. Sort the synthetic UUIDs so the
+  // two rows across the cursor still have exactly the same expiry.
+  const dueSeeds = Array.from({ length: 26 }, () => reserve(pages.id, paged.id, 1))
+    .sort((a, b) => a.reservationId < b.reservationId ? -1 : a.reservationId > b.reservationId ? 1 : 0);
+  let end = '';
+  for (let offset = 0; offset < dueSeeds.length; offset += 6) {
+    end = new Date(Date.now() + 2200).toISOString();
+    for (const intent of dueSeeds.slice(offset, offset + 6)) {
+      await ok(reservations, { ...intent, expiresAt: end });
+    }
+  }
   await new Promise(r => setTimeout(r, Math.max(0, Date.parse(end) - Date.now()) + 15));
   const query = reservations + '?state=due&productId=' + pages.id;
   const page1 = (await get(query).expect(200)).body.data;
   const page2 = (await get(query + '&after=' + page1.after).expect(200)).body.data;
   assert.deepEqual([page1.items.length, page2.items.length, page2.after], [25, 1, null]);
   assert.equal(new Set([...page1.items, ...page2.items].map(x => x.reservationId)).size, 26);
+  assert.deepEqual([page1.items[24].expiresAt, page2.items[0].expiresAt], [end, end]);
+  assert.deepEqual([page1.items[24].reservationId, page2.items[0].reservationId],
+    [dueSeeds[24].reservationId, dueSeeds[25].reservationId]);
   assert.deepEqual(await expireDueReservations(worker), { inspected: 25, confirmed: 25, changed: 0 });
   assert.equal((await balance(paged.id)).reserved, 1);
   assert.deepEqual(await expireDueReservations(worker), { inspected: 1, confirmed: 1, changed: 0 });
