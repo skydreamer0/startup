@@ -21,7 +21,16 @@ for (const [name, mutate] of [
   ['stack based on the wrong commit', d=>{d.assembly.sources[4].base=d.assembly.baseline;}],
   ['earlier ten-PR subject reused', d=>{d.work.snapshot=d.work.prior;}],
   ['one omitted operation', d=>{d.work.packages[2].checks.pop();}],
-  ['lost integration dependency', d=>{d.work.packages[10].integration.length=0;}],
+  ['lost integration dependency', d=>{
+    const reservation = d.work.packages.find(row => row.id === 'AR-11');
+    assert.deepEqual(reservation.integration, ['AR-13','AR-14']);
+    reservation.integration.pop();
+  }],
+  ['invented integration dependency', d=>{
+    const cost = d.work.packages.find(row => row.id === 'AR-10');
+    assert.deepEqual(cost.integration, []);
+    cost.integration.push('AR-13');
+  }],
   ['owner replaced by an empty string', d=>{d.work.packages[4].owner='';}],
   ['conflated closed ticket and complete scope', d=>{d.work.packages[2].baseline='MASTER_COMPLETE';}],
   ['orphan overlay', d=>{d.assembly.steps.find(s=>s.overlay).parent=d.assembly.baseline;}],
