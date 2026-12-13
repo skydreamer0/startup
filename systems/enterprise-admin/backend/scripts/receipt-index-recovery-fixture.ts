@@ -148,7 +148,8 @@ async function exercise(db: PrismaClient) {
     assert.equal((await event(eventId)).fence, 5);
     return stale;
   }
-  const lost = await add('lost');
+  // Place this command after the deterministic first page below.
+  const lost = { ...await add('lost'), commandId: 'f0000000-0000-4000-8000-000000000001' };
   await assert.rejects(run(a, lost), ineligible);
   const expired = await exhaust(lost);
   const race = await add('race');
@@ -466,6 +467,24 @@ async function exercise(db: PrismaClient) {
     assert.deepEqual(states, Array(4).fill(inconsistent.errorCode));
     assert.deepEqual(after, damaged);
     assert.equal(await snapshot(), before);
+    // A page of unrelated receipts must not hide the original hash. These
+    // owner-only rows model a partial restore, never executed by the worker.
+    const padding = Array.from({ length: 128 }, (_, i) => ({
+      ...saved, id: randomUUID(), result: redirected,
+      commandId: '00000000-0000-4000-8000-' + i.toString(16).padStart(12, '0'),
+      payloadHash: createHash('sha256').update('unrelated-' + i).digest('hex'),
+    }));
+    assert.equal((await db.checkoutCommand.createMany({ data: padding })).count, padding.length);
+    const paged = await evidence();
+    assert.deepEqual(paged.map(rows => rows.length), [2, 2, 130]);
+    await assert.rejects(inspect(lost), inconsistent);
+    await assert.rejects(run(b, { ...lost, commandId: randomUUID() }), inconsistent);
+    assert.deepEqual(await evidence(), paged);
+    assert.equal((await db.checkoutCommand.deleteMany({
+      where: { ...scope, kind, id: { in: padding.map(row => row.id) } },
+    })).count, padding.length);
+    assert.deepEqual(await evidence(), damaged);
+    console.log('PASS original identity still blocks a misdirected event after 128 unrelated successes');
     await db.checkoutCommand.update({ where: { id: saved.id }, data: { result: savedResult } });
     await db.auditLog.update({ where: { id: audit.id }, data: { resourceId: eventId } });
     await db.receiptPostedIndex.create({ data: originalIndex });

@@ -50,28 +50,31 @@ function identity(scope: RequestScope, input: Command) {
     payloadVersion: 2, resultVersion: 2, payload: { action, eventId, expectedFence, reason, sourceCommandId } });
 }
 
-// Only when no projection, audit or command is visibly linked, check for
-// orphaned successes left by a partial restore. If both JSON pointers moved,
-// the original actor, command and canonical hash can still prove a match.
-// Do not block unrelated deliveries just because an orphan exists in the store.
+// Only check detached successes for a verified DEAD event with no visible
+// projection, audit or command. A receipt and audit can both point to another
+// event after a partial restore. Neither link rules out the original intent.
+// Page on the tenant/kind/command unique key. Normal hits never run this scan.
 async function assertNoDetachedRecovery(tx: Tx, scope: RequestScope, eventId: string, sourceCommandId: string) {
-  const orphans = await tx.$queryRaw<{ actorId: string; commandId: string; payloadHash: string }[]>`
-    SELECT r.actor_id AS "actorId", r.command_id AS "commandId", r.payload_hash AS "payloadHash"
-    FROM checkout_commands r
-    WHERE r.tenant_id=${scope.tenantId} AND r.store_id=${scope.storeId}
-      AND r.kind=${kind} AND r.status='SUCCEEDED'
-      AND NOT EXISTS (
-        SELECT 1 FROM audit_logs a
-        WHERE (a.tenant_id,a.store_id,a.id)=(r.tenant_id,r.store_id,r.result->>'auditId')
-          AND a.resource_type=${resourceType} AND a.action='RECOVER_RECEIPT_INDEX'
-          AND a.resource_id=r.result->>'eventId' AND a.user_id=r.actor_id AND a.command_id=r.command_id
-      )`;
-  for (const { actorId, commandId, payloadHash } of orphans) {
-    for (const reason of recoveryReasons) {
-      const original = identity({ ...scope, actorId }, { action: 'RECOVER_RECEIPT_INDEX',
-        commandId, eventId, sourceCommandId, expectedFence: 5, reason });
-      if (original.payloadHash === payloadHash) throw inconsistent();
+  const pageSize = 128;
+  let after: string | undefined;
+  for (;;) {
+    const rows: { actorId: string | null; commandId: string; payloadHash: string }[] = await tx.$queryRaw`
+      SELECT actor_id AS "actorId", command_id AS "commandId", payload_hash AS "payloadHash"
+      FROM checkout_commands
+      WHERE tenant_id=${scope.tenantId} AND store_id=${scope.storeId}
+        AND kind=${kind} AND status='SUCCEEDED'
+        ${after === undefined ? Prisma.empty : Prisma.sql`AND command_id > ${after}`}
+      ORDER BY command_id LIMIT ${pageSize}`;
+    for (const { actorId, commandId, payloadHash } of rows) {
+      if (!actorId) continue; // No actor-bound intent can be reconstructed.
+      for (const reason of recoveryReasons) {
+        const original = identity({ ...scope, actorId }, { action: 'RECOVER_RECEIPT_INDEX',
+          commandId, eventId, sourceCommandId, expectedFence: 5, reason });
+        if (original.payloadHash === payloadHash) throw inconsistent();
+      }
     }
+    if (rows.length < pageSize) return;
+    after = rows[rows.length - 1].commandId;
   }
 }
 
