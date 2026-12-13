@@ -208,3 +208,176 @@ jobs:
               "${target_env[@]}" /bin/bash "$task/run.sh" "$task" "$EXPECTED_SHA" "$EXPECTED_TREE"
           fi
           printf 'PASS: 4/4 exact opt-in native cases; both probes and both tests confirmed owned resource cleanup.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify populated 31 to 37 upgrade in the pinned PostgreSQL 15 image
+        shell: python
+        run: |
+          import hashlib, json, os, re, subprocess as sp, tempfile, time
+          from pathlib import Path
+          assert __debug__ and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('RUNNER_OS')=='Linux'
+          assert os.environ['GITHUB_REF']=='refs/heads/qa/rc2-317-gap-20261213'
+          assert os.environ['GITHUB_REPOSITORY']=='skydreamer0/startup' and os.environ['GITHUB_EVENT_NAME']=='push'
+          assert not any(os.getenv(k) for k in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_TLS_VERIFY','DOCKER_CERT_PATH'))
+          source=Path(os.environ['GITHUB_WORKSPACE'])/'candidate'
+          head=os.environ['EXPECTED_SHA']; tree=os.environ['EXPECTED_TREE']; qa=os.environ['GITHUB_SHA']
+          def git(*args):return sp.check_output(['git','-C',source,*args])
+          assert git('rev-parse','HEAD').decode().strip()==head
+          assert git('rev-parse','HEAD^{tree}').decode().strip()==tree
+          assert not git('status','--porcelain').strip()
+          base='6465da76960b3d924196a13562b5d68d895d00a6'
+          directory='systems/enterprise-admin/backend/prisma/migrations/'
+          paths=sorted(n for n in git('ls-tree','-r','--name-only',head,'--',directory).decode().splitlines() if n.endswith('/migration.sql'))
+          assert len(paths)==37 and all(re.fullmatch(directory+r'[0-9]{14}_[a-z0-9_]+/migration\.sql',n) for n in paths)
+          files=[(n.split('/')[-2],git('show',head+':'+n)) for n in paths]
+          def digest(rows):
+              return hashlib.sha256(b''.join(n.encode()+b'\0'+hashlib.sha256(b).digest() for n,b in rows)).hexdigest()
+          # Prefix digest independently matched to every #303 migration blob, in directory order.
+          hashes=[digest(files[:31]),digest(files),digest(files[31:])]
+          assert hashes==["71c29da7be5f622b8303575077c2e0beb81215c2c1dd49215979b9a1503ab7a0","66b72158c1733f99d935a741f193b09e0361467a5809ad1ee915ef6e0f670d27","c47ec4b94176ea16a4a2a557b9f86c3d3989f276d1383ecc59dd4c644e864ba2"]
+          chunks=[b.decode('utf8') for _,b in files]
+          assert not any(re.search(r'(?m)^\s*\\',s) for s in chunks)
+          tables=sorted(re.findall(r'(?m)^CREATE TABLE "?([a-z_]+)"?\s*\(', '\n'.join(chunks[:31])))
+          assert len(set(tables))==len(tables)==52
+          extras={'checkout_commands':'package_proof_version','sale_batch_allocations':'cost_evidence','inventory_transactions':'transfer_cost_evidence'}
+          def snapshot(n):
+              union=[]
+              for tbl in tables:
+                  col='to_jsonb(r)' if n==31 or tbl not in extras else f"(to_jsonb(r) - '{extras[tbl]}')"
+                  union.append(f"""SELECT '{tbl}' AS ref,count(*) AS num,coalesce(jsonb_agg({col} ORDER BY {col}),'[]'::jsonb) AS rows_json FROM public.{tbl} r""")
+              stmt="SELECT 'SNAP|%d|' || count(*) || '|' || sum(num) || '|' || count(*) FILTER (WHERE num>0) || '|' || encode(sha256(convert_to(jsonb_object_agg(ref,rows_json)::text,'UTF8')),'hex') FROM (" % n
+              return stmt + ' UNION ALL '.join(union) + ') t;'
+          seed=r"""BEGIN;
+          INSERT INTO tenants(id,name,slug) VALUES ('qa-a','Synthetic A','qa-a'),('qa-b','Synthetic B','qa-b');
+          INSERT INTO users(id,email,full_name,password_hash,tenant_id,updated_at)
+          VALUES ('qa-user','synthetic@example.invalid','Synthetic','unused','qa-a',now());
+          INSERT INTO customers(id,tenant_id,updated_at) VALUES ('qa-customer','qa-a',now());
+          INSERT INTO products(id,tenant_id,sku,name,cost_price,retail_price,stock_quantity,stock_unit_label,updated_at)
+          VALUES ('qa-p','qa-a','FIXTURE','Synthetic',6,20,5,'unit',now());
+          INSERT INTO product_batches(id,product_id,tenant_id,batch_number,expiry_date,quantity,cost_price,status)
+          VALUES ('qa-batch','qa-p','qa-a','LOT','2099-01-01',5,6,'RELEASED');
+          INSERT INTO product_packages(id,tenant_id,product_id) VALUES ('qa-pack','qa-a','qa-p');
+          INSERT INTO product_package_revisions(id,tenant_id,package_id,revision,label,contents,units_per_package,identifier_count,source,reason,valid_from,actor_id)
+          VALUES ('qa-rev','qa-a','qa-pack',1,'box','three',3,1,'TEST_ONLY','TEST_ONLY','2000-01-01','qa-user');
+          INSERT INTO product_package_identifiers(id,tenant_id,revision_id,namespace,value)
+          VALUES ('qa-ident','qa-a','qa-rev','MANUFACTURER','0000123');
+          INSERT INTO orders(id,customer_id,tenant_id,total_amount,status,payment_status,updated_at)
+          VALUES ('qa-order','qa-customer','qa-a',60,'completed','paid',now());
+          INSERT INTO order_items(id,order_id,product_id,quantity,unit_price,package_revision_id,package_count,units_per_package,stock_unit_at_sale,net_amount)
+          VALUES ('qa-line','qa-order','qa-p',3,20,'qa-rev',1,3,'unit',60);
+          INSERT INTO order_payments(id,tenant_id,order_id,method,amount) VALUES ('qa-payment','qa-a','qa-order','CASH',60);
+          INSERT INTO checkout_commands(id,tenant_id,kind,command_id,payload_hash,status,order_id,result,completed_at,actor_id,payload_version,result_version,expected_revision)
+          VALUES ('qa-cmd','qa-a','POS_CHECKOUT','qa-original',repeat('a',64),'SUCCEEDED','qa-order',
+            jsonb_build_object('id','qa-order','total','60.0000'),now(),'qa-user',2,1,0);
+          INSERT INTO checkout_commands(id,tenant_id,kind,command_id,payload_hash,status)
+          VALUES ('qa-pending','qa-a','POS_CHECKOUT','qa-pending',repeat('b',64),'PENDING');
+          INSERT INTO inventory_transactions(id,product_id,tenant_id,type,quantity,batch_id,source_type,source_id,reference_id)
+          VALUES ('qa-opening','qa-p','qa-a','OPENING',8,'qa-batch','LEGACY_OPENING','qa-batch','qa-batch'),
+                 ('qa-movement','qa-p','qa-a','OUT',3,'qa-batch','SALE','qa-line','qa-order');
+          INSERT INTO stock_entries(id,tenant_id,store_id,product_id,batch_id,disposition,delta,movement_id)
+          VALUES ('qa-entry-a','qa-a','qa-a','qa-p','qa-batch','RELEASED',8,'qa-opening'),
+                 ('qa-entry-b','qa-a','qa-a','qa-p','qa-batch','RELEASED',-3,'qa-movement');
+          INSERT INTO stock_balances(id,tenant_id,store_id,product_id,batch_id,disposition,quantity,reserved)
+          VALUES ('qa-balance','qa-a','qa-a','qa-p','qa-batch','RELEASED',5,1);
+          INSERT INTO sale_batch_allocations(id,tenant_id,order_id,order_item_id,product_id,batch_id,movement_id,quantity,expiry_date_at_sale)
+          VALUES ('qa-sale','qa-a','qa-order','qa-line','qa-p','qa-batch','qa-movement',3,'2099-01-01');
+          INSERT INTO audit_logs(id,user_id,action,resource_type,resource_id,tenant_id,store_id)
+          VALUES ('qa-audit','qa-user','TEST_ONLY','TEST_ONLY','qa-order','qa-a','qa-a');
+          COMMIT;
+          """
+          reconcile=r"""DO $check$
+          BEGIN
+            IF (SELECT count(*) FROM orders WHERE total_amount=60 AND business_date IS NULL) <> 1
+              OR (SELECT count(*) FROM order_items WHERE package_count=1 AND units_per_package=3 AND quantity=3 AND net_amount=60) <> 1
+              OR (SELECT sum(amount) FROM order_payments) IS DISTINCT FROM 60::numeric
+              OR (SELECT count(*) FROM checkout_commands WHERE payload_version=2 AND status='SUCCEEDED' AND result->>'id'='qa-order') <> 1
+              OR (SELECT count(*) FROM checkout_commands WHERE status='PENDING' AND order_id IS NULL AND result IS NULL) <> 1
+              OR (SELECT count(*) FROM sale_batch_allocations WHERE quantity=3 AND movement_id='qa-movement') <> 1
+              OR (SELECT sum(delta) FROM stock_entries) IS DISTINCT FROM 5::bigint
+              OR (SELECT count(*) FROM stock_balances WHERE quantity=5 AND reserved=1) <> 1
+              OR (SELECT count(*) FROM product_batches WHERE quantity=5 AND status='RELEASED') <> 1
+              OR (SELECT count(*) FROM audit_logs WHERE id='qa-audit') <> 1
+              OR (SELECT count(*) FROM stores WHERE code='PRIMARY') <> 2
+            THEN RAISE EXCEPTION 'Synthetic reconciliation mismatch'; END IF;
+          END $check$;
+          """
+          verify=r"""DO $verify$
+          BEGIN
+            IF (SELECT count(*) FROM checkout_commands WHERE package_proof_version IS NULL) <> 2
+              OR (SELECT count(*) FROM sale_batch_allocations WHERE cost_evidence IS NULL) <> 1
+              OR (SELECT count(*) FROM inventory_transactions WHERE transfer_cost_evidence IS NULL) <> 2
+              OR EXISTS (SELECT FROM stock_reservations) OR EXISTS (SELECT FROM stock_reservation_events)
+              OR EXISTS (SELECT FROM receipt_ocr_jobs) OR EXISTS (SELECT FROM receipt_ocr_proposals)
+              OR EXISTS (SELECT FROM receipt_device_intents)
+            THEN RAISE EXCEPTION 'Unexpected history backfill'; END IF;
+            BEGIN
+              UPDATE checkout_commands SET package_proof_version=1 WHERE id='qa-cmd';
+              RAISE EXCEPTION 'Historical proof was silently rewritten';
+            EXCEPTION WHEN check_violation THEN
+              IF SQLERRM <> 'Cannot change package command proof generation' THEN RAISE; END IF;
+            END;
+            BEGIN
+              INSERT INTO checkout_commands(id,tenant_id,kind,command_id,payload_hash,status,actor_id,payload_version)
+              VALUES ('qa-negative','qa-a','POS_CHECKOUT','qa-no-proof',repeat('c',64),'PENDING','qa-user',2);
+              RAISE EXCEPTION 'New v2 command accepted without proof';
+            EXCEPTION WHEN check_violation THEN
+              IF SQLERRM <> 'Package command requires a versioned line proof' THEN RAISE; END IF;
+            END;
+          END $verify$;
+          SELECT 'GUARDS|2';
+          """
+          parts=["SET client_min_messages=warning; SET TIME ZONE 'UTC'; SET search_path TO public;",
+                 "SELECT 'PG|' || current_setting('server_version_num');"]
+          for n,chunk in enumerate(chunks,1):
+              parts.extend([chunk,f"SELECT 'STEP|{n}';"])
+              if n==31:parts.extend([seed,reconcile,snapshot(n)])
+          parts.extend([verify,reconcile,snapshot(37),"SELECT 'END|37';"])
+          sql='\n'.join(parts).encode('utf8')
+          # The image is the same digest already pulled above. No host mounts, host database,
+          # credentials, network interfaces, exposed ports, or persistent fixture volumes.
+          image='postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81'
+          docker=['docker','--host','unix:///var/run/docker.sock']
+          script=r"""
+          set -eu
+          umask 077
+          cluster=$(mktemp -d /tmp/qa-db.XXXXXXXX)
+          initdb --auth-local=peer --auth-host=reject --no-sync --locale=C -E UTF8 -U postgres -D "$cluster" </dev/null >/dev/null
+          printf "listen_addresses = ''\nunix_socket_directories = '%s'\nshared_buffers = '16MB'\n" "$cluster" >> "$cluster/postgresql.conf"
+          pg_ctl -D "$cluster" -l "$cluster/service.log" -w start </dev/null >/dev/null
+          trap 'pg_ctl -D "$cluster" -w -m fast stop </dev/null >/dev/null' EXIT
+          psql -X -q -A -t -w -v ON_ERROR_STOP=1 -h "$cluster" -U postgres -d postgres -f -
+          """
+          with tempfile.TemporaryDirectory(prefix='rc2-test-',dir=os.environ['RUNNER_TEMP']) as td:
+              cidfile=Path(td)/'owned.cid'
+              result=sp.run(docker+['run','--rm','--pull=never','--cidfile',str(cidfile),'-i','--network=none','--user=postgres',
+                   '--cap-drop=ALL','--security-opt=no-new-privileges','--read-only','--tmpfs','/tmp:rw,nosuid,nodev,mode=1777,size=256m',
+                   '--tmpfs','/var/lib/postgresql/data:rw,nosuid,nodev,mode=1777,size=16m',
+                   '--entrypoint','/bin/sh',image,'-ec',script],input=sql,capture_output=True,timeout=180)
+              cid=cidfile.read_text().strip() if cidfile.exists() else ''
+              absent=False
+              if re.fullmatch('[0-9a-f]{64}',cid):
+                  for check in range(6):
+                      if not sp.check_output(docker+['ps','-aq','--no-trunc','--filter','id='+cid]).strip():
+                          absent=True
+                          break
+                      time.sleep(1)
+          lines=result.stdout.decode('utf8','replace').splitlines()
+          steps=[int(l.split('|')[1]) for l in lines if re.fullmatch(r'STEP\|\d+',l)]
+          snap=[l.split('|')[1:] for l in lines if re.fullmatch(r'SNAP\|(31|37)\|52\|[0-9]+\|[0-9]+\|[a-f0-9]{64}',l)]
+          version=[int(l.split('|')[1]) for l in lines if re.fullmatch(r'PG\|[0-9]+',l)]
+          same=(len(snap)==2 and [s[0] for s in snap]==['31','37'] and snap[0][1:]==snap[1][1:]
+                and int(snap[0][2])>=24 and int(snap[0][3])>=19)
+          passed=(result.returncode==0 and absent and len(version)==1 and version[0]//10000==15
+                  and steps==list(range(1,38)) and same and lines.count('GUARDS|2')==1 and lines[-1:] == ['END|37'])
+          receipt={'scope':'pg15-populated-31-to-37','sourceHead':head,'sourceTree':tree,'workflowSha':qa,'oldHead':base,
+                   'hashes':hashes,'sqlSha256':hashlib.sha256(sql).hexdigest(),'verifiedMigrations':len(steps),
+                   'postgresVersion':version,'snapshots':snap,'unchanged':same,'guardControls':2 if 'GUARDS|2' in lines else 0,
+                   'ownedContainerAbsent':absent,'exit':result.returncode,'pass':passed}
+          if not passed:
+              # Never emit SQL rows, server logs, environment values or statements on failure.
+              stderr=result.stderr.decode('utf8','replace')
+              receipt['sqlLineNumbers']=[int(n) for n in re.findall(r'psql:(?:<stdin>|-):([0-9]+):',stderr)[:4]]
+              receipt['errorDigest']=hashlib.sha256(result.stderr).hexdigest()
+          print(json.dumps(receipt,sort_keys=True))
+          if not passed:raise SystemExit('Synthetic 31 to 37 upgrade did not meet all checks')
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf8') as out:
+              out.write(f"\nSynthetic PG15 populated migration 31 to 37: {head} / {tree}, QA {qa}. ")
+              out.write(f"Matched all 52 existing tables, {snap[0][2]} rows; totals, stock, original receipt, no backfill, two negative controls and cleanup passed.\n")
