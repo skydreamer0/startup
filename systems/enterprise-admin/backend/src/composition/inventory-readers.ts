@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { routePolicy } from '../lib/admin-route-policy';
+import { AppError } from '../lib/errors';
+import { recordDisabledRead } from '../platform/access/extension-audit';
 import { requireRequestScope } from '../platform/access/request-context';
 import { resolveModule, type Manifest } from '../platform/extensions/manifest';
 
@@ -41,9 +43,19 @@ export function inventoryReaderRoutes(entries: readonly Reader[]): Router {
     router.get(manifest.route, (_req, res, next) => {
       res.set('Cache-Control', 'private, no-store');
       next();
-    }, ...routePolicy({ permission: manifest.capabilities[0], validation: { query: z.strictObject({}) } }), (req, res) => {
-      const { storeId } = requireRequestScope();
+    }, ...routePolicy({ permission: manifest.capabilities[0], validation: { query: z.strictObject({}) } }), async (req, res, next) => {
+      const scope = requireRequestScope();
+      const { storeId } = scope;
       const state = resolveModule(manifest.id, registry, settings, { storeId, permissions: req.user!.permissions });
+      if (state.health === 'disabled' && state.authorized && !state.enabled) {
+        try {
+          await recordDisabledRead(scope, manifest.id);
+        } catch (error) {
+          if (error instanceof AppError && error.errorCode === 'RECOVERY_HOLD') return next(error);
+          res.status(503).json({ success: false, error: { code: 'MODULE_UNAVAILABLE', message: 'Module unavailable' } });
+          return;
+        }
+      }
       if (state.health === 'invalid') {
         res.status(503).json({ success: false, error: { code: 'MODULE_UNAVAILABLE', message: 'Module unavailable' } });
         return;

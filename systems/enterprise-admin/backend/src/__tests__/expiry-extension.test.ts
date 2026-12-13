@@ -6,6 +6,8 @@ import { resolveModule, type Manifest } from '../platform/extensions/manifest';
 import extensionRoutes from '../composition/module-registry';
 import { verifyAccessToken } from '../lib/jwt';
 
+const { disabledAudit } = vi.hoisted(() => ({ disabledAudit: vi.fn() }));
+vi.mock('../platform/access/extension-audit', () => ({ recordDisabledRead: disabledAudit }));
 vi.mock('../lib/prisma', async () => {
   const { mockAccessDatabase } = await import('./helpers/mock-access-db');
   return { basePrisma: mockAccessDatabase([
@@ -26,6 +28,32 @@ const manifest: Manifest = {
   subscriptions: [], migrations: [], disable: 'stop-new-reads',
 };
 const peer: Manifest = { ...manifest, id: 'peer', dependencies: [] };
+
+describe('host denial audit', () => {
+  it('records only a valid same-store disable and withholds the response on audit failure', async () => {
+    const app = express().use('/extensions', extensionRoutes);
+    const read = () => request(app).get('/extensions/near-expiry-assistant').set('Authorization', 'Bearer synthetic');
+    vi.mocked(verifyAccessToken).mockReturnValue({ userId: 'reader', email: 'synthetic@example.invalid', permissions: actor.permissions });
+    disabledAudit.mockReset();
+    try {
+      for (const storeId of ['second', 'store']) {
+        vi.stubEnv('PHARMACY_EXPIRY_ASSISTANT', JSON.stringify({ ...settings, storeId, enabled: false }));
+        expect((await read().expect(200)).body.data.config).toBeNull();
+      }
+      expect(disabledAudit).toHaveBeenCalledTimes(1);
+      expect(disabledAudit).toHaveBeenCalledWith({ tenantId: 'store', storeId: 'store', actorId: 'reader' }, 'near-expiry-assistant');
+      disabledAudit.mockRejectedValueOnce(new Error('private-sentinel'));
+      const blocked = await read().expect(503);
+      expect(blocked.body.error.code).toBe('MODULE_UNAVAILABLE');
+      expect(blocked.text).not.toContain('private-sentinel');
+      vi.stubEnv('PHARMACY_EXPIRY_ASSISTANT', JSON.stringify(settings));
+      expect((await read().expect(200)).body.data.config).toEqual(settings.config);
+      expect(disabledAudit).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
 
 describe('first-party modules', () => {
   function inspect(main: Manifest = manifest, dependencies: Manifest[] = [peer], grant = actor, id = 'preview') {
