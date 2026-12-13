@@ -9,9 +9,18 @@ const data = page.match(/<script id="policy-data" type="application\/json">([\s\
 const logic = page.match(/<script>\n([\s\S]+?)<\/script>/)[1];
 // Execute the exact, fixed offline calculation functions, no API or DOM harness.
 const prefix = logic.slice(0, logic.indexOf('// The page owns only'));
-const { simulate, readDraft, makeDraft, emptyDraft } = new Script(
-  prefix + '\n;({simulate,readDraft,makeDraft,emptyDraft})',
+const { simulate, readDraft, makeDraft, emptyDraft, decisionFragment } = new Script(
+  prefix + '\n;({simulate,readDraft,makeDraft,emptyDraft,decisionFragment})',
 ).runInNewContext({ document: { getElementById: () => ({ textContent: data }) } }, { timeout: 2000 });
+
+test('all discussion links use the fixed decision destinations only', () => {
+  for (const { id } of JSON.parse(data).decisions) {
+    assert.equal(decisionFragment(id), '#' + id);
+  }
+  for (const id of ['D00', 'D10', 'draft', 'D01 ', '', null, 1]) {
+    assert.throws(() => decisionFragment(id), /Unsupported decision ID/);
+  }
+});
 
 test('source snapshot, all gates, selected AC text and discussion-only settings', () => {
   new Script(logic);

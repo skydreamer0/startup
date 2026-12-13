@@ -1239,9 +1239,20 @@ function simulate(id, preview, scene) {
 const model = JSON.parse(document.getElementById('policy-data').textContent);
 const items = model.decisions;
 const version = model.version;
-const subject = '3dcbfe83fc8f481ce17f3f0d11a8fb0c4fb159dd8e8d2fd7561a4d39eb0fcd35';
+const subject = '2e04e54e4760f488a3780ad72cb5668fb8ff4a0d73505814d3ad234c2854e838';
 const labels = ['操作', '庫存', '財務', '退款'];
 const letters = ['A', 'B', 'C'];
+// Fragment destinations come only from the nine fixed discussion pages.
+const decisionFragments = new Map([
+  ['D01', '#D01'], ['D02', '#D02'], ['D03', '#D03'],
+  ['D04', '#D04'], ['D05', '#D05'], ['D06', '#D06'],
+  ['D07', '#D07'], ['D08', '#D08'], ['D09', '#D09'],
+]);
+function decisionFragment(id) {
+  const fragment = decisionFragments.get(id);
+  if (!fragment) throw new RangeError('Unsupported decision ID');
+  return fragment;
+}
 const emptyDraft = () => Object.fromEntries(items.map(d => [d.id, null]));
 const countAnswers = choices => Object.values(choices).filter(v => v !== null).length;
 
@@ -1292,7 +1303,7 @@ const button = (text, onClick, style) => {
 };
 const link = (id, text) => {
   const node = make('a', text);
-  node.href = '#' + id;
+  node.href = decisionFragment(id);
   return node;
 };
 function titleOf(d, letter) {

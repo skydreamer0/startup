@@ -88,7 +88,23 @@ export function assertEvidence(database, browsers, api) {
     if (['full', 'cold'].includes(scenario.kind)) { assert.equal(browser.journey.loadingHeld, true); assert.equal(browser.journey.selectedProduct, expected.products.filter(row => row.tenantId === expected.tenantA).at(-1).id); assert.equal(browser.journey.cancelFocusRestored, true); }
     if (scenario.kind === 'full') for (const fault of ['http500', 'malformed']) { assert.ok(browser.requests.some(row => row.fault === fault && row.delivered)); assert.equal(browser.journey[`${fault}DraftPreserved`], true); }
     if (scenario.kind === 'reader') assert.equal(browser.journey.createDisabled, true);
-    if (scenario.kind === 'denied') assert.equal(browser.journey.deniedNotEmpty, true);
+    if (scenario.kind === 'denied') {
+      assert.equal(browser.journey.deniedNotEmpty, true);
+      // Includes cancelled attempts and late requests through context close.
+      const reads = browser.requests.filter(row => row.path.endsWith('/inventory/products') || row.path.endsWith('/product-batches'));
+      assert.deepEqual(reads.map(row => [row.path, row.page]), [
+        ['/api/v1/admin/product-batches', null],
+        ['/api/v1/admin/inventory/products', 1],
+        ['/api/v1/admin/inventory/products', 2],
+      ]);
+      for (const row of reads) {
+        assert.equal(row.deniedApiCheck, true, 'Restricted UI must not initiate inventory reads');
+        assert.equal(row.stage, 'denied');
+        assert.equal(row.dispatched && row.delivered && !row.cancelled, true);
+        assert.equal(row.status, 403);
+        assert.equal(row.fault, undefined);
+      }
+    }
     if (scenario.kind === 'empty') assert.equal(browser.journey.emptyNotError, true);
   }
   return { requests: sent.length, financialWrites: 0, rawTablesUnchanged: Object.keys(before).length, contexts: cases.length, choicesForReceiver: 61 };

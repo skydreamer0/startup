@@ -340,6 +340,11 @@ describe('Taipei analytics calendar', () => {
                 .toEqual({ startDate: first, endDate: next });
         },
     );
+    it.each(['2026-02-30', '2026-13', '2026-02-x', '2026-02  ', ''])(
+        'rejects malformed calendar labels before deriving a month: %s', period => {
+            expect(() => parsePeriodFromRequest({ query: { period } })).toThrow('Request validation failed');
+        },
+    );
     it('rejects an ambiguous or non-text period without choosing one value', () => {
         for (const period of [['2026-01', '2026-02'], { value: '2026-02' }, 202602]) {
             expect(() => parsePeriodFromRequest({ query: { period } } as never))

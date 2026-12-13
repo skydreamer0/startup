@@ -40,9 +40,16 @@ export function createDispatch(state, { pace = createPacer(), id = randomUUID } 
       finally { await disposeResponse(response, primaryFailed, state); }
       return;
     }
+    const deniedApiCheck = request.headers()['x-batch-entry-check'] === 'denied-api';
+    if (deniedApiCheck) {
+      assert.equal(state.actor, 'deniedA');
+      assert.equal(state.stage, 'denied');
+      assert.equal(request.resourceType(), 'fetch');
+      assert.ok(kind.path.endsWith('/inventory/products') || kind.path.endsWith('/product-batches'));
+    }
     const controller = new AbortController(); state.controllers.set(request, controller);
     if (state.ending || state.cancelled.has(request)) controller.abort();
-    const row = { id: `${state.fixture.nonce}:${id()}`, caseId: state.caseId, actor: state.actor, stage: state.stage, method: 'GET', path: kind.path, page: kind.page, dispatched: false, cancelled: false, delivered: false };
+    const row = { id: `${state.fixture.nonce}:${id()}`, caseId: state.caseId, actor: state.actor, stage: state.stage, deniedApiCheck, method: 'GET', path: kind.path, page: kind.page, dispatched: false, cancelled: false, delivered: false };
     const fault = kind.path.endsWith('/inventory/products') && kind.page === 2 && ['http500', 'malformed'].includes(state.mode) ? state.mode : null;
     state.requests.push(row); let response, primaryFailed = false;
     try {

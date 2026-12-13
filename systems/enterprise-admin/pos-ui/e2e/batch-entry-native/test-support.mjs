@@ -24,6 +24,10 @@ export function goodEvidence(){
  browser.requests.push(row);return row;}
  for(const scenario of cases){const actor=f.actors.find(row=>row.key===scenario.actor);const browser={caseId:scenario.id,test:scenario.title,nonce:f.nonce,contextClosed:true,pending:0,errors:[],pageErrors:[],requests:[],journey:{stages:scenario.stages,postCount:0}};
  for(const path of ['auth/me','tenants/me/plan','product-batches','inventory/products'])add(browser,actor,'/api/v1/admin/'+path,path==='inventory/products'?1:null);
+ if(scenario.kind==='denied'){
+  add(browser,actor,'/api/v1/admin/inventory/products',2);
+  for(const row of browser.requests)if(row.status===403)Object.assign(row,{deniedApiCheck:true,stage:'denied'});
+ }
  if(['full','cold','reader'].includes(scenario.kind))add(browser,actor,'/api/v1/admin/inventory/products',2);
  if(['full','cold'].includes(scenario.kind))Object.assign(browser.journey,{loadingHeld:true,selectedProduct:f.product.filter(row=>row.tenantId===f.ids.tenantA).at(-1).id,cancelFocusRestored:true});
  if(scenario.kind==='full')for(const fault of ['http500','malformed']){add(browser,actor,'/api/v1/admin/inventory/products',2,fault);browser.journey[`${fault}DraftPreserved`]=true;}
