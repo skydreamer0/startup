@@ -2,7 +2,7 @@ import {useCallback,useState,useLayoutEffect,useRef} from 'react';
 import {fieldKeys,fieldNames,readProposal,type Binding,type Field,type Proposal} from '../../domain/receiptOcrReview';
 import {reviewedDraftPatch, type DraftHandoff} from '../../domain/reviewedOriginalHandoff';
 import {saveBlob} from '../../api/requestLifecycle';
-import ReceiptOcrQueue from './ReceiptOcrQueue';
+import ReceiptOcrQueue, { type CancelledJobs } from './ReceiptOcrQueue';
 import './ReceiptOcrReview.css';
 
 export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,handoff}:{handoff?:DraftHandoff;binding:Binding;blob:Blob;onClose:()=>void;reauthorize:(signal:AbortSignal)=>Promise<void>}){
@@ -10,6 +10,10 @@ export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,hando
   const [notes,setNotes]=useState<Partial<Record<Field,string>>>({}),[checked,setChecked]=useState<Partial<Record<Field,boolean>>>({});
   const [lineId,setLineId]=useState('');
   const [verifying,setVerifying]=useState(false),[suspended,setSuspended]=useState(false);
+  // A visibility change unmounts the queue, but does not end this review.
+  // Keep only verified cancellation receipts here. They are never persisted
+  // and leave memory along with this review of the original.
+  const cancellations=useRef<CancelledJobs>(new Map());
   const pending=useRef<AbortController|null>(null);
   const verify=useCallback(async (prepare?:(signal:AbortSignal)=>Promise<()=>void>|(()=>void))=>{
     pending.current?.abort();
@@ -65,7 +69,7 @@ export default function ReceiptOcrReview({binding,blob,onClose,reauthorize,hando
   return <section className="receipt-ocr-review" aria-label="離線 OCR 人工核對"><h3>離線 OCR 人工核對（試用）</h3>
     <p>目前為草稿 v{binding.revision}。建議檔不是簽章憑證，也不是已核准的收貨內容。請逐欄對照原圖；核對不會自動修改草稿、庫存或付款。離開後不保留未帶入的筆記。</p>
     {suspended?<p role="status">重新確認原圖與草稿版本中，暫不顯示核對內容。</p>:<>
-    {!data&&<ReceiptOcrQueue binding={binding} busy={verifying} verify={verify}
+    {!data&&<ReceiptOcrQueue binding={binding} busy={verifying} verify={verify} cancellations={cancellations}
       open={proposal=>{setError('');setData(proposal);}} />}
     <button className="btn btn-ghost" type="button" disabled={verifying} onClick={()=>void verify(()=>()=>saveBlob(new Blob([JSON.stringify(binding)],{type:'application/json'}),'receipt-original-binding.json'))}>下載離線辨識用識別檔</button>
     <label className="ocr-file-label">選擇本機 OCR 建議檔<input type="file" accept=".json,application/json" disabled={verifying} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';open(file);}}/></label>

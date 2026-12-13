@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import api from '../../api/client';
 import {
   ocrStatusResponse, ocrJobResponse, ocrCancelResponse, ocrProposalResponse,
@@ -30,21 +30,20 @@ function follows(previous: Job, next: Job | null): boolean {
   return true;
 }
 
+export type CancelledJobs = Map<string, Job>;
 type Props = {
+  cancellations:RefObject<CancelledJobs>;
   binding:Binding;
   busy:boolean;
   verify:(prepare:(signal:AbortSignal)=>Promise<()=>void>)=>Promise<void>;
   open:(proposal:Proposal)=>void;
 };
 
-export default function ReceiptOcrQueue({binding,busy,verify,open}:Props) {
+export default function ReceiptOcrQueue({binding,busy,verify,open,cancellations}:Props) {
   const [current,setCurrent] = useState<OcrStatus|null>(null);
   const [error,setError] = useState('');
   const [pending,setPending] = useState(false);
   const active = useRef(false);
-  // Keep acknowledged cancellations for this review even when a failed read
-  // hides the visible job or a manual requeue returns a different job ID.
-  const cancellations = useRef(new Map<string, Job>());
   const focus = useRef<HTMLParagraphElement>(null);
   const base = '/receiving-drafts/'+encodeURIComponent(binding.draftId)+'/history/'+binding.revision+
     '/originals/'+encodeURIComponent(binding.assetId)+'/ocr';
