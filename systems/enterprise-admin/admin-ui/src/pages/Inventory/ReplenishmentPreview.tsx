@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { z } from 'zod';
+import { inventoryOverviewData, inventoryOverviewItem } from '../../../../packages/contracts/src/v2/inventory-overview';
 import type { InventoryOverviewItem } from '../../api/inventoryOverview';
 import { quantity } from './InventoryWorkbenchDetails';
 
@@ -22,8 +22,8 @@ function within(value: number | null, limit: number): value is number {
     return value !== null && Number.isSafeInteger(value) && value >= 0 && value <= limit;
 }
 
-const instant = z.iso.datetime();
-const calendarDay = z.iso.date();
+const instant = inventoryOverviewData.shape.observedAt;
+const calendarDay = inventoryOverviewItem.shape.nextExpiryDate.unwrap();
 function matchesExpiryWindow(observedAt: string, next: string | null, upcoming: number) {
     if (!instant.safeParse(observedAt).success) return false;
     if (next === null) return upcoming === 0;
