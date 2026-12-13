@@ -238,14 +238,30 @@ describe('scoped general-order creation and recovery (real PostgreSQL)', () => {
 });
 
 describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
+  it('rejects a batch already expired on the independent DB clock despite an earlier application date', async () => {
+    const f = await fixture(2);
+    await basePrisma.productBatch.update({ where: { id: f.batch.id },
+      data: { expiryDate: new Date('2001-10-06T04:00:00.000Z') } });
+    const before = await saleState(f);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2001-10-05T15:59:59.999Z'));
+    await expect(checkout(f)).rejects.toMatchObject({
+      statusCode: 409, errorCode: 'CONFLICT', message: '批次、庫位或保留狀態已變更，請重新確認',
+    });
+    expect(await saleState(f)).toEqual(before);
+  });
+
+  // PostgreSQL revalidates expiry with clock_timestamp(), independent of the
+  // app's fake Date. The positive controls must reach allocation first. Preserve
+  // the same one-millisecond Taipei boundary as the original fixture.
   it.each(['POS', 'order'] as const)('rolls back %s after the last allocation crosses the local expiry boundary', async writer => {
     const f = await fixture(2);
     await basePrisma.productBatch.update({ where: { id: f.batch.id },
-      data: { expiryDate: new Date('2026-10-06T04:00:00.000Z') } });
+      data: { expiryDate: new Date('2098-10-06T04:00:00.000Z') } });
     const before = await saleState(f);
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-05T15:59:59.999Z'));
-    race.afterAllocation = () => { vi.setSystemTime(new Date('2026-10-05T16:00:00.000Z')); };
+    vi.setSystemTime(new Date('2098-10-05T15:59:59.999Z'));
+    race.afterAllocation = () => { vi.setSystemTime(new Date('2098-10-05T16:00:00.000Z')); };
     const outcome = writer === 'POS' ? checkout(f) : order(f);
     await expect(outcome).rejects.toMatchObject({
       statusCode: 409, errorCode: writer === 'POS' ? 'SHIFT_CROSSED_MIDNIGHT' : 'SALE_BATCH_EXPIRED',
@@ -257,17 +273,17 @@ describe('FEFO and durable sale allocations (real PostgreSQL)', () => {
   it('retains the original POS response when replayed on the expiry day', async () => {
     const f = await fixture(2);
     await basePrisma.productBatch.update({ where: { id: f.batch.id },
-      data: { expiryDate: new Date('2026-10-06T04:00:00.000Z') } });
+      data: { expiryDate: new Date('2098-10-06T04:00:00.000Z') } });
     const commandId = randomUUID();
     const submit = () => inTenant(f, () => CheckoutService.checkout({
       commandId, shiftId: f.shift.id, paymentMethod: 'CASH',
       cartItems: [{ productId: f.product.id, quantity: 1 }],
     }));
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-05T15:59:59.999Z'));
+    vi.setSystemTime(new Date('2098-10-05T15:59:59.999Z'));
     const original = await submit();
     const before = await saleState(f);
-    vi.setSystemTime(new Date('2026-10-05T16:00:00.000Z'));
+    vi.setSystemTime(new Date('2098-10-05T16:00:00.000Z'));
     expect(await submit()).toEqual(original);
     expect(await saleState(f)).toEqual(before);
     expect(race.allocationWrites).toBe(1);
