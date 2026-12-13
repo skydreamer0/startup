@@ -42,3 +42,26 @@ it.each([
   const amounts=screen.getAllByText(/^\$[\d.]+$/).map(element=>element.textContent);
   expect(amounts).toEqual(['$'+total,'$'+line]);
 });
+
+it.each([
+  ['partially_refunded', '本機已登記部分退款', true],
+  ['refunded', '本機已登記全額退款', false],
+  ['unpaid', '本機未收款', false],
+  [undefined, '原單未提供付款狀態，請核對付款與退款紀錄。', true],
+] as const)('distinguishes the local %s ledger from the original card total', async (paymentStatus, note, canOpen) => {
+  const original = { ...order, totalAmount: '100', paymentMethod: 'CARD', paymentStatus };
+  const { refund } = mount(original);
+  const row = await screen.findByRole('button', { name: /展開訂單/ });
+  expect(row).toHaveTextContent('原單金額$100');
+  expect(row).toHaveAccessibleDescription(new RegExp(note));
+  if (paymentStatus?.endsWith('refunded')) {
+    expect(row).toHaveAccessibleDescription(/外部退款狀態未確認/);
+  }
+  fireEvent.click(row);
+  const button = screen.queryByRole('button', { name: '退款此訂單' });
+  expect(Boolean(button)).toBe(canOpen);
+  if (canOpen) {
+    fireEvent.click(button!);
+    expect(refund).toHaveBeenCalledWith(original);
+  } else expect(refund).not.toHaveBeenCalled();
+});

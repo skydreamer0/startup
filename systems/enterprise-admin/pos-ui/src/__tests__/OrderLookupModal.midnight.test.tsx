@@ -52,6 +52,26 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('today orders cache at Asia/Taipei midnight (synthetic API, real QueryClient)', () => {
+  it.each([401, 403])('forgets denied rows through an offline retry after %i', async (status) => {
+    const { client } = mount();
+    await flush();
+    expect(screen.getByText('yesterday')).toBeVisible();
+    vi.mocked(posApi.getTodayOrders).mockRejectedValueOnce({ response: { status } })
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(response([order('verified')]));
+    await act(async () => { await client.refetchQueries({ queryKey: key('2026-12-31') }); });
+    await flush();
+    expect(client.getQueryData(key('2026-12-31'))).toBeNull();
+    expect(screen.queryByText('yesterday')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }));
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('存取被拒絕');
+    expect(screen.queryByText('yesterday')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }));
+    await flush();
+    expect(screen.getByText('verified')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('refreshes an open modal at Taipei year rollover while its 10-second cache is fresh', async () => {
     const next = deferred();
     vi.mocked(posApi.getTodayOrders).mockResolvedValueOnce(response([order('yesterday')])).mockReturnValueOnce(next.promise);

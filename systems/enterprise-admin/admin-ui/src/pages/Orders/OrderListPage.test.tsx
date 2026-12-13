@@ -1,4 +1,5 @@
 import { webcrypto } from 'node:crypto';
+import { MemoryRouter } from 'react-router-dom';
 import type { OrderPointer } from '../../lib/orderPointers';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -69,7 +70,9 @@ function renderAs(permissions: string[], id = 'reader') {
         hasPermission: permission => permissions.includes(permission),
     };
     return <QueryClientProvider client={client}><AuthContext.Provider value={auth}>
-        <OrderListPage />
+        <MemoryRouter initialEntries={['/orders']}>
+          <OrderListPage />
+        </MemoryRouter>
     </AuthContext.Provider></QueryClientProvider>;
 }
 

@@ -497,6 +497,8 @@ export interface PosOrderItem {
 
 export interface PosOrderSummary {
   id: string;
+  /** Local payment ledger. Older receipts and exact-number lookups may omit it. */
+  paymentStatus?: string;
   financePolicyVersion?: string | null;
   orderNumber: string | null;
   status: string;
