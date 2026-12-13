@@ -1,5 +1,7 @@
 # Pharmacy　Architecture V2 移植與驗收對照
 
+**第二階段**　[十二支候選與 24 包接續驗收](phase2/README.md) · [整合來源](phase2/assembly.json) · [106 項條件與 PTR](phase2/scope.json)。下方保留原十支送審版的證據，不將其結果移至第二階段。
+
 **2026-12-12 台北基準。主線只有 AR-00、AR-01 具完整軟體驗收。** 其餘 22 個工作包仍有缺口。十支工程候選均為 Draft。所有工作包仍禁止啟用，9 項營運決策未核准，8 道啟用門檻尚未執行。這份對照補充 [ROADMAP](../../../../ROADMAP.md) 和 [#37](https://github.com/skydreamer0/startup/issues/37)，不改寫[原計畫](../manifest.json)及[證據帳](../evidence.json)。
 
 **2026-12-13 補充**　[繁體中文營運決策工作台](decision-workbench.html) 可另存本機離線開啟。D01～D09 均未核准。預覽、暫存及匯出的討論草稿都不會更動門市設定。從儲存庫根目錄執行 `node scripts/architecture/verify-decision-workbench.mjs` 核對清單及網頁版本，再用 `node --test scripts/architecture/decision-workbench.test.mjs` 核對試算和草稿界線。下表保留原十支候選的來源及結論。
