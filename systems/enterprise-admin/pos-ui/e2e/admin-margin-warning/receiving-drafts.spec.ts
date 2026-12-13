@@ -24,8 +24,16 @@ function fixture(harness: { readerId?: string; receivingHandler?: (url: URL, met
   harness.receivingHandler = async (url, method, raw) => {
     const endpoint = url.pathname;
     if (endpoint.endsWith('/inventory/products')) {
-      const page = Number(url.searchParams.get('page') ?? 1); return { status: 200, data: { page, limit: 50, total: 51,
-        data: [{ id: page === 1 ? productId : otherProductId, sku: `SYNTHETIC-${page}`, name: `合成分頁商品 ${page}` }] } };
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const selected = { id: page === 1 ? productId : otherProductId, sku: `SYNTHETIC-${page}`, name: `合成分頁商品 ${page}`,
+        retailPrice: '20', stockQuantity: 0, safetyStock: 0 };
+      // Keep the 51-row, two-page journey. Page 1 must actually contain 50
+      // distinct rows and page 2 the final one; a short first page is invalid.
+      const filler = Array.from({ length: 49 }, (_, index) => {
+        const suffix = String(index + 1).padStart(12, '0');
+        return { ...selected, id: `33333333-3333-4333-8333-${suffix}`, sku: `SYNTHETIC-FILL-${suffix}`, name: `合成測試填充 ${suffix}` };
+      });
+      return { status: 200, data: { page, limit: 50, total: 51, data: page === 1 ? [selected, ...filler] : page === 2 ? [selected] : [] } };
     }
     if (endpoint === api) return control.listFailure ? { status: 500 } : { status: 200, data: { tenantId: 'synthetic-tenant', ownerId: harness.readerId ?? 'synthetic-user',
       data: [...rows.values()].filter(row => row.ownerId === (harness.readerId ?? 'synthetic-user')).map(row => ({ id: row.id, revision: row.revision, title: row.payload.title, updatedAt: row.updatedAt })), total: rows.size, page: 1, limit: 50 } };
