@@ -8,6 +8,7 @@ import type { PosOrderSummary } from '../api/pos';
 import { readRefundOriginalV2 } from '../api/contract-client.generated';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 import PendingRefundRecovery from './PendingRefundRecovery';
+import { registeredRefund, settlementReminder } from './refundDisplay';
 import { useTodayOrders } from '../hooks/useTodayOrders';
 import { PAYMENT_LABELS, PaymentMethod } from '../constants';
 
@@ -82,7 +83,8 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
   const dialog = useOrderDialog(onClose, false, returnFocus);
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  const { data: orders = [], isPending, isError, isFetching, refetch } = useTodayOrders(checkoutScope, shiftId);
+  const { data, isPending, isError, isFetching, refetch } = useTodayOrders(checkoutScope, shiftId);
+  const orders = data ?? [];
 
   const filtered = orders.filter((o) =>
     !search ||
@@ -114,71 +116,86 @@ export default function OrderLookupModal({ checkoutScope, shiftId, onRefund, onC
         {/* List */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '8px 0' }}>
           {isPending && <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>載入中...</div>}
-          {!isPending && !isError && filtered.length === 0 && (
+          {!isPending && !isError && data !== null && filtered.length === 0 && (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>今日無訂單紀錄</div>
           )}
-          {isError && (
+          {(isError || data === null) && (
             <div role="alert" style={{ padding: '16px 24px', color: 'var(--danger)', fontSize: 13 }}>
-              今日訂單載入失敗{orders.length > 0 ? '，目前顯示的紀錄可能已過期' : ''}。
+              {data === null ? '今日訂單存取被拒絕，不顯示先前資料。'
+                : '今日訂單載入失敗' + (orders.length > 0 ? '，目前顯示的紀錄可能已過期。' : '。')}
               <button type="button" disabled={isFetching} onClick={() => void refetch()}>重新載入</button>
             </div>
           )}
-          {filtered.map((order) => (
-            <div key={order.id} style={{ borderBottom: '1px solid var(--border)' }}>
-              {/* Row */}
-              <button
-                type="button"
-                aria-expanded={expanded === order.id}
-                aria-controls={`${titleId}-${order.id}`}
-                aria-label={`${expanded === order.id ? '收合' : '展開'}訂單 ${order.orderNumber ?? order.id.slice(0, 8)}`}
-                className="pos-order-disclosure"
-                style={{ padding: '12px 24px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
-                onClick={() => setExpanded(expanded === order.id ? null : order.id)}
-              >
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{order.orderNumber ?? order.id.slice(0, 8)}</span>
-                    <span style={{ fontSize: 11, color: STATUS_COLOR[order.status] ?? 'var(--text-muted)', background: `${STATUS_COLOR[order.status]}1a`, padding: '1px 8px', borderRadius: 999, fontWeight: 600 }}>
-                      {STATUS_LABEL[order.status] ?? order.status}
+          {filtered.map((order) => {
+            const registered = registeredRefund(order);
+            const description = titleId + '-payment-' + order.id;
+            const canOpen = order.status === 'completed' && order.paymentStatus !== 'refunded'
+              && order.paymentStatus !== 'unpaid' && !isError && !isFetching;
+            return (
+              <div key={order.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                {/* Row */}
+                <button
+                  type="button"
+                  aria-expanded={expanded === order.id}
+                  aria-controls={`${titleId}-${order.id}`}
+                  aria-describedby={description}
+                  aria-label={`${expanded === order.id ? '收合' : '展開'}訂單 ${order.orderNumber ?? order.id.slice(0, 8)}`}
+                  className="pos-order-disclosure"
+                  style={{ padding: '12px 24px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
+                  onClick={() => setExpanded(expanded === order.id ? null : order.id)}
+                >
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{order.orderNumber ?? order.id.slice(0, 8)}</span>
+                      <span style={{ fontSize: 11, color: STATUS_COLOR[order.status] ?? 'var(--text-muted)', background: `${STATUS_COLOR[order.status]}1a`, padding: '1px 8px', borderRadius: 999, fontWeight: 600 }}>
+                        {STATUS_LABEL[order.status] ?? order.status}
+                      </span>
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                      {new Date(order.createdAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}
+                      {' · '}
+                      {PAYMENT_LABELS[order.paymentMethod as PaymentMethod] ?? order.paymentMethod}
+                      {' · '}
+                      {order.items.length} 件
                     </span>
                   </span>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
-                    {new Date(order.createdAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}
-                    {' · '}
-                    {PAYMENT_LABELS[order.paymentMethod as PaymentMethod] ?? order.paymentMethod}
-                    {' · '}
-                    {order.items.length} 件
+                  <span style={{ textAlign: 'right' }}>
+                    <span style={{ display: 'block', fontSize: 12 }}>原單金額</span>
+                    <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
+                      ${checkoutDisplayAmount(order.totalAmount)}
+                    </span>
                   </span>
-                </span>
-                <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
-                  ${checkoutDisplayAmount(order.totalAmount)}
-                </span>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{expanded === order.id ? '▲' : '▼'}</span>
-              </button>
-
-              {/* Expanded detail */}
-              {expanded === order.id && (
-                <div id={`${titleId}-${order.id}`} style={{ padding: '0 24px 14px', background: 'var(--bg-app)' }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>品項明細（單價 × 數量，未分攤整單折扣）</div>
-                  {order.items.map((item) => (
-                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                      <span>{item.product.name} × {item.quantity}</span>
-                      <span>${receiptLineAmount(item.finalUnitPrice ?? item.unitPrice, item.quantity)}</span>
-                    </div>
-                  ))}
-                  {order.status === 'completed' && (
-                    <button
-                      type="button"
-                      onClick={() => onRefund(order)}
-                      style={{ marginTop: 10, width: '100%', padding: '9px', background: '#FEF2F2', color: 'var(--danger)', border: '1px solid #FECACA', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}
-                    >
-                      退款此訂單
-                    </button>
-                  )}
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{expanded === order.id ? '▲' : '▼'}</span>
+                </button>
+                <div id={description} style={{ padding: '0 24px 8px', fontSize: 13, color: 'var(--text-secondary)' }}>
+                  {registered ? <><strong>{registered}</strong>。{settlementReminder(order.paymentMethod)}</>
+                    : order.paymentStatus === 'unpaid' ? '本機未收款'
+                    : order.paymentStatus === 'paid' ? '本機已收款'
+                    : '原單未提供付款狀態，請核對付款與退款紀錄。'}
                 </div>
-              )}
-            </div>
-          ))}
+                {expanded === order.id && (
+                  <div id={`${titleId}-${order.id}`} style={{ padding: '0 24px 14px', background: 'var(--bg-app)' }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>品項明細（單價 × 數量，未分攤整單折扣）</div>
+                    {order.items.map((item) => (
+                      <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                        <span>{item.product.name} × {item.quantity}</span>
+                        <span>${receiptLineAmount(item.finalUnitPrice ?? item.unitPrice, item.quantity)}</span>
+                      </div>
+                    ))}
+                    {canOpen && (
+                      <button
+                        type="button"
+                        onClick={() => onRefund(order)}
+                        style={{ marginTop: 10, width: '100%', padding: '9px', background: '#FEF2F2', color: 'var(--danger)', border: '1px solid #FECACA', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}
+                      >
+                        退款此訂單
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>, document.body

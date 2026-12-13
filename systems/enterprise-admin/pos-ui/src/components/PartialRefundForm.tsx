@@ -91,16 +91,25 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
     [receiptMessage, setReceiptMessage] = useState(''),
     [busy, setBusy] = useState(false);
   const [whole,setWhole] = useState(startWhole);
-  const fullAnchor=(d?:RefundOptions|null)=>d?.lines.find(l=>l.remainingAmount!=='0' && l.remainingQuantity!=='0');
+  // readRefundOptions accepts only canonical non-negative decimal strings.
+  const hasBalance = (value: string) => value !== '0';
+  const fullAnchor = (d?: RefundOptions | null) =>
+    d?.lines.find(l => hasBalance(l.remainingAmount) && l.remainingQuantity !== '0');
+  function forgetInactiveOrderLists() {
+    // A POST can commit even when its reply is lost. Do not reopen the
+    // cashier's ten-second snapshot. Never refetch another user's orders.
+    client.removeQueries({ queryKey: ['pos-today-orders', scope], type: 'inactive' });
+  }
   const posting = useRef(false);
   const [mismatch, setMismatch] = useState(false);
   function forgetOptions() {
     void client.cancelQueries({ queryKey, exact: true });
     client.setQueryData(queryKey, null);
   }
-  const canPrepare = (data?: RefundOptions | null) => whole ? Boolean(data?.policyVersion.startsWith("RC1:") && data.payments.length===1 && data.remainingAmount!=="0" && fullAnchor(data) && reason.trim()) : Boolean(
-    data?.lines.some(item => item.orderItemId === line) &&
-    data.payments.some(item => item.paymentId === payment) &&
+  const canPrepare = (data?: RefundOptions | null) => whole ? Boolean(data?.policyVersion.startsWith("RC1:") && data.payments.length===1 && hasBalance(data.remainingAmount) && fullAnchor(data) && reason.trim()) : Boolean(
+    data && hasBalance(data.remainingAmount) &&
+    data.lines.some(item => item.orderItemId === line && hasBalance(item.remainingAmount) && item.remainingQuantity !== '0') &&
+    data.payments.some(item => item.paymentId === payment && hasBalance(item.remainingAmount)) &&
     amount && qty && reason.trim(),
   );
   let saved: ReturnType<typeof readPendingPost> = null,
@@ -145,6 +154,7 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
       if (response.status !== 200) throw new Error('Unexpected lookup status');
       try {
         const result = readMatchingRefund(response.data, saved.body, order.id);
+        if (result.status === 'SUCCEEDED') forgetInactiveOrderLists();
         setMismatch(false);
         setMessage(result.status === 'UNKNOWN'
           ? '尚未查到退款紀錄（UNKNOWN）。原命令已保留，請勿另開退款。'
@@ -211,6 +221,7 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
         setMessage('原退款命令格式無法核對，已保留且未送出。');
         return;
       }
+      forgetInactiveOrderLists();
       const response = await registerRefundV2(intent.body);
       if (!ownsSession()) { setSessionLost(true); return; }
       if (response.status !== 201) throw new Error('Unexpected refund status');
@@ -269,7 +280,7 @@ export default function PartialRefundForm({ order, scope, intentSnapshot, recove
         </>
       )}
       {available && (
-        <fieldset disabled={locked}>
+        <fieldset disabled={locked || !hasBalance(available.remainingAmount)}>
           <p>
             可退款餘額 {available.remainingAmount} {available.currency}
           </p>

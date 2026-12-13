@@ -143,6 +143,40 @@ async function preparePartial() {
     ['商品明細', itemId], ['原付款', paymentId], ['退款數量', '1'], ['退款金額', '20'], ['部分退款原因', '合成原因'],
   ]) fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 }
+it('evicts only the current cashier’s inactive order snapshots on an uncertain card refund', async () => {
+  get.mockResolvedValue(options);
+  post.mockRejectedValue(new Error('lost reply'));
+  const { confirm } = mount({ ...order, paymentMethod: 'CARD', paymentStatus: 'partially_refunded' });
+  const current = ['pos-today-orders', scope, 'shift', '2026-12-03'];
+  const other = ['pos-today-orders', 'other', 'shift', '2026-12-03'];
+  client.setQueryData(current, [order]);
+  client.setQueryData(other, ['untouched']);
+  expect(screen.getByText(/外部退款狀態未確認/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: '確認退款' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '返回整單退款' })).toBeNull();
+  await preparePartial();
+  fireEvent.click(freshSubmit());
+  await screen.findByRole('button', { name: '查回原退款' });
+  expect(client.getQueryData(current)).toBeUndefined();
+  expect(client.getQueryData(other)).toEqual(['untouched']);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledOnce();
+  expect(sessionStorage.getItem(key)).not.toBeNull();
+});
+
+it('offers no new refund against a verified zero balance', async () => {
+  get.mockResolvedValue({ ...options, data: { success: true, data: {
+    ...options.data.data, remainingAmount: '0', lines: [], payments: [],
+  } } });
+  const { confirm } = mount({ ...order, paymentStatus: 'refunded' });
+  expect(await screen.findByText('可退款餘額 0 TWD')).toBeVisible();
+  expect(screen.getByText(/另行核對實際退現/)).toBeVisible();
+  expect(freshSubmit()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '確認退款' })).toBeNull();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
 function expectOptionsHidden() {
   expect(screen.queryByText('可退款餘額 60 TWD')).not.toBeInTheDocument();
   expect(screen.queryByText('CASH · 60')).not.toBeInTheDocument();

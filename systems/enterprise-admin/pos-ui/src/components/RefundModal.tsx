@@ -5,6 +5,7 @@ import './OrderDialogs.css';
 import { checkoutDisplayAmount, receiptLineAmount } from '../lib/checkoutDisplayAmount';
 import { needsRefundRecovery, readRefundSnapshot } from './partialRefundIntent';
 import PartialRefundForm from './PartialRefundForm';
+import { settlementReminder } from './refundDisplay';
 import { PosOrderSummary } from '../api/pos';
 
 interface Props {
@@ -23,6 +24,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
   const needsRecovery = () => recoveryIntentSnapshot !== undefined ||
     ordinaryIntentSnapshot !== null || needsRefundRecovery(scope, order.id);
   const versioned = order.financePolicyVersion?.startsWith("RC1:") === true;
+  const balanceOnly = versioned || order.paymentStatus === 'partially_refunded' || order.paymentStatus === 'refunded';
   const [partial, setPartial] = useState(needsRecovery);
   const recovery = needsRecovery();
   const [partialPending, setPartialPending] = useState(false);
@@ -49,7 +51,7 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
     setPartialPending(value);
   }
   async function confirm() {
-    if (versioned || loading || busy.current || partialBusy.current || needsRecovery()) return;
+    if (balanceOnly || loading || busy.current || partialBusy.current || needsRecovery()) return;
     busy.current = true; setSubmitting(true);
     try { await onConfirm(order.id, reason); }
     finally { busy.current = false; setSubmitting(false); }
@@ -60,12 +62,16 @@ export default function RefundModal({ order, onConfirm, onClose, loading, return
       <div ref={dialog.dialogRef} role="dialog" aria-modal="true" aria-busy={pending} aria-labelledby={titleId} tabIndex={-1} className="pos-order-dialog">
         <div style={{ fontSize: 28, textAlign: 'center', marginBottom: 8 }}>↩️</div>
         <h3 id={titleId} style={{ margin: '0 0 4px', textAlign: 'center', fontSize: 16 }}>登記退款</h3>
-        {(partial || recovery || versioned) && scope ? <>
+        <p style={{ fontSize: 13 }}>{settlementReminder(order.paymentMethod)}</p>
+        {balanceOnly && !scope ? <>
+          <p role="alert">請重新登入並核對原單餘額。</p>
+          <button type="button" onClick={dialog.close}>關閉退款視窗</button>
+        </> : (partial || recovery || balanceOnly) && scope ? <>
           <PartialRefundForm key={scope+order.id} scope={scope} order={order}
             startWhole={versioned} intentSnapshot={recoveryIntentSnapshot ?? ordinaryIntentSnapshot}
             recoveryOnly={recoveryIntentSnapshot !== undefined}
             onSnapshotChange={setOrdinaryIntentSnapshot} onPendingChange={partialPendingChanged}/>
-          {!versioned && <button type="button" disabled={pending || recovery} onClick={togglePartial}>返回整單退款</button>}
+          {!balanceOnly && <button type="button" disabled={pending || recovery} onClick={togglePartial}>返回整單退款</button>}
           <button type="button" disabled={pending} onClick={dialog.close}>關閉退款視窗</button></> : <>
         <p style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
           訂單 {order.orderNumber} — 退款金額 ${checkoutDisplayAmount(order.totalAmount)} 元
