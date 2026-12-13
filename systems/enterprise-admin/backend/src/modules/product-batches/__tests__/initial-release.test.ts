@@ -19,6 +19,7 @@ beforeEach(() => {
   db.batch.create.mockImplementation(async ({ data }) => ({ ...data, id: 'batch', expiryDate: new Date(data.expiryDate), costPrice: new Prisma.Decimal(data.costPrice) }));
   db.user.findFirst.mockResolvedValue({ id: actor.userId });
   db.transaction.mockImplementation(work => work({ $queryRaw: vi.fn(), product: db.product, productBatch: db.batch,
+    store: { findFirst: vi.fn().mockResolvedValue({ id: 'primary' }) }, storeMembership: { findFirst: vi.fn().mockResolvedValue({ id: 'member' }) },
     inventoryTransaction: db.movement, productBatchChange: db.audit, user: db.user, stockEntry: { createMany: vi.fn() },
     stockBalance: { findFirst: vi.fn(), create: vi.fn() }, receiptCostLayer: { create: vi.fn() } }));
 });
@@ -70,5 +71,56 @@ describe('initial receipt release authority (mock persistence)', () => {
     await run(() => ProductBatchService.create({ ...receipt, status, reason: undefined }));
     expect(db.batch.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status }) }));
     expect(db.user.findFirst).not.toHaveBeenCalled(); expect(db.audit.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('scoped receipt authority', () => {
+  const staff = { ...actor, permissions: ['create:products', 'release:product_batches'] };
+  const request = { tenantId: 'synthetic', actorId: staff.userId, storeId: 'primary', plan: 'pro', requestPermissions: staff.permissions };
+  const post = () => ProductBatchService.create(receipt, staff);
+  const access = (grants: string[]) => ({ id: staff.userId, tenant: { plan: 'pro' }, userRoles: [{ role: {
+    rolePermissions: grants.map(grant => {
+      const [action, resource] = grant.split(':');
+      return { permission: { action, resource } };
+    }),
+  } }] });
+
+  it.each(staff.permissions)('rejects a loss of %s during the product wait before creating the lot', async lost => {
+    db.user.findFirst.mockResolvedValue(access(staff.permissions));
+    db.product.updateMany.mockImplementation(async () => {
+      db.user.findFirst.mockResolvedValue(access(staff.permissions.filter(name => name !== lost)));
+      return { count: 1 };
+    });
+    await expect(tenantContext.run(request, post)).rejects.toMatchObject({ statusCode: 403 });
+    expect(db.product.updateMany).toHaveBeenCalledOnce();
+    expect(db.batch.create).not.toHaveBeenCalled();
+    expect(db.audit.create).not.toHaveBeenCalled();
+  });
+
+  it('checks permissions again after the last receipt write', async () => {
+    db.user.findFirst.mockResolvedValue(access(staff.permissions));
+    db.audit.create.mockImplementation(async () => {
+      db.user.findFirst.mockResolvedValue(access(['create:products']));
+    });
+    await expect(tenantContext.run(request, post)).rejects.toMatchObject({ statusCode: 403 });
+    expect(db.audit.create).toHaveBeenCalledOnce();
+  });
+
+  it('does not restore a suppressed release grant or accept a substituted actor', async () => {
+    db.user.findFirst.mockResolvedValue(access(staff.permissions));
+    await expect(tenantContext.run({ ...request, requestPermissions: ['create:products'] }, post)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(tenantContext.run({ ...request, actorId: 'different' }, post)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(tenantContext.run({ ...request, storeId: undefined }, post)).rejects.toMatchObject({ statusCode: 401 });
+    expect(db.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('permits quarantine without a release grant, still requiring create authority', async () => {
+    db.user.findFirst.mockResolvedValue(access(['create:products']));
+    const create = () => ProductBatchService.create({ ...receipt, status: 'QUARANTINE', reason: undefined }, staff);
+    await expect(tenantContext.run({ ...request, requestPermissions: ['create:products'] }, create)).resolves.toMatchObject({ status: 'QUARANTINE' });
+    expect(db.audit.create).not.toHaveBeenCalled();
+    db.user.findFirst.mockResolvedValue(access([]));
+    await expect(tenantContext.run(request, create)).rejects.toMatchObject({ statusCode: 403 });
+    expect(db.batch.create).toHaveBeenCalledOnce();
   });
 });
