@@ -9,8 +9,8 @@ concurrency:
   group: pharmacy-rc2-317-four-runtime-cases
   cancel-in-progress: false
 env:
-  EXPECTED_SHA: '8ca7515ecd17bd405ece63b4d24d424aca67004d'
-  EXPECTED_TREE: '67bc35a6ba958b925050e216e2ccb44c806c3509'
+  EXPECTED_SHA: '9f5b2f2dbe83013e80cd240b632a03b4ea733390'
+  EXPECTED_TREE: '70b5b77b3742d42eb895ee0b889f757f1ab91d0b'
 jobs:
   native-receipts:
     name: RC.2 four owned PostgreSQL runtime cases
@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: skydreamer0/startup
-          ref: '8ca7515ecd17bd405ece63b4d24d424aca67004d'
+          ref: '9f5b2f2dbe83013e80cd240b632a03b4ea733390'
           persist-credentials: false
           fetch-depth: 1
           path: candidate
@@ -208,4 +208,3 @@ jobs:
               "${target_env[@]}" /bin/bash "$task/run.sh" "$task" "$EXPECTED_SHA" "$EXPECTED_TREE"
           fi
           printf 'PASS: 4/4 exact opt-in native cases; both probes and both tests confirmed owned resource cleanup.\n' >> "$GITHUB_STEP_SUMMARY"
-
