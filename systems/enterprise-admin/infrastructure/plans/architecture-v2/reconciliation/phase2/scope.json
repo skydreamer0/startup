@@ -8,7 +8,8 @@
     "excluded": [
       "#303",
       "WB-0067"
-    ]
+    ],
+    "live": "19fe60d2beeb1b207d724bd47b7890a9b2cb550b"
   },
   "sharedWriters": false,
   "activation": "BLOCKED",
@@ -657,10 +658,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "切換功能、無效清冊、越權、日期邊界與故障隔離。",
+        "scope": "效期助理的隔離測試與瀏覽器案例",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "庫存複核",
@@ -670,7 +671,9 @@
         "limitations": [
           "停用或讀取失敗不可影響原有收銀，補貨另見 #314。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "補跑關閉助理與故障時的 POS 收銀。"
     },
     {
       "pr": 306,
@@ -696,10 +699,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "同價、混價、後收貨與多段移位缺證，逐筆對付款與退款。",
+        "scope": "已過帳毛利的合成銷售與報表",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "庫存複核",
@@ -709,7 +712,9 @@
         "limitations": [
           "混層不擅選成本，缺證維持未知。不得以商品現價補歷史。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另以多段移位、部分退款、歷史異常與後來進價驗證成本和跨帳一致。"
     },
     {
       "pr": 307,
@@ -733,14 +738,14 @@
           "tree": "be8bb835affd8ea2ea2002cdcd4365b490188c8d",
           "dirty": false
         },
-        "command": "export PG_BINDIR=\"$PG_BIN\" && node scripts/receipt-outbox-native.mjs && AR13_CHROME=\"$CHROME\" AR13_BROWSER_EVIDENCE=\"$OUT\" node scripts/receipt-outbox-native.mjs --local-jobs && node scripts/receipt-original-native.mjs \"$PG_BIN\" \"$PG_BIN/psql\" \"$SHA\"",
+        "command": "export PG_BINDIR=\"$PG_BIN\" && node scripts/receipt-outbox-native.mjs && node scripts/receipt-outbox-native.mjs --index-order && AR13_CHROME=\"$CHROME\" AR13_BROWSER_EVIDENCE=\"$OUT\" node scripts/receipt-outbox-native.mjs --local-jobs && node scripts/receipt-original-native.mjs \"$PG_BIN\" \"$PG_BIN/psql\" \"$SHA\"",
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "重複、異序、舊租約、程序中斷與人工覆核。",
+        "scope": "收貨索引、異序、背景任務及原圖",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "原圖複核",
@@ -750,7 +755,9 @@
         "limitations": [
           "本地處理不代表外部送達或已核准收貨。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另驗租約交接、實際中斷、限時及復原，不以合成 OCR 代替原圖還原演練。"
     },
     {
       "pr": 308,
@@ -776,10 +783,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "保留、封存、隔離、逾期、退回、移位、撤權及一致性重建。",
+        "scope": "保留庫存的資料庫案例",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "財務複核",
@@ -789,7 +796,9 @@
         "limitations": [
           "未授權新舊寫入程式共用正式資料。移位命令未接公開操作頁。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另以實體交易測試移位、撤權回滾、各出庫入口、隔離與投影重建。封存庫位的舊版寫入須在獨立資料庫重現。"
     },
     {
       "pr": 309,
@@ -814,10 +823,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "同店授權、頁面重試、原鍵查回及庫存數字。",
+        "scope": "後台保留庫存的介面與服務",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "契約複核",
@@ -827,7 +836,9 @@
         "limitations": [
           "待建置後操作驗收。不得重套庫存父提交。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另在合版以不同租戶、門市及失權後重新讀取驗證遮蔽。"
     },
     {
       "pr": 310,
@@ -852,10 +863,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "分次、原鍵重送、跨頁登入、權限與明細清理。",
+        "scope": "保留交付的 POS 原生命令",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "庫存複核",
@@ -865,7 +876,9 @@
         "limitations": [
           "不把保留變成一般購物車，外部付款和實體列印另驗。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另以瀏覽器測分次交付、換人、失聯與查回，分開記錄實體收款及列印限制。"
     },
     {
       "pr": 311,
@@ -891,10 +904,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "同版庫存工作台及其邊界，另驗 #316 的擴充面。",
+        "scope": "庫存工作台的第一批共用契約",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "擴充複核",
@@ -904,7 +917,9 @@
         "limitations": [
           "既有收據僅限其受測範圍，不涵蓋後續新增契約。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另核 #316 的全部新增操作、生成差異、版本相容與合版增量。"
     },
     {
       "pr": 312,
@@ -928,10 +943,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "摘要、遺失、封存、越權與唯讀核對。",
+        "scope": "原圖的唯讀稽核",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "背景任務複核",
@@ -941,7 +956,9 @@
         "limitations": [
           "不作自動清理或刪除。完整還原另列。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin",
+      "additionalChecks": "另以隔離備份還原驗證原圖與摘要關聯，不把讀取當作還原。"
     },
     {
       "pr": 313,
@@ -965,10 +982,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "已有結果、異序、部分恢復及人工重新排入。",
+        "scope": "收貨索引的人工復原",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "契約複核",
@@ -978,7 +995,9 @@
         "limitations": [
           "僅限收貨索引，不能用來自動重送不可逆效果。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另驗異序、異常重試與不允許自動重送的工作。"
     },
     {
       "pr": 314,
@@ -1005,10 +1024,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "啟停、敏感資料、部分退款與無法估計的歷史。",
+        "scope": "效期助理與補貨試算",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "財務複核",
@@ -1018,7 +1037,9 @@
         "limitations": [
           "試算不保存正式門檻或自動採購。"
         ]
-      }
+      },
+      "commandDirectory": "systems/enterprise-admin/backend",
+      "additionalChecks": "另驗庫存與毛利來源、跨模組失權及缺值顯示。"
     },
     {
       "pr": 315,
@@ -1044,10 +1065,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "D01～D09 的案例、輸入界線、草稿、鍵盤操作與離線評估。",
+        "scope": "工作台結構與資料規則",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "跨線審查複核",
@@ -1057,7 +1078,9 @@
         "limitations": [
           "工作台沒有批准或啟用權。本表以產生前的 #315 提交為錨點。"
         ]
-      }
+      },
+      "commandDirectory": "repository",
+      "additionalChecks": "另以真實瀏覽器離線驗證鍵盤、窄螢幕、輸入、草稿與回讀，逐一對照 D01～D09。"
     },
     {
       "pr": 316,
@@ -1084,10 +1107,10 @@
         "executor": "本機總控",
         "recordedAt": "2026-12-13T00:15:31Z",
         "environment": "Mac mini / Node 22 / 本機隔離合成資料",
-        "scope": "生成、失敗反例、151 個操作、歷史命令、換人、拒絕與三個映像。",
+        "scope": "v1 相容性與雙端客戶端綁定",
         "result": "NOT_RUN",
         "exitCode": null,
-        "reason": "這是本輪排定的複驗入口。既有收據保留原版本與範圍，執行結果另按 SHA 記錄。",
+        "reason": "僅規劃首輪驗證。須分開保存入口、補驗和整合版收據，按實際覆蓋的條件判讀。",
         "artifacts": [],
         "review": {
           "reviewer": "收銀複核",
@@ -1097,7 +1120,9 @@
         "limitations": [
           "#182 維持已關閉，四項驗收差額記入 #37。合驗另有 14 個操作。"
         ]
-      }
+      },
+      "commandDirectory": "repository",
+      "additionalChecks": "另跑相容性反例、實際 HTTP、已提交命令升版、雙端瀏覽器與同版 CI 三個最終映像。在合版另開啟全部功能檢查。"
     }
   ]
 }

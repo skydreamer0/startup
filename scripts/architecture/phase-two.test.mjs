@@ -26,6 +26,19 @@ for (const [name, mutate] of [
   ['unapproved operating policy enabled', d=>{d.plan.decisions[0].status='APPROVED';}],
   ['test plan promoted to actual results', d=>{d.work.drafts[0].evidence.result='PASS';}],
   ['review copied from the parent', d=>{d.work.drafts.at(-1).evidence.review.sha=d.assembly.sources.at(-1).base;}],
+  ['changed active release', d=>{d.work.delivery.live=d.work.delivery.candidate;}],
+  ['misleading active prefix', d=>{d.work.delivery.livePrefix='432ffcd';}],
+  ['wrong owner on a reviewed PR', d=>{d.work.drafts[0].owner=d.work.drafts[1].owner;}],
+  ['wrong lane with matching evidence id', d=>{
+    const row=d.work.drafts[0]; row.lane='C'; row.evidence.id=row.evidence.id.replace('-D-','-C-');
+  }],
+  ['valid task from the wrong draft', d=>{
+    const [a,b]=d.work.drafts; a.evidence.taskId=b.evidence.taskId; a.evidence.checkIds=b.evidence.checkIds;
+  }],
+  ['partial list of targeted checks', d=>{d.work.drafts.at(-1).evidence.checkIds.pop();}],
+  ['omitted out-of-order test', d=>{const e=d.work.drafts[2].evidence; e.command=e.command.replace(' --index-order','');}],
+  ['wrong original-audit directory', d=>{d.work.drafts[7].commandDirectory='systems/enterprise-admin/backend';}],
+  ['omitted additional checks', d=>{d.work.drafts[1].additionalChecks='';}],
   ['mixed writer cutover', d=>{d.work.sharedWriters=true;}],
 ]) test('rejects '+name, () => {
   const data = readPhaseTwo();
