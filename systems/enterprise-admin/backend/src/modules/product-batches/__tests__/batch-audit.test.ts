@@ -12,7 +12,7 @@ vi.mock('../../../lib/prisma', () => ({ prisma: {
 } }));
 const run = <T>(work: () => T) => tenantContext.run({ tenantId: 'synthetic', plan: 'pro' }, work);
 const actor = { userId: 'staff', permissions: ['update:products', 'release:product_batches'] };
-const lot = () => ({ id: 'lot', tenantId: 'synthetic', productId: 'product', batchNumber: 'L1', quantity: 7,
+const lot = () => ({ id: 'lot', tenantId: 'synthetic', storeId: 'synthetic', productId: 'product', batchNumber: 'L1', quantity: 7,
   status: 'QUARANTINE', expiryDate: new Date('2099-01-01T00:00:00Z'), costPrice: new Prisma.Decimal(20) });
 let current: ReturnType<typeof lot>;
 beforeEach(() => {
@@ -49,7 +49,7 @@ describe('batch audit service and input boundary (mock persistence)', () => {
     expect(db.audit.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: 'synthetic', batchId: 'lot', productId: 'product', actorId: 'staff', operation: 'STATUS', reason: 'Inspection OK',
       before: { status: 'QUARANTINE', expiryDate: '2099-01-01T00:00:00.000Z', costPrice: '20' },
       after: { status: 'RELEASED', expiryDate: '2099-01-01T00:00:00.000Z', costPrice: '20' } }) });
-    expect(db.batch.updateMany).toHaveBeenCalledWith({ where: { id: 'lot', tenantId: 'synthetic', productId: 'product' }, data: { status: 'RELEASED' } });
+    expect(db.batch.updateMany).toHaveBeenCalledWith({ where: { id: 'lot', tenantId: 'synthetic', storeId: 'synthetic', productId: 'product' }, data: { status: 'RELEASED' } });
   });
   it('rejects cross-tenant batch lookup and inactive/other-tenant actors', async () => {
     await expect(run(() => BatchAuditService.change('other', { operation: 'COST', costPrice: 22, reason: 'Invoice' }, actor))).rejects.toMatchObject({ statusCode: 404 });
