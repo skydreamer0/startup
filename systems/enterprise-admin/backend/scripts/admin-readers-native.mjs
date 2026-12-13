@@ -95,8 +95,24 @@ const subjects = [
     { id: 'margin', heading: 'Gross Margin Analysis（目前成本估算）', route: '/reports/margin', paths: ['/reports/margin', '/reports/margin/trend'], label: '毛利報表', text: '合成讀取商品甲', focus: 'Refresh' },
     { id: 'sales', heading: 'Product Sales Ranking', route: '/reports/sales-ranking', paths: ['/reports/sales-ranking'], label: '銷售排行', text: '合成讀取商品甲', focus: 'Refresh' },
     { id: 'analytics', heading: 'Inventory Analytics', route: '/inventory/analytics', paths: ['/analytics/product-abc', '/analytics/supplier-ranking'], label: '商品分析', text: '合成讀取商品甲', focus: '🏢 Supplier Ranking' },
-    { id: 'suppliers', heading: 'Suppliers Management', route: '/suppliers', paths: ['/inventory/suppliers'], label: '供應商清單', text: '合成甲聯絡', focus: 'Add Supplier' },
+    { id: 'suppliers', heading: 'Suppliers Management', route: '/suppliers', paths: ['/inventory/suppliers'], label: '供應商清單', text: '合成甲聯絡' },
 ];
+// The real Suppliers fixture is deliberately read-only. Success includes keyboard
+// access to its data, not to the mutation controls disabled for this role.
+export async function readerSuccessfulKeyboardTarget({ page, subject, expect, empty = false }) {
+    if (subject.id !== 'suppliers') return page.getByRole('button', { name: subject.focus, exact: true });
+    const add = page.getByRole('button', { name: 'Add Supplier', exact: true });
+    await expect(add).toBeVisible();
+    await expect(add).toBeDisabled();
+    const edits = page.getByRole('button', { name: 'Edit', exact: true });
+    const editCount = await edits.count();
+    assert.ok(empty ? editCount === 0 : editCount > 0, 'Audit every visible supplier edit control for this dataset');
+    for (let index = 0; index < editCount; index++) await expect(edits.nth(index)).toBeDisabled();
+    const table = page.getByRole('region', { name: '供應商清單表', exact: true });
+    await expect(table).toBeVisible();
+    await expect(table).toHaveAttribute('tabindex', '0');
+    return table;
+}
 export async function navigateReader({ page, subject, adminOrigin, expect, period = readerPeriod, unavailable = false }) {
     const link = page.locator(`a[href="${subject.route}"]`);
     if (await link.count()) {
@@ -637,7 +653,7 @@ export async function runAdminReadersNative({ db, browser, adminOrigin, signAcce
                             catch { /* Diagnostic I/O must not replace the verification failure. */ }
                             throw error;
                         }
-                        const geometry = await keyboardCapture(page, subject.id, view.width, target(), name);
+                        const geometry = await keyboardCapture(page, subject.id, view.width, await target(), name);
                         stateViews[view.width][name] = { width: view.width, verified: true, response: responseProof(proof), geometry };
                     });
                     stage = `${subject.id} actual entry shared lifecycle`;
@@ -660,7 +676,7 @@ export async function runAdminReadersNative({ db, browser, adminOrigin, signAcce
                         });
                         await page.getByRole('button', { name: '📦 ABC Product Analysis', exact: true }).click();
                     }
-                    const successTarget = () => page.getByRole('button', { name: subject.focus, exact: true });
+                    const successTarget = () => readerSuccessfulKeyboardTarget({ page, subject, expect });
                     await visualState('success', successTarget, () => loaded(subject), response);
                     if (subject.id !== 'cashflow') await tableKeyboard(page, subject.id);
                     stage = `${subject.id} stale transport shared lifecycle`;
@@ -864,7 +880,8 @@ export async function runAdminReadersNative({ db, browser, adminOrigin, signAcce
                     stage = `${subject.id} empty visual ${view.width}`;
                     await expect(page.locator('body')).not.toContainText('合成讀取商品');
                     await expect(page.locator('body')).not.toContainText('合成甲聯絡');
-                    const geometry = await keyboardCapture(page, subject.id, view.width, page.getByRole('button', { name: subject.focus, exact: true }), 'empty');
+                    const target = await readerSuccessfulKeyboardTarget({ page, subject, expect, empty: true });
+                    const geometry = await keyboardCapture(page, subject.id, view.width, target, 'empty');
                     emptyCase.views.empty.push({ width: view.width, verified: true, response: responseProof(emptyResponse), geometry });
                 });
                 emptyCases.push(emptyCase);
