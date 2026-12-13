@@ -2,12 +2,12 @@
 // It never uses backend/server.ts's unrestricted listen() or publishes PostgreSQL.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
 import {writeSync,closeSync} from 'node:fs';
 import {Socket} from 'node:net';
 import {resolve,join} from 'node:path';
 import {once} from 'node:events';
 import {privateIngress} from './native-private-https.mjs';
+import {installNativeSpa} from './native-spa.mjs';
 const root=resolve(process.cwd(),'..'), req=createRequire(join(root,'backend/package.json'));
 const express=req('express'), pg=req('./dist/lib/prisma.js').basePrisma;
 const hold=await req('./dist/platform/recovery/runtime-hold.js').prepareRecoveryRuntime(pg);
@@ -18,17 +18,7 @@ if(origin.hostname!=='127.0.0.1'||origin.protocol!=='http:'||!origin.port)throw 
 web.use((rq,rs,next)=>{
   rs.set('Referrer-Policy','no-referrer');next();});
 web.use((rq,rs,next)=>/^\/(?:api(?:\/|$)|ready$|health$)/.test(rq.path)?api(rq,rs):next());
-for(const [base,app] of [['/pos','pos-ui'],['/','admin-ui']]){
- const dir=join(root,app,'dist');
- const html=(await readFile(join(dir,'index.html'),'utf8')).replace(/<link\b[^>]*\bhref="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>/g,'');
- // Only Admin can talk to the existing terminal-local medicine label helper.
- // The helper still checks its origin and bearer token; POS keeps self only.
- const connect=app==='admin-ui' ? "connect-src 'self' http://127.0.0.1:8765" : "connect-src 'self'";
- web.use(base,(rq,rs,next)=>{rs.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "+connect+"; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");next();});
- web.get(base==='/'?'/index.html':base+'/index.html',(_,rs)=>rs.type('html').send(html));
- web.use(base,express.static(dir,{index:false,dotfiles:'deny',redirect:false}));
- web.get(base==='/'?/^(?!\/api(?:\/|$)).*/:/^\/pos(?:\/.*)?$/,(_,rs)=>rs.type('html').send(html));
-}
+await installNativeSpa(web,express,root);
 // Physical TLS and loopback call this same Express instance; the external gate validates
 // its own authority/origin, never rewrites remoteAddress, and never enables 'trust proxy'.
 const lan=privateIngress(web);
