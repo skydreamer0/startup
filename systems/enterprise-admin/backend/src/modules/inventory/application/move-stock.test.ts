@@ -20,7 +20,7 @@ type Row = Record<string, unknown>;
 function fixture() {
   let command: Row | null = null;
   const movements: Row[] = [], entries: Row[] = [];
-  const bins = new Map([[move.fromLocationId, { id: 'source', quantity: 5, reserved: 2 }]]);
+  const bins = new Map<string, { id: string; quantity: number; reserved: number }>([[move.fromLocationId, { id: 'source', quantity: 5, reserved: 2 }]]);
   const matches = (where: { AND: { OR: Row[] }[] }) => movements.filter(row =>
     where.AND.every(group => group.OR.some(option => Object.entries(option).every(([key, value]) => row[key] === value))));
   const tx = {
