@@ -96,7 +96,14 @@ export class ReceiptService {
     lines.push(`時間：${label(dateStr)}`);
     if (order.salesStaff?.tenantId === tenantId) lines.push(`收銀：${label(order.salesStaff.fullName)}`);
     if (order.status === 'refunded' || order.paymentStatus !== 'paid') {
-      lines.push(order.paymentStatus === 'partially_refunded' ? '原單已部分退款' : '原單已退款');
+      // A legacy status alone is not evidence of a payment reversal. Even a
+      // recorded local refund cannot confirm cash handover or provider settlement.
+      if (order.status === 'refunded' && order.paymentStatus !== 'refunded') {
+        lines.push('原單有退款標記，付款狀態待核對');
+      } else {
+        lines.push(order.paymentStatus === 'partially_refunded' ? '本機紀錄：原單已部分退款' : '本機紀錄：原單已退款');
+      }
+      lines.push('實際退現或外部退款狀態未確認');
       lines.push('以下為原交易金額，退款請查原單');
     }
     lines.push(divider());

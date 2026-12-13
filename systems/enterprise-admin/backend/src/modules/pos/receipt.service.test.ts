@@ -70,7 +70,8 @@ describe('scoped original tender details', () => {
     const content = await print();
     expect(content).toContain('合成門市');
     expect(content.replaceAll('\n', '')).toContain(row.items[0].product.name);
-    expect(content).toContain('原單已部分退款');
+    expect(content).toContain('本機紀錄：原單已部分退款');
+    expect(content).toContain('實際退現或外部退款狀態未確認');
     expect(content).toMatch(/CASH +4\.0001\nCARD +5\.9999/);
     expect(content).toMatch(/原付款合計 +10/);
     expect(content).not.toContain('PRIVATE');
@@ -111,6 +112,25 @@ describe('scoped original tender details', () => {
     expect(text).toMatch(/付款減原單，待核對 +0\.0001\n/);
     row.payments = [{ ...row.payments[0], amount: new D('100000000') }];
     await expect(print()).rejects.toThrow();
+  });
+
+  it('distinguishes original sales, legacy flags and local refunds from verified payouts', async () => {
+    findOrder.mockResolvedValue(sale());
+    expect(await print()).not.toContain('退款');
+    for (const paymentStatus of ['paid', 'partially_refunded']) {
+      findOrder.mockResolvedValue({ ...sale(), status: 'refunded', paymentStatus });
+      const legacy = await print();
+      expect(legacy).toContain('原單有退款標記，付款狀態待核對');
+      expect(legacy).not.toContain('原單已退款');
+      expect(legacy).toContain('實際退現或外部退款狀態未確認');
+    }
+    findOrder.mockResolvedValue({ ...sale(), paymentStatus: 'refunded' });
+    const full = await print();
+    expect(full).toContain('本機紀錄：原單已退款');
+    expect(full).toContain('實際退現或外部退款狀態未確認');
+    expect(full).toMatch(/CASH +4\.0001\nCARD +5\.9999/);
+    findOrder.mockResolvedValue({ ...sale(), status: 'refunded', paymentStatus: 'unpaid', payments: [] });
+    await expect(print()).rejects.toMatchObject({ statusCode: 409 });
   });
 
   it('blocks unpaid, mixed scope, unknown method and incomplete versioned receipts', async () => {
