@@ -37,6 +37,13 @@ from #297, including stock that may be held, blocked or quarantined. The list
 does not add overlapping quantities or authorize a sale. Only the server
 summary applies across pages for the current search and category.
 
+The host records one `MODULE_READ_DENIED` audit entry per authorized request
+to a valid, explicitly disabled installation in that store. The response still
+has a null configuration. Missing or other-store installations do not create
+this event. The audit contains only the actor, scope, compiled module ID and
+fixed reason. An audit failure withholds configuration and cannot change stock,
+payments, checkout or installation state. The read-only module gets no writer.
+
 ## Operation and rollback
 
 The optional local `PHARMACY_EXPIRY_ASSISTANT` setting is one strict JSON object.
