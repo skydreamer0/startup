@@ -213,7 +213,9 @@ describe('CRM, analytics and integration v1 HTTP projection', () => {
         const simulated = await request(server).post('/accounting/simulations').send(target).expect(200);
         const retained = await request(server).post('/accounting/sync/' + entityType + 's/origin').expect(200);
         expect(simulated.headers['cache-control']).toBe('private, no-store');
-        expect(simulated.body).toEqual({ success: true, data: { log, alreadySynced: true } });
+        expect(retained.headers['cache-control']).toBe('private, no-store');
+        const wireLog = { ...log, createdAt: log.createdAt.toISOString(), syncedAt: log.syncedAt.toISOString() };
+        expect(simulated.body).toEqual({ success: true, data: { log: wireLog, alreadySynced: true } });
         expect(retained.body).toEqual(simulated.body);
         expect(service.mock.calls).toEqual([['origin'], ['origin']]);
         await request(server).post('/accounting/simulations').send({ ...target, entityId: 'different' }).expect(500);

@@ -34,10 +34,10 @@ describe('exact SKU lookup', () => {
   });
   it('returns the envelope through validated HTTP and forwards lookup errors', async () => {
     const app = express();
-    app.use((_req, _res, next) => inTenant('tenant-a', next));
+    app.use((_req, _res, next) => tenantContext.run({ tenantId: 'tenant-a', storeId: 'store-a', actorId: 'cashier-a', plan: 'pro' }, next));
     app.get('/lookup', validate(productLookupSchema), lookupProduct);
     vi.mocked(prisma.product.findMany).mockResolvedValue([]);
-    expect((await request(app).get('/lookup?code=00123')).body).toEqual({ success: true, data: [] });
+    expect((await request(app).get('/lookup?code=00123').expect(200)).body).toEqual({ success: true, data: [] });
     expect((await request(app).get('/lookup')).status).toBe(400);
     vi.mocked(prisma.product.findMany).mockRejectedValue(new Error('synthetic failure'));
     expect((await request(app).get('/lookup?code=00123')).status).toBe(500);

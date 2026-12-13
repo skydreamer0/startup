@@ -10,7 +10,7 @@ export interface PeriodRange {
 // V1 accepts a calendar month, date or timestamp. Interpret instants in the
 // store zone. A calendar label already names the requested month. Validated
 // by analyticsPeriod before dispatch. All database ranges exclude endDate.
-export function parsePeriodFromRequest(req: Request): PeriodRange {
+export function parsePeriodFromRequest(req: Pick<Request, 'query'>): PeriodRange {
     const period = req.query.period as string | undefined;
     const month = period === undefined ? taipeiBusinessDay().date.slice(0, 7)
         : period.length <= 10 ? period.slice(0, 7)

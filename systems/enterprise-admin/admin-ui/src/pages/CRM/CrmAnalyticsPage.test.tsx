@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthContext, type AuthContextType } from '../../hooks/authContext';
-import { advanceAuthGeneration } from '../../api/authSession';
+import { advanceAuthGeneration, currentAuthGeneration } from '../../api/authSession';
 import CrmAnalyticsPage from './CrmAnalyticsPage';
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
@@ -101,11 +101,16 @@ it.each(['rfm', 'churn-risk'])('retains a %s denial across both tabs, failed ret
         fireEvent.click(screen.getByRole('button', { name: /Churn Risk/ }));
         expect(await screen.findByText('HIGH')).toBeVisible();
     }
-    const key = ['analytics', endpoint];
-    const cached = client.getQueryCache().find({ queryKey: key });
-    expect(cached?.state.data).toBeDefined();
+    const key = ['analytics', endpoint, {
+        scope: JSON.stringify(['reader', currentAuthGeneration(), auth]), contacts: true,
+    }, { readerId: 'reader' }];
+    const cached = client.getQueryCache().find({ queryKey: key, exact: true });
+    await waitFor(() => expect(cached?.state.status).toBe('success'));
+    const authorized = cached!.state.data;
+    expect(JSON.stringify(authorized)).toContain(contact.name);
+    expect(JSON.stringify(authorized)).toContain(contact.phone);
     get.mockRejectedValueOnce({ response: { status: 403 } });
-    await act(async () => { await client.refetchQueries({ queryKey: key }); });
+    await act(async () => { await client.refetchQueries({ queryKey: key, exact: true }); });
     expect(await screen.findByRole('alert')).toHaveTextContent('顧客分析存取被拒絕');
     expectMasked();
     expect(screen.queryByText(/No Customers|No customers with/)).not.toBeInTheDocument();
@@ -120,7 +125,8 @@ it.each(['rfm', 'churn-risk'])('retains a %s denial across both tabs, failed ret
     await waitFor(() => expect(retry()).toHaveAttribute('aria-busy', 'false'));
     expect(screen.getByRole('alert')).toHaveTextContent('存取被拒絕');
     expectMasked();
-    act(() => { client.setQueryData(cached!.queryKey, cached!.state.data); });
+    act(() => { client.setQueryData(key, authorized); });
+    expect(client.getQueryState(key)?.status).toBe('success');
     owner.rerender(renderAs(auth));
     expect(screen.getByRole('alert')).toHaveTextContent('存取被拒絕');
     expectMasked();

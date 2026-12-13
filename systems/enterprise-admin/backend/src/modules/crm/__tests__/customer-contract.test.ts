@@ -44,19 +44,22 @@ describe('customer operation register', () => {
         readSupplierRankingV1: [], readReorderForecastV1: [], readSalesHeatmapV1: cells, readBonusGateV1: bonus,
         receiveLineWebhookV1: { processed: 0 }, createLineBroadcastV1: broadcast, listLineBroadcastsV1: page(broadcast),
         pushLineMessageV1: { sent: true, customerId: customer.id }, readAccountingProviderV1: { name: 'mock', configured: true },
+        simulateAccountingV1: { log, alreadySynced: false },
         readAccountingSyncStatusV1: page(log, 50), syncAccountingOrderV1: { log, alreadySynced: true },
         syncAccountingExpenseV1: { log: { ...log, entityType: 'expense' }, alreadySynced: false },
     };
-    it('covers exactly 23 JSON routes with no CSV override or new public path', () => {
-        expect(customerOperations).toHaveLength(23);
+    it('covers exactly 24 JSON routes including the separate local simulation without a new public path', () => {
+        expect(customerOperations).toHaveLength(24);
+        expect(customerOperations.find(op => op.operationId === 'simulateAccountingV1'))
+            .toMatchObject({ method: 'post', path: '/accounting/simulations' });
         expect(customerOperations.map(op => op.operationId).sort()).toEqual(Object.keys(results).sort());
-        expect(new Set(customerOperations.map(op => op.method + ' ' + op.path)).size).toBe(23);
+        expect(new Set(customerOperations.map(op => op.method + ' ' + op.path)).size).toBe(24);
         expect(customerOperations.filter(op => 'public' in op && op.public).map(op => op.path)).toEqual(['/line/webhook']);
         expect(customerOperations.filter(op => 'code' in op && op.code === 201).map(op => op.operationId))
             .toEqual(['createCustomerV1', 'addCustomerInteractionV1', 'createLineBroadcastV1']);
     });
     for (const op of customerOperations) {
-        it(op.operationId + ' accepts its historical untagged JSON and rejects contradictory versions', () => {
+        it(op.operationId + ' accepts untagged v1 JSON and rejects contradictory versions', () => {
             const data = results[op.operationId];
             const response = { success: true, data };
             expect(op.result.safeParse(response).success).toBe(true);

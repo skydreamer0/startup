@@ -113,7 +113,9 @@ it('compares the selected product by GET, retaining precision on old and v2 ledg
   for (const [index, observation] of [data, next].entries()) {
     fireEvent.click(compare);
     expect(await screen.findByText(observation.rows[0].rebuilt)).toBeVisible();
-    expect(screen.getByText('各筆帳存與流水重建數量有差異。')).toBeVisible();
+    expect(screen.getByText('帳存與流水重建數量有差異。')).toBeVisible();
+    expect(screen.queryByText('各筆帳存與流水重建數量相符。')).not.toBeInTheDocument();
+    expect(screen.getByText(observation.rows[0].stored)).toBeVisible();
     expect(screen.getByText(observation.rows[0].difference)).toBeVisible();
     expect(get).toHaveBeenCalledTimes(index + 2);
     expect(get).toHaveBeenLastCalledWith('/inventory/operations/ledger-replay/' + productId, {

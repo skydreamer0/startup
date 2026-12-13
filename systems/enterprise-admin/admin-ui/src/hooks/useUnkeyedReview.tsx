@@ -113,7 +113,10 @@ export function UnkeyedReviewNotice({ phase, entity, acknowledge, hint, canRevie
         setReviewedAt(undefined);
         try {
             const result = await reload({ throwOnError: true });
-            if (result.isSuccess && result.fetchStatus === 'idle') setReviewedAt(result.dataUpdatedAt);
+            // Cancellation can resolve refetch with the previous successful
+            // snapshot. Only a distinct read may unlock acknowledgement.
+            if (result.isSuccess && result.fetchStatus === 'idle'
+                && result.dataUpdatedAt > 0 && result.dataUpdatedAt !== visibleAt) setReviewedAt(result.dataUpdatedAt);
             else setFailed(true);
         } catch {
             setFailed(true);

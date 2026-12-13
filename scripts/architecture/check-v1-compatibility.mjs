@@ -50,6 +50,40 @@ export function compatible(previous, current, path = []) {
   }
 }
 
+// The two published POSTs now reject ambiguous routing instructions and
+// quantities that cannot be persisted in PostgreSQL. Keep the original
+// documents as evidence. Describe only those request changes, and check
+// the rest (especially lookup and replay responses) against the old floor.
+const checkoutPaths = {
+  'v1/checkout-command': '/api/v1/admin/pos/checkout',
+  'package-checkout': '/api/v1/admin/pos/package-checkouts',
+};
+export function checkCheckout(name, previous, current) {
+  assert(Object.hasOwn(checkoutPaths, name));
+  const route = checkoutPaths[name];
+  const paths = structuredClone(previous.paths);
+  const request = p => p[route].post.requestBody.content['application/json'].schema;
+  const body = request(paths).properties;
+  const line = body.cartItems.items.properties;
+  const tender = body.payments.items.properties;
+  assert.deepEqual(line.quantity, { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
+  line.quantity.maximum = 2_147_483_647;
+  for (const properties of [body, line, tender]) {
+    const packagedLine = name === 'package-checkout' && properties === line;
+    for (const field of ['reservationId', 'expectedRevision', 'expectedAmount', 'packageId',
+      'storeId', 'actorId', 'tenantId', 'packageRevisionId', 'packageCount']) {
+      const allowed = packagedLine && ['packageRevisionId', 'packageCount'].includes(field);
+      assert.equal(Object.hasOwn(properties, field), allowed, 'Unexpected original field ' + field);
+      if (!allowed) properties[field] = { not: {} };
+    }
+  }
+  compatible(paths, current.paths, [name, 'paths']);
+  // Generic compatibility permits optional additions. These blocks must
+  // remain unsatisfiable even if a future generator changes "not" semantics.
+  assert.deepEqual(request(current.paths), request(paths), 'Unexpected checkout request delta: ' + name);
+  compatible(previous.components, current.components, [name, 'components']);
+}
+
 // For newly described operations retain compact per-method pins outside
 // generation. Any edit to an existing operation needs an intentional review.
 // This includes documentation changes and compatible additions to that row.
@@ -95,6 +129,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const file = 'systems/enterprise-admin/packages/contracts/src/' + name + '.openapi.json';
     const previous = baseline.contracts[name];
     const current = JSON.parse(readFileSync(file, 'utf8'));
+    if (name === 'v1/checkout-command') {
+      checkCheckout(name, previous, current);
+      continue;
+    }
     compatible(previous.paths, current.paths, ['paths']);
     compatible(previous.components, current.components, ['components']);
   }
@@ -104,6 +142,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const snapshot = new URL('../../systems/enterprise-admin/infrastructure/api/' + name + '-compatibility-baseline.json', import.meta.url);
     const previous = JSON.parse(readFileSync(snapshot, 'utf8'));
     const current = JSON.parse(readFileSync('systems/enterprise-admin/packages/contracts/src/v2/' + name + '.openapi.json', 'utf8'));
+    if (name === 'package-checkout') {
+      checkCheckout(name, previous, current);
+      continue;
+    }
     compatible(previous.paths, current.paths, [name, 'paths']);
     compatible(previous.components, current.components, [name, 'components']);
   }
@@ -120,6 +162,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log('Checked feature operations', compareFeatures(JSON.parse(readFileSync(featurePin, 'utf8')),
     process.argv.includes('--all-features')));
   console.log('Administrative, checkout support, receiving and probe fingerprints passed.');
-  console.log('Published checkout, reconciliation, stock workspace and package checkout contract compatibility passed.');
+  console.log('Checkout POST guards (intent and int32), published recovery, reconciliation and stock workspace checks passed.');
   console.log('Inventory, order and refund operation fingerprints passed.');
 }

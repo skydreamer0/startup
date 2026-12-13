@@ -231,9 +231,19 @@ it.each([403, 401])('evicts refund options after %s and restores only a fresh au
   const old = options.data.data;
   get.mockResolvedValue({ status: 200, data: { success: true, data: { ...old, orderId: refundId } } });
   fireEvent.click(retry());
-  await waitFor(() => expect(client.getQueryState(optionsKey)?.error).toHaveProperty('message', '退款選項與原訂單不符'));
+  // The parser's diagnostic is internal. A failed retry must keep the prior denial in force.
+  await waitFor(() => expect(client.getQueryState(optionsKey)?.error).toHaveProperty('message', 'Refund options mismatch'));
+  expect(client.getQueryData(optionsKey)).toBeNull();
+  const alert = screen.getByRole('alert');
+  expect(alert).toBeVisible();
+  expect(alert.textContent).toBe('退款資料存取被拒絕，不顯示先前資料。');
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('Refund options mismatch');
   expectOptionsHidden();
-  const restored = { ...old, revision: 1, remainingAmount: '40', payments: [{ ...old.payments[0], remainingAmount: '40' }] };
+  expect(freshSubmit()).toBeDisabled();
+  expect(post).not.toHaveBeenCalled();
+  const restored = { ...old, revision: 1, remainingAmount: '40',
+    lines: [{ ...old.lines[0], remainingQuantity: '2', remainingAmount: '40' }],
+    payments: [{ ...old.payments[0], remainingAmount: '40' }] };
   get.mockResolvedValue({ status: 200, data: { success: true, data: restored } });
   await waitFor(() => expect(retry()).toBeEnabled());
   fireEvent.click(retry());
@@ -396,14 +406,20 @@ it.each(['modified', 'missing'] as const)(
   'does not switch a regular-order replay to a %s saved refund',
   async (change) => {
     const commandId = crypto.randomUUID();
-    const original = { path: '/pos/refund-commands', body: { commandId, payloadVersion: 2, orderId, amount: '20', paymentId } };
+    const original = { ...frozenCommand, body: { ...frozenCommand.body, commandId } };
     sessionStorage.setItem(key, JSON.stringify(original));
     get.mockResolvedValue(options);
     post.mockRejectedValue(new Error('no backend: should never reach this mock'));
     const { confirm } = mount();
     // This is the ordinary today-orders entry: no selected-recovery prop.
     const retry = await screen.findByRole('button', { name: '重送原退款命令' });
-    await waitFor(() => expect(screen.getByText(/20 元。命令/)).toBeVisible());
+    await screen.findByText('可退款餘額 60 TWD');
+    const held = await screen.findByText(/20 元。命令/);
+    expect(held).toBeVisible();
+    expect(held).toHaveTextContent('20 元。命令 ' + commandId);
+    expect(held).not.toHaveTextContent(original.body.reason);
+    expect(retry).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
     const drift = change === 'modified'
       ? JSON.stringify({ ...original, body: { ...original.body, amount: '40', paymentId: productId } })
       : null;
@@ -626,6 +642,7 @@ it('retains a malformed stored amount without querying or reposting that command
   get.mockResolvedValue(options);
   mount();
   await screen.findByText('可退款餘額 60 TWD');
+  expect(screen.getByText(/金額待核對。命令/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '查回原退款' }));
   await screen.findByText(/原退款命令已變更或無法讀取/);
   fireEvent.click(screen.getByRole('button', { name: '重送原退款命令' }));

@@ -69,14 +69,14 @@ describe('scoped original tender details', () => {
       paymentStatus: 'partially_refunded', discountNote: 'PRIVATE', salesStaff: { tenantId: 'other', fullName: 'PRIVATE' } });
     const content = await print();
     expect(content).toContain('合成門市');
-    expect(content.replaceAll('\n', '')).toContain(row.items[0].product.name);
+    expect(content.replace(/\n/g, '')).toContain(row.items[0].product.name);
     expect(content).toContain('本機紀錄：原單已部分退款');
     expect(content).toContain('實際退現或外部退款狀態未確認');
     expect(content).toMatch(/CASH +4\.0001\nCARD +5\.9999/);
     expect(content).toMatch(/原付款合計 +10/);
     expect(content).not.toContain('PRIVATE');
     expect(findOrder).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: 'sample', ...scope } }));
-    expect(JSON.stringify(findOrder.mock.calls.at(-1))).not.toMatch(/costPrice|shippingAddress|discountNote|customer/);
+    expect(JSON.stringify(findOrder.mock.calls[findOrder.mock.calls.length - 1])).not.toMatch(/costPrice|shippingAddress|discountNote|customer/);
   });
 
   it('does not inject catalog or store text as a second printer command or footer', async () => {

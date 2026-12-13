@@ -92,7 +92,8 @@ export async function lookupStockPost(scope: Scope, saved: PendingPost): Promise
         ('lineRevision' in result && (!('purchaseLineId' in body) || result.purchaseLineId !== body.purchaseLineId)) ||
         ('approvalId' in result && (!('approvalId' in body) || result.approvalId !== body.approvalId)) ||
         ('returnId' in result && (!('returnId' in body) || result.returnId !== body.returnId)) ||
-        ('outcome' in result && (!('outcome' in body) || result.outcome !== body.outcome || result.quantity !== body.quantity))) {
+        ('outcome' in result && (!('outcome' in body) || !('quantity' in body) ||
+            result.outcome !== body.outcome || result.quantity !== body.quantity))) {
       return { status: 'CONFLICT' };
     }
     return { status: 'SUCCEEDED', id: result.id };

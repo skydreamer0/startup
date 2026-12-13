@@ -132,12 +132,12 @@ it('does not manufacture the original submillisecond timestamp from stored milli
   approvalFixture(0, '2099-02-03T10:10:01.123456Z');
   await expect(read('receipt-approvals')).resolves.toEqual(unknown('receipt-approvals'));
 });
-it('withholds an approval also claimed by another key for the same operator', async () => {
+it('withholds an approval claimed by another key in the same store regardless of operator', async () => {
   approvalFixture(2);
   db.alias.mockResolvedValueOnce({ id: randomUUID() });
   await expect(read('receipt-approvals')).resolves.toEqual(unknown('receipt-approvals'));
   expect(db.alias).toHaveBeenCalledWith({
-    where: { ...scope, kind: 'RECEIPT_APPROVAL', commandId: { not: commandId },
+    where: { tenantId: scope.tenantId, storeId: scope.storeId, kind: 'RECEIPT_APPROVAL', commandId: { not: commandId },
       status: 'SUCCEEDED', payloadVersion: 2, resultVersion: 2, result: { path: ['id'], equals: id } },
     select: { id: true },
   });
@@ -160,10 +160,11 @@ it('permits a fully rejected delivery without a movement but with the original a
     await expect(read('deliveries')).resolves.toEqual(unknown('deliveries'));
   }
   expect(db.posting).toHaveBeenCalledTimes(1);
-  db.alias.mockResolvedValueOnce({ id: randomUUID() });
-  await expect(read('deliveries')).resolves.toEqual(unknown('deliveries'));
+  // The posting query returns no row for either a competing delivery key
+  // or missing facts. stock-posting-native.test.ts exercises the real conflict.
   db.posting.mockResolvedValueOnce([]);
   await expect(read('deliveries')).resolves.toEqual(unknown('deliveries'));
+  expect(db.alias).not.toHaveBeenCalled();
   db.command.mockResolvedValueOnce({ payloadHash: digest('deliveries', { approvalId: id }), expectedRevision: 0, result });
   await expect(read('deliveries')).resolves.toEqual(unknown('deliveries'));
   expect(db.posting).toHaveBeenCalledTimes(2);

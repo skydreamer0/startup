@@ -4,7 +4,7 @@ import api from './client';
 
 type Options = Omit<AxiosRequestConfig, 'url' | 'method' | 'data' | 'baseURL'> & { _retry?: boolean };
 function segment(value: string) {
-    if (typeof value !== 'string' || !value.trim() || value === '.' || value === '..' || /[\/\\?#]/.test(value)) {
+    if (typeof value !== 'string' || !value.trim() || value === '.' || value === '..' || /[/\\?#]/.test(value)) {
         throw new Error('無法識別路徑參數');
     }
     return encodeURIComponent(value);
