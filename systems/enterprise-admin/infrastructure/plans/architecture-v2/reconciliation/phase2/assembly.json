@@ -1,0 +1,1247 @@
+{
+  "baseline": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+  "initial": "2987fe19aab8744638a71b1a6d741d219bf3ef3f",
+  "seed": "66fd632ab0967d9e70abe0568ead394ed3f80994",
+  "sources": [
+    {
+      "pr": 305,
+      "basePR": null,
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "head": "f60709da7f173420c7f128dda11bfeb82b0058e9",
+      "tree": "cf33e5f24e25748895dbb5f8ca77b6a5dbbd805e"
+    },
+    {
+      "pr": 306,
+      "basePR": null,
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "head": "ddc54d6c73bb4a3f96a9781b92d5da888ed332ee",
+      "tree": "99e83ee78d76a9ea6b3f6aa361afb3edf189e51a"
+    },
+    {
+      "pr": 307,
+      "basePR": null,
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "head": "5942970f9ec260b0a158ab20361840440c19ebeb",
+      "tree": "be8bb835affd8ea2ea2002cdcd4365b490188c8d"
+    },
+    {
+      "pr": 308,
+      "basePR": null,
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "head": "c67ea325614209d7864b92f7c1e75a0a56ed33a9",
+      "tree": "12c5df9f261e87d4b5dbcce4e87f26ad5b27f540"
+    },
+    {
+      "pr": 309,
+      "basePR": 308,
+      "base": "c67ea325614209d7864b92f7c1e75a0a56ed33a9",
+      "head": "fd5c74a30676327d9099845537fd2d9825c3775e",
+      "tree": "95a377649d6ee44bf4e71db43128f68c29a50922"
+    },
+    {
+      "pr": 310,
+      "basePR": 308,
+      "base": "c67ea325614209d7864b92f7c1e75a0a56ed33a9",
+      "head": "fd5113cc60350b0115b2cc2e74ed725309f0f187",
+      "tree": "c5abebabdba55fbcdeb55fc7ebfa3522199dc988"
+    },
+    {
+      "pr": 311,
+      "basePR": null,
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "head": "255d0f44513902006011727807edd4d5d63fda16",
+      "tree": "51e23d7d5ba4e4ce45b80c1038a74fe96f80438f"
+    },
+    {
+      "pr": 312,
+      "basePR": null,
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "head": "003eed1c90663d102673888925618a6fa2c78626",
+      "tree": "69a4f907dd46493d5f4f8b18fa62adc8d1092827"
+    },
+    {
+      "pr": 313,
+      "basePR": 307,
+      "base": "5942970f9ec260b0a158ab20361840440c19ebeb",
+      "head": "068d95b306b68bce46a5c1fefea73066f08bfc84",
+      "tree": "77a6cbce2aa3f8596c54fc3f8d823f165bd95aa1"
+    },
+    {
+      "pr": 314,
+      "basePR": 305,
+      "base": "f60709da7f173420c7f128dda11bfeb82b0058e9",
+      "head": "572279ec3ab491b6cd917dd43b6aabea963503ab",
+      "tree": "902c63ca007274d51e6122380531961fac9bff0c"
+    },
+    {
+      "pr": 315,
+      "basePR": null,
+      "base": "535e64b2703ff50d46bb77bc79241201bcb41ab6",
+      "head": "78b5170471ce8bd6f97aef384f0f90f7c93e7cde",
+      "tree": "727bb833a5198ed97002922eefdac92bec43a7c2"
+    },
+    {
+      "pr": 316,
+      "basePR": 311,
+      "base": "255d0f44513902006011727807edd4d5d63fda16",
+      "head": "6fdf558a132afddc2f91166c198cd037301ecc12",
+      "tree": "586eee2d5d80247f5f1d18219937813a5234b9fe"
+    }
+  ],
+  "steps": [
+    {
+      "sha": "df0b24113d3044b2fc725bc7e94bf498e864d36f",
+      "tree": "0d5e90bef7edb964cffffa57cd765df1e6ba56ab",
+      "parent": "66fd632ab0967d9e70abe0568ead394ed3f80994",
+      "changed": 62,
+      "deltaSha256": "8d09b1698e06232c8a2d155f6adf96b3f87dfdff53416c84f9131d54f54ea4d4",
+      "pr": 308,
+      "incoming": "8abfa056aac28f3ad1fbe5bafb5fea0735bd9a13",
+      "basesRecorded": [
+        "535e64b2703ff50d46bb77bc79241201bcb41ab6"
+      ],
+      "conflicts": [
+        "scripts/architecture/generate-command-contract.mjs",
+        "systems/enterprise-admin/backend/src/modules/inventory/operations.routes.ts",
+        "systems/enterprise-admin/backend/src/modules/inventory/operations.workspace.ts",
+        "systems/enterprise-admin/backend/src/modules/pos/checkout-command.service.ts",
+        "systems/enterprise-admin/backend/src/platform/commands/unit-of-work.ts"
+      ]
+    },
+    {
+      "sha": "e8cc97dd4c49779b2636dbacdc5770bd5a8b4cbb",
+      "tree": "fd2a650117689aad93f4f948733cc2373a420512",
+      "parent": "df0b24113d3044b2fc725bc7e94bf498e864d36f",
+      "changed": 17,
+      "deltaSha256": "e9217fd058fef04de131ee3c80aea8a8c1eb8d2b79f60bc8ec1c520d0fdff6a3",
+      "pr": 309,
+      "incoming": "7ece38502ea0e593ff7557ee8ae181777e581785",
+      "basesRecorded": [
+        "8abfa056aac28f3ad1fbe5bafb5fea0735bd9a13"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/admin-ui/src/pages/Orders/OrderListPage.tsx"
+      ]
+    },
+    {
+      "sha": "b931ad540a5f68430aa35d6918434f27049608a8",
+      "tree": "d76cf0b3338dbc49f8fe82df8adef5a8f2226658",
+      "parent": "e8cc97dd4c49779b2636dbacdc5770bd5a8b4cbb",
+      "changed": 21,
+      "deltaSha256": "299f07f0899623dc2d1660696bce371a3594efc9e12554b14e08b7a739f5d7c2",
+      "pr": 310,
+      "incoming": "43f40b39eb0a8096046d3dff8494970e1bac2fc0",
+      "basesRecorded": [
+        "8abfa056aac28f3ad1fbe5bafb5fea0735bd9a13"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/pos-ui/src/api/pos.ts",
+        "systems/enterprise-admin/pos-ui/src/components/ReceiptModal.tsx"
+      ]
+    },
+    {
+      "sha": "7f6d80a579cf7ef24452cb66299014df9f484b3b",
+      "tree": "3b47872ac44de68bb6622a20d0e1b93454e97768",
+      "parent": "b931ad540a5f68430aa35d6918434f27049608a8",
+      "changed": 30,
+      "deltaSha256": "82590de1da47cf45ba27f1fef694f056e8d0273105d938d1cbb0ca1a2230756d",
+      "pr": 306,
+      "incoming": "9eba02fd5142889fd52225a7136b95b11f290849",
+      "basesRecorded": [
+        "535e64b2703ff50d46bb77bc79241201bcb41ab6"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/backend/src/modules/reports/reports.routes.ts"
+      ]
+    },
+    {
+      "sha": "d43c2ec968382f90ca6908a2745c7c3a1af799d6",
+      "tree": "06861f2b633286c9e6dfc15ae9b10c2455480e51",
+      "parent": "7f6d80a579cf7ef24452cb66299014df9f484b3b",
+      "changed": 39,
+      "deltaSha256": "34d2de3568999cf55f968ea1c939d7cc6388b159b74b9c777540553fda5b9de9",
+      "pr": 307,
+      "incoming": "8be06fbcad1e75fae2f5f5356a6fa3202679a8e2",
+      "basesRecorded": [
+        "535e64b2703ff50d46bb77bc79241201bcb41ab6"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/backend/src/modules/receiving-drafts/receiving-drafts.routes.ts",
+        "systems/enterprise-admin/backend/src/platform/commands/unit-of-work.ts"
+      ]
+    },
+    {
+      "sha": "73a122fdeb0463279de38a06096a05b5e73803c4",
+      "tree": "7daa5b763b458d0904729b4f7d9ca1d464feda08",
+      "parent": "d43c2ec968382f90ca6908a2745c7c3a1af799d6",
+      "changed": 8,
+      "deltaSha256": "1227e85da15e6f944ed582b602e1a751ea2ef5540181a14963ffd657dedb47c5",
+      "pr": 313,
+      "incoming": "575c356157d18581f1a1f8af5aaf94a9cb688925",
+      "basesRecorded": [
+        "8be06fbcad1e75fae2f5f5356a6fa3202679a8e2"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/ROADMAP.md"
+      ]
+    },
+    {
+      "sha": "be05b1a2834d525159d342cbbdc8867357f42b23",
+      "tree": "034b5d9673eb08f303782a5d7f41a92a6326cd77",
+      "parent": "73a122fdeb0463279de38a06096a05b5e73803c4",
+      "changed": 19,
+      "deltaSha256": "893c2ea9d3cfc249c927232c544a4b2cc398909ebcc8bab52611b9994d33402b",
+      "pr": 305,
+      "incoming": "3f60e8e376ed55fddc2e5789cc24db59321f412d",
+      "basesRecorded": [
+        "535e64b2703ff50d46bb77bc79241201bcb41ab6"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/admin-ui/src/api/inventoryOverview.ts"
+      ]
+    },
+    {
+      "sha": "55ef007084d5b22339669f54c52b7ebed5e7ff63",
+      "tree": "df0b208b9b3cc6dc38ea34b8c7a57e537ea73bf7",
+      "parent": "be05b1a2834d525159d342cbbdc8867357f42b23",
+      "changed": 18,
+      "deltaSha256": "4e994f2c894e43ddba36319cdfc749d02b5c35f6871e13f2277bba7bc7715b1b",
+      "pr": 314,
+      "incoming": "582c930ecc56988f8810abf09a969e35aacb16f1",
+      "basesRecorded": [
+        "3f60e8e376ed55fddc2e5789cc24db59321f412d"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "3cd2c2c7292599634ba818577dab15d101ab36ae",
+      "tree": "8297f4fa6442a385183a65b1e8d02617dcc96b57",
+      "parent": "55ef007084d5b22339669f54c52b7ebed5e7ff63",
+      "changed": 8,
+      "deltaSha256": "00a12a1c54c2b6cda0b76389097a6420e58c12608041096db71bfad988b91508",
+      "pr": 312,
+      "incoming": "003eed1c90663d102673888925618a6fa2c78626",
+      "basesRecorded": [
+        "535e64b2703ff50d46bb77bc79241201bcb41ab6"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "2987fe19aab8744638a71b1a6d741d219bf3ef3f",
+      "tree": "65c2fa388a8025404d2365f8fcdf262712f64ddc",
+      "parent": "3cd2c2c7292599634ba818577dab15d101ab36ae",
+      "changed": 35,
+      "deltaSha256": "8d1e45e6319ee880f3e88420795ccf4380a26ce5b753bda60282c68edb8064d3",
+      "pr": 315,
+      "incoming": "78b5170471ce8bd6f97aef384f0f90f7c93e7cde",
+      "basesRecorded": [
+        "535e64b2703ff50d46bb77bc79241201bcb41ab6"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "1bb525e01843e304fa5266b4261571ce453663da",
+      "tree": "68838a06977babb902d0043ee0cd4420c899c92b",
+      "parent": "2987fe19aab8744638a71b1a6d741d219bf3ef3f",
+      "changed": 24,
+      "deltaSha256": "fa94e4de14ce116966ea8bb0ae6c761d37daffe9ac0b607a59106ee033db3685",
+      "pr": 316,
+      "incoming": "ad41843d62fd8a55b46c530600e171d09e029595",
+      "basesRecorded": [
+        "66fd632ab0967d9e70abe0568ead394ed3f80994"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "ec9b9dc86e53c637cc25345c59086b5077d61ab7",
+      "tree": "97bf2777df8d92ca34f478c084ad8de87f218386",
+      "parent": "1bb525e01843e304fa5266b4261571ce453663da",
+      "changed": 3,
+      "deltaSha256": "15cb7ce6ceda25754340cc9570381c00c94861db2981bcade107281b1b01bbec",
+      "pr": 316,
+      "incoming": "394d38479f67ee234c54d1db373473f239d9a3d4",
+      "basesRecorded": [
+        "ad41843d62fd8a55b46c530600e171d09e029595"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "96ed8bfd7dc0a20e335f5ed91830b9f8ac654dff",
+      "tree": "6a8d5f9ddf7adb420b17e0f9e898e57fc8303e2d",
+      "parent": "ec9b9dc86e53c637cc25345c59086b5077d61ab7",
+      "changed": 3,
+      "deltaSha256": "472a202bfc212cf3137f976dc5001138a61e871b933ec88943fa4a5be9f9c445",
+      "pr": 307,
+      "incoming": "aa4b0db76be9b5931ef88d513c3f7f5f39f208e2",
+      "basesRecorded": [
+        "8be06fbcad1e75fae2f5f5356a6fa3202679a8e2"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "858f369b53b672e3c46c0e987664761fae736270",
+      "tree": "6a8d5f9ddf7adb420b17e0f9e898e57fc8303e2d",
+      "parent": "96ed8bfd7dc0a20e335f5ed91830b9f8ac654dff",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 313,
+      "incoming": "fe1d01cfb4f35a78da3d7ecd168bbdc3ec3745d1",
+      "basesRecorded": [
+        "aa4b0db76be9b5931ef88d513c3f7f5f39f208e2"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "1ccf80b267bb0dd93bbc450bfae0727f06b38319",
+      "tree": "5fe361104b58837fd2b2133dbdaa438c7a9ac0e2",
+      "parent": "858f369b53b672e3c46c0e987664761fae736270",
+      "changed": 9,
+      "deltaSha256": "f2520a754d4d72d1375803f4b478e135591843f56fab5d1c548c5639c59fc88c",
+      "pr": 316,
+      "incoming": "56c1a493aef8d6e4173d29e52f2d5ff351bcc5fc",
+      "basesRecorded": [
+        "394d38479f67ee234c54d1db373473f239d9a3d4"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/backend/src/modules/pos/checkout-command.service.ts"
+      ]
+    },
+    {
+      "sha": "778c600312acb71dfced56d07d383aa64d2a7ac0",
+      "tree": "e5bc0fe2c5953a5cb09affc974b2292671d06ef2",
+      "parent": "1ccf80b267bb0dd93bbc450bfae0727f06b38319",
+      "changed": 5,
+      "deltaSha256": "73f805a08689675525d59a3dff01a06429d286471dbe03ee7116488fca13f248",
+      "pr": 305,
+      "incoming": "f60709da7f173420c7f128dda11bfeb82b0058e9",
+      "basesRecorded": [
+        "3f60e8e376ed55fddc2e5789cc24db59321f412d"
+      ],
+      "conflicts": [
+        "scripts/architecture/generate-command-contract.mjs",
+        "systems/enterprise-admin/backend/src/composition/module-registry.ts"
+      ]
+    },
+    {
+      "sha": "b6102c864bea7ad84bcdb8af7cc553a15644bd09",
+      "tree": "4a3f3047503e2c1f5b50727c6038ca4284bff175",
+      "parent": "778c600312acb71dfced56d07d383aa64d2a7ac0",
+      "changed": 5,
+      "deltaSha256": "363cab440632e509ef0e9e4b981c76e10ee3a2b9cf595f524fb0c608e9ddbd50",
+      "pr": 314,
+      "incoming": "572279ec3ab491b6cd917dd43b6aabea963503ab",
+      "basesRecorded": [
+        "f60709da7f173420c7f128dda11bfeb82b0058e9"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/backend/src/composition/module-registry.ts"
+      ]
+    },
+    {
+      "sha": "0e97cc15f161d60b0f5c773107100cd55070c17d",
+      "tree": "5edc1923ca5800f0a5e9be742d4f35bdcae043c9",
+      "parent": "b6102c864bea7ad84bcdb8af7cc553a15644bd09",
+      "changed": 7,
+      "deltaSha256": "984ed2242aa70bc14cfd7cccc9dd63a00ad1233c8b65f0334b22bfdda235acb9",
+      "pr": 306,
+      "incoming": "9ecf91d11d17de66c7df5124a90c54fe5716cfa8",
+      "basesRecorded": [
+        "9eba02fd5142889fd52225a7136b95b11f290849"
+      ],
+      "conflicts": [
+        "scripts/architecture/generate-command-contract.mjs"
+      ]
+    },
+    {
+      "sha": "d080bbad6fd01ad2e2ef79e6dc589362f0a28242",
+      "tree": "c3cb8e3b52ce0c4158258b40838db85e38d28029",
+      "parent": "0e97cc15f161d60b0f5c773107100cd55070c17d",
+      "changed": 10,
+      "deltaSha256": "3cb485cd5b30f409d3cd3d1e57d2946d97b1fbdbb6b6a906e1300633a8135e76",
+      "pr": 307,
+      "incoming": "cfb8b6f576e2347789e6b23caf17985af7162303",
+      "basesRecorded": [
+        "aa4b0db76be9b5931ef88d513c3f7f5f39f208e2"
+      ],
+      "conflicts": [
+        "scripts/architecture/generate-command-contract.mjs",
+        "systems/enterprise-admin/backend/src/modules/receiving-drafts/receiving-drafts.routes.ts"
+      ]
+    },
+    {
+      "sha": "b7d83c55e66bdf0eea6d9571d7c021d016e77ba3",
+      "tree": "c3cb8e3b52ce0c4158258b40838db85e38d28029",
+      "parent": "d080bbad6fd01ad2e2ef79e6dc589362f0a28242",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 313,
+      "incoming": "28a0eca8d02ea79c414b6710868ae68c9fe7114e",
+      "basesRecorded": [
+        "cfb8b6f576e2347789e6b23caf17985af7162303"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "8f4fb74ac3dcfeb6eebd0f21ba1a20ace5b8df18",
+      "tree": "3d4894a4389f29e9c918cfd920f6740deeacad39",
+      "parent": "b7d83c55e66bdf0eea6d9571d7c021d016e77ba3",
+      "changed": 9,
+      "deltaSha256": "6f1bc2a5afa6a5e1089e8ca1a5f4c727d4f9d7b2d6c2272adeb429ecf746b74f",
+      "pr": 308,
+      "incoming": "0d1a1960fc01092c55c0777d2ce678e3708eb10f",
+      "basesRecorded": [
+        "8abfa056aac28f3ad1fbe5bafb5fea0735bd9a13"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/backend/src/modules/inventory/operations.routes.ts"
+      ]
+    },
+    {
+      "sha": "d1b3e4a2bbf9887646c95dff84803aca30718944",
+      "tree": "3d4894a4389f29e9c918cfd920f6740deeacad39",
+      "parent": "8f4fb74ac3dcfeb6eebd0f21ba1a20ace5b8df18",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "9b99c9aa53c87c0fbfa8cfd1e65c389500a43497",
+      "basesRecorded": [
+        "0d1a1960fc01092c55c0777d2ce678e3708eb10f",
+        "7ece38502ea0e593ff7557ee8ae181777e581785"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "acc59259706c802d2038a0072ad2e8d490115def",
+      "tree": "3d4894a4389f29e9c918cfd920f6740deeacad39",
+      "parent": "d1b3e4a2bbf9887646c95dff84803aca30718944",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "6495097f40634aa5979deb641323911965d716e4",
+      "basesRecorded": [
+        "0d1a1960fc01092c55c0777d2ce678e3708eb10f",
+        "43f40b39eb0a8096046d3dff8494970e1bac2fc0"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "ea20fe6b39fdc7b39115f39d435c3953943d693b",
+      "tree": "e62b6a7974bf60d0c73336b73e4776e513d360d0",
+      "parent": "acc59259706c802d2038a0072ad2e8d490115def",
+      "changed": 2,
+      "deltaSha256": "a338518d7777ac3611f27df594e9e5aab6900858048155498b00e4f3c17e5cbf",
+      "pr": 307,
+      "incoming": "de18455867c3379aabbe4f1df6e6117cdcba183a",
+      "basesRecorded": [
+        "cfb8b6f576e2347789e6b23caf17985af7162303"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "d1c0b6ab920435389e9fafe469b8aa725e810983",
+      "tree": "e62b6a7974bf60d0c73336b73e4776e513d360d0",
+      "parent": "ea20fe6b39fdc7b39115f39d435c3953943d693b",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 313,
+      "incoming": "7a3700877688f67124ad87a8830f5aa3bd66bba2",
+      "basesRecorded": [
+        "28a0eca8d02ea79c414b6710868ae68c9fe7114e",
+        "de18455867c3379aabbe4f1df6e6117cdcba183a"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "69ac0c8d14f7a1e9f5293a78e53071f12c49eeb7",
+      "tree": "50dca03776b7cda9efad8b31b9acf0714875af3a",
+      "parent": "d1c0b6ab920435389e9fafe469b8aa725e810983",
+      "changed": 9,
+      "deltaSha256": "c552d681adf47e18ca0cf3c33a6a8e17d4678a84b45ac1b504e69c0e4ecb281d",
+      "pr": 316,
+      "incoming": "1e5f1610fc8fe84e99712b1510a0e57f095eb90c",
+      "basesRecorded": [
+        "56c1a493aef8d6e4173d29e52f2d5ff351bcc5fc"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "27eee3ee95d305997b290c379e6465d09e16ef7d",
+      "tree": "b5a65d8d37ae51641f8805ba184750e4bdf19b58",
+      "parent": "69ac0c8d14f7a1e9f5293a78e53071f12c49eeb7",
+      "changed": 2,
+      "deltaSha256": "cdeeb441d18a4bbd84d704050ffc2c3c1818e644a5378a62967e97eae0db8102",
+      "overlay": [
+        "systems/enterprise-admin/admin-ui/src/api/contract-client.generated.ts",
+        "systems/enterprise-admin/pos-ui/src/api/contract-client.generated.ts"
+      ]
+    },
+    {
+      "sha": "dd019b0e6d4f117631217074cb404f7106127055",
+      "tree": "75db20ecba737fe6d2cf5fbabb88809233441d17",
+      "parent": "27eee3ee95d305997b290c379e6465d09e16ef7d",
+      "changed": 3,
+      "deltaSha256": "aec6d254ca3a62557a0fed27396eccd896f9c1be9c290f70021ad81c3bc7b15f",
+      "pr": 310,
+      "incoming": "2bf7fa8947f4f41613bd8a196d6327df05b402b6",
+      "basesRecorded": [
+        "6495097f40634aa5979deb641323911965d716e4"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/pos-ui/src/api/pos.ts"
+      ]
+    },
+    {
+      "sha": "1839b1df3efa75c228ac23b47948141c228f8b87",
+      "tree": "856952cc51ba284c102fa53b6d5c2aa68a4b241b",
+      "parent": "dd019b0e6d4f117631217074cb404f7106127055",
+      "changed": 3,
+      "deltaSha256": "9a5273246717f508980d631ce22c69af53c60cb9945572c8d438ca47d790695a",
+      "overlay": [
+        "systems/enterprise-admin/admin-ui/src/api/postedMargin.ts",
+        "systems/enterprise-admin/admin-ui/src/pages/Inventory/InventoryExtensionSlot.tsx",
+        "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceiptOcrQueue.tsx"
+      ]
+    },
+    {
+      "sha": "e4a2a889b92336eb05644f457afafe8dbab6ee26",
+      "tree": "7cd4695a5cb203c9da94844b9457198498304e17",
+      "parent": "1839b1df3efa75c228ac23b47948141c228f8b87",
+      "changed": 2,
+      "deltaSha256": "f01ad6bcde330b335c2a65ec1bf45a5e611a64b64cc585fd84f515c6d6be6847",
+      "pr": 316,
+      "incoming": "1711781f40e13566b4e82290a1f04f7c1db8df02",
+      "basesRecorded": [
+        "1e5f1610fc8fe84e99712b1510a0e57f095eb90c"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "c8d78a49bd5857fbbdfc64c9a03ae606baeef572",
+      "tree": "bd999721743282edba737d165c5d0e9c37c7df41",
+      "parent": "e4a2a889b92336eb05644f457afafe8dbab6ee26",
+      "changed": 7,
+      "deltaSha256": "c6a47c46e7ca2b2a239cdc2704f9483d4d0a61e5b5b899eda399a963231bb089",
+      "pr": 306,
+      "incoming": "e17d71149d89a0e11e35fb9df69db0cdbf80208f",
+      "basesRecorded": [
+        "9ecf91d11d17de66c7df5124a90c54fe5716cfa8"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "22a26ab12840e672b00cfde0a5f463015eaa92d9",
+      "tree": "cb9a8d96c64e6b212f943eaf6319f879499559a1",
+      "parent": "c8d78a49bd5857fbbdfc64c9a03ae606baeef572",
+      "changed": 2,
+      "deltaSha256": "3a07f485c8b79e99f9eee1faf664dddb45920eda991ff4e6d7363c6ae03bd870",
+      "pr": 307,
+      "incoming": "5942970f9ec260b0a158ab20361840440c19ebeb",
+      "basesRecorded": [
+        "de18455867c3379aabbe4f1df6e6117cdcba183a"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/admin-ui/src/pages/Receiving/ReceiptOcrQueue.tsx"
+      ]
+    },
+    {
+      "sha": "bf8d76ac1c9501718be56ee6110ad9829ee8401a",
+      "tree": "cb9a8d96c64e6b212f943eaf6319f879499559a1",
+      "parent": "22a26ab12840e672b00cfde0a5f463015eaa92d9",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 313,
+      "incoming": "068d95b306b68bce46a5c1fefea73066f08bfc84",
+      "basesRecorded": [
+        "5942970f9ec260b0a158ab20361840440c19ebeb",
+        "7a3700877688f67124ad87a8830f5aa3bd66bba2"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "b9efc3b02b4cf35d16d843f2296aa668c52bf57d",
+      "tree": "b88205b7bc53fedd6e2d186c52ffb3a6c932b440",
+      "parent": "bf8d76ac1c9501718be56ee6110ad9829ee8401a",
+      "changed": 2,
+      "deltaSha256": "05ecb3b919c817cb3faf21c5fee3dd2e4c0698bb7d095a1476497f2a12444fc5",
+      "pr": 310,
+      "incoming": "20584fa9484f13850a1235fcefe79e5b0cbd0b33",
+      "basesRecorded": [
+        "2bf7fa8947f4f41613bd8a196d6327df05b402b6"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/pos-ui/src/hooks/useCheckout.ts"
+      ]
+    },
+    {
+      "sha": "73a4a1be8f525447abd703db8cf30bd26aa68bfe",
+      "tree": "7302138ab36b79bb7321a90e9a14679132abd492",
+      "parent": "b9efc3b02b4cf35d16d843f2296aa668c52bf57d",
+      "changed": 11,
+      "deltaSha256": "99a91b40064d1a2e3aa681918db34306ede1adc1810a614f4004b4a88b5a5de9",
+      "pr": 309,
+      "incoming": "31797b90bf49f136e3b333b2823bb58d21deb4f5",
+      "basesRecorded": [
+        "9b99c9aa53c87c0fbfa8cfd1e65c389500a43497"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "84f79ab4b058f4bbce22ba1e83e308221e77b170",
+      "tree": "6a14f617c0d0869e33dfb04f3ce357762ecd2e8f",
+      "parent": "73a4a1be8f525447abd703db8cf30bd26aa68bfe",
+      "changed": 1,
+      "deltaSha256": "30a797bf63a5c180bbf4248f3f297ebcc9f06c2b4c873aad83d76353283c12eb",
+      "pr": 310,
+      "incoming": "11d4d79c152f591e5bc7da1ce995d5e955f97c93",
+      "basesRecorded": [
+        "20584fa9484f13850a1235fcefe79e5b0cbd0b33"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "63c4f12a1bde8211386666c2aa48d462ae1c4425",
+      "tree": "a851feedc19b85edacc2ea49eef1fec61334cfd8",
+      "parent": "84f79ab4b058f4bbce22ba1e83e308221e77b170",
+      "changed": 3,
+      "deltaSha256": "1cabb8c086b638972722b6c66cec995b28235266cd22a4339eb24f793c4c4a17",
+      "overlay": [
+        "systems/enterprise-admin/admin-ui/src/api/reservationIntent.ts",
+        "systems/enterprise-admin/admin-ui/src/api/reservations.ts",
+        "systems/enterprise-admin/infrastructure/api/http-client-usage.json"
+      ]
+    },
+    {
+      "sha": "6b66cf1b74b5fbdc0d2c3c3a2a6f55de45578fe0",
+      "tree": "5684e3e017d4196634597ec617aff314c2f3be7d",
+      "parent": "63c4f12a1bde8211386666c2aa48d462ae1c4425",
+      "changed": 2,
+      "deltaSha256": "50d7af615e0be4c70cf82a10e07535a105c00950cd01fc5b535958979f82fe9f",
+      "pr": 309,
+      "incoming": "24266a2affbc2e8de0803b2fdce3c6977180eb80",
+      "basesRecorded": [
+        "31797b90bf49f136e3b333b2823bb58d21deb4f5"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "edde9a25d0dd3757c9c7084f41b68bb6c6fb4700",
+      "tree": "f4fe6eb66aca16494d80e45615947d0f94366cc6",
+      "parent": "6b66cf1b74b5fbdc0d2c3c3a2a6f55de45578fe0",
+      "changed": 7,
+      "deltaSha256": "3ca7729c6a8c5de015db72e50d59250655c476d20842517b57a06b39c4e53b4b",
+      "pr": 316,
+      "incoming": "2c52c32de7df638ade5ab6b30d18a89eea1bda06",
+      "basesRecorded": [
+        "1711781f40e13566b4e82290a1f04f7c1db8df02"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "1d32ad2ab102927500dc5c4c64efe7be570ac1f4",
+      "tree": "83af11f76d740eb089035377dbbafdd04ea1a2a2",
+      "parent": "edde9a25d0dd3757c9c7084f41b68bb6c6fb4700",
+      "changed": 7,
+      "deltaSha256": "274fe9a550c5303f31c4f2c428d0e55c6d767bc6757fef874599c4a2f29821c2",
+      "pr": 308,
+      "incoming": "49e8b8e625c2bd9ef90d13c734d0be4c738f57f0",
+      "basesRecorded": [
+        "0d1a1960fc01092c55c0777d2ce678e3708eb10f"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/backend/src/platform/commands/result-repository.ts",
+        "systems/enterprise-admin/backend/src/platform/commands/unit-of-work.ts"
+      ]
+    },
+    {
+      "sha": "2c840a6f3dacb88e65a16435566968bd7f4f93e8",
+      "tree": "83af11f76d740eb089035377dbbafdd04ea1a2a2",
+      "parent": "1d32ad2ab102927500dc5c4c64efe7be570ac1f4",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "361432bdf86897bd0c956b4c8b97cd0273a7e120",
+      "basesRecorded": [
+        "24266a2affbc2e8de0803b2fdce3c6977180eb80",
+        "49e8b8e625c2bd9ef90d13c734d0be4c738f57f0"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "43df8e3e889762bcd04fee4bfde3ed79a8c3b53b",
+      "tree": "83af11f76d740eb089035377dbbafdd04ea1a2a2",
+      "parent": "2c840a6f3dacb88e65a16435566968bd7f4f93e8",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "21204ebf1bd5f26d4a53c1d8cc6e38b443e949d8",
+      "basesRecorded": [
+        "11d4d79c152f591e5bc7da1ce995d5e955f97c93",
+        "49e8b8e625c2bd9ef90d13c734d0be4c738f57f0"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "025e10bcfa4dc8b46bce97e5f21f288e729544ea",
+      "tree": "10dddbb3058610653003cb69a9be213f583500ca",
+      "parent": "43df8e3e889762bcd04fee4bfde3ed79a8c3b53b",
+      "changed": 9,
+      "deltaSha256": "65e5f0633cb1a2d7242ded31d0ff2fd6843f27bde8c0ffa4a404e2bbb8ea66c3",
+      "pr": 309,
+      "incoming": "fd25a70bd25c427034165f899556540513ec8bb7",
+      "basesRecorded": [
+        "361432bdf86897bd0c956b4c8b97cd0273a7e120"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/admin-ui/src/api/reservationIntent.ts",
+        "systems/enterprise-admin/admin-ui/src/api/reservations.ts"
+      ]
+    },
+    {
+      "sha": "7da699c9a5c67f318ccbc81e04a4b8a865b876b5",
+      "tree": "e05091c76808ebdf332d875aa9f6c39476102a4d",
+      "parent": "025e10bcfa4dc8b46bce97e5f21f288e729544ea",
+      "changed": 2,
+      "deltaSha256": "150b14f989bdd3ec323d64be2b118eb45ae8161b7cca938ffedaa2207425a7d6",
+      "pr": 316,
+      "incoming": "c7be1551d4c3752d4c4c0df055cd990a35abafb0",
+      "basesRecorded": [
+        "2c52c32de7df638ade5ab6b30d18a89eea1bda06"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "9cff7bb8bc90b7139e860e532645aaf3bfa91684",
+      "tree": "25212abde4ff363bf15ad810bb569d4268ccf463",
+      "parent": "7da699c9a5c67f318ccbc81e04a4b8a865b876b5",
+      "changed": 2,
+      "deltaSha256": "150b14f989bdd3ec323d64be2b118eb45ae8161b7cca938ffedaa2207425a7d6",
+      "pr": 316,
+      "incoming": "7713321f7469ddc92a70d9d71ea49bce9ce78f0c",
+      "basesRecorded": [
+        "c7be1551d4c3752d4c4c0df055cd990a35abafb0"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "b74c28ea933daa66f8875faff82a15d6a665ccb2",
+      "tree": "1ac035837c10bb93a8ad49a7c9e583f28915e701",
+      "parent": "9cff7bb8bc90b7139e860e532645aaf3bfa91684",
+      "changed": 6,
+      "deltaSha256": "ed84e92e48072a766cc147c7e256409379af3c900a8b464a4055e118f2a4002c",
+      "pr": 316,
+      "incoming": "a1cba9619d87f6cbab2944945f89c5677d30faa8",
+      "basesRecorded": [
+        "7713321f7469ddc92a70d9d71ea49bce9ce78f0c"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "952aabad60f6abc21596c901512fc885fea2cecf",
+      "tree": "0bb872b13361ea01b4a5afbad07daedf8a853b35",
+      "parent": "b74c28ea933daa66f8875faff82a15d6a665ccb2",
+      "changed": 3,
+      "deltaSha256": "4c8048c14d25474cc7902e2ed1cdb875f33fe07c32a2c3f7f252d76ad2f1148f",
+      "pr": 308,
+      "incoming": "e795a820b754f759e7b46b16543d27ded8cb5db4",
+      "basesRecorded": [
+        "49e8b8e625c2bd9ef90d13c734d0be4c738f57f0"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "2459a6a82aa50519a5d23a5b73a4017fb4bed597",
+      "tree": "0bb872b13361ea01b4a5afbad07daedf8a853b35",
+      "parent": "952aabad60f6abc21596c901512fc885fea2cecf",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "132920931969cd236b331e16a91cb1c1c53577f9",
+      "basesRecorded": [
+        "e795a820b754f759e7b46b16543d27ded8cb5db4",
+        "fd25a70bd25c427034165f899556540513ec8bb7"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "52f25a7c18e332e683c67deda4fdbe55b351ea0e",
+      "tree": "0bb872b13361ea01b4a5afbad07daedf8a853b35",
+      "parent": "2459a6a82aa50519a5d23a5b73a4017fb4bed597",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "451635b523c97d2f2fa5cbc2326d1ee3258b6f59",
+      "basesRecorded": [
+        "21204ebf1bd5f26d4a53c1d8cc6e38b443e949d8",
+        "e795a820b754f759e7b46b16543d27ded8cb5db4"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "d9a6bb5a2c47cb9bcc04ab92f43d63650abc390c",
+      "tree": "7d1f9adf7d7018aa522b603dc987f35e5a5087e8",
+      "parent": "52f25a7c18e332e683c67deda4fdbe55b351ea0e",
+      "changed": 2,
+      "deltaSha256": "e6d906061d8b3c616b527c318ee94bd3cc790b999edfea236a8b9b00332bca2c",
+      "pr": 316,
+      "incoming": "bcf90469813ddf82b0294b3bcd55d648450fe36a",
+      "basesRecorded": [
+        "a1cba9619d87f6cbab2944945f89c5677d30faa8"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "eb554127406b39feecfe86e0f1fd5411a1dd8acc",
+      "tree": "784d0da832913ceb731c67a31eed56eab01b0ac5",
+      "parent": "d9a6bb5a2c47cb9bcc04ab92f43d63650abc390c",
+      "changed": 2,
+      "deltaSha256": "e68c8d6b54df4aff62bc7e5c51463a85aabc0b592664b8ebf67a301293f01de8",
+      "pr": 316,
+      "incoming": "f83f1229ad5af97671493e7e223d616f50f886d5",
+      "basesRecorded": [
+        "bcf90469813ddf82b0294b3bcd55d648450fe36a"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "f32e84f9ee4bf055731d5abdabb50010127fc965",
+      "tree": "c071a8ac309c865f53ab433129e82f8dc249dfa7",
+      "parent": "eb554127406b39feecfe86e0f1fd5411a1dd8acc",
+      "changed": 1,
+      "deltaSha256": "dfd3789d0efe8c4c0686f5551acfe7cb56344294491d78da99ff20d6da81a820",
+      "pr": 308,
+      "incoming": "83b5d990611ec341754039a14505598672975bd8",
+      "basesRecorded": [
+        "e795a820b754f759e7b46b16543d27ded8cb5db4"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "6e8ef564a4b69fdc3df4e48516abf72ef976a8de",
+      "tree": "c071a8ac309c865f53ab433129e82f8dc249dfa7",
+      "parent": "f32e84f9ee4bf055731d5abdabb50010127fc965",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "abace0a3187f4f097b4e162cb1fb00b1d0f7f7a7",
+      "basesRecorded": [
+        "132920931969cd236b331e16a91cb1c1c53577f9",
+        "83b5d990611ec341754039a14505598672975bd8"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "d33ee8760d350475643f66e4adfb5eb4f02661ff",
+      "tree": "c071a8ac309c865f53ab433129e82f8dc249dfa7",
+      "parent": "6e8ef564a4b69fdc3df4e48516abf72ef976a8de",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "561e69433157ea6996adef08ae22897e5ec1b6d4",
+      "basesRecorded": [
+        "451635b523c97d2f2fa5cbc2326d1ee3258b6f59",
+        "83b5d990611ec341754039a14505598672975bd8"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "f8fe0254ef3e7f2518bdb29d3b94a294882fa50a",
+      "tree": "c3224b77e9f217f33ddc6a263a055f05a6342204",
+      "parent": "d33ee8760d350475643f66e4adfb5eb4f02661ff",
+      "changed": 3,
+      "deltaSha256": "c7ca911315c438dfe8abb3bfbffff7e47879582fb03bfd63a0e246aa924b1e45",
+      "pr": 310,
+      "incoming": "9b81c6aed48ad0e27b9d44d7716514a847ea2f7b",
+      "basesRecorded": [
+        "561e69433157ea6996adef08ae22897e5ec1b6d4"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "52e871bdfcfbcd0fcef122d22789bc0a7eda188d",
+      "tree": "194a0c15e0bcad64b516197065b3cec7376029d9",
+      "parent": "f8fe0254ef3e7f2518bdb29d3b94a294882fa50a",
+      "changed": 1,
+      "deltaSha256": "21e2dbdc455d43f005e481668fe808615d5e5a1941f40e8eb8ad0f7a5a6744fe",
+      "pr": 308,
+      "incoming": "3d0c27bea6705e2c39a692db8b53b1c3fb7094df",
+      "basesRecorded": [
+        "83b5d990611ec341754039a14505598672975bd8"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "7466b1b9deb0d2008ffac6f2ecb0d35f35db11e8",
+      "tree": "4d1d11a74ff63671ca976e3c8af61c8c5ff2cd08",
+      "parent": "52e871bdfcfbcd0fcef122d22789bc0a7eda188d",
+      "changed": 3,
+      "deltaSha256": "ab8a3e0be24e1932cebbafa6c9ab77c98d59576d9810cc792f37556b8b449425",
+      "pr": 309,
+      "incoming": "4a7911d1a9a4af068f49a065e433fc9faa98c25a",
+      "basesRecorded": [
+        "3d0c27bea6705e2c39a692db8b53b1c3fb7094df",
+        "abace0a3187f4f097b4e162cb1fb00b1d0f7f7a7"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/admin-ui/src/api/reservations.ts"
+      ]
+    },
+    {
+      "sha": "2e9b461b2684ae01b08277738598d4054245dc6c",
+      "tree": "41eb446b3835e1c9da97d5c97860e5fc204ea50c",
+      "parent": "7466b1b9deb0d2008ffac6f2ecb0d35f35db11e8",
+      "changed": 1,
+      "deltaSha256": "2b291db1dd2603182320b2b4789818a68662862afee0695719e0f5a784577d72",
+      "pr": 310,
+      "incoming": "602e8d2a708fadaee6ad6070e7cbd7c96d226325",
+      "basesRecorded": [
+        "3d0c27bea6705e2c39a692db8b53b1c3fb7094df",
+        "9b81c6aed48ad0e27b9d44d7716514a847ea2f7b"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "222c418918ae962b9f7ac491de846e438b6f39c4",
+      "tree": "35d9ec9a7e5aa56b490538a311cdab27c3291c2d",
+      "parent": "2e9b461b2684ae01b08277738598d4054245dc6c",
+      "changed": 14,
+      "deltaSha256": "6338c9558c949aa2e1dfa7c4baf8c1ae1b3555474a2f86403a4cab891a573949",
+      "pr": 316,
+      "incoming": "2faa8fa81a20e3387ae2f447116603fbed8b50a9",
+      "basesRecorded": [
+        "f83f1229ad5af97671493e7e223d616f50f886d5"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "4b5ddcd9f3ce0cc2708530adefaf7fec1cf203f7",
+      "tree": "b4f2527c826633ff783a44b9477ced0f3e961eb6",
+      "parent": "222c418918ae962b9f7ac491de846e438b6f39c4",
+      "changed": 2,
+      "deltaSha256": "3c083c71cb370c4aa871f1847f5afc592a22e9ac64e844ec438a48d72c22ba5e",
+      "pr": 306,
+      "incoming": "0be3d4426dda5106ee08174bca13f4316c1c9efd",
+      "basesRecorded": [
+        "e17d71149d89a0e11e35fb9df69db0cdbf80208f",
+        "fd197e1937185574f32b00322df736564a92c057"
+      ],
+      "conflicts": [
+        "systems/enterprise-admin/backend/src/modules/reports/reports.routes.ts"
+      ]
+    },
+    {
+      "sha": "1f081f7c02169d9ec24f62d2ae35fb52c39b0b23",
+      "tree": "3234d36fe2871401738c1a59f42ca2dc2f1b9b98",
+      "parent": "4b5ddcd9f3ce0cc2708530adefaf7fec1cf203f7",
+      "changed": 3,
+      "deltaSha256": "f46ce33b0f0604e8d3657fdd8e81078563ecfa24a83a28dc69248ebd14efdc89",
+      "pr": 308,
+      "incoming": "3dba3f8671e8d82f11946423d856d7506ffc4adc",
+      "basesRecorded": [
+        "3d0c27bea6705e2c39a692db8b53b1c3fb7094df"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "1e64cb4add48298c7f4586e56b655df8e8a4aea1",
+      "tree": "3234d36fe2871401738c1a59f42ca2dc2f1b9b98",
+      "parent": "1f081f7c02169d9ec24f62d2ae35fb52c39b0b23",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "e6825c02cd62b56a916c06ad960432b124af697b",
+      "basesRecorded": [
+        "3dba3f8671e8d82f11946423d856d7506ffc4adc",
+        "4a7911d1a9a4af068f49a065e433fc9faa98c25a"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "0592bac70dbf3a648d1402abf532ca69102232e5",
+      "tree": "3234d36fe2871401738c1a59f42ca2dc2f1b9b98",
+      "parent": "1e64cb4add48298c7f4586e56b655df8e8a4aea1",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "09ba9242dcaed0ad7e1ddcfc72ef78d5f590a8b6",
+      "basesRecorded": [
+        "3dba3f8671e8d82f11946423d856d7506ffc4adc",
+        "602e8d2a708fadaee6ad6070e7cbd7c96d226325"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "6cff1e86944bf712322d9c06ab93b1e37373f5eb",
+      "tree": "b259f791437ca4c87076c03b850192737f0dd5c4",
+      "parent": "0592bac70dbf3a648d1402abf532ca69102232e5",
+      "changed": 6,
+      "deltaSha256": "09ee67c767a7fe31f5b10fe2bbd08e23455a37e598628f84239e3fbff8667af7",
+      "pr": 306,
+      "incoming": "79706f4c43d9948af1030fd180f9fe0461fda3ee",
+      "basesRecorded": [
+        "0be3d4426dda5106ee08174bca13f4316c1c9efd"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "d1cf2ad241e966ec27bba44ccd153a35e3ade7f9",
+      "tree": "b88e07737e1dc6d6978b0eba711d00a6912899e2",
+      "parent": "6cff1e86944bf712322d9c06ab93b1e37373f5eb",
+      "changed": 2,
+      "deltaSha256": "314d0bef507485fdcd3c7fe26283fa65f979a809eeae7db8a4336a4504b1b226",
+      "pr": 308,
+      "incoming": "880bc93cf78edadc8e41b6665548688abbe55863",
+      "basesRecorded": [
+        "3dba3f8671e8d82f11946423d856d7506ffc4adc"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "cfe8bb4eac3221584f86c92578ce6f3f86b6bf95",
+      "tree": "b88e07737e1dc6d6978b0eba711d00a6912899e2",
+      "parent": "d1cf2ad241e966ec27bba44ccd153a35e3ade7f9",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "1408cefcc08a7c76549fa04bbcc7ea5944283b06",
+      "basesRecorded": [
+        "880bc93cf78edadc8e41b6665548688abbe55863",
+        "e6825c02cd62b56a916c06ad960432b124af697b"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "07288424d10145ae3ac0bc3e18fe5919f9f41dfd",
+      "tree": "b88e07737e1dc6d6978b0eba711d00a6912899e2",
+      "parent": "cfe8bb4eac3221584f86c92578ce6f3f86b6bf95",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "39b2770d7c492b4a5decaa8fe0b8ce08b7b6b41f",
+      "basesRecorded": [
+        "09ba9242dcaed0ad7e1ddcfc72ef78d5f590a8b6",
+        "880bc93cf78edadc8e41b6665548688abbe55863"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "9f34695d4b8b5a0284ea0056552cd9536fdca69a",
+      "tree": "5fd5a5fd5ffd4a73016cd18f3299248a39f35fdd",
+      "parent": "07288424d10145ae3ac0bc3e18fe5919f9f41dfd",
+      "changed": 3,
+      "deltaSha256": "5a3789fc3534f1585094975030060ed04967b9b8e015d6acbaac38e905a6db02",
+      "pr": 306,
+      "incoming": "6e0459d744c91332bab076385eb2fde0cdb5dd6f",
+      "basesRecorded": [
+        "79706f4c43d9948af1030fd180f9fe0461fda3ee"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "29f58d3f6b909bd4ebbdb15a235d8ff07abe05fa",
+      "tree": "397a8180da20842a4fd6d546a4a5164a3d1849fd",
+      "parent": "9f34695d4b8b5a0284ea0056552cd9536fdca69a",
+      "changed": 3,
+      "deltaSha256": "1cb89a1d018547a4337a0129c9f309c1faf3d03e684133d3b2524c251ba73a52",
+      "pr": 308,
+      "incoming": "4b65d75e7f40ddc46c6dd6ff8fad0528e0e0398f",
+      "basesRecorded": [
+        "880bc93cf78edadc8e41b6665548688abbe55863"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "669af68c2668bb080ea61ac3a5a20fa768db8ca5",
+      "tree": "397a8180da20842a4fd6d546a4a5164a3d1849fd",
+      "parent": "29f58d3f6b909bd4ebbdb15a235d8ff07abe05fa",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "e29f69a8f242573c6cc310982e0be7f81aee9b4c",
+      "basesRecorded": [
+        "1408cefcc08a7c76549fa04bbcc7ea5944283b06",
+        "4b65d75e7f40ddc46c6dd6ff8fad0528e0e0398f"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "fa27a3d824e4fd75ad33d1e4dfd347f7c9b82ce3",
+      "tree": "397a8180da20842a4fd6d546a4a5164a3d1849fd",
+      "parent": "669af68c2668bb080ea61ac3a5a20fa768db8ca5",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "38567d656cef727f121949cae1e0ddfb51dbf590",
+      "basesRecorded": [
+        "39b2770d7c492b4a5decaa8fe0b8ce08b7b6b41f",
+        "4b65d75e7f40ddc46c6dd6ff8fad0528e0e0398f"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "6072e16210ddc74df247ad8ff40840adf56d10a9",
+      "tree": "3215d16b50823778462893e12fd87503885465ad",
+      "parent": "fa27a3d824e4fd75ad33d1e4dfd347f7c9b82ce3",
+      "changed": 3,
+      "deltaSha256": "5a3789fc3534f1585094975030060ed04967b9b8e015d6acbaac38e905a6db02",
+      "pr": 306,
+      "incoming": "ddc54d6c73bb4a3f96a9781b92d5da888ed332ee",
+      "basesRecorded": [
+        "6e0459d744c91332bab076385eb2fde0cdb5dd6f"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "3183bfc922b2b2b50f29f34b27d18cd878a7163d",
+      "tree": "8bf55d74a0b97b44f97db42227bd5484612c2281",
+      "parent": "6072e16210ddc74df247ad8ff40840adf56d10a9",
+      "changed": 5,
+      "deltaSha256": "1554c6d2e5a680f7beae7563be7d42389f045064c719a457deb6563005c2976a",
+      "pr": 316,
+      "incoming": "f1f9e608d2e5e43aefdf4ecb13340edc82a92e2e",
+      "basesRecorded": [
+        "2faa8fa81a20e3387ae2f447116603fbed8b50a9"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "e62f6a71abeb58da4d6fc59aeb953d2617fc6ed7",
+      "tree": "8bf55d74a0b97b44f97db42227bd5484612c2281",
+      "parent": "3183bfc922b2b2b50f29f34b27d18cd878a7163d",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "bf60b34e9c4d8978d89a62b2f08244127a6837dc",
+      "basesRecorded": [
+        "38567d656cef727f121949cae1e0ddfb51dbf590",
+        "a9bcd395a3d28a18c81d7a608b9fb01dbfddf879"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "d70ebcadb0ae87c238408e5e0fc85ff563f70606",
+      "tree": "8a5718ec4503ad0eec4c54657c52d0a36f53f4e2",
+      "parent": "e62f6a71abeb58da4d6fc59aeb953d2617fc6ed7",
+      "changed": 4,
+      "deltaSha256": "b8a675405ef2c9dd1f80af2c546d3fe9f8df49d452c440c48efede5010098e08",
+      "pr": 316,
+      "incoming": "d2419e7b9b03d451b6fd3f15cea6d242037dc536",
+      "basesRecorded": [
+        "f1f9e608d2e5e43aefdf4ecb13340edc82a92e2e"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "167b151d3d8c34ba903e5d7cbce7c905e9c33481",
+      "tree": "8a5718ec4503ad0eec4c54657c52d0a36f53f4e2",
+      "parent": "d70ebcadb0ae87c238408e5e0fc85ff563f70606",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "36c50fb86139694f70c093461165c1d0ee81fc62",
+      "basesRecorded": [
+        "b5cff25fdc182ee24ef8429c50136b725c8058e7",
+        "bf60b34e9c4d8978d89a62b2f08244127a6837dc"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "922803fab5ef66dde967aafaef3f0aaa5b8b109a",
+      "tree": "e667b5f600eb97a56da144a719036757b5431cdc",
+      "parent": "167b151d3d8c34ba903e5d7cbce7c905e9c33481",
+      "changed": 2,
+      "deltaSha256": "a2446009dcb44c45a6483a79ac8e6593ebc3b767bae28aeafce7bac9dce9381e",
+      "pr": 316,
+      "incoming": "ec1e09395b3256d5621d985f2767ddf36ce19e3a",
+      "basesRecorded": [
+        "d2419e7b9b03d451b6fd3f15cea6d242037dc536"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "b4d8193df57c2dab081b6000cc000ceb377bc4c3",
+      "tree": "e667b5f600eb97a56da144a719036757b5431cdc",
+      "parent": "922803fab5ef66dde967aafaef3f0aaa5b8b109a",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "ae3ca1387912df207ffadad39f5521771fa8e4b7",
+      "basesRecorded": [
+        "1bef6206e382f0c6293c7f064d73bc85bfcab422",
+        "36c50fb86139694f70c093461165c1d0ee81fc62"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "bc98eea4aa118a07cedc4208d3d87a0631433815",
+      "tree": "1986636c25e515ef109117362f298e410f271279",
+      "parent": "b4d8193df57c2dab081b6000cc000ceb377bc4c3",
+      "changed": 6,
+      "deltaSha256": "3c191df0c8d40a6c97ba30f38e011efdfbda70fbf7ca913c5a621886af541603",
+      "pr": 316,
+      "incoming": "53f4ac679d7a7d741d69f94fc5e990f7fe826567",
+      "basesRecorded": [
+        "ec1e09395b3256d5621d985f2767ddf36ce19e3a"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "c336b260a1d1eb67f12714c0eb0c86a09be83039",
+      "tree": "1986636c25e515ef109117362f298e410f271279",
+      "parent": "bc98eea4aa118a07cedc4208d3d87a0631433815",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 308,
+      "incoming": "c67ea325614209d7864b92f7c1e75a0a56ed33a9",
+      "basesRecorded": [
+        "4b65d75e7f40ddc46c6dd6ff8fad0528e0e0398f",
+        "d190ee8382ecf39a8c7f97b84f4b9036892cf5e8"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "a209c4a03a2f9e0ce0866dccecae84c2e5508ae9",
+      "tree": "1986636c25e515ef109117362f298e410f271279",
+      "parent": "c336b260a1d1eb67f12714c0eb0c86a09be83039",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 309,
+      "incoming": "fd5c74a30676327d9099845537fd2d9825c3775e",
+      "basesRecorded": [
+        "c67ea325614209d7864b92f7c1e75a0a56ed33a9",
+        "e29f69a8f242573c6cc310982e0be7f81aee9b4c"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "9bb06d0c44b5f45cbefd94621120154a6519a3a2",
+      "tree": "1986636c25e515ef109117362f298e410f271279",
+      "parent": "a209c4a03a2f9e0ce0866dccecae84c2e5508ae9",
+      "changed": 0,
+      "deltaSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pr": 310,
+      "incoming": "fd5113cc60350b0115b2cc2e74ed725309f0f187",
+      "basesRecorded": [
+        "ae3ca1387912df207ffadad39f5521771fa8e4b7",
+        "c67ea325614209d7864b92f7c1e75a0a56ed33a9"
+      ],
+      "conflicts": []
+    },
+    {
+      "sha": "1f76a0d0c0be870423e8e9f11042f94643776c52",
+      "tree": "c27fdf5590a6bcc4d7f3b59b0c12a72fec8378d4",
+      "parent": "9bb06d0c44b5f45cbefd94621120154a6519a3a2",
+      "changed": 2,
+      "deltaSha256": "a04f8d81c3a68cab7fba7d08bb6f010360e8ac417ab29b16156f42f287a46689",
+      "pr": 316,
+      "incoming": "6fdf558a132afddc2f91166c198cd037301ecc12",
+      "basesRecorded": [
+        "53f4ac679d7a7d741d69f94fc5e990f7fe826567"
+      ],
+      "conflicts": []
+    }
+  ],
+  "subject": {
+    "sha": "1f76a0d0c0be870423e8e9f11042f94643776c52",
+    "tree": "c27fdf5590a6bcc4d7f3b59b0c12a72fec8378d4"
+  }
+}

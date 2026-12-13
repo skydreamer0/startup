@@ -10,6 +10,8 @@ and PostgreSQL database. This is a modular monolith, not separate POS microservi
 
 ## Important sources
 
+The [Architecture V2 phase-two register](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) records each draft's base and head, the integration-only edits and outstanding acceptance conditions. See [proposed ADR-030](infrastructure/adr/adr_030_candidate_evidence_and_writers.md) for command recovery and the single-generation writer boundary. The decision workbench is offline and unapproved.
+
 | Question | Read and authority |
 | -------- | ------------------ |
 | What must the product do? | [#31](https://github.com/skydreamer0/startup/issues/31), [#37](https://github.com/skydreamer0/startup/issues/37), original AC and subsequent confirmed decisions; [#37 gap index](https://github.com/skydreamer0/startup/issues/37#issuecomment-6331185482) routes the remaining work. |
