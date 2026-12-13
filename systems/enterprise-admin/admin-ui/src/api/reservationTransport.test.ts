@@ -14,7 +14,7 @@ const line: Line = {
     sku: 'TEST', name: 'Sample', unit: '顆',
 };
 
-it.each(['exact', 'wrong key', 'wrong path', 'same key changed body', 'wrong method'])(
+it.each(['exact', 'wrong key', 'wrong path', 'same key changed body', 'wrong method', 'wrong error config'])(
     'settles an initial reservation rejection only for its own Axios request (%s)', async kind => {
         const previous = api.defaults.adapter;
         const signal = new AbortController().signal;
@@ -27,14 +27,14 @@ it.each(['exact', 'wrong key', 'wrong path', 'same key changed body', 'wrong met
                 seen.push(config.method + ' ' + config.url);
                 sent.push({ wire: config.data, pending: readIntent(scope) });
                 const body = JSON.parse(config.data);
-                // Keep error.config tied to the real request/session. Only
-                // the rejection's response.config contradicts the submission.
+                // A mismatch on either copy of the configuration prevents settlement.
                 const reply = kind === 'exact' ? config : { ...config };
                 if (kind === 'wrong key') reply.data = JSON.stringify({ ...body, commandId: id(19) });
                 if (kind === 'wrong path') reply.url = '/inventory/operations/returns';
                 if (kind === 'same key changed body') reply.data = JSON.stringify({ ...body, expectedRevision: line.revision - 1 });
                 if (kind === 'wrong method') reply.method = 'get';
-                throw new AxiosError('synthetic stock rejection', 'ERR_BAD_REQUEST', config, {}, {
+                const source = kind === 'wrong error config' ? { ...config, data: '{}' } : config;
+                throw new AxiosError('synthetic stock rejection', 'ERR_BAD_REQUEST', source, {}, {
                     status: 409, statusText: 'Conflict', headers: {}, config: reply,
                     data: { success: false, error: { code: 'RESERVATION_INELIGIBLE', message: '批次或庫位已失效，請重新確認' } },
                 });
