@@ -3,7 +3,7 @@
 > This is the engineering status and evidence index for `systems/enterprise-admin`.
 > Completed historical phase detail lives in git history, not in working-tree archive files.
 
-**2026-12-13 · Architecture V2 第二階段**　[十二支 Draft、來源及工作包](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) · [營運決策工作台](infrastructure/plans/architecture-v2/reconciliation/decision-workbench.html) · [版本與寫入隔離規則](infrastructure/adr/adr_030_candidate_evidence_and_writers.md)。#182 保留已關閉事實，AR-02 的四項差額由 [#37](https://github.com/skydreamer0/startup/issues/37#issuecomment-7662581592) 接續。十支及十二支合驗分列，任何候選均未授權正式啟用。
+**2026-12-13 · Architecture V2 第二階段**　[十二支 Draft、來源及工作包](infrastructure/plans/architecture-v2/reconciliation/phase2/README.md) · [營運決策工作台](infrastructure/plans/architecture-v2/reconciliation/decision-workbench.html) · [版本與寫入隔離規則](infrastructure/adr/adr_037_candidate_evidence_and_writers.md)。#182 保留已關閉事實，AR-02 的四項差額由 [#37](https://github.com/skydreamer0/startup/issues/37#issuecomment-7662581592) 接續。十支及十二支合驗分列，任何候選均未授權正式啟用。
 
 **2026-12-12 · Architecture V2**　[七套開源對照](infrastructure/plans/architecture-v2/reconciliation/upstream.md) · [AR-00～23 與 106 項驗收](infrastructure/plans/architecture-v2/reconciliation/acceptance.md) · [候選依賴與下一批](infrastructure/plans/architecture-v2/reconciliation/README.md) · [合成交易對帳](infrastructure/plans/architecture-v2/reconciliation/integration.md)
 

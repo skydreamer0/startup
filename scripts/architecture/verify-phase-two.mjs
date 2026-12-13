@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, planDir, readJson, root, validateEvidence } from './verify-plan.mjs';
@@ -37,6 +37,10 @@ export function readPhaseTwo() {
   const scope = readFileSync(join(phase, 'scope.json'));
   assert.equal(digest(scope), expectedScope, 'review changes to scope, supplemental checks and commands');
   return {
+    decisionFiles: readdirSync(join(directory, '../../../adr')),
+    draftRecords: [...readFileSync(join(directory, 'README.md'), 'utf8')
+      .matchAll(/\[ADR-(03[0-6])\]\([^)]+\/adr\/(adr_\d{3}_[a-z0-9_]+\.md)\)/g)]
+      .map(([,id,file])=>[id,file]),
     assembly: JSON.parse(bytes),
     plan: readJson(join(root, planDir, 'manifest.json')),
     status: readJson(join(directory, 'status.json')),
@@ -100,6 +104,20 @@ function verifyAssembly({ assembly: a, earlier, status }) {
 export function checkPhaseTwo(data) {
   const { assembly, status, plan, candidates, work } = data;
   const counts = verifyAssembly(data);
+  // The register lists ADRs not yet present on the standalone trace branch.
+  // Including the original path again in a combined tree is harmless.
+  const records = new Map(data.draftRecords);
+  assert.deepEqual([...records.keys()].sort(), ['030','031','032','033','034','035','036']);
+  for (const [id, file] of data.draftRecords) {
+    assert(file.startsWith('adr_'+id+'_') && records.get(id)===file, 'conflicting draft ADR '+id);
+  }
+  for (const file of data.decisionFiles) {
+    const id = /^adr_(\d{3})_.*\.md$/.exec(file)?.[1];
+    if (!id) continue;
+    assert(!records.has(id) || records.get(id)===file, 'duplicate ADR '+id);
+    records.set(id,file);
+  }
+  assert.equal(records.get('037'), 'adr_037_candidate_evidence_and_writers.md');
   assert.equal(work.snapshot, assembly.subject.sha);
   assert.equal(work.prior, priorAssembly);
   assert.equal(work.delivery.candidate, '432ffcd17ef33ceb9087aa574707fee14cbf1fff');

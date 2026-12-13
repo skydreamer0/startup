@@ -1,4 +1,4 @@
-# ADR-030 — Architecture V2 candidate evidence and inventory writer isolation
+# ADR-037 — Architecture V2 candidate evidence and inventory writer isolation
 
 ## Status
 
@@ -29,6 +29,8 @@ Keep the existing Express, Prisma, PostgreSQL and React boundaries. Use the exis
 Run a single writer generation per isolated database. Keep negative controls on their own synthetic copies. For an upgrade, stop the old synthetic writer before cloning, verify the original migration history, apply only reviewed additions, then validate the resulting checksums, scope, balances and original commands. Never grant both generations write access to an operational database on the strength of an API compatibility test.
 
 Check batch, location, store, disposition, expiry, available quantity, live role and reservation ownership in the posting transaction. A movement within a store uses paired entries and leaves the product total unchanged. Preserve the event-time evidence for later cost calculations. Missing, conflicting or circular cost provenance must remain unknown. A later receipt price must not retroactively change an earlier posting.
+
+A balance can include an older hold without a matching event. Keep the full held quantity out of the sellable figure. Reconcile physical entries and reservation events independently for each lot, bin and disposition. A matching physical total does not certify the source of a hold. Report an unexplained difference and preserve it for review. Do not release the difference or create a historical reservation automatically.
 
 ## Consequences and verification
 
