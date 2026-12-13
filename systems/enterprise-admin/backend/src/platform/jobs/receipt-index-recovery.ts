@@ -14,6 +14,7 @@ import { withWorkerScope } from './worker-scope';
 // identity. No URL, actor, queue, free text, effect or executable is accepted.
 const kind = 'RECEIPT_INDEX_RECOVERY';
 const resourceType = 'receipt.posted.v1';
+const recoveryReasons = ['LOCAL_WORKER_RESTORED', 'INDEX_WRITE_RESTORED'] as const;
 const id = z.uuid().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 const command = z.strictObject({
   action: z.literal('RECOVER_RECEIPT_INDEX'),
@@ -21,7 +22,7 @@ const command = z.strictObject({
   eventId: id,
   sourceCommandId: id,
   expectedFence: z.literal(5),
-  reason: z.enum(['LOCAL_WORKER_RESTORED', 'INDEX_WRITE_RESTORED']),
+  reason: z.enum(recoveryReasons),
 }).refine(input => input.commandId !== input.sourceCommandId && input.commandId !== input.eventId);
 type Command = z.infer<typeof command>;
 type Tx = Prisma.TransactionClient;
@@ -47,6 +48,31 @@ function identity(scope: RequestScope, input: Command) {
   const { commandId, action, eventId, expectedFence, reason, sourceCommandId } = input;
   return scopedCommandIdentity({ scope, commandId, kind, expectedRevision: expectedFence,
     payloadVersion: 2, resultVersion: 2, payload: { action, eventId, expectedFence, reason, sourceCommandId } });
+}
+
+// Only when no projection, audit or command is visibly linked, check for
+// orphaned successes left by a partial restore. If both JSON pointers moved,
+// the original actor, command and canonical hash can still prove a match.
+// Do not block unrelated deliveries just because an orphan exists in the store.
+async function assertNoDetachedRecovery(tx: Tx, scope: RequestScope, eventId: string, sourceCommandId: string) {
+  const orphans = await tx.$queryRaw<{ actorId: string; commandId: string; payloadHash: string }[]>`
+    SELECT r.actor_id AS "actorId", r.command_id AS "commandId", r.payload_hash AS "payloadHash"
+    FROM checkout_commands r
+    WHERE r.tenant_id=${scope.tenantId} AND r.store_id=${scope.storeId}
+      AND r.kind=${kind} AND r.status='SUCCEEDED'
+      AND NOT EXISTS (
+        SELECT 1 FROM audit_logs a
+        WHERE (a.tenant_id,a.store_id,a.id)=(r.tenant_id,r.store_id,r.result->>'auditId')
+          AND a.resource_type=${resourceType} AND a.action='RECOVER_RECEIPT_INDEX'
+          AND a.resource_id=r.result->>'eventId' AND a.user_id=r.actor_id AND a.command_id=r.command_id
+      )`;
+  for (const { actorId, commandId, payloadHash } of orphans) {
+    for (const reason of recoveryReasons) {
+      const original = identity({ ...scope, actorId }, { action: 'RECOVER_RECEIPT_INDEX',
+        commandId, eventId, sourceCommandId, expectedFence: 5, reason });
+      if (original.payloadHash === payloadHash) throw inconsistent();
+    }
+  }
 }
 
 const receipt = z.strictObject({ eventId: id, sourceCommandId: id, expectedFence: z.literal(5),
@@ -83,13 +109,14 @@ async function source({ tx, scope, recheck }: Context, eventId: string, mode: 'i
     LEFT JOIN audit_logs a ON (a.tenant_id,a.store_id,a.resource_id)=(e.tenant_id,e.store_id,e.event_id)
       AND a.resource_type=${resourceType} AND a.action='RECOVER_RECEIPT_INDEX'
     LEFT JOIN checkout_commands r ON (r.tenant_id,r.store_id)=(e.tenant_id,e.store_id)
-      AND r.kind=${kind} AND r.result->>'eventId'=e.event_id
+      AND r.kind=${kind} AND (r.result->>'eventId'=e.event_id OR r.result->>'sourceCommandId'=e.command_id)
     WHERE e.tenant_id=${scope.tenantId} AND e.store_id=${scope.storeId} AND e.event_id=${eventId}
     LIMIT 2`;
   if (rows.length !== 1) throw inconsistent();
   const [row] = rows;
   if (!row.indexedAt) {
     if (row.auditId !== null || row.commandId !== null) throw inconsistent();
+    await assertNoDetachedRecovery(tx, scope, eventId, sourceCommandId);
     return { sourceCommandId, proof: null };
   }
   const request = command.safeParse({ action: 'RECOVER_RECEIPT_INDEX', commandId: row.commandId,

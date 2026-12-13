@@ -461,6 +461,43 @@ async function exercise(db: PrismaClient) {
   assert.equal(await db.checkoutCommand.count({ where: { kind } }), 2);
   console.log('PASS missing audit, missing index or only the command after partial restore never recreates work');
 
+  // A partial restore can leave a successful command as the only witness.
+  // Lose each pointer, substitute the other delivery, or lose both pointers.
+  // The immutable command envelope and its intent digest still identify this delivery.
+  const { eventId: eventInReceipt, sourceCommandId: sourceInReceipt, ...withoutLinks } = savedResult;
+  assert.equal(eventInReceipt, eventId);
+  assert.equal(sourceInReceipt, sourceCommandId);
+  const damagedLinks: Prisma.InputJsonObject[] = [
+    { ...savedResult, eventId: race.eventId },
+    { ...withoutLinks, sourceCommandId },
+    { ...withoutLinks, eventId },
+    { ...savedResult, sourceCommandId: race.sourceCommandId },
+    { ...withoutLinks, eventId: race.eventId, sourceCommandId: race.sourceCommandId },
+    withoutLinks,
+  ];
+  for (const result of damagedLinks) {
+    const where = { id: saved.id };
+    const damaged = await db.checkoutCommand.update({ where, data: { result } });
+    assert.notDeepEqual(damaged, saved);
+    // Exercise every path before asserting so the failed run also records
+    // whether a fresh command was able to project again. Only synthetic facts.
+    const outcome = async (op: Promise<{ status: string }>) =>
+      op.then(value => value.status, (error: { errorCode?: string }) => error.errorCode);
+    const states = [
+      await outcome(inspect(lost)), await outcome(lookup(a, lost)),
+      await outcome(run(a, lost)), await outcome(run(b, { ...lost, commandId: randomUUID() })),
+    ];
+    const counts = [await db.receiptPostedIndex.count(), await db.auditLog.count({ where: { action } }),
+      await db.checkoutCommand.count({ where: { kind } })];
+    console.log('RECOVERY_ORPHAN', JSON.stringify({ states, counts }));
+    assert.deepEqual(states, Array(4).fill(inconsistent.errorCode));
+    assert.deepEqual(counts, [1, 1, 2]);
+    assert.deepEqual(await db.checkoutCommand.findUniqueOrThrow({ where }), damaged);
+    assert.equal(await snapshot(), before);
+    assert.deepEqual(await db.checkoutCommand.update({ where, data: { result: savedResult } }), saved);
+  }
+  console.log('PASS six damaged recovery links block inspection, lookup, replay and re-projection without changes');
+
   // A legitimate all-rejected receipt has an explicit JSON null movement.
   const rejected = await add('entirely-rejected', 1);
   await exhaust(rejected);
