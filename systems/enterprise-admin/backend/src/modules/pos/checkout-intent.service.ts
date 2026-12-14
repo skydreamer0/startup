@@ -10,6 +10,7 @@ export { prepareIntentSchema, reportIntentSchema, identifyIntentSchema, ackInten
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
+import { durableCheckoutEnabled } from '../../lib/durable-checkout';
 import { requireCapability } from '../../platform/access/capabilities';
 import { requireRequestScope, type RequestScope } from '../../platform/access/request-context';
 import { withScopedTransaction } from '../../platform/access/scoped-db';
@@ -35,9 +36,7 @@ type Meta = {
 };
 type Tx = Pick<Prisma.TransactionClient, 'checkoutCommand' | 'shift' | 'auditLog' | 'product' | 'order' | 'productPackageRevision' | '$queryRaw'>;
 type Row = Prisma.CheckoutCommandGetPayload<object>;
-export function durableCheckoutEnabled() {
-  return process.env.PHARMACY_POS_DURABLE_RECOVERY === '1';
-}
+export { durableCheckoutEnabled };
 function enabled() {
   if (!durableCheckoutEnabled()) throw new AppError(404, '此入口未啟用');
 }

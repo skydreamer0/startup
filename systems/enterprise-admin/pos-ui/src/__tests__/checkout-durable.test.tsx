@@ -82,3 +82,56 @@ it('keeps a pending candidate visible after its suggested original has been reco
   await act(async () => {fireEvent.click(screen.getByRole('button',{name:'確認為 '+priorId+'，查回原單'}));});
   expect(view).toHaveBeenCalledWith(alias,priorId);
 });
+
+const forbidden = { response: { status: 403, data: { success: false, error: { code: 'FORBIDDEN' } } } };
+it('keeps a denied drawer frozen across lookup and reload without suggesting a connection failure', async () => {
+  vi.mocked(checkoutIntents.reserve).mockRejectedValue(forbidden);
+  vi.mocked(checkoutIntents.get).mockRejectedValue({ response: { status: 404 } });
+  vi.mocked(checkoutIntents.review).mockRejectedValue(forbidden);
+  const first = hook();
+  await waitFor(() => expect(first.result.current.contextReady).toBe(true));
+  await act(() => first.result.current.handleCheckout());
+  const original = first.result.current.pending!.payload.commandId;
+  expect(first.result.current.recoveryError).toMatch(/權限.*本人班別.*勿再次收款/);
+  expect(first.result.current.recoveryError).not.toContain('恢復連線');
+  first.unmount();
+  const second = hook();
+  await waitFor(() => expect(second.result.current.recoveryError).toContain('本人班別'));
+  await act(() => second.result.current.queryCheckout());
+  expect(second.result.current.pending?.payload.commandId).toBe(original);
+  expect(second.result.current.pending?.status).toBe('unknown');
+  expect(second.result.current.leaveForReview).toBeUndefined();
+  expect(checkoutIntents.review).toHaveBeenCalledWith(expect.objectContaining({ commandId: original }), 'UNKNOWN');
+  expect(checkoutIntents.reserve).toHaveBeenCalledTimes(1);
+  expect(posApi.checkout).not.toHaveBeenCalled();
+});
+
+it('shows a forbidden follow-up without discarding the original payment or reposting it', async () => {
+  vi.mocked(posApi.checkout).mockRejectedValue(new Error('lost after commit'));
+  vi.mocked(checkoutIntents.get).mockRejectedValueOnce(forbidden);
+  const h = hook();
+  await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  await act(() => h.result.current.handleCheckout());
+  expect(h.result.current.recoveryError).toContain('權限');
+  expect(h.result.current.pending?.payload.commandId).toBe(saved.commandId);
+  await act(() => h.result.current.queryCheckout());
+  expect(h.result.current.checkoutResult?.id).toBe(receipt.id);
+  expect(h.result.current.pending).toBeNull();
+  expect(h.result.current.recoveryError).toBeNull();
+  expect(checkoutIntents.reserve).toHaveBeenCalledTimes(1);
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);
+});
+
+it.each([new Error('offline'), { response: { status: 403 } }, { response: { ...forbidden.response, status: 503 } }])(
+  'does not infer a permission decision from a missing or inconsistent response',
+  async err => {
+    vi.mocked(checkoutIntents.reserve).mockRejectedValue(err);
+    vi.mocked(checkoutIntents.get).mockRejectedValue(err);
+    const h = hook();
+    await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+    await act(() => h.result.current.handleCheckout());
+    expect(h.result.current.recoveryError).not.toContain('本人班別');
+    expect(h.result.current.pending?.status).toBe('unknown');
+    expect(posApi.checkout).not.toHaveBeenCalled();
+  },
+);

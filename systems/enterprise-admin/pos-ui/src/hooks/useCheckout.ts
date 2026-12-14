@@ -24,6 +24,13 @@ type CheckoutFailureResponse = {
   data?: { success?: boolean; error?: { code?: string; message?: string; command?: unknown } };
 };
 
+const ACCESS_DENIED_MESSAGE = '操作權限不足。請核對登入身分與本人班別，保留原意圖並請主管核對付款，勿再次收款。';
+
+function checkoutAccessDenied(error: unknown) {
+  const response = (error as { response?: CheckoutFailureResponse } | null)?.response;
+  return response?.status === 403 && response.data?.success === false && response.data.error?.code === 'FORBIDDEN';
+}
+
 function rejectedCheckoutMessage(payload: PendingCheckout['payload'], response?: CheckoutFailureResponse) {
   const failure = response?.data?.error;
   if (response?.data?.success !== false || !failure) return;
@@ -430,9 +437,14 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       }
       if (durable && !intent.reserved) {
         useCheckoutRecoveryStore.getState().mark(err instanceof CheckoutResultConflict || response?.data?.error?.code === 'COMMAND_PAYLOAD_CONFLICT' ? 'conflict' : 'unknown');
-        setRecoveryError('尚未取得原單。請恢復連線後查詢；此筆交易將保留供主管對帳。');
+        setRecoveryError(checkoutAccessDenied(err) ? ACCESS_DENIED_MESSAGE
+          : '尚未取得原單。請恢復連線後查詢；此筆交易將保留供主管對帳。');
         if (mode === 'submit' && ownsIntent()) {
-          try { await durableCheckout(intent, false, ownsIntent); } catch { /* Keep the frozen intent until reconnect. */ }
+          try { await durableCheckout(intent, false, ownsIntent); }
+          catch (lookupError) {
+            // A forbidden lookup tells us nothing about whether the original payment posted.
+            if (ownsIntent() && checkoutAccessDenied(lookupError)) setRecoveryError(ACCESS_DENIED_MESSAGE);
+          }
         }
         return;
       }
