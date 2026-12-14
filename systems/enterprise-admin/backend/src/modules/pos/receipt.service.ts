@@ -94,7 +94,7 @@ export class ReceiptService {
     lines.push(CMD.LEFT);
     lines.push(`訂單：${label(order.orderNumber ?? order.id.slice(0, 8))}`);
     lines.push(`時間：${label(dateStr)}`);
-    if (order.salesStaff?.tenantId === tenantId) lines.push(`收銀：${label(order.salesStaff.fullName)}`);
+    if (order.salesStaff?.tenantId === tenantId) lines.push(`銷售人員：${label(order.salesStaff.fullName)}`);
     if (order.status === 'refunded' || order.paymentStatus !== 'paid') {
       // A legacy status alone is not evidence of a payment reversal. Even a
       // recorded local refund cannot confirm cash handover or provider settlement.

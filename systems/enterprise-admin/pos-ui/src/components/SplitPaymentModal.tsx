@@ -10,9 +10,10 @@ interface Props {
   loading: boolean;
   suspended?: boolean;
   salesStaffName?: string;
+  staffWarning?: string;
 }
 
-export default function SplitPaymentModal({ onConfirm, onClose, loading, salesStaffName, suspended = false }: Props) {
+export default function SplitPaymentModal({ onConfirm, onClose, loading, salesStaffName, staffWarning, suspended = false }: Props) {
   const titleId = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -95,6 +96,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
   const diff=priced!==null && tender!==null ? priced.total-tender:null;
   const remaining=diff!==null && diff>0n ? Number(humanAmount(diff)):0;
   const isBalanced=diff===0n;
+  const confirmDisabled = !isBalanced || loading || !!staffWarning;
 
   function updateMethod(index: number, method: PaymentMethod) {
     setPayments((prev) => prev.map((p, i) => i === index ? { ...p, method } : p));
@@ -133,7 +135,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
             <span style={{ fontWeight: 700 }}>應付總計</span>
             <span style={{ fontSize: 28, fontWeight: 700, color: 'var(--accent)' }}>${priced?humanAmount(priced.total):'無法核對'}</span>
           </div>
-          {salesStaffName && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>人員：{salesStaffName}</div>}
+          {staffWarning ? <p role="alert">{staffWarning}</p> : salesStaffName && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>人員：{salesStaffName}</div>}
         </div>
 
         {/* Payment entries */}
@@ -210,8 +212,8 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
             type="button"
             ref={confirmRef}
             onClick={() => onConfirm(payments)}
-            disabled={!isBalanced || loading}
-            style={{ flex: 2, padding: '12px', background: !isBalanced || loading ? 'var(--border)' : 'var(--accent)', color: !isBalanced || loading ? 'var(--text-muted)' : '#fff', border: 'none', borderRadius: 'var(--radius-sm)', cursor: !isBalanced || loading ? 'not-allowed' : 'pointer', fontSize: 15, fontWeight: 700 }}
+            disabled={confirmDisabled}
+            style={{ flex: 2, padding: '12px', background: confirmDisabled ? 'var(--border)' : 'var(--accent)', color: confirmDisabled ? 'var(--text-muted)' : '#fff', border: 'none', borderRadius: 'var(--radius-sm)', cursor: confirmDisabled ? 'not-allowed' : 'pointer', fontSize: 15, fontWeight: 700 }}
           >
             {loading ? '付款處理中...' : '確認付款'}
           </button>

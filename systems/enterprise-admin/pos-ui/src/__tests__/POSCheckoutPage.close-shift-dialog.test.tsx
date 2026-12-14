@@ -306,3 +306,83 @@ it('keeps the till closed on an unresolved shift query and manually recovers the
   expect(posApi.getActiveShift).toHaveBeenCalledTimes(2);
   expectNoWrite();
 });
+
+describe('F6 salesperson is not the drawer owner', () => {
+  const seller = { id: 'synthetic-salesperson', fullName: '乙銷售員', email: '' };
+  const roster = [{ ...shift.staff, email: '' }, seller];
+  const key = ['pos-staff', 'synthetic-tenant:' + shift.staff.id];
+
+  async function openPayment(split = false) {
+    const user = userEvent.setup();
+    vi.mocked(posApi.getStaff).mockResolvedValue(response(roster));
+    render(<QueryClientProvider client={client}><POSCheckoutPage /></QueryClientProvider>);
+    await screen.findByTestId('product-card-synthetic-product');
+    await user.click(screen.getByRole('button', { name: /\(F6\)/ }));
+    await user.click(await screen.findByRole('button', { name: seller.fullName }));
+    await user.click(split ? screen.getByTitle('拆單付款') : screen.getByTestId('cart-checkout-button'));
+    if (!split) fireEvent.change(screen.getByLabelText('收取金額'), { target: { value: '200' } });
+    expect(screen.getByText('人員：' + seller.fullName)).toBeVisible();
+    return user;
+  }
+
+  async function failRoster() {
+    vi.mocked(posApi.getStaff).mockRejectedValueOnce({ response: { status: 503 } });
+    await act(async () => { await client.refetchQueries({ queryKey: key }); });
+  }
+
+  it.each([false, true])('blocks new payment on roster failure and resumes only the selected seller (split=%s)', async split => {
+    const user = await openPayment(split);
+    await failRoster();
+    const confirm = screen.getByRole('button', { name: '確認付款' });
+    await waitFor(() => expect(confirm).toBeDisabled());
+    expect(screen.queryByText('人員：' + shift.staff.fullName)).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('銷售人員');
+    await user.click(confirm);
+    expectNoWrite();
+    expect(useCartStore.getState().currentSalesStaffId).toBe(seller.id);
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    await user.click(screen.getByRole('button', { name: '重新查詢人員' }));
+    await screen.findByRole('button', { name: /乙銷售員.*F6/ });
+    await user.click(split ? screen.getByTitle('拆單付款') : screen.getByTestId('cart-checkout-button'));
+    if (!split) fireEvent.change(screen.getByLabelText('收取金額'), { target: { value: '200' } });
+    expect(screen.getByText('人員：' + seller.fullName)).toBeVisible();
+    vi.mocked(posApi.checkout).mockRejectedValueOnce(new Error('lost response'));
+    await user.click(screen.getByRole('button', { name: '確認付款' }));
+    await waitFor(() => expect(useCheckoutRecoveryStore.getState().pending?.status).toBe('unknown'));
+    const original = vi.mocked(posApi.checkout).mock.calls[0][0];
+    expect(original).toMatchObject({ shiftId: shift.id, salesStaffId: seller.id });
+    await failRoster();
+    vi.mocked(posApi.getCheckoutCommand).mockRejectedValueOnce(new Error('still offline'));
+    await user.click(screen.getByRole('button', { name: '查詢原訂單' }));
+    await waitFor(() => expect(posApi.getCheckoutCommand).toHaveBeenCalled());
+    expect(useCheckoutRecoveryStore.getState().pending?.payload).toEqual(original);
+    expect(posApi.checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not use the shift name if a successful refresh no longer contains the chosen salesperson', async () => {
+    const user = await openPayment();
+    vi.mocked(posApi.getStaff).mockResolvedValue(response([roster[0]]));
+    await act(async () => { await client.refetchQueries({ queryKey: key }); });
+    await waitFor(() => expect(screen.getByRole('button', { name: '確認付款' })).toBeDisabled());
+    expect(screen.queryByText('人員：' + shift.staff.fullName)).toBeNull();
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    await user.click(screen.getByRole('button', { name: /\(F6\)/ }));
+    await user.click(screen.getByRole('button', { name: shift.staff.fullName }));
+    expect(useCartStore.getState().currentSalesStaffId).toBe(shift.staff.id);
+    expectNoWrite();
+  });
+
+  it('checks the roster again when returning from manager approval', async () => {
+    const user = await openPayment();
+    act(() => { useCartStore.getState().updateItemDiscount(product.id, 20); });
+    await user.click(screen.getByRole('button', { name: '確認付款' }));
+    const pin = screen.getByRole('dialog', { name: '管理員授權' });
+    await failRoster();
+    for (const digit of ['1', '2', '3', '4']) await user.click(within(pin).getByRole('button', { name: digit }));
+    await user.click(within(pin).getByRole('button', { name: '確認授權' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '管理員授權' })).toBeNull());
+    expect(screen.getByRole('button', { name: '確認付款' })).toBeDisabled();
+    expect(screen.queryByText(/管理員已授權高折扣/)).toBeNull();
+    expectNoWrite();
+  });
+});

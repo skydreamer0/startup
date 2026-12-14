@@ -19,7 +19,7 @@ vi.mock('../api/pos', () => ({ posApi: {
 } }));
 vi.mock('../api/productLookup', () => ({ lookupProduct: vi.fn() }));
 vi.mock('../hooks/useShift', () => ({ useShift: () => ({
-  activeShift: { id: 'shift-1', staff: { fullName: 'Synthetic cashier' } },
+  activeShift: { id: 'shift-1', staff: { id: 'cashier-1', fullName: 'Synthetic cashier' } },
 }) }));
 vi.mock('../hooks/useCustomerDisplay', () => ({ useCustomerDisplay: vi.fn(), openCustomerDisplay: vi.fn() }));
 vi.mock('../components/OfflineStatus', () => ({ default: () => null }));

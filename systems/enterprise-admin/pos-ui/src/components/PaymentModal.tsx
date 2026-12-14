@@ -12,6 +12,7 @@ interface Props {
   loading: boolean;
   suspended?: boolean;
   salesStaffName?: string;
+  staffWarning?: string;
   hasHighDiscount?: boolean;
   pinAuthorized?: boolean;
   reserved?: {
@@ -22,7 +23,7 @@ interface Props {
   };
 }
 
-export default function PaymentModal({ onConfirm, onClose, loading, suspended = false, salesStaffName, hasHighDiscount, pinAuthorized, reserved }: Props) {
+export default function PaymentModal({ onConfirm, onClose, loading, suspended = false, salesStaffName, staffWarning, hasHighDiscount, pinAuthorized, reserved }: Props) {
   const [tenderedText, setTenderedText] = useState('0');
   const [verified, setVerified] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null), dialogRef = useRef<HTMLDivElement>(null);
@@ -93,7 +94,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
   const cashChange = cashUnderpaid ? '0' : exactCart && exactTender !== null
     ? humanAmount(exactTender - exactCart.total)
     : checkoutDisplayAmount(Math.max(0, tendered - checkoutTotal));
-  const confirmDisabled = loading || cashUnderpaid || (!!reserved && !verified);
+  const confirmDisabled = loading || !!staffWarning || cashUnderpaid || (!!reserved && !verified);
 
   return (
     <div ref={overlayRef} data-pos-modal="payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onKeyUp={event => { if (!suspended && event.target === confirmRef.current) keys.onKeyUp(event); }} onBlur={keys.abandonKeys} onClickCapture={keys.abandonKeys} onClick={restoreDialogFocus} onPointerDown={event => { keys.abandonKeys(); if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
@@ -123,7 +124,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
             <span style={{ fontSize: 15, fontWeight: 700 }}>合計</span>
             <span style={{ fontSize: 32, fontWeight: 700, color: 'var(--accent)' }}>${exactCart ? humanAmount(exactCart.total) : checkoutDisplayAmount(checkoutTotal)} 元</span>
           </div>
-          {salesStaffName && (
+          {staffWarning ? <p role="alert">{staffWarning}</p> : salesStaffName && (
             <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 10 }}>
               人員：{salesStaffName}
             </div>

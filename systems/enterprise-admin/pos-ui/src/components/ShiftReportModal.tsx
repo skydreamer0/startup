@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { posApi, ShiftReport } from '../api/pos';
 import { PAYMENT_LABELS, PaymentMethod } from '../constants';
+import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 
 interface Props {
   shiftId: string;
@@ -16,6 +17,12 @@ function ReportRow({ label, value, bold, danger }: { label: string; value: strin
   );
 }
 
+// V1 returns signed net sales, tenders and drawer balances. Use the same
+// display precision on screen and paper without recalculating any totals.
+function reportMoney(value: number) {
+  return `${value < 0 ? '-' : ''}$${checkoutDisplayAmount(Math.abs(value))}`;
+}
+
 function printReport(report: ShiftReport) {
   const lines = [
     '============================',
@@ -28,19 +35,19 @@ function printReport(report: ShiftReport) {
     `銷售筆數：${report.orderCount}`,
     `退款筆數：${report.refundCount}`,
     '----------------------------',
-    `毛銷售額：$${report.grossSales.toFixed(0)}`,
-    `折扣合計：-$${report.discountTotal.toFixed(0)}`,
-    `退款合計：-$${report.refundTotal.toFixed(0)}`,
-    `淨銷售額：$${report.netTotal.toFixed(0)}`,
+    `毛銷售額：${reportMoney(report.grossSales)}`,
+    `折扣合計：${reportMoney(-report.discountTotal)}`,
+    `退款合計：${reportMoney(-report.refundTotal)}`,
+    `淨銷售額：${reportMoney(report.netTotal)}`,
     '----------------------------',
     '付款方式明細：',
     ...Object.entries(report.paymentBreakdown).map(
-      ([method, amount]) => `  ${PAYMENT_LABELS[method as PaymentMethod] ?? method}：$${amount.toFixed(0)}`,
+      ([method, amount]) => `  ${PAYMENT_LABELS[method as PaymentMethod] ?? method}：${reportMoney(amount)}`,
     ),
     '----------------------------',
-    `開班現金：$${report.openingCash.toFixed(0)}`,
-    `現金應在：$${report.cashBalance.toFixed(0)}`,
-    report.closingCash != null ? `實際現金：$${report.closingCash.toFixed(0)}` : '',
+    `開班現金：${reportMoney(report.openingCash)}`,
+    `現金應在：${reportMoney(report.cashBalance)}`,
+    report.closingCash != null ? `實際現金：${reportMoney(report.closingCash)}` : '',
     '============================',
   ].filter(Boolean).join('\n');
 
@@ -90,23 +97,23 @@ export default function ShiftReportModal({ shiftId, onClose }: Props) {
               <ReportRow label="退款筆數" value={`${report.refundCount} 筆`} danger={report.refundCount > 0} />
 
               <div style={{ marginTop: 12, marginBottom: 4, fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.05em' }}>銷售摘要</div>
-              <ReportRow label="毛銷售額" value={`$${report.grossSales.toFixed(0)}`} />
-              <ReportRow label="折扣合計" value={`-$${report.discountTotal.toFixed(0)}`} danger={report.discountTotal > 0} />
-              <ReportRow label="退款合計" value={`-$${report.refundTotal.toFixed(0)}`} danger={report.refundTotal > 0} />
-              <ReportRow label="淨銷售額" value={`$${report.netTotal.toFixed(0)}`} bold />
+              <ReportRow label="毛銷售額" value={reportMoney(report.grossSales)} />
+              <ReportRow label="折扣合計" value={reportMoney(-report.discountTotal)} danger={report.discountTotal > 0} />
+              <ReportRow label="退款合計" value={reportMoney(-report.refundTotal)} danger={report.refundTotal > 0} />
+              <ReportRow label="淨銷售額" value={reportMoney(report.netTotal)} bold />
 
               <div style={{ marginTop: 12, marginBottom: 4, fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.05em' }}>付款方式</div>
               {Object.entries(report.paymentBreakdown).map(([method, amount]) => (
-                <ReportRow key={method} label={PAYMENT_LABELS[method as PaymentMethod] ?? method} value={`$${amount.toFixed(0)}`} />
+                <ReportRow key={method} label={PAYMENT_LABELS[method as PaymentMethod] ?? method} value={reportMoney(amount)} />
               ))}
 
               <div style={{ marginTop: 12, marginBottom: 4, fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.05em' }}>現金核對</div>
-              <ReportRow label="開班現金" value={`$${report.openingCash.toFixed(0)}`} />
-              <ReportRow label="現金應在" value={`$${report.cashBalance.toFixed(0)}`} bold />
+              <ReportRow label="開班現金" value={reportMoney(report.openingCash)} />
+              <ReportRow label="現金應在" value={reportMoney(report.cashBalance)} bold />
               {report.closingCash != null && (
                 <ReportRow
                   label="實際現金"
-                  value={`$${report.closingCash.toFixed(0)}`}
+                  value={reportMoney(report.closingCash)}
                   danger={report.closingCash !== report.cashBalance}
                 />
               )}

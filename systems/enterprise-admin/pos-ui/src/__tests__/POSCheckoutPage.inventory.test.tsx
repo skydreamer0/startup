@@ -18,7 +18,7 @@ vi.mock('../api/pos', () => ({ posApi: {
   getTodayOrders: vi.fn(), refundOrder: vi.fn(),
 } }));
 vi.mock('../hooks/useShift', () => ({ useShift: () => ({
-  activeShift: { id: 'shift-1', staff: { fullName: 'Synthetic cashier' } },
+  activeShift: { id: 'shift-1', staff: { id: 'cashier-1', fullName: 'Synthetic cashier' } },
 }) }));
 vi.mock('../hooks/useBarcodeScanner', () => ({ useBarcodeScanner: vi.fn() }));
 vi.mock('../hooks/useCustomerDisplay', () => ({ useCustomerDisplay: vi.fn(), openCustomerDisplay: vi.fn() }));

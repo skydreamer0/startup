@@ -161,3 +161,10 @@ describe('scoped original tender details', () => {
     await expect(print()).rejects.toThrow('revoked');
   });
 });
+
+it('labels the original sales attribution without claiming it identifies the cashier', async () => {
+  findOrder.mockResolvedValue({ ...sale(), salesStaff: { tenantId: 't', fullName: '乙銷售員' } });
+  const content = await print();
+  expect(content).toContain('銷售人員：乙銷售員');
+  expect(content).not.toContain('收銀：乙銷售員');
+});
