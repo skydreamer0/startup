@@ -135,3 +135,123 @@ it.each([new Error('offline'), { response: { status: 403 } }, { response: { ...f
     expect(posApi.checkout).not.toHaveBeenCalled();
   },
 );
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+const listRaces = [403, 503].flatMap(status => ['first', 'last'].map(order => ({
+  status, order, error: status === 403 ? forbidden : { response: { status } },
+})));
+
+it.each(listRaces)('keeps a drawer refusal when list $status finishes $order', async ({ order, error }) => {
+  vi.mocked(checkoutIntents.reserve).mockRejectedValue(forbidden);
+  vi.mocked(checkoutIntents.get).mockRejectedValue({ response: { status: 404 } });
+  vi.mocked(checkoutIntents.review).mockRejectedValue(forbidden);
+  const h = hook();
+  await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  await act(() => h.result.current.handleCheckout());
+  const original = h.result.current.pending!.payload.commandId;
+  const scope = h.result.current.checkoutScope;
+  const list = deferred<CheckoutIntent[]>();
+  const review = deferred<CheckoutIntent>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(list.promise);
+  vi.mocked(checkoutIntents.review).mockReturnValueOnce(review.promise);
+  act(() => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(checkoutIntents.review).toHaveBeenCalledTimes(2));
+  expect(checkoutIntents.list).toHaveBeenCalledTimes(2);
+  expect(checkoutIntents.review).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: original }), 'UNKNOWN');
+  const failList = () => act(async () => { list.reject(error); });
+  if (order === 'first') await failList();
+  const beforeReview = h.result.current.recoveryError;
+  await act(async () => { review.reject(forbidden); });
+  if (order === 'last') await failList();
+  expect(beforeReview).toContain('勿再次收款');
+  expect(h.result.current.recoveryError).toMatch(/權限.*本人班別.*勿再次收款/);
+  expect(h.result.current.checkoutScope).toBe(scope);
+  expect(h.result.current.pending?.payload.commandId).toBe(original);
+  expect(h.result.current.pending?.status).toBe('unknown');
+  expect(h.result.current.leaveForReview).toBeUndefined();
+  expect(checkoutIntents.reserve).toHaveBeenCalledTimes(1);
+  expect(posApi.checkout).not.toHaveBeenCalled();
+});
+
+it.each(listRaces)('preserves confirmed recovery when list $status finishes $order', async ({ order, error }) => {
+  vi.mocked(posApi.checkout).mockRejectedValue(new Error('reply lost after commit'));
+  vi.mocked(checkoutIntents.get).mockRejectedValueOnce(new Error('offline'));
+  const first = hook();
+  await waitFor(() => expect(first.result.current.contextReady).toBe(true));
+  await act(() => first.result.current.handleCheckout());
+  expect(first.result.current.pending?.payload.commandId).toBe(saved.commandId);
+  first.unmount();
+  const list = deferred<CheckoutIntent[]>();
+  const lookup = deferred<CheckoutIntent>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(list.promise);
+  vi.mocked(checkoutIntents.get).mockReturnValueOnce(lookup.promise);
+  const h = hook();
+  await waitFor(() => expect(checkoutIntents.get).toHaveBeenCalledTimes(2));
+  expect(checkoutIntents.list).toHaveBeenCalledTimes(2);
+  expect(checkoutIntents.get).toHaveBeenLastCalledWith(saved.commandId);
+  const failList = () => act(async () => { list.reject(error); });
+  if (order === 'first') await failList();
+  await act(async () => { lookup.resolve({ ...saved, status: 'SUCCEEDED', result: receipt }); });
+  if (order === 'last') await failList();
+  expect(h.result.current.checkoutResult?.id).toBe(receipt.id);
+  expect(h.result.current.pending).toBeNull();
+  expect(h.result.current.recoveryError).toBeNull();
+  expect(checkoutIntents.reserve).toHaveBeenCalledTimes(1);
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);
+});
+
+it('still reports an unavailable list without an active checkout', async () => {
+  vi.mocked(checkoutIntents.list).mockRejectedValue({ response: { status: 503 } });
+  const h = hook();
+  await waitFor(() => expect(h.result.current.recoveryError).toContain('暫時無法查回伺服器交易'));
+  expect(h.result.current.pending).toBeNull();
+  expect(checkoutIntents.get).not.toHaveBeenCalled();
+});
+
+it('ignores the pre-sale list even after the original receipt has been acknowledged', async () => {
+  const list = deferred<CheckoutIntent[]>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(list.promise);
+  const h = hook();
+  await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalledTimes(1));
+  await act(() => h.result.current.handleCheckout());
+  expect(h.result.current.checkoutResult?.id).toBe(receipt.id);
+  vi.mocked(checkoutIntents.ack).mockResolvedValue({
+    data: { success: true, data: { commandId: saved.commandId } },
+  } as Awaited<ReturnType<typeof checkoutIntents.ack>>);
+  await act(() => h.result.current.closeReceipt());
+  await act(async () => { list.reject(forbidden); });
+  expect(h.result.current.checkoutResult).toBeNull();
+  expect(h.result.current.pending).toBeNull();
+  expect(h.result.current.recoveryError).toBeNull();
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);
+});
+
+it('ignores a stale list failure after a newer refresh has succeeded', async () => {
+  const first = deferred<CheckoutIntent[]>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(first.promise);
+  const h = hook();
+  await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalledTimes(1));
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(checkoutIntents.list).toHaveBeenCalledTimes(2);
+  await act(async () => { first.reject(forbidden); });
+  expect(h.result.current.recoveryError).toBeNull();
+  expect(checkoutIntents.reserve).not.toHaveBeenCalled();
+  expect(posApi.checkout).not.toHaveBeenCalled();
+});
+
+it('keeps a scope invalidation visible when the previous list fails', async () => {
+  const list = deferred<CheckoutIntent[]>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(list.promise);
+  const h = hook();
+  await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalledTimes(1));
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'pos_accessToken' })); });
+  await act(async () => { list.reject(forbidden); });
+  expect(h.result.current.checkoutScope).toBeNull();
+  expect(h.result.current.recoveryError).toContain('其他分頁已變更登入或交易');
+});

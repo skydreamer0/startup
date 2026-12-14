@@ -616,11 +616,19 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
   }
 
   const synchronize = useRef<() => void>(() => {});
+  const syncGeneration = useRef(0);
   synchronize.current = () => {
     if (!durable || !checkoutScope) return;
-    if (useCheckoutRecoveryStore.getState().pending) void queryCheckout();
+    const generation = ++syncGeneration.current;
+    const snapshot = useCheckoutRecoveryStore.getState();
+    const listCanReport = !snapshot.pending && !receiptKey.current;
+    if (snapshot.pending) void queryCheckout();
     void refreshRows(checkoutScope, true).catch(() => {
-      if (activeScope(checkoutScope)) setRecoveryError('暫時無法查回伺服器交易，請恢復連線後重新整理。');
+      // The command lookup owns its message. Compare snapshots because a complete
+      // sale and acknowledgment can leave no pending command at either end.
+      if (!listCanReport || receiptKey.current || generation !== syncGeneration.current
+          || snapshot !== useCheckoutRecoveryStore.getState() || !activeScope(checkoutScope)) return;
+      setRecoveryError('暫時無法查回伺服器交易，請恢復連線後重新整理。');
     });
   };
   useEffect(() => {
