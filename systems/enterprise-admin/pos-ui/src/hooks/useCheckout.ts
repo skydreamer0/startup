@@ -26,6 +26,9 @@ type CheckoutFailureResponse = {
 
 const ACCESS_DENIED_MESSAGE = '操作權限不足。請核對登入身分與本人班別，保留原意圖並請主管核對付款，勿再次收款。';
 
+const OTHER_TAB_MESSAGE = '另一個分頁正在處理結帳，請先在該分頁完成核對';
+const clearOtherTabMessage = (current: string | null) => current === OTHER_TAB_MESSAGE ? null : current;
+
 function checkoutAccessDenied(error: unknown) {
   const response = (error as { response?: CheckoutFailureResponse } | null)?.response;
   return response?.status === 403 && response.data?.success === false && response.data.error?.code === 'FORBIDDEN';
@@ -469,7 +472,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     }
     await navigator.locks.request(`pos-checkout-intent-v1:${scope}`, { ifAvailable: true }, async lock => {
       if (!lock) {
-        if (mounted.current) setRecoveryError('另一個分頁正在處理結帳，請先在該分頁完成核對');
+        if (mounted.current) setRecoveryError(OTHER_TAB_MESSAGE);
         return;
       }
       if (!mounted.current || !sessionValid.current || useCheckoutRecoveryStore.getState().scope !== scope) return;
@@ -480,6 +483,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
           '另一個分頁的結帳紀錄已變更，或無法讀取紀錄。請保留紀錄並重新載入，核對原意圖，勿另開新單');
         return;
       }
+      setRecoveryError(clearOtherTabMessage);
       await work();
     });
   }
@@ -617,6 +621,16 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
 
   const synchronize = useRef<() => void>(() => {});
   const syncGeneration = useRef(0);
+  useEffect(() => {
+    if (recoveryError !== OTHER_TAB_MESSAGE) return;
+    return useCartStore.subscribe((cart, previous) => {
+      if (cart.draftRevision === previous.draftRevision) return;
+      // A new draft must not inherit the blocked attempt or its late list error.
+      syncGeneration.current++;
+      setRecoveryError(clearOtherTabMessage);
+    });
+  }, [recoveryError]);
+
   synchronize.current = () => {
     if (!durable || !checkoutScope) return;
     const generation = ++syncGeneration.current;
@@ -628,7 +642,8 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       // sale and acknowledgment can leave no pending command at either end.
       if (!listCanReport || receiptKey.current || generation !== syncGeneration.current
           || snapshot !== useCheckoutRecoveryStore.getState() || !activeScope(checkoutScope)) return;
-      setRecoveryError('暫時無法查回伺服器交易，請恢復連線後重新整理。');
+      // A foreground refusal can precede creation of any pending command.
+      setRecoveryError(current => current ?? '暫時無法查回伺服器交易，請恢復連線後重新整理。');
     });
   };
   useEffect(() => {

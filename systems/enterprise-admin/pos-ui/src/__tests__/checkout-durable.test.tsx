@@ -255,3 +255,85 @@ it('keeps a scope invalidation visible when the previous list fails', async () =
   expect(h.result.current.checkoutScope).toBeNull();
   expect(h.result.current.recoveryError).toContain('其他分頁已變更登入或交易');
 });
+
+it.each(listRaces)('keeps the other-tab warning when list $status finishes $order before any intent', async ({ order, error }) => {
+  const list = deferred<CheckoutIntent[]>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(list.promise);
+  const h = hook();
+  await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalledTimes(1));
+  const scope = h.result.current.checkoutScope;
+  const lockName = 'pos-checkout-intent-v1:' + scope;
+  const fail = () => act(async () => { list.reject(error); });
+  await navigator.locks.request(lockName, { ifAvailable: true }, async owner => {
+    expect(owner).toBeTruthy();
+    if (order === 'first') await fail();
+    await act(() => h.result.current.handleCheckout());
+    if (order === 'last') await fail();
+    await navigator.locks.request(lockName, { ifAvailable: true }, lock => expect(lock).toBeNull());
+    expect(h.result.current.checkoutScope).toBe(scope);
+    expect(h.result.current.pending).toBeNull();
+    expect(useCartStore.getState().items).toHaveLength(1);
+    expect(checkoutIntents.reserve).not.toHaveBeenCalled();
+    expect(checkoutIntents.get).not.toHaveBeenCalled();
+    expect(posApi.checkout).not.toHaveBeenCalled();
+    expect(h.result.current.recoveryError).toContain('另一個分頁正在處理結帳');
+  });
+});
+
+it('retires the busy warning when this tab can proceed, before the new sale returns', async () => {
+  const h = hook();
+  await waitFor(() => expect(h.result.current.contextReady).toBe(true));
+  await navigator.locks.request('pos-checkout-intent-v1:' + h.result.current.checkoutScope, { ifAvailable: true },
+    () => act(() => h.result.current.handleCheckout()));
+  expect(h.result.current.recoveryError).toContain('另一個分頁正在處理結帳');
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const reserve = vi.mocked(checkoutIntents.reserve).getMockImplementation()!;
+  vi.mocked(checkoutIntents.reserve).mockImplementationOnce(async key => {
+    entered.resolve();
+    await release.promise;
+    return reserve(key);
+  });
+  let retry!: Promise<void>;
+  await act(async () => {
+    retry = h.result.current.handleCheckout();
+    await entered.promise;
+  });
+  const duringRetry = h.result.current.recoveryError;
+  await act(async () => { release.resolve(); await retry; });
+  expect(duringRetry).toBeNull();
+  expect(h.result.current.checkoutResult?.id).toBe(receipt.id);
+  expect(h.result.current.recoveryError).toBeNull();
+  expect(checkoutIntents.reserve).toHaveBeenCalledTimes(1);
+  expect(posApi.checkout).toHaveBeenCalledTimes(1);
+});
+
+it('discards only the old draft warning and still reports a new standalone list failure', async () => {
+  const list = deferred<CheckoutIntent[]>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(list.promise);
+  const h = hook();
+  await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalledTimes(1));
+  await navigator.locks.request('pos-checkout-intent-v1:' + h.result.current.checkoutScope, { ifAvailable: true },
+    () => act(() => h.result.current.handleCheckout()));
+  expect(h.result.current.recoveryError).toContain('另一個分頁正在處理結帳');
+  act(() => useCartStore.getState().clearCart());
+  expect(h.result.current.recoveryError).toBeNull();
+  await act(async () => { list.reject(forbidden); });
+  expect(h.result.current.recoveryError).toBeNull();
+  vi.mocked(checkoutIntents.list).mockRejectedValueOnce({ response: { status: 503 } });
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(h.result.current.recoveryError).toContain('暫時無法查回伺服器交易');
+  expect(checkoutIntents.reserve).not.toHaveBeenCalled();
+  expect(posApi.checkout).not.toHaveBeenCalled();
+});
+
+it('still reports a list outage when an idle cart was cleared without any checkout attempt', async () => {
+  const list = deferred<CheckoutIntent[]>();
+  vi.mocked(checkoutIntents.list).mockReturnValueOnce(list.promise);
+  const h = hook();
+  await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalledTimes(1));
+  act(() => useCartStore.getState().clearCart());
+  await act(async () => { list.reject({ response: { status: 503 } }); });
+  expect(h.result.current.pending).toBeNull();
+  expect(h.result.current.recoveryError).toContain('暫時無法查回伺服器交易');
+});
