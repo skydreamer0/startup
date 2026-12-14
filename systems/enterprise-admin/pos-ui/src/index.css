@@ -395,6 +395,13 @@ input { font-family: inherit; }
   gap: 0;
 }
 
+/* Blink routes wheel steps through the inner spinner. Keep native scrolling,
+   focus and keyboard steps without letting a scroll change a tender. */
+[data-pos-modal="payment"] #payment-tendered::-webkit-inner-spin-button,
+[data-pos-modal="split-payment"] input[type="number"]::-webkit-inner-spin-button {
+  display: none;
+}
+
 /* ─── Responsive ─── */
 @media (max-width: 1023px) {
   .pos-cart { width: 300px; }
