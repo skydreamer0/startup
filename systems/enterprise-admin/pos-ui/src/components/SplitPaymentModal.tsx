@@ -1,5 +1,5 @@
 import {splitCartUnits,tenderUnits,humanAmount} from '../services/splitTenderAmounts';
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useCartStore } from '../store/cartStore';
 import type { PaymentEntry, PaymentMethod } from '@pharmasaas/types';
 import { PAYMENT_LABELS } from '../constants';
@@ -11,9 +11,12 @@ interface Props {
   suspended?: boolean;
   salesStaffName?: string;
   staffWarning?: string;
+  checkoutNotice?: ReactNode;
 }
 
-export default function SplitPaymentModal({ onConfirm, onClose, loading, salesStaffName, staffWarning, suspended = false }: Props) {
+export default function SplitPaymentModal({ onConfirm, onClose, loading, salesStaffName, staffWarning, checkoutNotice, suspended = false }: Props) {
+  const noticeId = useId();
+  const noticeVisible = !!checkoutNotice;
   const titleId = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -50,7 +53,9 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
     if (suspended) { wasSuspended.current = true; return; }
     if (wasSuspended.current) { confirmRef.current?.focus(); wasSuspended.current = false; }
     if (loading) dialogRef.current?.focus();
-  }, [loading, suspended]);
+    // A newly inserted notice must not push both actions below a short viewport.
+    else if (noticeVisible) confirmRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [loading, suspended, noticeVisible]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (suspended) return;
@@ -122,7 +127,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
     <div ref={overlayRef} data-pos-modal="split-payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onClick={restoreDialogFocus} onPointerDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); }
     }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div ref={dialogRef} role="dialog" aria-modal={!suspended} aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 'min(440px, calc(100vw - 32px))', boxSizing: 'border-box', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', boxShadow: 'var(--shadow-lg)' }} onClick={(event) => { event.stopPropagation(); restoreDialogFocus(); }}>
+      <div ref={dialogRef} role="dialog" aria-modal={!suspended} aria-describedby={checkoutNotice ? noticeId : undefined} aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 'min(440px, calc(100vw - 32px))', boxSizing: 'border-box', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', boxShadow: 'var(--shadow-lg)' }} onClick={(event) => { event.stopPropagation(); restoreDialogFocus(); }}>
         <h3 id={titleId} style={{ margin: '0 0 8px' }}>拆單付款</h3>
 
         {/* Summary */}
@@ -199,6 +204,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
           </div>
         </div>
 
+        {checkoutNotice && <div id={noticeId} style={{ marginBottom: 12 }}>{checkoutNotice}</div>}
         <div style={{ display: 'flex', gap: 12 }}>
           <button
             type="button"

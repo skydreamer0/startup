@@ -662,7 +662,8 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     return () => timers.forEach(timer => window.clearTimeout(timer));
   }, [durable, pending?.payload.commandId, pending?.status]);
 
-  return { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows,
+  return { showOtherTabWarning: recoveryError === OTHER_TAB_MESSAGE,
+    checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows,
     refreshServerRows: () => checkoutScope ? refreshRows(checkoutScope,true) : Promise.resolve(),
     leaveForReview: pending && !pending.reserved && reviewedId === pending.payload.commandId ? leaveForReview : undefined, checkoutLoading, handleCheckout, handleReservedCheckout, pickupSessionCurrent, queryCheckout, pending, recoveryError, contextReady, checkoutScope };
 }

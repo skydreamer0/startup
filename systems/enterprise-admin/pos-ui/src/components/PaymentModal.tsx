@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
 import { useScannerSafeButtons } from '../hooks/useScannerSafeButtons';
 import { useCartStore } from '../store/cartStore';
@@ -13,6 +13,7 @@ interface Props {
   suspended?: boolean;
   salesStaffName?: string;
   staffWarning?: string;
+  checkoutNotice?: ReactNode;
   hasHighDiscount?: boolean;
   pinAuthorized?: boolean;
   reserved?: {
@@ -23,7 +24,8 @@ interface Props {
   };
 }
 
-export default function PaymentModal({ onConfirm, onClose, loading, suspended = false, salesStaffName, staffWarning, hasHighDiscount, pinAuthorized, reserved }: Props) {
+export default function PaymentModal({ onConfirm, onClose, loading, suspended = false, salesStaffName, staffWarning, checkoutNotice, hasHighDiscount, pinAuthorized, reserved }: Props) {
+  const noticeId = useId();
   const [tenderedText, setTenderedText] = useState('0');
   const [verified, setVerified] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null), dialogRef = useRef<HTMLDivElement>(null);
@@ -98,7 +100,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
 
   return (
     <div ref={overlayRef} data-pos-modal="payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onKeyUp={event => { if (!suspended && event.target === confirmRef.current) keys.onKeyUp(event); }} onBlur={keys.abandonKeys} onClickCapture={keys.abandonKeys} onClick={restoreDialogFocus} onPointerDown={event => { keys.abandonKeys(); if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div ref={dialogRef} className={reserved ? 'pickup-payment' : undefined} role="dialog" aria-modal={!suspended} aria-busy={loading} aria-labelledby="payment-title" tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: reserved ? 16 : 24, width: `min(${reserved ? 480 : 400}px, calc(100vw - 32px))`, maxHeight: 'calc(100dvh - 32px)', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }} onClick={event => { event.stopPropagation(); restoreDialogFocus(); }}>
+      <div ref={dialogRef} className={reserved ? 'pickup-payment' : undefined} role="dialog" aria-modal={!suspended} aria-describedby={checkoutNotice ? noticeId : undefined} aria-busy={loading} aria-labelledby="payment-title" tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: reserved ? 16 : 24, width: `min(${reserved ? 480 : 400}px, calc(100vw - 32px))`, maxHeight: 'calc(100dvh - 32px)', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }} onClick={event => { event.stopPropagation(); restoreDialogFocus(); }}>
         <div style={{ minHeight: 0, overflowY: 'auto' }}>
         <h3 id="payment-title" style={{ margin: '0 0 8px' }}>{reserved ? '確認保留交付' : '確認結帳'}</h3>
 
@@ -190,6 +192,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
             <strong> {humanAmount(reserved.quote.total)} 元</strong></span>
         </label>}
         </div>
+        {checkoutNotice && <div id={noticeId} style={{ flexShrink: 0 }}>{checkoutNotice}</div>}
         <div style={{ display: 'flex', gap: 12, flexShrink: 0, paddingTop: 12 }}>
           <button
             type="button"

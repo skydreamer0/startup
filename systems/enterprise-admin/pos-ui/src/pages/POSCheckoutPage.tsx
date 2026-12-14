@@ -116,7 +116,7 @@ function CheckoutWorkspace() {
   const shift = useShift(showToast, setSalesStaff);
   const hasHighDiscount = checkoutNeedsManagerApproval(items, orderDiscountAmount);
 
-  const { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows, refreshServerRows, leaveForReview, checkoutLoading, handleCheckout, handleReservedCheckout, pickupSessionCurrent, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
+  const { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows, refreshServerRows, leaveForReview, checkoutLoading, handleCheckout, handleReservedCheckout, pickupSessionCurrent, queryCheckout, pending, recoveryError, showOtherTabWarning, contextReady, checkoutScope } = useCheckout({
     shiftId: shift.activeShift?.id,
     onSuccess: (scope) => {
       setShowPaymentModal(false); setShowSplitModal(false); setShowPickup(false);
@@ -416,11 +416,17 @@ function CheckoutWorkspace() {
     return prepareReceipt(response.data.data.buffer, checkoutResult);
   }
 
+  const recoveryNotice = (
+    <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
+      onQuery={queryCheckout} onRetry={durable || pending?.reserved ? undefined : () => handleCheckout()} onLeave={leaveForReview} chooseMatch={chooseMatch}
+      matches={serverRows?.find(row => row.submittedCommandId === pending?.payload.commandId)?.possibleOriginals} />
+  );
+  // Keep a single live notice inside the active dialog, not behind its inert backdrop.
+  const paymentNotice = shift.activeShift && !pending && showOtherTabWarning && (showPaymentModal || showSplitModal)
+    ? recoveryNotice : null;
   const recoveryPanel = <>
     {durable && <CheckoutCases key={checkoutScope} rows={serverRows} canReview={canReview} refresh={refreshServerRows} viewOriginal={viewOriginal} />}
-    <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
-    onQuery={queryCheckout} onRetry={durable || pending?.reserved ? undefined : () => handleCheckout()} onLeave={leaveForReview} chooseMatch={chooseMatch}
-      matches={serverRows?.find(row => row.submittedCommandId === pending?.payload.commandId)?.possibleOriginals} />
+    {!paymentNotice && recoveryNotice}
   </>;
 
   if (!shift.activeShift) return (
@@ -598,6 +604,7 @@ function CheckoutWorkspace() {
           loading={checkoutLoading}
           salesStaffName={currentStaffName}
           staffWarning={staffWarning}
+          checkoutNotice={paymentNotice}
           hasHighDiscount={hasHighDiscount}
           pinAuthorized={!!managerPin}
         />
@@ -610,6 +617,7 @@ function CheckoutWorkspace() {
           loading={checkoutLoading}
           salesStaffName={currentStaffName}
           staffWarning={staffWarning}
+          checkoutNotice={paymentNotice}
         />
       )}
       {checkoutResult && (
