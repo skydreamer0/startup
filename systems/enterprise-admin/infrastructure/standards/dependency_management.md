@@ -56,17 +56,23 @@ Prisma stays on 6.19.3: both the client and migration CLI are runtime dependenci
 The backend container invokes its installed CLI and never downloads a new CLI
 when starting. Backend overrides are limited to Prisma config's deepmerge-ts 8.0.2
 (prototype-pollution fix) and Effect 3.22.1 (patched release), ExcelJS's uuid
-11.1.1 (CommonJS v4 API retained), and minimatch 11.0.1 under the ESLint,
-typescript-eslint and readdir-glob dependency paths that resolved vulnerable versions.
+11.1.1 (CommonJS v4 API retained), ExcelJS's unzipper 0.12.5, the scoped
+archiver-utils glob 14.0.6, and minimatch 11.0.10 under the ESLint,
+typescript-eslint and readdir-glob dependency paths. The canonical manifests
+and locks are authoritative; document deliberate pin changes alongside them.
 Prisma generation/migrations and DB-backed CSV/Excel regressions must pass.
 
-The frontend workspace overrides only minimatch 11.0.1 and follow-redirects 1.16.2
+The frontend workspace overrides minimatch 11.0.10 and follow-redirects 1.16.2
 in `pnpm-workspace.yaml`. Do not extend the minimatch override to the whole
 backend: legacy glob consumers rely on the older API.
 
 After both canonical installs, run `node --test scripts/dependency-security-compat.test.cjs`
-from the repository root. It exercises glob/readdir-glob matching, an ExcelJS
-workbook round trip and the actual ESLint minimatch consumers. For Admin and POS
+from the repository root. It exercises glob/readdir-glob matching, normal multi-sheet ExcelJS buffer
+loading with all cell values intact, selected entries and malformed input in
+the scoped ZIP path, and the actual ESLint minimatch consumers. The existing
+single-sheet streaming check is not evidence for multi-sheet streaming. Keep
+the existing complete-buffer application path unless a separate multi-sheet
+compatibility matrix passes. For Admin and POS
 Axios it verifies the installed follow-redirects version and entry-point bytes;
 this offline check proves package identity, not runtime redirect behavior.
 When intentionally updating that pin, verify the official npm tarball against

@@ -100,13 +100,15 @@ Fourteen named scenarios require:
   a newly generated hash from the locked version also supports HTTP login
 - Rejection of forged signatures, expired access and access/refresh token mixups;
   authenticated POS context and rejection of an account lacking `manage:pos`
-- HTTP checkout reduces both product and released batch from 5 to 3 and persists
-  one payment, OUT movement, durable allocation and checkout command
+- HTTP checkout reduces the product, released batch and matching unbinned stock
+  balance from 5 to 3 and persists one payment, OUT movement, durable allocation
+  and checkout command. The fixture creates the balance because its synthetic
+  lot is inserted after the opening migration.
 - Same-command replay preserves the exact response without extra writes; changed
   intent returns 409; insufficient stock rolls back without a stranded command
-- HTTP refund registers money-only status and preserves stock, payment records,
-  OUT movement and allocation; a duplicate refund cannot rewrite the first reason;
-  checkout replay after refund still returns the original completed-order result
+- HTTP refund registers money-only status and preserves product, batch and stock
+  balance, payment records, OUT movement and allocation; a duplicate refund cannot
+  rewrite the first reason; checkout replay after refund returns the original result
 
 The artifact records head/tree/parents, unchanged CI blob, QA/workflow/lockfile
 input hashes, final image ID, Postgres image/network identity, logs and all step

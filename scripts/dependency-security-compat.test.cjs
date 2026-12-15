@@ -3,6 +3,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
+const { createWriteStream } = require('node:fs');
+const { once } = require('node:events');
 const { mkdtemp, mkdir, readFile, writeFile, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -82,6 +84,52 @@ test('ExcelJS streaming ZIP writer and reader retain multilingual cell values', 
       for await (const row of ws) actual.push(row.values.slice(1));
     }
     assert.deepEqual(actual, [['SKU', '品名', '數量'], ['TEST-ONLY', '測試藥品', 3]]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('ExcelJS buffer loader retains every worksheet and falsy shared-string-adjacent value', { timeout: 10000 }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'pharmacy-multisheet-'));
+  try {
+    const ExcelJS = backend('exceljs');
+    const filename = path.join(dir, 'synthetic.xlsx');
+    const rows = [
+      ['合成甲', ['TEST-ONLY', '測試藥品', 3, true]],
+      ['合成乙', ['TEST-ONLY', '測試藥品', 0, false]],
+    ];
+    const writer = new ExcelJS.stream.xlsx.WorkbookWriter({ filename, useSharedStrings: true, useStyles: true });
+    for (const [name, cells] of rows) writer.addWorksheet(name).addRow(cells).commit();
+    await writer.commit();
+
+    // Exercise the buffer loader used by ExcelService, not the asynchronous experimental multi-sheet reader.
+    const actual = new ExcelJS.Workbook();
+    await actual.xlsx.load(await readFile(filename));
+    assert.deepEqual(actual.worksheets.map(sheet => [sheet.name, sheet.getRow(1).values.slice(1)]), rows);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('ExcelJS archive dependencies retain selected files and reject non-ZIP input', { timeout: 10000 }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'pharmacy-archive-'));
+  try {
+    const input = path.join(dir, 'input');
+    await mkdir(input);
+    const kept = 'SKU,qty\nSYNTHETIC,3\n';
+    await writeFile(path.join(input, 'keep.csv'), kept);
+    await writeFile(path.join(input, 'omit.txt'), 'not selected');
+    const filename = path.join(dir, 'synthetic.zip');
+    const excel = createRequire(backend.resolve('exceljs'));
+    const archive = excel('archiver')('zip');
+    const output = createWriteStream(filename);
+    const written = once(output, 'close');
+    archive.on('error', err => output.destroy(err));
+    archive.pipe(output);
+    archive.glob('**/*.csv', { cwd: input });
+    await Promise.all([written, archive.finalize()]);
+
+    const unzipper = excel('unzipper');
+    const zip = await unzipper.Open.file(filename);
+    assert.deepEqual(zip.files.map(file => file.path), ['keep.csv']);
+    assert.equal((await zip.files[0].buffer()).toString('utf8'), kept);
+    await assert.rejects(unzipper.Open.buffer(Buffer.from('synthetic not a zip archive')));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
