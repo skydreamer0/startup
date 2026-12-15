@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PosStaff } from '../api/pos';
 import { isImeKey } from '../lib/ime';
+import { useModalButtonGuard } from '../hooks/useScannerSafeButtons';
 
 interface Props {
   staffList: PosStaff[];
@@ -10,6 +11,8 @@ interface Props {
 }
 
 export default function StaffSwitchModal({ staffList, currentStaffId, onSelect, onClose }: Props) {
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const buttons = useModalButtonGuard(overlayRef);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
 
@@ -28,7 +31,7 @@ export default function StaffSwitchModal({ staffList, currentStaffId, onSelect, 
   }
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={onClose}>
+    <div ref={overlayRef} {...buttons} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={onClose}>
       <div style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 24, width: 360, boxShadow: 'var(--shadow-lg)' }} onClick={(event) => event.stopPropagation()}>
         <h3 style={{ margin: '0 0 16px', fontSize: 16 }}>切換銷售人員</h3>
         <input
@@ -58,7 +61,7 @@ export default function StaffSwitchModal({ staffList, currentStaffId, onSelect, 
             </button>
           ))}
         </div>
-        <button type="button" onClick={onClose} style={{ marginTop: 12, width: '100%', padding: 8, border: 'none', background: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13 }}>
+        <button type="button" data-modal-dismiss="" onClick={onClose} style={{ marginTop: 12, width: '100%', padding: 8, border: 'none', background: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13 }}>
           取消 (Esc)
         </button>
       </div>

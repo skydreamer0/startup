@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { checkoutIntents, type CheckoutIntent, type IntentKey } from '../api/checkoutIntents';
 import { posApi, type CheckoutPayload } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
@@ -24,16 +25,30 @@ type CheckoutFailureResponse = {
   data?: { success?: boolean; error?: { code?: string; message?: string; command?: unknown } };
 };
 
-function rejectedCheckoutMessage(payload: PendingCheckout['payload'], response?: CheckoutFailureResponse) {
+const ACCESS_DENIED_MESSAGE = '操作權限不足。請核對登入身分與本人班別，保留原意圖並請主管核對付款，勿再次收款。';
+
+const OTHER_TAB_MESSAGE = '另一個分頁正在處理結帳，請先在該分頁完成核對';
+const clearOtherTabMessage = (current: string | null) => current === OTHER_TAB_MESSAGE ? null : current;
+
+function checkoutAccessDenied(error: unknown) {
+  const response = (error as { response?: CheckoutFailureResponse } | null)?.response;
+  return response?.status === 403 && response.data?.success === false && response.data.error?.code === 'FORBIDDEN';
+}
+
+function rejectedCheckoutMessage(payload: PendingCheckout['payload'], response: CheckoutFailureResponse | undefined, error: unknown) {
   const failure = response?.data?.error;
   if (response?.data?.success !== false || !failure) return;
   try {
     const command = parseCommandErrorV2(failure.command);
     if (command.outcomeStatus !== 'REJECTED') return;
     if (payload.payloadVersion === 3) {
-      const request = response.config;
-      if (request?.method !== 'post' || request.url !== '/pos/reserved-checkouts'
-          || request.data !== JSON.stringify(payload) || response.status !== 409 || command.code !== 'CONFLICT'
+      // A rejection has no command ID in its body. Require both the error
+      // and response to identify the exact initial delivery before release.
+      const wire = JSON.stringify(payload);
+      const matches = (request: CheckoutFailureResponse['config']) =>
+        request?.method === 'post' && request.url === '/pos/reserved-checkouts' && request.data === wire;
+      if (!isAxiosError(error) || !matches(error.config) || !matches(response.config)
+          || response.status !== 409 || command.code !== 'CONFLICT'
           || !consistentCommandFailure(response.status, response.data)) return;
       if (failure.code === 'RESERVED_SALE_PRICE_CHANGED') return '未收款。商品價格已變更，請重新選取保留並核對金額。';
       if (['SHIFT_CROSSED_MIDNIGHT', 'SHIFT_NOT_OPEN', 'DAY_ALREADY_CLOSED'].includes(failure.code ?? ''))
@@ -413,7 +428,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
           path: intent.payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', body: intent.payload,
         });
       const rejected = (!durable || intent.reserved) && mode === 'submit' && useCheckoutRecoveryStore.getState().pending?.status === 'pending'
-        ? rejectedCheckoutMessage(intent.payload, response) : undefined;
+        ? rejectedCheckoutMessage(intent.payload, response, err) : undefined;
       if (rejected) {
         // This rejection aborts the new command transaction without committing any sale effects.
         // An earlier request with an unknown outcome still needs its original recovery path.
@@ -430,9 +445,14 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
       }
       if (durable && !intent.reserved) {
         useCheckoutRecoveryStore.getState().mark(err instanceof CheckoutResultConflict || response?.data?.error?.code === 'COMMAND_PAYLOAD_CONFLICT' ? 'conflict' : 'unknown');
-        setRecoveryError('尚未取得原單。請恢復連線後查詢；此筆交易將保留供主管對帳。');
+        setRecoveryError(checkoutAccessDenied(err) ? ACCESS_DENIED_MESSAGE
+          : '尚未取得原單。請恢復連線後查詢；此筆交易將保留供主管對帳。');
         if (mode === 'submit' && ownsIntent()) {
-          try { await durableCheckout(intent, false, ownsIntent); } catch { /* Keep the frozen intent until reconnect. */ }
+          try { await durableCheckout(intent, false, ownsIntent); }
+          catch (lookupError) {
+            // A forbidden lookup tells us nothing about whether the original payment posted.
+            if (ownsIntent() && checkoutAccessDenied(lookupError)) setRecoveryError(ACCESS_DENIED_MESSAGE);
+          }
         }
         return;
       }
@@ -457,7 +477,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     }
     await navigator.locks.request(`pos-checkout-intent-v1:${scope}`, { ifAvailable: true }, async lock => {
       if (!lock) {
-        if (mounted.current) setRecoveryError('另一個分頁正在處理結帳，請先在該分頁完成核對');
+        if (mounted.current) setRecoveryError(OTHER_TAB_MESSAGE);
         return;
       }
       if (!mounted.current || !sessionValid.current || useCheckoutRecoveryStore.getState().scope !== scope) return;
@@ -468,6 +488,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
           '另一個分頁的結帳紀錄已變更，或無法讀取紀錄。請保留紀錄並重新載入，核對原意圖，勿另開新單');
         return;
       }
+      setRecoveryError(clearOtherTabMessage);
       await work();
     });
   }
@@ -604,11 +625,30 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
   }
 
   const synchronize = useRef<() => void>(() => {});
+  const syncGeneration = useRef(0);
+  useEffect(() => {
+    if (recoveryError !== OTHER_TAB_MESSAGE) return;
+    return useCartStore.subscribe((cart, previous) => {
+      if (cart.draftRevision === previous.draftRevision) return;
+      // A new draft must not inherit the blocked attempt or its late list error.
+      syncGeneration.current++;
+      setRecoveryError(clearOtherTabMessage);
+    });
+  }, [recoveryError]);
+
   synchronize.current = () => {
     if (!durable || !checkoutScope) return;
-    if (useCheckoutRecoveryStore.getState().pending) void queryCheckout();
+    const generation = ++syncGeneration.current;
+    const snapshot = useCheckoutRecoveryStore.getState();
+    const listCanReport = !snapshot.pending && !receiptKey.current;
+    if (snapshot.pending) void queryCheckout();
     void refreshRows(checkoutScope, true).catch(() => {
-      if (activeScope(checkoutScope)) setRecoveryError('暫時無法查回伺服器交易，請恢復連線後重新整理。');
+      // The command lookup owns its message. Compare snapshots because a complete
+      // sale and acknowledgment can leave no pending command at either end.
+      if (!listCanReport || receiptKey.current || generation !== syncGeneration.current
+          || snapshot !== useCheckoutRecoveryStore.getState() || !activeScope(checkoutScope)) return;
+      // A foreground refusal can precede creation of any pending command.
+      setRecoveryError(current => current ?? '暫時無法查回伺服器交易，請恢復連線後重新整理。');
     });
   };
   useEffect(() => {
@@ -627,7 +667,8 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
     return () => timers.forEach(timer => window.clearTimeout(timer));
   }, [durable, pending?.payload.commandId, pending?.status]);
 
-  return { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows,
+  return { showOtherTabWarning: recoveryError === OTHER_TAB_MESSAGE,
+    checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows,
     refreshServerRows: () => checkoutScope ? refreshRows(checkoutScope,true) : Promise.resolve(),
     leaveForReview: pending && !pending.reserved && reviewedId === pending.payload.commandId ? leaveForReview : undefined, checkoutLoading, handleCheckout, handleReservedCheckout, pickupSessionCurrent, queryCheckout, pending, recoveryError, contextReady, checkoutScope };
 }

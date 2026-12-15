@@ -395,15 +395,22 @@ input { font-family: inherit; }
   gap: 0;
 }
 
+/* Blink routes wheel steps through the inner spinner. Keep native scrolling,
+   focus and keyboard steps without letting a scroll change a tender. */
+[data-pos-modal="payment"] #payment-tendered::-webkit-inner-spin-button,
+[data-pos-modal="split-payment"] input[type="number"]::-webkit-inner-spin-button {
+  display: none;
+}
+
 /* ─── Responsive ─── */
 @media (max-width: 1023px) {
   .pos-cart { width: 300px; }
   .pos-product-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px) and (orientation: portrait) {
   .pos-cart {
-    width: 100%;
+    width: 100vw;
     position: fixed;
     bottom: 0; left: 0; right: 0;
     height: 50vh;
@@ -438,8 +445,17 @@ input { font-family: inherit; }
   .pos-search-spacer { display: none; }
 }
 
-@media (max-width: 767px) {
-  /* A short cart must scroll its controls rather than clip its checkout footer. */
-  .pos-cart { width: 100vw; }
-  .pos-cart-panel { overflow-y: auto; }
+/* Landscape: keep the cart in flow. Scroll the category notices with the
+   products, and recommendations with the cart and checkout buttons. */
+@media (max-width: 767px) and (orientation: landscape) {
+  .pos-product-area, .pos-cart, .pos-cart-panel { display: block; overflow-y: auto; }
+  .pos-category-nav { padding-block: 4px; }
+  .pos-category-status { padding-block: 2px; }
+  .pos-statusbar { white-space: nowrap; }
+}
+
+/* Leave room for a 155px tile, padding, scrollbar and the 300px cart. */
+@media (max-width: 519px) and (orientation: landscape) {
+  .pos-body { display: block; overflow-y: auto; }
+  .pos-cart { width: 100%; }
 }

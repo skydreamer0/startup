@@ -1,5 +1,7 @@
+import { isImeKey } from '../lib/ime';
+import { useModalButtonGuard } from '../hooks/useScannerSafeButtons';
 import {splitCartUnits,tenderUnits,humanAmount} from '../services/splitTenderAmounts';
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useCartStore } from '../store/cartStore';
 import type { PaymentEntry, PaymentMethod } from '@pharmasaas/types';
 import { PAYMENT_LABELS } from '../constants';
@@ -10,13 +12,18 @@ interface Props {
   loading: boolean;
   suspended?: boolean;
   salesStaffName?: string;
+  staffWarning?: string;
+  checkoutNotice?: ReactNode;
 }
 
-export default function SplitPaymentModal({ onConfirm, onClose, loading, salesStaffName, suspended = false }: Props) {
+export default function SplitPaymentModal({ onConfirm, onClose, loading, salesStaffName, staffWarning, checkoutNotice, suspended = false }: Props) {
+  const noticeId = useId();
+  const noticeVisible = !!checkoutNotice;
   const titleId = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const buttons = useModalButtonGuard(overlayRef);
   const wasSuspended = useRef(false);
   const nextPaymentFocus = useRef<number | null>(null);
 
@@ -49,12 +56,15 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
     if (suspended) { wasSuspended.current = true; return; }
     if (wasSuspended.current) { confirmRef.current?.focus(); wasSuspended.current = false; }
     if (loading) dialogRef.current?.focus();
-  }, [loading, suspended]);
+    // A newly inserted notice must not push both actions below a short viewport.
+    else if (noticeVisible) confirmRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [loading, suspended, noticeVisible]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (suspended) return;
     // Dialog input and function keys must not reach page/scanner shortcuts.
     event.stopPropagation();
+    if (isImeKey(event.nativeEvent)) return;
     if (/^F[2-8]$/.test(event.key)) event.preventDefault();
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -95,6 +105,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
   const diff=priced!==null && tender!==null ? priced.total-tender:null;
   const remaining=diff!==null && diff>0n ? Number(humanAmount(diff)):0;
   const isBalanced=diff===0n;
+  const confirmDisabled = !isBalanced || loading || !!staffWarning;
 
   function updateMethod(index: number, method: PaymentMethod) {
     setPayments((prev) => prev.map((p, i) => i === index ? { ...p, method } : p));
@@ -117,10 +128,10 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
   const usedMethods = payments.map((p) => p.method);
 
   return (
-    <div ref={overlayRef} data-pos-modal="split-payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onClick={restoreDialogFocus} onPointerDown={(event) => {
+    <div ref={overlayRef} {...buttons} data-pos-modal="split-payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onClick={restoreDialogFocus} onPointerDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); }
     }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div ref={dialogRef} role="dialog" aria-modal={!suspended} aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 'min(440px, calc(100vw - 32px))', boxSizing: 'border-box', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', boxShadow: 'var(--shadow-lg)' }} onClick={(event) => { event.stopPropagation(); restoreDialogFocus(); }}>
+      <div ref={dialogRef} role="dialog" aria-modal={!suspended} aria-describedby={checkoutNotice ? noticeId : undefined} aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 'min(440px, calc(100vw - 32px))', boxSizing: 'border-box', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', boxShadow: 'var(--shadow-lg)' }} onClick={(event) => { event.stopPropagation(); restoreDialogFocus(); }}>
         <h3 id={titleId} style={{ margin: '0 0 8px' }}>拆單付款</h3>
 
         {/* Summary */}
@@ -133,7 +144,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
             <span style={{ fontWeight: 700 }}>應付總計</span>
             <span style={{ fontSize: 28, fontWeight: 700, color: 'var(--accent)' }}>${priced?humanAmount(priced.total):'無法核對'}</span>
           </div>
-          {salesStaffName && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>人員：{salesStaffName}</div>}
+          {staffWarning ? <p role="alert">{staffWarning}</p> : salesStaffName && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>人員：{salesStaffName}</div>}
         </div>
 
         {/* Payment entries */}
@@ -197,10 +208,12 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
           </div>
         </div>
 
+        {checkoutNotice && <div id={noticeId} style={{ marginBottom: 12 }}>{checkoutNotice}</div>}
         <div style={{ display: 'flex', gap: 12 }}>
           <button
             type="button"
             disabled={loading}
+            data-modal-dismiss=""
             onClick={onClose}
             style={{ flex: 1, padding: '12px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: 15 }}
           >
@@ -210,8 +223,8 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
             type="button"
             ref={confirmRef}
             onClick={() => onConfirm(payments)}
-            disabled={!isBalanced || loading}
-            style={{ flex: 2, padding: '12px', background: !isBalanced || loading ? 'var(--border)' : 'var(--accent)', color: !isBalanced || loading ? 'var(--text-muted)' : '#fff', border: 'none', borderRadius: 'var(--radius-sm)', cursor: !isBalanced || loading ? 'not-allowed' : 'pointer', fontSize: 15, fontWeight: 700 }}
+            disabled={confirmDisabled}
+            style={{ flex: 2, padding: '12px', background: confirmDisabled ? 'var(--border)' : 'var(--accent)', color: confirmDisabled ? 'var(--text-muted)' : '#fff', border: 'none', borderRadius: 'var(--radius-sm)', cursor: confirmDisabled ? 'not-allowed' : 'pointer', fontSize: 15, fontWeight: 700 }}
           >
             {loading ? '付款處理中...' : '確認付款'}
           </button>

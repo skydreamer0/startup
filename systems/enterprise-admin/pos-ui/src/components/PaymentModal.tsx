@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { checkoutDisplayAmount } from '../lib/checkoutDisplayAmount';
-import { useScannerSafeButtons } from '../hooks/useScannerSafeButtons';
+import { isImeKey } from '../lib/ime';
+import { useModalButtonGuard } from '../hooks/useScannerSafeButtons';
 import { useCartStore } from '../store/cartStore';
 import { humanAmount, splitCartUnits, tenderUnits } from '../services/splitTenderAmounts';
 import { PAYMENT_LABELS, PaymentMethod } from '../constants';
@@ -12,6 +13,8 @@ interface Props {
   loading: boolean;
   suspended?: boolean;
   salesStaffName?: string;
+  staffWarning?: string;
+  checkoutNotice?: ReactNode;
   hasHighDiscount?: boolean;
   pinAuthorized?: boolean;
   reserved?: {
@@ -22,12 +25,12 @@ interface Props {
   };
 }
 
-export default function PaymentModal({ onConfirm, onClose, loading, suspended = false, salesStaffName, hasHighDiscount, pinAuthorized, reserved }: Props) {
+export default function PaymentModal({ onConfirm, onClose, loading, suspended = false, salesStaffName, staffWarning, checkoutNotice, hasHighDiscount, pinAuthorized, reserved }: Props) {
+  const noticeId = useId();
   const [tenderedText, setTenderedText] = useState('0');
   const [verified, setVerified] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null), dialogRef = useRef<HTMLDivElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  const keys = useScannerSafeButtons(overlayRef);
+  const buttons = useModalButtonGuard(overlayRef);
   const stateRef = useRef({ loading, suspended });
   useLayoutEffect(() => { stateRef.current = { loading, suspended }; }, [loading, suspended]);
   const controls = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? []);
@@ -64,18 +67,17 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const handled = event.defaultPrevented;
     event.stopPropagation();
-    if (suspended) return;
-    if (event.target === confirmRef.current) keys.onKeyDown(event);
+    if (suspended || isImeKey(event.nativeEvent)) return;
     if (/^F[2-8]$/.test(event.key)) event.preventDefault();
     if (event.key === 'Escape') {
-      if (handled || event.nativeEvent.isComposing) return;
+      if (handled) return;
       event.preventDefault(); if (!loading) onClose();
     } else if (event.key === 'Tab') {
       const all = controls(), first = all[0], last = all[all.length - 1];
       if (!first) { event.preventDefault(); dialogRef.current?.focus(); }
       else if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialogRef.current)) { event.preventDefault(); first.focus(); }
-    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing && !(event.target instanceof HTMLElement && event.target.closest('button'))) event.preventDefault();
+    } else if (event.key === 'Enter' && !(event.target instanceof HTMLElement && event.target.closest('button'))) event.preventDefault();
   }
   function restoreDialogFocus() { if (!suspended && !dialogRef.current?.contains(document.activeElement)) focusEntry(); }
   const { items, subtotal, total, orderDiscountAmount, paymentMethod: cartMethod, setPaymentMethod } = useCartStore();
@@ -93,11 +95,11 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
   const cashChange = cashUnderpaid ? '0' : exactCart && exactTender !== null
     ? humanAmount(exactTender - exactCart.total)
     : checkoutDisplayAmount(Math.max(0, tendered - checkoutTotal));
-  const confirmDisabled = loading || cashUnderpaid || (!!reserved && !verified);
+  const confirmDisabled = loading || !!staffWarning || cashUnderpaid || (!!reserved && !verified);
 
   return (
-    <div ref={overlayRef} data-pos-modal="payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onKeyUp={event => { if (!suspended && event.target === confirmRef.current) keys.onKeyUp(event); }} onBlur={keys.abandonKeys} onClickCapture={keys.abandonKeys} onClick={restoreDialogFocus} onPointerDown={event => { keys.abandonKeys(); if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div ref={dialogRef} className={reserved ? 'pickup-payment' : undefined} role="dialog" aria-modal={!suspended} aria-busy={loading} aria-labelledby="payment-title" tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: reserved ? 16 : 24, width: `min(${reserved ? 480 : 400}px, calc(100vw - 32px))`, maxHeight: 'calc(100dvh - 32px)', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }} onClick={event => { event.stopPropagation(); restoreDialogFocus(); }}>
+    <div ref={overlayRef} data-pos-modal="payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} {...buttons} onClick={restoreDialogFocus} onPointerDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+      <div ref={dialogRef} className={reserved ? 'pickup-payment' : undefined} role="dialog" aria-modal={!suspended} aria-describedby={checkoutNotice ? noticeId : undefined} aria-busy={loading} aria-labelledby="payment-title" tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: reserved ? 16 : 24, width: `min(${reserved ? 480 : 400}px, calc(100vw - 32px))`, maxHeight: 'calc(100dvh - 32px)', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }} onClick={event => { event.stopPropagation(); restoreDialogFocus(); }}>
         <div style={{ minHeight: 0, overflowY: 'auto' }}>
         <h3 id="payment-title" style={{ margin: '0 0 8px' }}>{reserved ? '確認保留交付' : '確認結帳'}</h3>
 
@@ -123,7 +125,7 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
             <span style={{ fontSize: 15, fontWeight: 700 }}>合計</span>
             <span style={{ fontSize: 32, fontWeight: 700, color: 'var(--accent)' }}>${exactCart ? humanAmount(exactCart.total) : checkoutDisplayAmount(checkoutTotal)} 元</span>
           </div>
-          {salesStaffName && (
+          {staffWarning ? <p role="alert">{staffWarning}</p> : salesStaffName && (
             <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 10 }}>
               人員：{salesStaffName}
             </div>
@@ -189,10 +191,12 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
             <strong> {humanAmount(reserved.quote.total)} 元</strong></span>
         </label>}
         </div>
+        {checkoutNotice && <div id={noticeId} style={{ flexShrink: 0 }}>{checkoutNotice}</div>}
         <div style={{ display: 'flex', gap: 12, flexShrink: 0, paddingTop: 12 }}>
           <button
             type="button"
             disabled={loading}
+            data-modal-dismiss=""
             onClick={() => { if (!loading && !suspended) onClose(); }}
             style={{ flex: 1, padding: '12px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: 15 }}
           >
@@ -200,7 +204,6 @@ export default function PaymentModal({ onConfirm, onClose, loading, suspended = 
           </button>
           <button
             type="button"
-            ref={confirmRef}
             data-testid="payment-confirm-button"
             onClick={onConfirm}
             disabled={confirmDisabled}

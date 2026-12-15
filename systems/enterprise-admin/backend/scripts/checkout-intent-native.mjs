@@ -59,7 +59,7 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     });
     const data = await response.json();
     assert.equal(response.status, code, path + ' ' + JSON.stringify(data.error));
-    return data.data ?? data.error;
+    return response.ok ? data.data : data.error; // No active drawer is an explicit null.
   }
   try {
     const t = await owner.tenant.create({ data: { name: 'Synthetic RC2', slug: 'default', plan: 'pro' } });
@@ -84,7 +84,19 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
       mt = manager.token;
     await owner.$executeRaw`INSERT INTO store_policy_officers(tenant_id,store_id,actor_id,office,source)
       VALUES(${t.id},${t.id},${manager.id},'SUPERVISOR','synthetic')`;
-    const { id: shiftId } = await owner.shift.create({ data: { tenantId: t.id, staffId: cashier.id } });
+    // Even before policy enrollment, durable checkout requires the actor's own drawer.
+    const active = (token) => call('/pos/shift/active', token);
+    const { id: shiftId, openedAt } = await owner.shift.create({ data: { tenantId: t.id, staffId: cashier.id } });
+    assert.equal(await active(mt), null);
+    const colleague = await owner.shift.create({
+      data: { tenantId: t.id, staffId: manager.id, openedAt: new Date(openedAt.getTime() + 1) },
+    });
+    const other = await owner.store.create({ data: { tenantId: t.id, code: 'OTHER', name: 'Synthetic second store' } });
+    const elsewhere = await owner.shift.create({
+      data: { tenantId: t.id, storeId: other.id, staffId: cashier.id, openedAt: new Date(openedAt.getTime() + 2) },
+    });
+    assert.equal((await active(ct)).id, shiftId);
+    assert.equal((await active(mt)).id, colleague.id);
     const product = await owner.product.create({
       data: { tenantId: t.id, sku: 'RC2', name: 'Synthetic product', retailPrice: 10, costPrice: 1 },
     });
@@ -109,6 +121,19 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     });
     const intent = (p) => ({ commandId: p.commandId, shiftId, payloadVersion: 1, payloadHash: checkoutPayloadHash(p) });
     const initial = (await call('/pos/checkout-context', ct)).checkoutDraftWatermark;
+    for (const drawer of [colleague, elsewhere]) {
+      const sale = { ...payload(), shiftId: drawer.id };
+      const key = { shiftId: drawer.id, payloadVersion: 1, payloadHash: checkoutPayloadHash(sale), payload: sale };
+      const path = '/pos/checkout-intents/' + sale.commandId;
+      await call('/pos/checkout-intents', ct, { ...key, commandId: sale.commandId, draftWatermark: initial }, 403);
+      await call(path, ct, undefined, 404);
+      await call(path + '/review', ct, { ...key, reason: 'UNKNOWN' }, 403);
+    }
+    assert.equal(await owner.checkoutCommand.count(), 0);
+    assert.equal(await owner.order.count(), 0);
+    assert.equal(await owner.orderPayment.count(), 0);
+    assert.equal(await owner.saleBatchAllocation.count(), 0);
+    assert.equal((await owner.product.findUniqueOrThrow({ where: { id: product.id } })).stockQuantity, 8);
     const tickets = new Map();
     const reserve = async (p, watermark = initial, choice = {}) => {
       const row = await call('/pos/checkout-intents', ct, {
@@ -305,6 +330,8 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     }, { timeout: 8000 });
     const postError = await response;
     if (postError) throw postError;
+    assert.equal(await active(ct), null);
+    assert.equal((await active(mt)).id, colleague.id);
     assert.equal((await lookup(late.commandId)).decision, 'POST_REJECTED');
     await post(late, 409);
     // A different tab reserved while open but first submitted after close.
@@ -321,6 +348,8 @@ const report = await isolated(process.argv[2], async ({ cluster, backend }) => {
     return {
       postgres: await pg.sql(db, 'SHOW server_version'),
       restrictedRuntime: true,
+      activeShift: 'own open drawer only, null before open and after close',
+      foreignDrawer: 'colleague and other store denied without posting',
       orders: 3,
       payments: 3,
       allocations: 3,

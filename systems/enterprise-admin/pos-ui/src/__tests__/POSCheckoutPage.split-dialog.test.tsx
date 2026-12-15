@@ -1,5 +1,5 @@
 import { webcrypto } from 'node:crypto';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosHeaders, type AxiosResponse } from 'axios';
@@ -7,6 +7,7 @@ import type { ApiSuccess, PosProduct } from '@pharmasaas/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import POSCheckoutPage from '../pages/POSCheckoutPage';
 import { posApi } from '../api/pos';
+import { checkoutIntents } from '../api/checkoutIntents';
 import { useCartStore } from '../store/cartStore';
 import { useCheckoutRecoveryStore } from '../store/checkoutRecoveryStore';
 
@@ -17,9 +18,10 @@ vi.mock('../api/pos', () => ({ posApi: {
   getCategories: vi.fn(), getStaff: vi.fn(), getProducts: vi.fn(), getHotRecommendations: vi.fn(),
   getRecommendations: vi.fn(), getReorderForecast: vi.fn(), getTodayOrders: vi.fn(), refundOrder: vi.fn(),
 } }));
+vi.mock('../api/checkoutIntents', () => ({ checkoutIntents: { list: vi.fn(), reserve: vi.fn() } }));
 vi.mock('../api/productLookup', () => ({ lookupProduct: vi.fn() }));
 vi.mock('../hooks/useShift', () => ({ useShift: () => ({
-  activeShift: { id: 'shift-1', staff: { fullName: 'Synthetic cashier' } },
+  activeShift: { id: 'shift-1', staff: { id: 'cashier-1', fullName: 'Synthetic cashier' } },
 }) }));
 vi.mock('../hooks/useCustomerDisplay', () => ({ useCustomerDisplay: vi.fn(), openCustomerDisplay: vi.fn() }));
 vi.mock('../components/OfflineStatus', () => ({ default: () => null }));
@@ -40,7 +42,7 @@ function response<T>(data: T): AxiosResponse<ApiSuccess<T>> {
 beforeEach(() => {
   vi.resetAllMocks(); localStorage.clear(); vi.stubGlobal('crypto', webcrypto);
   useCheckoutRecoveryStore.setState({ scope: null, pending: null });
-  useCartStore.setState({ items: [{ product: existing, quantity: 1, discountRate: 0 }], orderDiscountAmount: 0, orderDiscountNote: '', paymentMethod: 'CASH', currentSalesStaffId: 'cashier-1', heldCarts: [] });
+  useCartStore.setState({ draftScope: null, draftRevision: 0, items: [{ product: existing, quantity: 1, discountRate: 0 }], orderDiscountAmount: 0, orderDiscountNote: '', paymentMethod: 'CASH', currentSalesStaffId: 'cashier-1', heldCarts: [] });
   vi.mocked(posApi.getCheckoutContext).mockResolvedValue(response({ tenantId: 'tenant-1', userId: 'cashier-1' }));
   vi.mocked(posApi.getCategories).mockResolvedValue(response([]));
   vi.mocked(posApi.getStaff).mockResolvedValue(response([]));
@@ -197,3 +199,52 @@ it('preserves actual payment-method and confirmation button Enter activation exa
   }));
   expect(useCheckoutRecoveryStore.getState().pending).not.toBeNull();
 });
+
+
+for (const kind of ['payment', 'split']) {
+  it.each([403, 503])('shows one cross-tab warning inside ' + kind + ' despite list %i, preserving input and focus', async status => {
+    const user = userEvent.setup();
+    vi.mocked(posApi.getCheckoutContext).mockResolvedValue(response({
+      // The native-Enter test deliberately leaves its own payment in flight.
+      tenantId: 'modal-fixture', userId: 'cashier-1', checkoutRecoveryVersion: 2 as const,
+      checkoutDraftWatermark: 'fixture', canReconcileCheckout: false,
+    }));
+    let reject!: (reason: unknown) => void;
+    vi.mocked(checkoutIntents.list).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    const failList = () => act(async () => { reject({ response: { status } }); });
+    render(<QueryClientProvider client={client}><POSCheckoutPage /></QueryClientProvider>);
+    await waitFor(() => expect(checkoutIntents.list).toHaveBeenCalledTimes(1));
+    if (status === 403) await failList();
+    const ordinary = kind === 'payment';
+    const opener = screen.getByRole('button', { name: ordinary ? '開始一般付款' : '開啟拆單' });
+    await user.click(opener);
+    const dialog = screen.getByRole('dialog', { name: ordinary ? '確認結帳' : '拆單付款' });
+    expect(within(dialog).queryByTestId('checkout-recovery')).toBeNull();
+    const input = ordinary ? within(dialog).getByLabelText('收取金額') : within(dialog).getByLabelText('第 1 筆付款金額');
+    fireEvent.change(input, { target: { value: ordinary ? '125' : '40' } });
+    if (!ordinary) await user.click(within(dialog).getByRole('button', { name: '+ 加入第二付款方式' }));
+    const scope = useCheckoutRecoveryStore.getState().scope;
+    await navigator.locks.request('pos-checkout-intent-v1:' + scope, { ifAvailable: true }, async owner => {
+      expect(owner).toBeTruthy();
+      const confirm = within(dialog).getByRole('button', { name: '確認付款' });
+      await user.click(confirm);
+      await waitFor(() => expect(screen.getByTestId('checkout-recovery')).toHaveTextContent('另一個分頁正在處理結帳'));
+      if (status === 503) await failList();
+      const warning = screen.getByTestId('checkout-recovery');
+      expect(dialog).toContainElement(warning);
+      expect(dialog).toHaveAccessibleDescription(/另一個分頁正在處理結帳/);
+      expect(warning.closest('[inert], [aria-hidden="true"]')).toBeNull();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(input).toHaveValue(ordinary ? 125 : 40);
+      if (!ordinary) expect(within(dialog).getByLabelText('第 2 筆付款金額')).toHaveValue(60);
+      await user.click(confirm);
+      expect(useCheckoutRecoveryStore.getState().pending).toBeNull();
+      expect(checkoutIntents.reserve).not.toHaveBeenCalled();
+      expect(posApi.checkout).not.toHaveBeenCalled();
+      await user.keyboard('{Escape}');
+      expect(opener).toHaveFocus();
+      expect(screen.getByTestId('checkout-recovery')).toHaveTextContent('另一個分頁正在處理結帳');
+      expect(screen.getByTestId('checkout-recovery').closest('[inert], [aria-hidden="true"]')).toBeNull();
+    });
+  });
+}

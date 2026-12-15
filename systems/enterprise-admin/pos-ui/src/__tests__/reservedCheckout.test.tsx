@@ -1,5 +1,5 @@
 import { webcrypto } from 'node:crypto';
-import { AxiosHeaders } from 'axios';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutPayload, PosCustomerLookup } from '@pharmasaas/types';
@@ -209,11 +209,14 @@ async function start(showToast = vi.fn()) {
   await waitFor(() => expect(h.result.current.contextReady).toBe(true));
   return h;
 }
-const rejected = (code: string, intent: ReservedIntent) => ({ response: { status: 409,
-  config: { method: 'post', url: '/pos/reserved-checkouts', data: JSON.stringify(intent.payload) },
-  data: { success: false, error: { code, command: { requestId: 'fixture', code: 'CONFLICT',
-    outcomeStatus: 'REJECTED', retryability: 'NONE' } } },
-} });
+const rejected = (code: string, intent: ReservedIntent) => {
+  const config = { method: 'post', url: '/pos/reserved-checkouts', data: JSON.stringify(intent.payload), headers: new AxiosHeaders() };
+  const response = { status: 409, config: { ...config }, headers: new AxiosHeaders(), statusText: 'Conflict',
+    data: { success: false, error: { code, command: { requestId: 'fixture', code: 'CONFLICT',
+      outcomeStatus: 'REJECTED', retryability: 'NONE' } } },
+  };
+  return Object.assign(new AxiosError('fixture', 'ERR_BAD_REQUEST', config, {}, response), { response, config });
+};
 describe('delivery through the real HTTP adapter', () => {
   it.each(['wrong hash', 'wrong receipt', 'misbound', 'ambiguous', 'UNKNOWN', 'not 200'])(
     'keeps the original key and classifies %s before a second lookup', async kind => {
@@ -263,7 +266,8 @@ describe('delivery through the real HTTP adapter', () => {
     });
 
   it.each(['outer data', 'outer result', 'outer version', 'nested success', 'nested result', 'nested data',
-    'invalid message', 'nested version', 'mismatched config', 'malformed command', 'valid'])(
+    'invalid message', 'nested version', 'mismatched config', 'malformed command', 'plain error',
+    'missing source', 'wrong source', 'wrong source method', 'wrong source path', 'valid'])(
     'retains the exact initial POST unless a business rejection is coherent (%s)', async kind => {
       const toast = vi.fn();
       const h = await start(toast);
@@ -281,6 +285,11 @@ describe('delivery through the real HTTP adapter', () => {
         if (kind === 'nested data') Object.assign(wire.error, { data: { status: 'SUCCEEDED' } });
         if (kind === 'invalid message') Object.assign(wire.error, { message: { status: 'SUCCEEDED' } });
         if (kind === 'nested version') Object.assign(wire.error, { resultVersion: 9 });
+        if (kind === 'plain error') throw { response: error.response, config: error.config };
+        if (kind === 'missing source') Reflect.deleteProperty(error, 'config');
+        if (kind === 'wrong source') error.config.data = JSON.stringify({ ...payload, commandId: id(19) });
+        if (kind === 'wrong source method') error.config.method = 'get';
+        if (kind === 'wrong source path') error.config.url = '/pos/checkout';
         if (kind === 'mismatched config') config.data = JSON.stringify({ ...payload, commandId: id(19) });
         if (kind === 'malformed command') Object.assign(wire.error.command, { extra: 'unexpected' });
         throw error;

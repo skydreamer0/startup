@@ -22,7 +22,7 @@ import type { PaymentEntry, ScanResultV1 } from '@pharmasaas/types';
 import ReceiptModal from '../components/ReceiptModal';
 import PosToast, { PosToastMessage } from '../components/PosToast';
 import AdminPinModal from '../components/AdminPinModal';
-import HoldOrderBar from '../components/HoldOrderBar';
+import HoldOrderBar, { holdCurrentDraft } from '../components/HoldOrderBar';
 import OrderLookupModal from '../components/OrderLookupModal';
 import { forgetInactiveOrderLists } from '../components/refundDisplay';
 import RefundModal from '../components/RefundModal';
@@ -84,6 +84,7 @@ function CheckoutWorkspace() {
   const imageScanButton = useRef<HTMLButtonElement>(null);
   const [showStaffModal, setShowStaffModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showHeldOrders, setShowHeldOrders] = useState(false);
   const [showPickup, setShowPickup] = useState(false);
   const pickupButton = useRef<HTMLButtonElement>(null);
   const [showSplitModal, setShowSplitModal] = useState(false);
@@ -98,7 +99,7 @@ function CheckoutWorkspace() {
 
   const queryClient = useQueryClient();
   const {
-    items,
+    items, heldCarts,
     orderDiscountAmount, orderDiscountNote,
     addItem,
     setSalesStaff,
@@ -115,7 +116,7 @@ function CheckoutWorkspace() {
   const shift = useShift(showToast, setSalesStaff);
   const hasHighDiscount = checkoutNeedsManagerApproval(items, orderDiscountAmount);
 
-  const { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows, refreshServerRows, leaveForReview, checkoutLoading, handleCheckout, handleReservedCheckout, pickupSessionCurrent, queryCheckout, pending, recoveryError, contextReady, checkoutScope } = useCheckout({
+  const { checkoutResult, closeReceipt, viewOriginal, chooseMatch, durable, canReview, serverRows, refreshServerRows, leaveForReview, checkoutLoading, handleCheckout, handleReservedCheckout, pickupSessionCurrent, queryCheckout, pending, recoveryError, showOtherTabWarning, contextReady, checkoutScope } = useCheckout({
     shiftId: shift.activeShift?.id,
     onSuccess: (scope) => {
       setShowPaymentModal(false); setShowSplitModal(false); setShowPickup(false);
@@ -132,6 +133,8 @@ function CheckoutWorkspace() {
   const cameraBoundary = checkoutScope && cameraRecoveryScope === checkoutScope && draftScope === checkoutScope
     ? JSON.stringify([checkoutScope, draftRevision, currentSalesStaffId, shift.activeShift?.id]) : null;
   const showCameraScan = cameraScope !== null && cameraScope === cameraBoundary && contextReady && !pending;
+  const heldReady = !!shift.activeShift && contextReady && !pending && heldCarts.length > 0;
+  useEffect(() => { if (!heldReady) setShowHeldOrders(false); }, [heldReady]);
   const pickupReady = !!selectedCustomer && selectedCustomer.phone !== 'WALK_IN'
     && !!shift.activeShift && !!checkoutScope && !!cameraBoundary
     && !items.length && !orderDiscountAmount && !orderDiscountNote && contextReady && !pending
@@ -146,7 +149,10 @@ function CheckoutWorkspace() {
     // Observe every transition, including an ABA change batched into one render.
     const recovery = useCheckoutRecoveryStore.subscribe((next, previous) => {
       if (next.scope !== previous.scope || next.pending !== previous.pending) setCameraScope(null);
-      if (next.scope !== previous.scope || next.pending !== previous.pending) setShowPickup(false);
+      if (next.scope !== previous.scope || next.pending !== previous.pending) {
+        setShowPickup(false);
+        setShowHeldOrders(false);
+      }
       if (next.scope !== previous.scope) { setRefundTarget(null); setShowOrderLookup(false); }
     });
     const cart = useCartStore.subscribe((next, previous) => {
@@ -165,7 +171,25 @@ function CheckoutWorkspace() {
   });
   const staffList: PosStaff[] = staff.isSuccess && checkoutScope ? staff.data : [];
   const currentStaff = staffList.find((staff) => staff.id === currentSalesStaffId);
-  const currentStaffName = currentStaff?.fullName ?? shift.activeShift?.staff.fullName ?? '未指定人員';
+  // A salesperson chosen with F6 is not necessarily the shift owner. A failed
+  // refresh must not substitute the owner's name while retaining a different ID.
+  const shiftStaff = shift.activeShift?.staff;
+  const delegated = !!currentSalesStaffId && currentSalesStaffId !== shiftStaff?.id;
+  const staffUnconfirmed = delegated && (!currentStaff?.fullName.trim() || staff.fetchStatus !== 'idle');
+  const currentStaffName = staffUnconfirmed ? '銷售人員待確認'
+    : currentStaff?.fullName ?? shiftStaff?.fullName ?? '未指定人員';
+  const staffWarning = !staffUnconfirmed ? undefined : staff.isFetching
+    ? '正在核對銷售人員，請稍候。'
+    : '無法確認銷售人員。請取消付款，重新查詢人員或按 F6 重選。';
+
+  function canStartPayment() {
+    if (useCartStore.getState().currentSalesStaffId !== currentSalesStaffId) return false;
+    if (!delegated) return true;
+    // React Query can change before the payment/PIN dialog renders the new state.
+    const live = queryClient.getQueryState<PosStaff[]>(['pos-staff', checkoutScope]);
+    return !staffUnconfirmed && live?.status === 'success' && live.fetchStatus === 'idle'
+      && live.data === staff.data;
+  }
 
   useEffect(() => {
     if (!toast) return;
@@ -225,7 +249,7 @@ function CheckoutWorkspace() {
     }
   }
 
-  const cartDialogOpen = showStaffModal || showPaymentModal || showPickup
+  const cartDialogOpen = showHeldOrders || showStaffModal || showPaymentModal || showPickup
     || showSplitModal || showOrderLookup || showShiftReport || !!checkoutResult
     || !!shift.showCloseShift || !!adminPinPending || !!refundTarget || showManualScan || showImageScan || showCameraScan || !!packageLookup;
   const scannerBlocked = !contextReady || !!pending || !shift.activeShift || cartDialogOpen;
@@ -241,6 +265,7 @@ function CheckoutWorkspace() {
   }
 
   function requirePin(action: CheckoutAction, splitPayments?: PaymentEntry[]) {
+    if (!canStartPayment()) return;
     const cart = useCartStore.getState();
     const authorization = resolveCheckoutAuthorization({
       action,
@@ -266,8 +291,9 @@ function CheckoutWorkspace() {
   }
 
   function onPinConfirmed(pin: string) {
-    setManagerPin(pin);
     setAdminPinPending(null);
+    if (!canStartPayment()) return;
+    setManagerPin(pin);
     if (adminPinPending?.action === 'split') handleCheckout(adminPinPending.splitPayments);
     else handleCheckout();
   }
@@ -302,13 +328,19 @@ function CheckoutWorkspace() {
 
   const handleKeydown = useCallback((event: KeyboardEvent) => {
     if (isImeKey(event)) return;
+    // The report owns the keyboard even if a refresh removes the focused print control.
+    if (showShiftReport && shift.activeShift) {
+      if (event.key === 'Escape' && !event.defaultPrevented) setShowShiftReport(false);
+      if (/^F[2-8]$/.test(event.key) || event.key === 'Enter' || event.key === ' ') event.preventDefault();
+      return;
+    }
     if (checkoutResult) {
       // Even a key targeted at the window must not operate the background POS.
       if (/^F[2-8]$/.test(event.key) || ((event.key === 'Enter' || event.key === ' ')
         && !(event.target instanceof HTMLElement && event.target.closest('[data-pos-modal="receipt"] button')))) event.preventDefault();
       return;
     }
-    if (showPickup) {
+    if (showPickup || showHeldOrders) {
       if (/^F[2-8]$/.test(event.key) || event.key === 'Enter') event.preventDefault();
       return;
     }
@@ -352,8 +384,7 @@ function CheckoutWorkspace() {
         break;
       case 'F4':
         event.preventDefault();
-        useCartStore.getState().holdCurrentCart();
-        showToast({ type: 'success', message: '已掛單' });
+        if (!scannerBlocked && !event.repeat) holdCurrentDraft(showToast);
         break;
       case 'F5':
         event.preventDefault();
@@ -378,7 +409,7 @@ function CheckoutWorkspace() {
         }
         break;
     }
-  }, [showPaymentModal, showPickup, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
+  }, [showHeldOrders, scannerBlocked, showShiftReport, showPaymentModal, showPickup, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeydown);
@@ -391,11 +422,17 @@ function CheckoutWorkspace() {
     return prepareReceipt(response.data.data.buffer, checkoutResult);
   }
 
+  const recoveryNotice = (
+    <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
+      onQuery={queryCheckout} onRetry={durable || pending?.reserved ? undefined : () => handleCheckout()} onLeave={leaveForReview} chooseMatch={chooseMatch}
+      matches={serverRows?.find(row => row.submittedCommandId === pending?.payload.commandId)?.possibleOriginals} />
+  );
+  // Keep a single live notice inside the active dialog, not behind its inert backdrop.
+  const paymentNotice = shift.activeShift && !pending && showOtherTabWarning && (showPaymentModal || showSplitModal)
+    ? recoveryNotice : null;
   const recoveryPanel = <>
     {durable && <CheckoutCases key={checkoutScope} rows={serverRows} canReview={canReview} refresh={refreshServerRows} viewOriginal={viewOriginal} />}
-    <CheckoutRecovery pending={pending} error={recoveryError} loading={checkoutLoading}
-    onQuery={queryCheckout} onRetry={durable || pending?.reserved ? undefined : () => handleCheckout()} onLeave={leaveForReview} chooseMatch={chooseMatch}
-      matches={serverRows?.find(row => row.submittedCommandId === pending?.payload.commandId)?.possibleOriginals} />
+    {!paymentNotice && recoveryNotice}
   </>;
 
   if (!shift.activeShift) return (
@@ -460,7 +497,7 @@ function CheckoutWorkspace() {
         {pickupReady && <button type="button" ref={pickupButton} aria-haspopup="dialog"
           disabled={scannerBlocked && !showPickup} className="pos-topbar-action pickup-entry"
           onClick={event => { event.currentTarget.focus(); setToast(null); setShowPickup(true); }}>保留交付</button>}
-        <HoldOrderBar onFeedback={showToast} />
+        <HoldOrderBar expanded={showHeldOrders && heldReady} setExpanded={setShowHeldOrders} onFeedback={showToast} />
         <OfflineStatus />
         <ReorderForecastBadge forecasts={reorderForecast} />
         <PrinterStatus />
@@ -486,9 +523,9 @@ function CheckoutWorkspace() {
       <LegacyCheckoutNotice />
       <div className="pos-body">
         <div className="pos-product-area">
-          {staff.isError && (
+          {(staff.isError || (staffUnconfirmed && !staff.isFetching)) && (
             <div role="alert" className="pos-category-status">
-              無法確認銷售人員名單，請先重新查詢。
+              {staff.isError ? '無法確認銷售人員名單，請先重新查詢。' : '找不到原選的銷售人員，請重新查詢或按 F6 重選。'}
               <button type="button" disabled={staff.isFetching} onClick={() => void staff.refetch()}>重新查詢人員</button>
             </div>
           )}
@@ -572,6 +609,8 @@ function CheckoutWorkspace() {
           onClose={() => setShowPaymentModal(false)}
           loading={checkoutLoading}
           salesStaffName={currentStaffName}
+          staffWarning={staffWarning}
+          checkoutNotice={paymentNotice}
           hasHighDiscount={hasHighDiscount}
           pinAuthorized={!!managerPin}
         />
@@ -583,6 +622,8 @@ function CheckoutWorkspace() {
           onClose={() => setShowSplitModal(false)}
           loading={checkoutLoading}
           salesStaffName={currentStaffName}
+          staffWarning={staffWarning}
+          checkoutNotice={paymentNotice}
         />
       )}
       {checkoutResult && (
