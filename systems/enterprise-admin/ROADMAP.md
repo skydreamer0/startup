@@ -13,6 +13,12 @@
 
 ## Current Status
 
+### 2026-12-16｜RC.2 逐層架構稽核
+
+[架構與證據](infrastructure/verification/rc2-layer-audit/README.md) · [維護清單](infrastructure/verification/rc2-layer-audit/MAINTENANCE.md)。
+固定 RC2-15 候選 `7dd8b73` 檢查 UI、共用 API、服務邊界、依賴／CI，以及原生執行、資料與回退；本輪只收納證據和維護文件。
+同 schema 的合成版本來回不等於現役 `19fe60d` 的跨 schema 遷移，也不等於異機還原或正式換版。依指示暫停 8 小時耐久，不用短測代替。
+
 ### 2026-12-16｜RC.2 剩餘 PR 逐支核對
 
 本輪隔離整合以 #318 主線 `94097d956d6e5f65b9fd6363485bc3ed96f0f56b` 為基準。
