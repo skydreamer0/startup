@@ -52,7 +52,7 @@ test('real native Express routes grant only Admin documents access to the existi
         assert.match(baseline.body, /<p>POS<\/p>/);
         assert.deepEqual(directives(baseline.csp)['connect-src'], ["'self'"]);
 
-        for (const path of ['/pos/', '/pos/index.html', '/pos/sale/synthetic', '/POS/index.html']) {
+        for (const path of ['/pos/', '/pos/index.html', '/pos/sale/synthetic', '/pos/prototype', '/POS/index.html']) {
             const result = await fetchLocal(port, path);
             assert.equal(result.status, 200, path);
             assert.match(result.body, /<p>POS<\/p>/, path);

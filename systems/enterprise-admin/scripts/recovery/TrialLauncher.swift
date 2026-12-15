@@ -577,6 +577,10 @@ private final class HostOverview: NSObject {
     }
 }
 
+private let backupWrongInstallHint =
+    "備份版本或安裝身分與目前不符（BACKUP_WRONG_INSTALL）。保留原備份，不要還原或覆蓋。\n" +
+    "核對目前安裝，確認各櫃台已對帳並停寫、停止主機後，按「建立停機備份」，再按「健康與備份檢查」。"
+
 final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     fileprivate var overview: HostOverview?
     @objc func presentOverview() {
@@ -631,7 +635,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         case "TREE_VERIFIED":backup=when+"備份的驗證碼、內容、目錄及權限已核對。還原需另行驗證。"
         case "LEGACY_FILES_ONLY":backup="舊備份僅核對檔案。請安排停機建立新版備份。"
         case "NONE":backup="找不到最近備份紀錄。請安排停機備份。"
-        case "BACKUP_WRONG_INSTALL":backup="最近備份與目前版本或安裝不符。保留原備份，核對版本後另做停機備份。"
+        case "BACKUP_WRONG_INSTALL":backup=backupWrongInstallHint
         default:backup="最近備份未通過驗證。請保留原檔，暫停還原並聯絡維護者。"
         }
         return "版本 "+source+"　"+service+"\n"+backup
@@ -850,7 +854,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                     "CHECK_REQUIRES_READY":"服務未就緒，無法核對交易。請保留現況並檢查主機狀態。",
                     "CHECK_UNAVAILABLE":"未取得完整對帳結果。請暫停維護，待主機穩定後再查。",
                     "REVIEW_DB_AND_POLICY_CHANGE":"後端交易、權限或資料結構不同。切換已拒絕，請使用原版，另行安排相容性驗收。",
-                    "BACKUP_WRONG_INSTALL":"備份版本或門市不符。請保留備份，核對目前使用的完整套件。",
+                    "BACKUP_WRONG_INSTALL":backupWrongInstallHint,
                     "BACKUP_CHANGED":"備份內容或目錄已變更。請保留原檔並改查其他已驗證備份。",
                     "BACKUP_HMAC":"備份驗證碼無法核對。勿更換金鑰或覆寫原檔。",
                     "UNSAFE_BACKUP_ENTRY":"備份檔案權限異常。請保留原檔並交由維護者核對。",

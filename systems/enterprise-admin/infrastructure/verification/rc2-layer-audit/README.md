@@ -26,3 +26,10 @@
 - **CONTRACT-CANON／CONTRACT-DRIFT／DEP-CANON／DEP-EXTRA-LOCK／CI-PROOF**：生成器原樣通過、一條錯鏡像進隔離控制被拒、還原再過；canonical 檢查對額外 Admin lock 反控也拒；`scripts/ci/{plan,workflow}.test.mjs` 是本機規則，不是遠端新回執。
 
 完整 QA 收據保留基準、環境、資料、反例及命令；不向 Git 存放憑證、客戶資料、正式設定或原圖。
+
+## 後續小修：#319、#320、#322（本機候選）
+
+- [#319](https://github.com/skydreamer0/startup/issues/319)：舊 Admin POS 預覽／原型只在開發模式隨原登入保護載入；兩份原型檔保留。正式 Admin dist 不再含原型，Mac 原生仍用既有路由優先交給獨立 POS；Nginx 配置與正式 POS 來源均未修改。
+- [#320](https://github.com/skydreamer0/startup/issues/320)：確認舊版 POS 退款登記會在 path UUID 合法但為大寫時錯查不到原單。先用合成資料重現後，單一 controller 改用既有 Schema 解析回傳的 orderId。全域 middleware、退款金額、交易政策、權限和資料表都沒改。其他路徑的 params 使用架構仍依各契約處理，不宣稱全庫遷移。
+- [#322](https://github.com/skydreamer0/startup/issues/322)：管理 App 的健康摘要與操作拒絕同時顯示原有 `BACKUP_WRONG_INSTALL` 及保留原備份、確認停寫和停止主機後補當前版冷備的步驟。原備份驗證、拒絕條件、解封與回退流程未改。
+- [#321](https://github.com/skydreamer0/startup/issues/321) 的跨 schema 演練仍待另行完成；未放行正式遷移、長時間耐久或現場設備驗收。此處記錄原架構稽核後的小修，不改上方早期基準紀錄。

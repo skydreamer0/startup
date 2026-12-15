@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter, createRoutesFromElements, RouterProvider, Route, Navigate, Outlet } from 'react-router-dom';
 import StockReconciliationPage from './pages/Inventory/StockReconciliationPage';
 import { AuthProvider } from './hooks/useAuth';
@@ -20,8 +21,6 @@ import CashFlowPage from './pages/Reports/CashFlowPage';
 import SalesRankingPage from './pages/Reports/SalesRankingPage';
 import AdminLayout from './layouts/AdminLayout';
 import PlanGate from './components/PlanGate';
-import PosPreviewPage from './pages/POS/PosPreviewPage';
-import PosCheckoutPrototype from './pages/POS/PosCheckoutPrototype';
 import BatchListPage from './pages/Inventory/BatchListPage';
 import ShiftListPage from './pages/Shifts/ShiftListPage';
 import AccountingSyncPage from './pages/AccountingSyncPage';
@@ -29,6 +28,11 @@ import StockOperationsPage from './pages/Receiving/StockOperationsPage';
 import DraftStockOperationsPage from './pages/Receiving/DraftStockOperationsPage';
 import ReceivingDraftPage from './pages/Receiving/ReceivingDraftPage';
 import MarketingPage from './pages/Marketing/MarketingPage';
+
+// Native and Nginx serve the real POS app under /pos. Keep the old mock-ups
+// available only in Admin's development server, not its production bundle.
+const DevPosPreview = import.meta.env.DEV ? lazy(() => import('./pages/POS/PosPreviewPage')) : null;
+const DevPosPrototype = import.meta.env.DEV ? lazy(() => import('./pages/POS/PosCheckoutPrototype')) : null;
 
 function ProtectedRoute() {
     const { user, loading } = useAuth();
@@ -51,9 +55,12 @@ const router = createBrowserRouter(createRoutesFromElements(
 
                     {/* Protected */}
                     <Route element={<ProtectedRoute />}>
-                        {/* POS — own layout, outside AdminLayout */}
-                        <Route path="/pos" element={<PosPreviewPage />} />
-                        <Route path="/pos/prototype" element={<PosCheckoutPrototype />} />
+                        {DevPosPreview && DevPosPrototype && (
+                            <Route element={<Suspense fallback={null}><Outlet /></Suspense>}>
+                                <Route path="/pos" element={<DevPosPreview />} />
+                                <Route path="/pos/prototype" element={<DevPosPrototype />} />
+                            </Route>
+                        )}
                         <Route element={<AdminLayout />}>
                             <Route path="/dashboard" element={<DashboardPage />} />
                             <Route path="/users" element={<UsersPage />} />
