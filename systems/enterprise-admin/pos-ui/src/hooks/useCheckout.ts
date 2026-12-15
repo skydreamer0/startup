@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { checkoutIntents, type CheckoutIntent, type IntentKey } from '../api/checkoutIntents';
 import { posApi, type CheckoutPayload } from '../api/pos';
 import { useCartStore } from '../store/cartStore';
@@ -34,16 +35,20 @@ function checkoutAccessDenied(error: unknown) {
   return response?.status === 403 && response.data?.success === false && response.data.error?.code === 'FORBIDDEN';
 }
 
-function rejectedCheckoutMessage(payload: PendingCheckout['payload'], response?: CheckoutFailureResponse) {
+function rejectedCheckoutMessage(payload: PendingCheckout['payload'], response: CheckoutFailureResponse | undefined, error: unknown) {
   const failure = response?.data?.error;
   if (response?.data?.success !== false || !failure) return;
   try {
     const command = parseCommandErrorV2(failure.command);
     if (command.outcomeStatus !== 'REJECTED') return;
     if (payload.payloadVersion === 3) {
-      const request = response.config;
-      if (request?.method !== 'post' || request.url !== '/pos/reserved-checkouts'
-          || request.data !== JSON.stringify(payload) || response.status !== 409 || command.code !== 'CONFLICT'
+      // A rejection has no command ID in its body. Require both the error
+      // and response to identify the exact initial delivery before release.
+      const wire = JSON.stringify(payload);
+      const matches = (request: CheckoutFailureResponse['config']) =>
+        request?.method === 'post' && request.url === '/pos/reserved-checkouts' && request.data === wire;
+      if (!isAxiosError(error) || !matches(error.config) || !matches(response.config)
+          || response.status !== 409 || command.code !== 'CONFLICT'
           || !consistentCommandFailure(response.status, response.data)) return;
       if (failure.code === 'RESERVED_SALE_PRICE_CHANGED') return '未收款。商品價格已變更，請重新選取保留並核對金額。';
       if (['SHIFT_CROSSED_MIDNIGHT', 'SHIFT_NOT_OPEN', 'DAY_ALREADY_CLOSED'].includes(failure.code ?? ''))
@@ -423,7 +428,7 @@ export function useCheckout({ shiftId, onSuccess, showToast }: UseCheckoutOption
           path: intent.payload.payloadVersion === 2 ? '/pos/package-checkouts' : '/pos/checkout', body: intent.payload,
         });
       const rejected = (!durable || intent.reserved) && mode === 'submit' && useCheckoutRecoveryStore.getState().pending?.status === 'pending'
-        ? rejectedCheckoutMessage(intent.payload, response) : undefined;
+        ? rejectedCheckoutMessage(intent.payload, response, err) : undefined;
       if (rejected) {
         // This rejection aborts the new command transaction without committing any sale effects.
         // An earlier request with an unknown outcome still needs its original recovery path.

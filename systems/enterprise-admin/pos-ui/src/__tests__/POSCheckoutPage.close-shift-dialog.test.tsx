@@ -386,3 +386,21 @@ describe('F6 salesperson is not the drawer owner', () => {
     expectNoWrite();
   });
 });
+
+it('keeps F8 in control of checkout keys even if a removed control loses focus', async () => {
+  const { user, dialog } = await setup();
+  await user.click(within(dialog).getByRole('button', { name: '取消' }));
+  vi.mocked(posApi.getShiftReport).mockImplementationOnce(() => new Promise(() => {}));
+  await user.keyboard('{F8}');
+  expect(await screen.findByRole('heading', { name: '班別報表' })).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 'Enter' });
+  expect(screen.queryByRole('dialog', { name: '確認結帳' })).toBeNull();
+  fireEvent.keyDown(window, { key: 'F6' });
+  expect(screen.queryByRole('heading', { name: '切換銷售人員' })).toBeNull();
+  fireEvent.keyDown(window, { key: 'Escape', isComposing: true });
+  expect(screen.getByRole('heading', { name: '班別報表' })).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('heading', { name: '班別報表' })).toBeNull();
+  expect(useCartStore.getState().items).toEqual(items);
+  expectNoWrite();
+});

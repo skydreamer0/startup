@@ -1,3 +1,5 @@
+import { isImeKey } from '../lib/ime';
+import { useModalButtonGuard } from '../hooks/useScannerSafeButtons';
 import {splitCartUnits,tenderUnits,humanAmount} from '../services/splitTenderAmounts';
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useCartStore } from '../store/cartStore';
@@ -21,6 +23,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const buttons = useModalButtonGuard(overlayRef);
   const wasSuspended = useRef(false);
   const nextPaymentFocus = useRef<number | null>(null);
 
@@ -61,6 +64,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
     if (suspended) return;
     // Dialog input and function keys must not reach page/scanner shortcuts.
     event.stopPropagation();
+    if (isImeKey(event.nativeEvent)) return;
     if (/^F[2-8]$/.test(event.key)) event.preventDefault();
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -124,7 +128,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
   const usedMethods = payments.map((p) => p.method);
 
   return (
-    <div ref={overlayRef} data-pos-modal="split-payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onClick={restoreDialogFocus} onPointerDown={(event) => {
+    <div ref={overlayRef} {...buttons} data-pos-modal="split-payment" inert={suspended} aria-hidden={suspended || undefined} onKeyDown={handleKeyDown} onClick={restoreDialogFocus} onPointerDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); restoreDialogFocus(); }
     }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
       <div ref={dialogRef} role="dialog" aria-modal={!suspended} aria-describedby={checkoutNotice ? noticeId : undefined} aria-labelledby={titleId} tabIndex={-1} style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', padding: 32, width: 'min(440px, calc(100vw - 32px))', boxSizing: 'border-box', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', boxShadow: 'var(--shadow-lg)' }} onClick={(event) => { event.stopPropagation(); restoreDialogFocus(); }}>
@@ -209,6 +213,7 @@ export default function SplitPaymentModal({ onConfirm, onClose, loading, salesSt
           <button
             type="button"
             disabled={loading}
+            data-modal-dismiss=""
             onClick={onClose}
             style={{ flex: 1, padding: '12px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: 15 }}
           >

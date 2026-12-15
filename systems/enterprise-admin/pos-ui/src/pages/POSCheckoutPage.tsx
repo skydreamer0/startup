@@ -328,6 +328,12 @@ function CheckoutWorkspace() {
 
   const handleKeydown = useCallback((event: KeyboardEvent) => {
     if (isImeKey(event)) return;
+    // The report owns the keyboard even if a refresh removes the focused print control.
+    if (showShiftReport && shift.activeShift) {
+      if (event.key === 'Escape' && !event.defaultPrevented) setShowShiftReport(false);
+      if (/^F[2-8]$/.test(event.key) || event.key === 'Enter' || event.key === ' ') event.preventDefault();
+      return;
+    }
     if (checkoutResult) {
       // Even a key targeted at the window must not operate the background POS.
       if (/^F[2-8]$/.test(event.key) || ((event.key === 'Enter' || event.key === ' ')
@@ -403,7 +409,7 @@ function CheckoutWorkspace() {
         }
         break;
     }
-  }, [showHeldOrders, scannerBlocked, showPaymentModal, showPickup, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
+  }, [showHeldOrders, scannerBlocked, showShiftReport, showPaymentModal, showPickup, showStaffModal, showSplitModal, showToast, checkoutResult, shift.activeShift, pending, adminPinPending, checkoutLoading, showOrderLookup, refundTarget, showManualScan, showImageScan, showCameraScan, packageLookup]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeydown);

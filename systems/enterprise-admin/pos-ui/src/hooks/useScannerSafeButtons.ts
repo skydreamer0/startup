@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { isImeKey } from '../lib/ime';
 import { BARCODE_KEY_GAP_MS, BARCODE_MIN_CODE_LENGTH } from '../services/barcodeService';
 
 // Keyboard-wedge scans and intentional button activations share the same keys.
@@ -33,14 +34,14 @@ export function useScannerSafeButtons(overlayRef: RefObject<HTMLDivElement | nul
     const scan = burst.current;
     const key = event.key;
     if (key === 'Enter') {
-      if (scan.characters >= BARCODE_MIN_CODE_LENGTH || event.repeat || event.nativeEvent.isComposing) event.preventDefault();
+      if (scan.characters >= BARCODE_MIN_CODE_LENGTH || event.repeat || isImeKey(event.nativeEvent)) event.preventDefault();
       resetBurst();
     } else if (key === 'Tab' || key === 'Escape') {
       resetBurst();
     } else {
       if (key === ' ') {
         const button = event.target;
-        if (!event.defaultPrevented && event.nativeEvent.isTrusted && !event.nativeEvent.isComposing
+        if (!event.defaultPrevented && event.nativeEvent.isTrusted && !isImeKey(event.nativeEvent)
           && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
           && !scan.hasInput && button instanceof HTMLButtonElement && !button.disabled
           && document.activeElement === button) space.current = { button };
@@ -50,7 +51,7 @@ export function useScannerSafeButtons(overlayRef: RefObject<HTMLDivElement | nul
       }
       // Same key-length and gap rules as barcodeService: modifiers by themselves
       // don't break the burst. Keep bounded trimmed length, never the actual code.
-      if (key.length === 1 && !event.nativeEvent.isComposing) {
+      if (key.length === 1 && !isImeKey(event.nativeEvent)) {
         scan.hasInput = true;
         if (key.trim().length === 0) {
           if (scan.characters > 0) scan.spaces = Math.min(scan.spaces + 1, BARCODE_MIN_CODE_LENGTH);
@@ -70,7 +71,7 @@ export function useScannerSafeButtons(overlayRef: RefObject<HTMLDivElement | nul
     event.stopPropagation();
     const pending = space.current;
     if (!pending || pending.timer !== undefined) return;
-    if (handled || !event.nativeEvent.isTrusted || event.nativeEvent.isComposing || event.target !== pending.button) {
+    if (handled || !event.nativeEvent.isTrusted || isImeKey(event.nativeEvent) || event.target !== pending.button) {
       cancelSpace();
       return;
     }
@@ -84,4 +85,26 @@ export function useScannerSafeButtons(overlayRef: RefObject<HTMLDivElement | nul
   }
 
   return { abandonKeys, onKeyDown, onKeyUp };
+}
+
+// Guard native buttons without disabling typing, IME composition or select controls.
+// Keep a single scanner decoder per modal; the original focus trap still owns Tab/Esc.
+export function useModalButtonGuard(overlay: RefObject<HTMLDivElement | null>) {
+  const keys = useScannerSafeButtons(overlay);
+  // Preserve native Space on harmless dismissal controls. Enter is still checked
+  // so that a scanner suffix cannot silently close the dialog.
+  const isGuardedButton = (event: KeyboardEvent<HTMLDivElement>) =>
+    event.target instanceof HTMLButtonElement && !event.target.closest('[inert]')
+      && !(event.key === ' ' && !isImeKey(event.nativeEvent) && event.target.hasAttribute('data-modal-dismiss'));
+  return {
+    onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
+      if (isGuardedButton(event)) keys.onKeyDown(event);
+    },
+    onKeyUpCapture(event: KeyboardEvent<HTMLDivElement>) {
+      if (isGuardedButton(event)) keys.onKeyUp(event);
+    },
+    onBlurCapture: keys.abandonKeys,
+    onClickCapture: keys.abandonKeys,
+    onPointerDownCapture: keys.abandonKeys,
+  };
 }
