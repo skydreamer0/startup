@@ -1,6 +1,6 @@
 # Enterprise Admin Roadmap
 
-#303 原生主機相容更新核對以 [NATIVE-HOST.md](scripts/recovery/NATIVE-HOST.md) 與固定 SHA 收據為準；資料分離、人工切換與回退不等於商店部署、開機恢復或異機備援。
+[總票 #37](https://github.com/skydreamer0/startup/issues/37) 集中追蹤待辦與門市驗收。原生主機相容更新依 [NATIVE-HOST.md](scripts/recovery/NATIVE-HOST.md) 與各版本的驗收紀錄。
 
 > This is the engineering status and evidence index for `systems/enterprise-admin`.
 > Completed historical phase detail lives in git history, not in working-tree archive files.
@@ -9,9 +9,15 @@
 
 **2026-12-12 · Architecture V2**　[七套開源對照](infrastructure/plans/architecture-v2/reconciliation/upstream.md) · [AR-00～23 與 106 項驗收](infrastructure/plans/architecture-v2/reconciliation/acceptance.md) · [候選依賴與下一批](infrastructure/plans/architecture-v2/reconciliation/README.md) · [合成交易對帳](infrastructure/plans/architecture-v2/reconciliation/integration.md)
 
-[總票 #37](https://github.com/skydreamer0/startup/issues/37) 及原 AR 工單維持唯一待辦。以 `535e64b` 核對，AR-00 與 AR-01 有主線完整軟體收據。#182 已關閉，仍需補跨路由驗收。保留與分交、已過帳毛利、背景工作、原圖稽核、效期與補貨試算各有獨立送審版本。詳見[合併與送審版追溯](infrastructure/plans/architecture-v2/reconciliation/history.md)。RC.2 依 [#303](https://github.com/skydreamer0/startup/pull/303) 分線，開發候選不切換服務。下方檢查點保留當時結論。
+原 AR 工單保留驗收依據。以 `535e64b` 核對，AR-00 與 AR-01 有主線完整軟體收據。#182 已關閉，仍需補跨路由驗收。詳見[歷史送審版追溯](infrastructure/plans/architecture-v2/reconciliation/history.md)。
 
 ## Current Status
+
+### 2026-12-19｜RC.2 版本與備份辨識
+
+主線 `ed4ffad0` 已納入 [#323](https://github.com/skydreamer0/startup/pull/323) 的退款參數、Admin 原型隔離、錯版提示及依賴修補。#175、#291、#303、#324、#325 已封存，未合併。後續驗收集中在 #37。Architecture V2 與八小時長測維持暫停。
+
+回退後的主機總覽與健康檢查可核對同一安裝的備份收據版本。錯版仍拒絕還原，不選舊備份，不把收據當成可復原時間。跨版接管、新寫入後復原、異機與 Finder 實測仍待驗。
 
 ### 2026-12-16｜RC.2 逐層架構稽核
 

@@ -144,6 +144,28 @@ class Projection(unittest.TestCase):
         s['protection']['integrity'] = 'LEGACY_FILES_ONLY'
         self.assertIsNone(view.evaluate(s, NOW)['lastBackup'])
 
+    def test_wrong_backup_never_supplies_a_recovery_point_or_free_text(self):
+        s = fixture()
+        s['mode'] = 'LOCAL_TRIAL'
+        s['protection'].update(integrity='BACKUP_WRONG_INSTALL', backupSource='1234567890')
+        v = view.evaluate(s, NOW)
+        self.assertEqual(v['backupSource'], '1234567890')
+        self.assertIn('BACKUP_WRONG_INSTALL', v['reasons'])
+        self.assertIn('BACKUP_UNVERIFIED', v['reasons'])
+        self.assertIsNone(v['lastBackup'])
+        self.assertIsNone(v['lastReadback'])
+        self.assert_denied(v)
+        for value in ['private/path', '1234567890\n', 'a'*40, s['source'][:10], [], None]:
+            s['protection']['backupSource'] = value
+            self.assertIsNone(view.evaluate(s, NOW).get('backupSource'))
+        s['protection']['backupSource'] = '1234567890'
+        for field in ['generation', 'freshness']:
+            stale = copy.deepcopy(s)
+            stale['protection']['meta'][field] = 'stale'
+            self.assertIsNone(view.evaluate(stale, NOW).get('backupSource'))
+        s['protection']['integrity'] = 'BACKUP_HMAC'
+        self.assertIsNone(view.evaluate(s, NOW).get('backupSource'))
+
 
 class Contract(unittest.TestCase):
     def test_d08_scope_and_cutoffs(self):
@@ -341,6 +363,57 @@ class LocalAdapter(unittest.TestCase):
         v = view.collect(h, native.private_dir, native.load, lambda *a, **kw:'15.20', lambda:real)
         self.assertIn('BACKUP_UNVERIFIED', v['reasons'])
         self.assertIsNone(v['lastBackup'])
+
+    def make_backup_on_other_version(self, source):
+        h = self.h
+        current = h.checked()
+        try:
+            h.source = source
+            native.atomic(h.meta, dict(current, source=source))
+            return h.backup(h.checked())
+        finally:
+            h.source = current['source']
+            native.atomic(h.meta, current)
+
+    def test_rollback_identifies_only_a_signed_same_install_backup_and_never_selects_it(self):
+        h = self.h
+        for name in ['originals', 'maintenance']:
+            (h.state / name).mkdir(mode=0o700)
+        m = h.checked()
+        h.backup(m)  # Older matching backup must not be selected as a fallback.
+        other = self.make_backup_on_other_version('b'*40)
+        before = self.tree()
+        report = h.health_report(m)
+        self.assertEqual(report['backup'], 'BACKUP_WRONG_INSTALL')
+        self.assertEqual(report.get('backupSource'), 'b'*10)
+        self.assertNotIn('backupAt', report)
+        v = self.read()
+        self.assertEqual(v.get('backupSource'), 'b'*10)
+        self.assertIn('BACKUP_WRONG_INSTALL', v['reasons'])
+        self.assertIsNone(v['lastBackup'])
+        self.assertIsNone(v['lastReadback'])
+        for marker in [m['install'], m['system'], m['control'], other['id'], 'b'*40]:
+            self.assertNotIn(marker, json.dumps(v))
+        with self.assertRaisesRegex(ValueError, '^BACKUP_WRONG_INSTALL$'):
+            h.restore(m)
+        for field in ['install', 'system', 'control']:
+            changed = h.health_report(dict(m, **{field:'12'*32}))
+            self.assertNotIn('backupSource', changed)
+        self.assertEqual(self.tree(), before)
+        h.backup(m)
+        self.assertEqual(h.health_report(m)['backup'], 'TREE_VERIFIED')
+        self.assertNotIn('BACKUP_WRONG_INSTALL', self.read()['reasons'])
+        self.assertIsNone(self.read().get('backupSource'))
+
+    def test_malformed_or_ambiguous_version_is_not_displayed(self):
+        h = self.h
+        (h.state / 'originals').mkdir(mode=0o700)
+        m = h.checked()
+        for source in ['private/path', 'a'*10+'f'*30, 'b'*40+'\n', 'b'*10, '0'*40, None]:
+            self.make_backup_on_other_version(source)
+            report = h.health_report(m)
+            self.assertEqual(report['backup'], 'BACKUP_WRONG_INSTALL')
+            self.assertNotIn('backupSource', report)
 
     def test_refuse_busy_link_hold_and_wrong_kit(self):
         with self.lock.open('rb') as locked:

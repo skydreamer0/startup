@@ -278,7 +278,7 @@ private struct HostSummary: Decodable {
         let operationAllowed: Bool
     }
     let schema, mode, source, health: String
-    let observedAt, validUntil, node, postgres, lastBackup, lastReadback: String?
+    let observedAt, validUntil, node, postgres, backupSource, lastBackup, lastReadback: String?
     let axes, reasons: [String]
     let localReady, entryActive, entryOff, ledgerComplete: Bool
     let connected, reconciled: [Bool]
@@ -308,6 +308,7 @@ private struct HostSummary: Decodable {
         "ORIGINAL_UNCONFIRMED":"原單待查，不要另開新單。",
         "FUNDS_UNCONFIRMED":"付款或退款待核對，不要再次扣款或退款。",
         "STOCK_HELD":"庫存仍保留，不要自行釋放。",
+        "BACKUP_WRONG_INSTALL":"保留原備份，勿還原或覆蓋。請核對目前版本，依停機程序另建並檢查備份。",
         "BACKUP_UNVERIFIED":"尚無可信的停機備份。保留原檔，暫停還原。",
         "READBACK_UNVERIFIED":"尚未確認隔離讀回。不能拿備份完成時間當成可復原時間。",
         "LEDGER_INCOMPLETE":"先核對各櫃原單與收退款。主管清單空白不代表已對帳。",
@@ -335,9 +336,16 @@ private struct HostSummary: Decodable {
         f.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
         return f.date(from: raw)
     }
+    static func isVersion(_ value: String) -> Bool {
+        value.utf8.count == 10 && value.utf8.allSatisfy { "0123456789abcdef".utf8.contains($0) }
+    }
+    static func backupVersion(_ other: String?, current: String) -> String? {
+        guard let other = other, isVersion(other), isVersion(current), other != current else { return nil }
+        return other
+    }
     func checked(at now: Date) -> Bool {
         guard schema == "pharmacy.host.summary/v2", axes == Self.axesV2,
-              mode == "LOCAL_TRIAL", source.range(of: "^[0-9a-f]{10}$", options: .regularExpression) != nil,
+              mode == "LOCAL_TRIAL", Self.isVersion(source),
               !operationAllowed, !maintenanceAllowed, !releaseAllowed, !policyApplied, !d08.operationAllowed,
               ["unknown","synthetic"].contains(d08.scope), ["unknown","blocked"].contains(d08.state),
               d08.lastRestorableAt == nil, d08.rpoSeconds == nil, d08.rtoSeconds == nil,
@@ -348,6 +356,11 @@ private struct HostSummary: Decodable {
               reasons.contains("WRITE_FREEZE_UNPROVEN"),
               let observed = date(observedAt), let expiry = date(validUntil),
               observed <= now, now < expiry, expiry.timeIntervalSince(observed) <= 30 else { return false }
+        if reasons.contains("BACKUP_WRONG_INSTALL") {
+            guard lastBackup == nil, lastReadback == nil, reasons.contains("BACKUP_UNVERIFIED"),
+                  reasons.contains("READBACK_UNVERIFIED") else { return false }
+            if backupSource != nil && Self.backupVersion(backupSource, current:source) == nil { return false }
+        } else if backupSource != nil { return false }
         if d08.scope == "synthetic" {
             guard let sample = date(d08.asOf), sample <= now, now.timeIntervalSince(sample) < 30,
                   expiry.timeIntervalSince(sample) <= 30 else { return false }
@@ -376,10 +389,19 @@ private struct HostSummary: Decodable {
             return ByteCountFormatter.string(fromByteCount:v, countStyle:.file)
         }
         let runtime = "版本 " + source + "　Node " + version(node) + "　PostgreSQL " + version(postgres)
-        let backup = "停機封存核對：" + when(lastBackup) + "\n隔離讀回：" + when(lastReadback)
+        let mismatch = reasons.contains("BACKUP_WRONG_INSTALL")
+        let backup: String
+        if mismatch {
+            let version = Self.backupVersion(backupSource, current:source).map {
+                "最近備份收據標示的程式版本 " + $0 + " 與目前版本 " + source + " 不符。"
+            } ?? "最近備份的版本或安裝身分不符。"
+            backup = version + "\n不可還原或覆蓋（BACKUP_WRONG_INSTALL）。目前版本的備份與隔離讀回尚未確認。"
+        } else {
+            backup = "停機封存核對：" + when(lastBackup) + "\n隔離讀回：" + when(lastReadback)
+        }
         let d08Label = d08.scope == "synthetic" ? "僅合成演練，觀測於 " + when(d08.asOf) : "尚無可採用的回報"
         let usage = "資料卷可用 " + capacity(dataFreeBytes) + "　備份卷可用 " + capacity(backupFreeBytes)
-        let actions = reasons.compactMap { Self.actions[$0] }
+        let actions = reasons.filter { !mismatch || $0 != "BACKUP_UNVERIFIED" }.compactMap { Self.actions[$0] }
         return [
             ("本機服務", (Self.healthLabels[health] ?? "未知") + "\n來源：本機管理程式　查核時間：" + when(observedAt)),
             ("櫃台與私有入口", "本機 POS、4070、iPad：連線、登入與逐櫃對帳均未知。\n本頁不查詢可能連帶關閉入口的命令；入口開啟也不等於終端已登入。"),
@@ -577,9 +599,11 @@ private final class HostOverview: NSObject {
     }
 }
 
-private let backupWrongInstallHint =
-    "備份版本或安裝身分與目前不符（BACKUP_WRONG_INSTALL）。保留原備份，不要還原或覆蓋。\n" +
+private func backupWrongInstallHint(_ other: String? = nil) -> String {
+    let subject = other.map { "備份收據標示的程式版本 " + $0 + " " } ?? "備份版本或安裝身分"
+    return subject + "與目前不符（BACKUP_WRONG_INSTALL）。保留原備份，不要還原或覆蓋。\n" +
     "核對目前安裝，確認各櫃台已對帳並停寫、停止主機後，按「建立停機備份」，再按「健康與備份檢查」。"
+}
 
 final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     fileprivate var overview: HostOverview?
@@ -635,7 +659,9 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         case "TREE_VERIFIED":backup=when+"備份的驗證碼、內容、目錄及權限已核對。還原需另行驗證。"
         case "LEGACY_FILES_ONLY":backup="舊備份僅核對檔案。請安排停機建立新版備份。"
         case "NONE":backup="找不到最近備份紀錄。請安排停機備份。"
-        case "BACKUP_WRONG_INSTALL":backup=backupWrongInstallHint
+        case "BACKUP_WRONG_INSTALL":
+            let version=HostSummary.backupVersion(value["backupSource"] as? String,current:source)
+            backup=backupWrongInstallHint(version)
         default:backup="最近備份未通過驗證。請保留原檔，暫停還原並聯絡維護者。"
         }
         return "版本 "+source+"　"+service+"\n"+backup
@@ -854,7 +880,7 @@ final class NativeController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                     "CHECK_REQUIRES_READY":"服務未就緒，無法核對交易。請保留現況並檢查主機狀態。",
                     "CHECK_UNAVAILABLE":"未取得完整對帳結果。請暫停維護，待主機穩定後再查。",
                     "REVIEW_DB_AND_POLICY_CHANGE":"後端交易、權限或資料結構不同。切換已拒絕，請使用原版，另行安排相容性驗收。",
-                    "BACKUP_WRONG_INSTALL":backupWrongInstallHint,
+                    "BACKUP_WRONG_INSTALL":backupWrongInstallHint(),
                     "BACKUP_CHANGED":"備份內容或目錄已變更。請保留原檔並改查其他已驗證備份。",
                     "BACKUP_HMAC":"備份驗證碼無法核對。勿更換金鑰或覆寫原檔。",
                     "UNSAFE_BACKUP_ENTRY":"備份檔案權限異常。請保留原檔並交由維護者核對。",

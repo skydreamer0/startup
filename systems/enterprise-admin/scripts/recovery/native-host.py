@@ -7,6 +7,12 @@ sys.dont_write_bytecode=True
 import native_seal
 
 os.umask(0o077)
+class BackupMismatch(ValueError):
+    """Keep the existing refusal code. Only a signed, same-install receipt can name another build."""
+    def __init__(self,source=None):
+        super().__init__('BACKUP_WRONG_INSTALL')
+        self.source=source
+
 def require(ok, code):
     if not ok: raise ValueError(code)
 def atomic(p, val):
@@ -427,7 +433,15 @@ class Host:
         p=src/'receipt.json';s=p.lstat();require(s.st_uid==os.getuid() and stat.S_ISREG(s.st_mode) and s.st_nlink==1 and not s.st_mode&0o077 and s.st_size<=32*1024*1024,'RECEIPT_INVALID')
         r=json.loads(p.read_text());seal=r['seal'];import hmac
         require(hmac.compare_digest(r['hmac'],hmac.digest(bytes.fromhex(m['control']),json.dumps(seal,sort_keys=True,separators=(',',':')).encode(),'sha256').hex()),'BACKUP_HMAC')
-        require((seal['source'],seal['install'],seal['system'])==(self.source,m['install'],m['system']),'BACKUP_WRONG_INSTALL')
+        source=seal['source']
+        if (seal['install'],seal['system'])!=(m['install'],m['system']):
+            raise BackupMismatch()
+        if source!=self.source:
+            # No fallback to an older backup. The signature covers the source, not the
+            # current state of the backup files, which we deliberately do not use here.
+            known=(all(type(s) is str and re.fullmatch('[0-9a-f]{40}',s) and s!='0'*40
+                       for s in (source,self.source)) and source[:10]!=self.source[:10])
+            raise BackupMismatch(source[:10] if known else None)
         legacy='format' not in seal
         require(legacy or seal['format']=='native-cold/v2','BACKUP_FORMAT')
         def compare(directory,marker,error):
@@ -467,6 +481,8 @@ class Host:
                     report['backupAt']=seal['createdAt']
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError) as exc:
                 reason=str(exc)
+                if isinstance(exc,BackupMismatch) and exc.source:
+                    report['backupSource']=exc.source
                 report['backup']=reason if reason in ('BACKUP_WRONG_INSTALL','BACKUP_HMAC','BACKUP_CHANGED',
                     'UNSAFE_BACKUP_ENTRY','REJECT_LINK_OR_SPECIAL') else 'VERIFY_FAILED'
         result=self.service_status(m)
