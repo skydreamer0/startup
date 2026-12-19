@@ -22,6 +22,7 @@ The frozen [Architecture V2 phase-two register](infrastructure/plans/architectur
 | Where do I start a change? | [Task navigation](../../docs/agents/navigation.md), then the nearest MODULE and source/tests. |
 | What is the UI workflow? | [Design MASTER role journeys](infrastructure/design-system/MASTER.md#role-journeys); this maps the existing requirements, not a second product backlog. |
 | Which workflow applies? | [Standards](infrastructure/standards/), especially [Git workflow](infrastructure/standards/git_workflow.md) and [dependency boundaries](infrastructure/standards/dependency_management.md). |
+| Where is the versioned RC.2 layer audit? | [Layer map and evidence](infrastructure/verification/rc2-layer-audit/README.md) and [maintenance checklist](infrastructure/verification/rc2-layer-audit/MAINTENANCE.md). These describe existing constraints, not new activation authority. |
 
 An issue brief or older plan does not override the user's latest scope, stop
 instruction or permission. Historical design proposals and evidence remain useful,

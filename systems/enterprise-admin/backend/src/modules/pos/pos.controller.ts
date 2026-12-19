@@ -9,6 +9,7 @@ import { getCustomerRecommendations, getHotRecommendations, getPosReorderForecas
 import { Request, Response, NextFunction } from 'express';
 import { checkoutRecoveryContext } from './checkout-intent.service';
 import { CheckoutService } from './checkout.service';
+import { refundOrderSchema } from './pos.schema';
 import { reservedCommand } from './reserved-checkout.generated';
 import { CheckoutCommandService } from './checkout-command.service';
 import { parseCheckoutContextV1 } from './checkout-context.generated';
@@ -198,7 +199,7 @@ export class PosController {
 
   static async refundOrder(req: Request, res: Response, next: NextFunction) {
     try {
-      const orderId = Array.isArray(req.params.orderId) ? req.params.orderId[0] : req.params.orderId;
+      const { orderId } = refundOrderSchema.params.parse(req.params);
       const { reason } = req.body as { reason?: string };
       const data = await CheckoutService.refundOrder(orderId, reason);
       res.json({ success: true, data: req.user?.permissions?.includes('read:crm') ? data : { ...data, shippingAddress: null } });

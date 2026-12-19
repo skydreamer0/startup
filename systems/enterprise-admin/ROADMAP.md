@@ -13,6 +13,28 @@
 
 ## Current Status
 
+### 2026-12-16｜RC.2 逐層架構稽核
+
+[架構與證據](infrastructure/verification/rc2-layer-audit/README.md) · [維護清單](infrastructure/verification/rc2-layer-audit/MAINTENANCE.md)。
+固定 RC2-15 候選 `7dd8b73` 檢查 UI、共用 API、服務邊界、依賴／CI，以及原生執行、資料與回退；本輪只收納證據和維護文件。
+同 schema 的合成版本來回不等於現役 `19fe60d` 的跨 schema 遷移，也不等於異機還原或正式換版。依指示暫停 8 小時耐久，不用短測代替。
+
+### 2026-12-16｜RC.2 剩餘 PR 逐支核對
+
+本輪隔離整合以 #318 主線 `94097d956d6e5f65b9fd6363485bc3ed96f0f56b` 為基準。
+只納入合成測具與工程文件，不變更依賴版本、資料庫、主機或營業流程。正式主機、
+已交付試用版及原始 PR 歷史保持不變；保留 [#37](https://github.com/skydreamer0/startup/issues/37) 作為驗收總票。
+
+| 原 PR • 核對版本 | 本輪處置 | 原 PR 未放行的範圍 |
+| --- | --- | --- |
+| [#303](https://github.com/skydreamer0/startup/pull/303) • `6465da76` | 保留已承接的原生工具、關班後拒絕及單次收銀許可，不覆蓋新版契約。 | 直合有衝突，只有獨立證實仍缺的功能才另做小範圍整合。 |
+| [#291](https://github.com/skydreamer0/startup/pull/291) • `d40d5c57` | Mac mini 既有人工覆核路徑不動。 | Windows 模型與多列人工覆核仍是獨立研究，未選定引擎、未驗目標機，不進 RC.2。 |
+| [#175](https://github.com/skydreamer0/startup/pull/175) • `d3f3f17a` | 承接 ZIP 可用性與多表完整讀取合成測試，沿用主線鎖檔。 | 不把 unzipper 從 0.12.5 降至 0.12.3；多工作表串流與直接升級仍須另驗。 |
+| [#273](https://github.com/skydreamer0/startup/pull/273) • `cb4c09b2` | 不混入前端套件更新。 | 真正需要的升級另做雙 UI 相容性檢查；保留既有 POS 解碼器。 |
+| [#302](https://github.com/skydreamer0/startup/pull/302) • `81535504` | 承接合成 POS 結帳及退款測具補齊庫存餘額。 | 不混入六項後端套件更新；Mac 本機測試不替代原 Alpine 映像驗收。 |
+
+整合候選、同版測試、遠端合併及實際部署分開記錄；本節不宣稱結案、換版或啟用 V2。
+
 ### 2026-12-15｜RC.2 收銀候選與歷史 PR 整併
 
 主線基準為 `6e8edae`。它與 [#317](https://github.com/skydreamer0/startup/pull/317)
