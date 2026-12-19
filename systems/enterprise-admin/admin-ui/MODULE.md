@@ -117,6 +117,13 @@ and [ADR-030](../infrastructure/adr/adr_030_located_reservations.md).
 2. `pages/Inventory/BatchListPage.tsx` consumes paginated product data, sends a complete expiry date and refreshes both batch/product queries after receipt. Show API errors and keep expiry/inspection states distinct, using Asia/Taipei dates.
 3. `src/__tests__/batchReceipt.test.tsx` exercises the real AuthProvider and receipt client through synthetic HTTP-boundary fixtures. `create:products` gates receipt; `release:product_batches` additionally gates RELEASED with a trimmed 1–1000 character reason. QUARANTINE/BLOCKED omit the reason. Keep failed drafts and inline permission/error states, block duplicate submission and cancellation while pending, and reset cancelled drafts. These JSDOM cases do not replace a real API/browser receipt flow. Physical return uses a separate authorized operation; #276 includes a bounded quarantine trial, not automatic resale. Broader return and device acceptance remain open under #190.
 
+While either batch or product queries are paused, keep the unsent receipt draft and
+block submission. Do not report a paused batch list as empty. Require both reads
+to finish successfully before allowing a new receipt. Reconnecting never submits
+the draft or acknowledges an uncertain write. The optional browser journey in
+[`inventory-overview-browser.mjs`](../backend/scripts/inventory-overview-browser.mjs)
+checks the expiry filter, a paused draft and keyboard return against the isolated API.
+
 ### Review expiry on the store workbench
 
 `InventoryWorkbench` hosts the optional `InventoryExtensionSlot` for a valid

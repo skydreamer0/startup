@@ -24,6 +24,51 @@ async function login(page,origin,{email,password}){
     await page.locator('#login-password').fill(password);await page.locator('#login-submit').click();
     await page.waitForFunction(()=>!!localStorage.getItem('accessToken'));
 }
+async function checkReceiptReconnect(page,origin,seal,width){
+    const ctx=page.context(),writes=[];
+    const route='**/api/v1/admin/product-batches**';
+    const readOnly=r=>{
+        if(r.request().method()==='GET')return r.fallback();
+        writes.push(r.request().method());return r.abort();
+    };
+    await page.route(route,readOnly);
+    try{
+        await page.goto(origin+'/inventory/batches');
+        const count=page.getByText(/筆（本次載入）/);
+        const open=page.getByRole('button',{name:'+ 登記批次進貨',exact:true});
+        const dialog=page.getByRole('dialog',{name:'登記批次進貨'});
+        const choice=dialog.getByLabel('商品',{exact:true});
+        const lot=dialog.getByLabel('批號',{exact:true});
+        const submit=dialog.getByRole('button',{name:'登記進貨',exact:true});
+        await expect(count).toBeVisible();
+        await open.click();await expect(choice).toBeEnabled();
+        await page.keyboard.press('Escape');await expect(open).toBeFocused();
+        await ctx.setOffline(true);
+        let paused;
+        try{
+            await page.waitForFunction(()=>!navigator.onLine);
+            await page.getByRole('button',{name:'到期／30天內需處理'}).click();
+            await expect(page.getByRole('alert')).toContainText('批次查詢已暫停');
+            await expect(page.getByText(/目前沒有到期/)).toHaveCount(0);
+            await expect(count).toHaveCount(0);
+            paused=await seal(page,'receipt-paused-'+width);
+            await open.click();await expect(dialog.getByRole('alert')).toContainText('草稿已保留');
+            await choice.selectOption({index:1});
+            await lot.fill('SYNTHETIC-UNSUBMITTED');
+            await dialog.getByLabel('到期日').fill('2099-01-01');
+            await dialog.getByLabel('數量',{exact:true}).fill('4');
+            await dialog.getByLabel('進貨成本').fill('20');
+            await expect(submit).toBeDisabled();
+        }finally{await ctx.setOffline(false);}
+        await expect(submit).toBeEnabled();
+        await expect(lot).toHaveValue('SYNTHETIC-UNSUBMITTED');
+        await expect(dialog.getByLabel('驗收狀態')).toHaveValue('QUARANTINE');
+        await page.keyboard.press('Escape');await expect(open).toBeFocused();
+        await expect(count).toBeVisible();
+        assert.deepEqual(writes,[],'reconnecting must not register a receipt');
+        return {name:'receipt-reconnect',width,paused};
+    }finally{await page.unroute(route,readOnly);}
+}
 export async function checkWorkbenchBrowser(app,fixture,executablePath){
     assert.match(fixture.email,/@fixture\.invalid$/);
     const out=process.env.PHARMACY_WORKBENCH_EVIDENCE;assert.ok(out,'empty evidence directory path is required');
@@ -152,6 +197,7 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                             await ctx.setOffline(false);await expect(page.locator('.iw tbody tr')).toHaveCount(1);
                             report.journeys.push({name:'transport',width,simulatedHttp:[500,403],offlineRecovery:true});
                         }
+                        report.journeys.push(await checkReceiptReconnect(page,origin,seal,width));
                     }
                 }
             }finally{try{await ctx?.close();}finally{await rm(profile,{recursive:true,force:true});}}
