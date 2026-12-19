@@ -1,11 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BatchTraceDialog from '../pages/Inventory/BatchTraceDialog';
 import BatchListPage from '../pages/Inventory/BatchListPage';
 import { AuthContext, type AuthContextType } from '../hooks/authContext';
 import { parseBatchTrace } from '../api/batchTrace';
+import { advanceAuthGeneration } from '../api/authSession';
 import type { ProductBatch } from '../api/batches';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
@@ -46,7 +47,7 @@ beforeEach(() => {
         throw new Error(`Unexpected synthetic GET: ${path}`);
     });
 });
-afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); });
+afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); onlineManager.setOnline(true); });
 
 function noWrites() { expect(http.post).not.toHaveBeenCalled(); expect(http.patch).not.toHaveBeenCalled(); expect(http.delete).not.toHaveBeenCalled(); }
 
@@ -186,6 +187,32 @@ describe('batch source dialog through real read client and synthetic HTTP', () =
         const retry = screen.getByRole('button', { name: '重新載入來源' }); fireEvent.click(retry); fireEvent.click(retry);
         await waitFor(() => expect(screen.getByRole('button', { name: '重新載入來源' })).toBeDisabled()); expect(http.get).toHaveBeenCalledTimes(3);
         await act(async () => pending.resolve({ status: 200, data: wire() })); expect(await screen.findByText(/SYN-ORDER-0/)).toBeVisible(); noWrites();
+    });
+    it('hides the old order while a refresh is paused and until the new read is confirmed', async () => {
+        setup(); await screen.findByText(/訂單 SYN-ORDER-0/);
+        const pending = deferred<{ status: number; data: ReturnType<typeof wire> }>();
+        http.get.mockReturnValueOnce(pending.promise);
+        onlineManager.setOnline(false);
+        fireEvent.click(screen.getByRole('button', { name: '重新載入來源' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('來源查詢已暫停');
+        expect(screen.queryByText(/SYN-ORDER-0/)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '關閉來源明細' })).toBeEnabled();
+        expect(http.get).toHaveBeenCalledTimes(1);
+        act(() => onlineManager.setOnline(true));
+        await waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
+        expect(screen.queryByText(/SYN-ORDER-0/)).not.toBeInTheDocument();
+        const next = wire(); next.data.saleAllocations[0].order.orderNumber = 'NEW-ORDER';
+        await act(async () => pending.resolve({ status: 200, data: next }));
+        expect(await screen.findByText(/訂單 NEW-ORDER/)).toBeVisible();
+        expect(http.get).toHaveBeenCalledTimes(2); noWrites();
+    });
+    it('never carries an order across a renewed session with the same user ID', async () => {
+        setup(); await screen.findByText(/訂單 SYN-ORDER-0/);
+        http.get.mockRejectedValueOnce({ response: { status: 403 } });
+        act(() => { advanceAuthGeneration(); });
+        expect(screen.queryByText(/SYN-ORDER-0/)).not.toBeInTheDocument();
+        expect(await screen.findByRole('alert')).toHaveTextContent('權限不足');
+        expect(http.get).toHaveBeenCalledTimes(2); noWrites();
     });
     it('does not query for missing read permission or unresolved auth', () => {
         const context = auth(); context.hasPermission = () => false;

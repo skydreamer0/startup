@@ -99,6 +99,28 @@ export async function checkWorkbenchBrowser(app,fixture,executablePath){
                         await expect(page.getByRole('heading',{name:'商品批次'})).toBeFocused();
                         await expect(page.getByText('正式庫位混合',{exact:true})).toBeVisible();
                         await expect(page.getByText('同租戶另一店',{exact:true})).toHaveCount(0);
+                        const opener=page.getByRole('button',{name:'查看批次 正式庫位混合 的來源與售出分攤'});
+                        const trace=page.getByRole('dialog',{name:/批次 正式庫位混合/});
+                        const receipts=trace.getByRole('heading',{name:'已連結進貨紀錄'});
+                        await opener.focus();await page.keyboard.press('Enter');
+                        await expect(receipts).toBeVisible();
+                        let paused;
+                        await ctx.setOffline(true);
+                        try {
+                            await page.waitForFunction(()=>!navigator.onLine);
+                            await trace.getByRole('button',{name:'重新載入來源'}).click();
+                            await expect(trace.getByRole('alert')).toContainText('來源查詢已暫停');
+                            await expect(receipts).toHaveCount(0);
+                            await expect(trace.getByRole('heading',{name:'已連結售出分攤'})).toHaveCount(0);
+                            paused=await seal(page,'trace-paused-'+width);
+                        } finally { await ctx.setOffline(false); }
+                        // The list refresh cancels the old trace. Only an explicit new selection can reopen it.
+                        await expect(trace).toHaveCount(0);
+                        await expect(opener).toBeFocused();
+                        await page.keyboard.press('Enter');
+                        await expect(receipts).toBeVisible();
+                        await page.keyboard.press('Escape');await expect(opener).toBeFocused();
+                        report.journeys.push({name:'batch-trace-reconnect',width,paused});
                         await page.getByRole('button',{name:'返回商品清單'}).click();
                         await expect(pane.getByRole('heading',{name:'A 綜合庫存藥品'})).toBeFocused();
                         await page.keyboard.press('Escape');await expect(focusItem).toBeFocused();

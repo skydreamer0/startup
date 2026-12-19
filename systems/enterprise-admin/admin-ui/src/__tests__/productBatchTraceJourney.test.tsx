@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextType } from '../hooks/authContext';
+import { advanceAuthGeneration } from '../api/authSession';
 import ProductBatchesView from '../pages/Inventory/ProductBatchesView';
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../api/client', () => ({ default: { get, post, put: post, delete: post } }));
@@ -31,7 +32,7 @@ beforeEach(() => {
         ? { status: 200, data: { success: true, data: [row(options.params!.productId)] } }
         : traceRead(path.replace('/product-batches/batch-', ''), options.signal));
 });
-afterEach(() => { expect(post).not.toHaveBeenCalled(); cleanup(); client?.clear(); });
+afterEach(() => { cleanup(); client?.clear(); onlineManager.setOnline(true); expect(post).not.toHaveBeenCalled(); });
 const open = async () => { const button = await screen.findByRole('button', { name: '查看批次 LOT-a 的來源與售出分攤' }); button.focus(); fireEvent.click(button); return button; };
 describe('product scoped batch trace entry', () => {
     it('opens the existing read-only trace from the product row and restores its exact opener', async () => {
@@ -56,11 +57,76 @@ describe('product scoped batch trace entry', () => {
 });
 
 describe('batch-list request generation invalidates trace selection', () => {
+    it('discards an open trace and late results on a new session with the same user and product', async () => {
+        let releaseTrace!: (value: unknown) => void;
+        let releaseList!: (value: unknown) => void;
+        let signal!: AbortSignal;
+        traceRead = (_id, active) => {
+            signal = active;
+            return new Promise(resolve => { releaseTrace = resolve; });
+        };
+        setup(); await open();
+        await waitFor(() => expect(signal).toBeDefined());
+        get.mockImplementationOnce(() => new Promise(resolve => { releaseList = resolve; }));
+        act(() => { advanceAuthGeneration(); });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.queryByText('LOT-a')).not.toBeInTheDocument();
+        await waitFor(() => expect(signal.aborted).toBe(true));
+        await act(async () => releaseTrace({ status: 200, data: detail('a') }));
+        expect(screen.queryByText(/歷史來源未能追溯/)).not.toBeInTheDocument();
+        await act(async () => releaseList({ status: 200, data: { success: true, data: [{ ...row('a'), batchNumber: 'NEW' }] } }));
+        expect(await screen.findByText('NEW')).toBeVisible();
+        expect(get).toHaveBeenCalledTimes(3);
+    });
+    it('withholds the previous lot during a paused refresh, including the wait after reconnect', async () => {
+        let release!: (value: unknown) => void;
+        setup(); await screen.findByText('LOT-a');
+        get.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        await act(async () => {
+            onlineManager.setOnline(false);
+            await client.invalidateQueries({ queryKey: ['product-batches-read'] });
+        });
+        expect(await screen.findByRole('alert')).toHaveTextContent('批次查詢已暫停');
+        expect(screen.queryByText('LOT-a')).not.toBeInTheDocument();
+        expect(screen.queryByText(/沒有批次資料/)).not.toBeInTheDocument();
+        expect(get).toHaveBeenCalledTimes(1);
+        act(() => onlineManager.setOnline(true));
+        await waitFor(() => expect(release).toBeDefined());
+        expect(screen.queryByText('LOT-a')).not.toBeInTheDocument();
+        await act(async () => release({ status: 200, data: { success: true, data: [] } }));
+        expect(await screen.findByText(/沒有批次資料/)).toBeVisible();
+        expect(get).toHaveBeenCalledTimes(2);
+    });
+    it('can leave an initially paused batch read without sending a delayed request', async () => {
+        onlineManager.setOnline(false);
+        const view = setup();
+        expect(await screen.findByRole('alert')).toHaveTextContent('批次查詢已暫停');
+        expect(screen.getByRole('button', { name: '返回商品清單' })).toBeEnabled();
+        view.unmount();
+        await act(async () => onlineManager.setOnline(true));
+        expect(get).not.toHaveBeenCalled();
+    });
+    it.each(['same lot', 'lot removed', 'moved focus'])('recovers keyboard position after the trace is invalidated: %s', async mode => {
+        setup(); await open(); await screen.findByText(/歷史來源未能追溯/);
+        let release!: (value: unknown) => void;
+        get.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        act(() => { void client.invalidateQueries({ queryKey: ['product-batches-read'] }); });
+        await screen.findByText(/正在載入商品批次/);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        const back = screen.getByRole('button', { name: '返回商品清單' });
+        if (mode === 'moved focus') back.focus();
+        const rows = mode === 'lot removed' ? [{ ...row('a'), id: 'another-batch' }] : [row('a')];
+        await act(async () => release({ status: 200, data: { success: true, data: rows } }));
+        const entry = await screen.findByRole('button', { name: '查看批次 LOT-a 的來源與售出分攤' });
+        const target = mode === 'moved focus' ? back : mode === 'lot removed' ? screen.getByRole('heading', { name: '商品批次' }) : entry;
+        await waitFor(() => expect(target).toHaveFocus());
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
     it.each(['updated row', 'structurally shared same-millisecond body', 'failed list'])('cancels pending detail on immediate refetch: %s', async mode => {
         let release!: (value: unknown) => void; let pendingSignal!: AbortSignal;
         traceRead = async (_id, signal) => { pendingSignal = signal; return new Promise(done => { release = done; }); };
         setup(); await open(); await waitFor(() => expect(pendingSignal).toBeDefined());
-        const key = ['product-batches-read', 'reader-a', 'a'];
+        const key = client.getQueryCache().find({ queryKey: ['product-batches-read'], exact: false })!.queryKey;
         const previous = client.getQueryState(key)!;
         const sameTimestamp = mode === 'structurally shared same-millisecond body' ? vi.spyOn(Date, 'now').mockReturnValue(previous.dataUpdatedAt) : null;
         get.mockImplementationOnce(async () => {
@@ -84,7 +150,8 @@ describe('batch-list request generation invalidates trace selection', () => {
     });
     it('does not invalidate the current trace when another product fetches', async () => {
         setup(); await open(); await screen.findByText('歷史來源未能追溯', { exact: false });
-        await act(async () => { await client.fetchQuery({ queryKey: ['product-batches-read', 'reader-a', 'other-product'], queryFn: async () => [] }); });
+        const [, scope] = client.getQueryCache().find({ queryKey: ['product-batches-read'], exact: false })!.queryKey;
+        await act(async () => { await client.fetchQuery({ queryKey: ['product-batches-read', scope, 'other-product'], queryFn: async () => [] }); });
         expect(screen.getByRole('dialog')).toHaveAccessibleName('批次 LOT-a：來源與售出分攤');
         fireEvent.click(screen.getByRole('button', { name: '關閉來源明細' }));
         expect(screen.getByRole('button', { name: '查看批次 LOT-a 的來源與售出分攤' })).toHaveFocus();

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getBatchTrace } from '../../api/batchTrace';
 import type { ProductBatch } from '../../api/batches';
 import { useAuth } from '../../hooks/authContext';
+import { useReaderSession } from '../../hooks/useReaderSession';
 
 function failureMessage(error: unknown): string {
     const status = error && typeof error === 'object' && 'response' in error
@@ -18,15 +19,17 @@ export type BatchTraceSubject = Pick<ProductBatch, 'id' | 'tenantId' | 'batchNum
 
 export default function BatchTraceDialog({ batch, onClose }: { batch: BatchTraceSubject; onClose: () => void }) {
     const { user, loading, hasPermission } = useAuth();
+    const { scope } = useReaderSession();
     const allowed = !loading && !!user && hasPermission('read:products');
     const dialogRef = useRef<HTMLDialogElement>(null);
     const trace = useQuery({
-        queryKey: ['batch-trace', user?.id, batch.tenantId, batch.id],
+        queryKey: ['batch-trace', scope, batch.tenantId, batch.id],
         queryFn: ({ signal }) => getBatchTrace(batch.id, batch.tenantId, signal),
         enabled: allowed,
         retry: false,
         gcTime: 0,
         staleTime: 0,
+        placeholderData: () => undefined,
     });
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -36,6 +39,9 @@ export default function BatchTraceDialog({ batch, onClose }: { batch: BatchTrace
         dialog?.querySelector<HTMLElement>('#batch-trace-title')?.focus();
         return () => { dialog?.close?.(); if (opener?.isConnected) opener.focus(); };
     }, []);
+
+    const reload = <button type="button" className="btn btn-ghost" disabled={trace.fetchStatus !== 'idle'}
+        onClick={() => void trace.refetch({ cancelRefetch: false })}>重新載入來源</button>;
 
     return <dialog ref={dialogRef} className="receipt-dialog batch-trace-dialog" aria-labelledby="batch-trace-title" aria-describedby="batch-trace-description" aria-modal="true"
         onCancel={event => { event.preventDefault(); onClose(); }}
@@ -59,14 +65,16 @@ export default function BatchTraceDialog({ batch, onClose }: { batch: BatchTrace
         </header>
         <p id="batch-trace-description" className="batch-help">唯讀追溯，不變更庫存。日期採台北時間；已登記退款不代表實物退回，原售出分攤仍保留。</p>
         {loading ? <p role="status">正在確認讀取權限…</p> : !allowed ? <p role="alert">權限不足，無法讀取批次來源。</p>
+            : trace.isPaused ? <p role="alert" className="batch-message"><strong>來源查詢已暫停。</strong> 已隱藏上次的進貨與售出紀錄。連線恢復後，請重新確認批次來源。</p>
             : trace.isPending ? <p role="status">正在載入批次來源…</p>
+            : trace.isFetching ? <div><p role="status">正在核對批次來源…</p>
+                {reload}</div>
             : trace.isError ? <div><p role="alert">{failureMessage(trace.error)}{trace.data && ' 先前結果已過期，暫停顯示。'}</p>
-                <button type="button" className="btn btn-ghost" disabled={trace.isFetching} onClick={() => void trace.refetch({ cancelRefetch: false })}>重新載入來源</button></div>
+                {reload}</div>
             : <>
                 <p>{trace.data.product.name}（{trace.data.product.sku}）</p>
                 <p className="batch-help">上次讀取：{dateTime(new Date(trace.dataUpdatedAt).toISOString())}（台北時間）。此明細不保證與清單同一庫存快照。</p>
-                {trace.isFetching && <p role="status">正在更新來源，以下為上次載入結果。</p>}
-                <button type="button" className="btn btn-ghost" disabled={trace.isFetching} onClick={() => void trace.refetch({ cancelRefetch: false })}>重新載入來源</button>
+                {reload}
                 <section aria-labelledby="batch-trace-receipts"><h3 id="batch-trace-receipts">已連結進貨紀錄</h3>
                     {trace.data.receiptMovements.length === 0 ? <p>目前沒有已連結的進貨紀錄；歷史來源未能追溯，不代表從未進貨。</p>
                         : <ol className="batch-trace-records">{trace.data.receiptMovements.map(receipt => <li key={receipt.id}>

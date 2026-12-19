@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import BatchTraceDialog, { type BatchTraceSubject } from './BatchTraceDialog';
+import BatchTraceDialog from './BatchTraceDialog';
 import './BatchListPage.css';
 import './ProductBatchesView.css';
 import { isAxiosError } from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getProductBatches } from '../../api/productBatches';
 import { useAuth } from '../../hooks/authContext';
+import { useReaderSession } from '../../hooks/useReaderSession';
 
 function revealFocusedTraceEntry(button: HTMLButtonElement) {
     if (button.disabled || document.activeElement !== button) return;
@@ -24,13 +25,22 @@ function revealFocusedTraceEntry(button: HTMLButtonElement) {
     if (next !== container.scrollLeft) container.scrollTo({ left: next, behavior: 'instant' });
 }
 
+type TraceTarget = { id: string; tenantId: string; productId: string; scope: string; open: boolean };
+
+function dismissForRefresh(target: TraceTarget | null) {
+    return target?.open ? { ...target, open: false } : target;
+}
+
 export default function ProductBatchesView({ productId, onBack }: { productId: string; onBack: () => void }) {
     const { user, loading, hasPermission } = useAuth();
+    const { scope } = useReaderSession();
     const allowed = !loading && !!user && hasPermission('read:products');
     const heading = useRef<HTMLHeadingElement>(null);
     const queryClient = useQueryClient();
-    const [selection, setSelection] = useState<{ batch: BatchTraceSubject; productId: string; userId: string } | null>(null);
-    useEffect(() => { setSelection(null); }, [productId, user?.id, allowed]);
+    const opener = useRef<HTMLButtonElement>(null);
+    const [selection, setSelection] = useState<TraceTarget | null>(null);
+    const target = allowed && selection?.scope === scope && selection.productId === productId ? selection : null;
+    useEffect(() => { setSelection(null); }, [productId, scope, allowed]);
     useEffect(() => { heading.current?.focus(); }, []);
     useEffect(() => queryClient.getQueryCache().subscribe(event => {
         // Query-cache fetch actions are synchronous request-generation events.
@@ -38,21 +48,31 @@ export default function ProductBatchesView({ productId, onBack }: { productId: s
         // also share identity and dataUpdatedAt can repeat within a millisecond.
         if (event.type === 'updated' && event.action.type === 'fetch'
             && event.query.queryKey[0] === 'product-batches-read'
-            && event.query.queryKey[1] === user?.id && event.query.queryKey[2] === productId) {
-            setSelection(null);
+            && event.query.queryKey[1] === scope && event.query.queryKey[2] === productId) {
+            setSelection(dismissForRefresh);
         }
-    }), [queryClient, user?.id, productId]);
+    }), [queryClient, scope, productId]);
     const batches = useQuery({
-        queryKey: ['product-batches-read', user?.id, productId],
+        queryKey: ['product-batches-read', scope, productId],
         queryFn: ({ signal }) => getProductBatches(productId, signal),
         enabled: allowed,
         retry: false,
         staleTime: 0,
         gcTime: 0,
+        placeholderData: () => undefined,
     });
     useEffect(() => {
-        if (batches.isFetching || batches.isError) setSelection(null);
-    }, [batches.isFetching, batches.isError]);
+        if (batches.fetchStatus !== 'idle' || batches.isError) setSelection(dismissForRefresh);
+    }, [batches.fetchStatus, batches.isError]);
+    const selected = target && batches.isSuccess && batches.fetchStatus === 'idle'
+        ? batches.data.find(batch => batch.id === target.id && batch.tenantId === target.tenantId)
+        : undefined;
+    useEffect(() => {
+        // The list is removed while revalidating, so the old dialog opener may no longer exist.
+        if (!target || target.open || batches.fetchStatus !== 'idle') return;
+        if (document.activeElement === document.body) (opener.current ?? heading.current)?.focus();
+        setSelection(null);
+    }, [target, batches.fetchStatus]);
     const status = isAxiosError(batches.error) ? batches.error.response?.status : undefined;
     const message = status === 403 ? '權限不足，無法讀取此商品的批次。'
         : status === 404 ? '找不到此商品的批次資料或無法存取。'
@@ -69,6 +89,7 @@ export default function ProductBatchesView({ productId, onBack }: { productId: s
         <p className="product-batches-notice">唯讀查詢。數量為各批次帳量；已驗收不代表尚未到期或可出庫。</p>
         {loading ? <p role="status">正在確認讀取權限…</p>
             : !allowed ? <p role="alert">權限不足，無法讀取此商品的批次。</p>
+                : batches.isPaused ? <p role="alert" className="product-batches-notice"><strong>批次查詢已暫停。</strong> 連線恢復後會重新查詢，請先不要依先前的帳量作業。</p>
                 : batches.isPending || batches.isFetching ? <p role="status">正在載入商品批次…</p>
                     : batches.isError ? <div role="alert"><p>{message}</p>
                         <button type="button" className="btn btn-ghost product-batches-button" onClick={() => void batches.refetch()}>重新載入商品批次</button></div>
@@ -86,10 +107,21 @@ export default function ProductBatchesView({ productId, onBack }: { productId: s
                                         <td role="cell" headers="batch-col-expiry"><span className="batch-mobile-label" aria-hidden="true">到期日（台北）</span><span>{new Date(batch.expiryDate).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}</span></td>
                                         <td role="cell" headers="batch-col-status"><span className="batch-mobile-label" aria-hidden="true">驗收狀態</span><span>{batch.status === 'RELEASED' ? '已驗收' : batch.status === 'BLOCKED' ? '封鎖' : '待驗收隔離'}</span></td>
                                         <td role="cell" headers="batch-col-quantity" className="product-batch-quantity"><span className="batch-mobile-label" aria-hidden="true">批次帳量</span><span>{batch.quantity < 0 ? <><strong>{batch.quantity.toLocaleString()}</strong><br /><strong>負數帳量，需核對</strong></> : batch.quantity.toLocaleString()}</span></td>
-                                        <td role="cell" headers="batch-col-trace"><span className="batch-mobile-label" aria-hidden="true">唯讀追溯</span><button type="button" className="btn btn-ghost product-batches-button" aria-label={`查看批次 ${batch.batchNumber} 的來源與售出分攤`} onFocus={event => revealFocusedTraceEntry(event.currentTarget)} onClick={() => { if (user && allowed) setSelection({ batch, productId, userId: user.id }); }}>來源／售出分攤</button></td>
+                                        <td role="cell" headers="batch-col-trace">
+                                            <span className="batch-mobile-label" aria-hidden="true">唯讀追溯</span>
+                                            <button type="button" className="btn btn-ghost product-batches-button"
+                                                ref={batch === selected ? opener : undefined}
+                                                aria-label={`查看批次 ${batch.batchNumber} 的來源與售出分攤`}
+                                                onFocus={event => revealFocusedTraceEntry(event.currentTarget)}
+                                                onClick={() => setSelection({ id: batch.id, tenantId: batch.tenantId, productId, scope, open: true })}>
+                                                來源／售出分攤
+                                            </button>
+                                        </td>
                                     </tr>)}</tbody></table>
                                 </div>
                             </>}
-        {selection && allowed && selection.productId === productId && selection.userId === user?.id && !batches.isFetching && !batches.isError && batches.data?.some(batch => batch.id === selection.batch.id && batch.tenantId === selection.batch.tenantId) && <div className="batch-list-page"><BatchTraceDialog key={`${selection.userId}:${selection.productId}:${selection.batch.id}`} batch={selection.batch} onClose={() => setSelection(null)} /></div>}
+        {target?.open && selected && <div className="batch-list-page">
+            <BatchTraceDialog key={`${scope}:${productId}:${selected.id}`} batch={selected} onClose={() => setSelection(null)} />
+        </div>}
     </div>;
 }
