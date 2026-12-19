@@ -256,6 +256,13 @@ def evaluate(snapshot, now, d08=None):
     if data == 0:
         flag('DATA_FULL')
     protect = item('protection', 'BACKUP') if not held else {}
+    backup_source = None
+    if protect.get('integrity') == 'BACKUP_WRONG_INSTALL':
+        flag('BACKUP_WRONG_INSTALL')
+        other_source = protect.get('backupSource')
+        if (s.get('mode') == 'LOCAL_TRIAL' and type(other_source) is str
+                and re.fullmatch('[0-9a-f]{10}', other_source) and other_source != s['source'][:10]):
+            backup_source = other_source
     last, read = utc(protect.get('lastSuccessAt')), utc(protect.get('readbackAt'))
     point = utc(protect.get('readbackPoint'))
     if protect.get('integrity') != 'TREE_VERIFIED' or last is None or not 0 < last <= now:
@@ -303,7 +310,8 @@ def evaluate(snapshot, now, d08=None):
                 entryUntil=stamp(until) if active else None,
                 connected=connected, reconciled=reconciled, ledgerComplete=complete, counts=counts,
                 node=node, postgres=postgres, dataFreeBytes=data, backupFreeBytes=free,
-                lastBackup=stamp(last) if last else None, lastReadback=stamp(read) if read else None,
+                backupSource=backup_source, lastBackup=stamp(last) if last else None,
+                lastReadback=stamp(read) if read else None,
                 d08=d, reasons=reasons, **DENY)
 
 # This adapter deliberately does NOT read PII, query PostgreSQL as owner, interpret raw
@@ -529,6 +537,7 @@ def collect(host, check_directory, read_state, run, clock):
             service['meta'].update(freshness='disconnected', confidence='unknown')
         created = report.get('backupAt')
         backup = dict(meta=meta('BACKUP', 'degraded'), integrity=report.get('backup'),
+                      backupSource=report.get('backupSource'),
                       lastSuccessAt=stamp(created) if _uint(created) and 0 < created <= start else None)
         # No identity values leave this adapter. These aliases are local to this single observation;
         # they cannot join other snapshots. An old READY has no separate role/PG/bind proof.
