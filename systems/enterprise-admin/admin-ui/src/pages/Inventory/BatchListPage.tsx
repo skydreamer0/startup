@@ -104,6 +104,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
     useLayoutEffect(() => {
         if (receiptError) receiptErrorRef.current?.focus();
     }, [receiptError]);
+    const traceOpener = useRef<HTMLButtonElement>(null);
     const [traceBatchId, setTraceBatchId] = useState<string | null>(null);
     const [auditBatchId, setAuditBatchId] = useState<string | null>(null);
     const queryClient = useQueryClient();
@@ -298,7 +299,11 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
                                             <td className="batch-numeric">{batch.quantity.toLocaleString()}</td>
                                             <td className="batch-numeric">{batch.costPrice == null ? '未提供' : '$' + Number(batch.costPrice).toLocaleString('zh-TW', { maximumFractionDigits: 4 })}</td>
                                             <td className="batch-row-actions">
-                                                <button type="button" className="btn btn-ghost" disabled={batchesFetching || !canTrace} onClick={() => setTraceBatchId(batch.id)}>來源／售出分攤</button>
+                                                <button type="button" className="btn btn-ghost"
+                                                    ref={batch === tracedBatch ? traceOpener : undefined}
+                                                    disabled={batchesFetching || !canTrace} onClick={() => setTraceBatchId(batch.id)}>
+                                                    來源／售出分攤
+                                                </button>
                                                 <button type="button" className="btn btn-ghost" disabled={batchesFetching} onClick={() => setAuditBatchId(batch.id)}>更正／歷史</button>
                                                 <button
                                                     className="btn btn-danger btn-sm"
@@ -318,7 +323,7 @@ function BatchCatalogue({ scope, permissions }: { scope: string; permissions: re
 
             {!batchError && auditBatchId && batches.find(batch => batch.id === auditBatchId) && <BatchAuditPanel key={auditBatchId} scope={scope} permissions={permissions} batch={batches.find(batch => batch.id === auditBatchId)!} onClose={() => setAuditBatchId(null)} />}
 
-            {tracedBatch && <BatchTraceDialog key={tracedBatch.id} batch={tracedBatch} onClose={() => setTraceBatchId(null)} />}
+            {tracedBatch && <BatchTraceDialog key={tracedBatch.id} batch={tracedBatch} openerRef={traceOpener} onClose={() => setTraceBatchId(null)} />}
 
             {showCreate && canTrace && !batchDenied && (
                 <div className="modal-overlay" onClick={requestClose}>

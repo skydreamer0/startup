@@ -259,6 +259,18 @@ describe('batch source dialog through real read client and synthetic HTTP', () =
         expect(await screen.findByRole('alert')).toHaveTextContent('無法載入批次來源');
         expect(screen.queryByText(/OTHER-TENANT-SECRET|SYN-ORDER-0/)).not.toBeInTheDocument(); noWrites();
     });
+    it('returns to the tapped global batch row even if the filter kept focus', async () => {
+        setup({ page: true });
+        const button = await screen.findByRole('button', { name: '來源／售出分攤' });
+        const filter = screen.getByRole('button', { name: '全部' });
+        filter.focus();
+        expect(filter).toHaveFocus();
+        fireEvent.click(button);
+        await screen.findByText(/訂單 SYN-ORDER-0/);
+        fireEvent.click(screen.getByRole('button', { name: '關閉來源明細' }));
+        expect(button).toHaveFocus();
+        noWrites();
+    });
     it('opens from the filtered real batch page and closing preserves filter and returns focus', async () => {
         setup({ page: true }); await screen.findByText('LOT-A');
         expect(screen.getByText('LOT-A').closest('tr')).toHaveTextContent('未提供');
