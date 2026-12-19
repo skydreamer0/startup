@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Product } from '@pharmasaas/types';
@@ -49,7 +49,7 @@ beforeEach(() => {
     });
     http.post.mockImplementation(async (_path, body) => receivedLot(body.status));
 });
-afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); localStorage.clear(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); onlineManager.setOnline(true); localStorage.clear(); sessionStorage.clear(); });
 
 describe('initial receipt release through real auth and API clients', () => {
     it.each([{ version: 9 }, { quantity: 3 }, { productId: 'other' }, { costPrice: '19.99' }])('keeps the receipt draft on an unrelated result %j', async patch => {
@@ -256,6 +256,114 @@ describe('initial receipt release through real auth and API clients', () => {
         expect(screen.getByRole('button', { name: '登記進貨' })).toBeDisabled();
         expect(screen.getByRole('alert')).toHaveTextContent('原選擇不在目前商品清單');
         fireEvent.submit(screen.getByRole('button', { name: '登記進貨' }).closest('form')!);
+        expect(http.post).not.toHaveBeenCalled();
+    });
+    it('does not claim an empty batch list or zero matches when the first or filtered read is paused', async () => {
+        onlineManager.setOnline(false);
+        setup();
+        await screen.findByRole('heading', { name: '批次清單' });
+        expect(screen.queryByText('目前沒有批號資料。')).not.toBeInTheDocument();
+        expect(screen.queryByText(/筆（本次載入）/)).not.toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('批次查詢已暫停');
+        fireEvent.click(screen.getByRole('button', { name: '到期／30天內需處理' }));
+        expect(screen.queryByText(/目前沒有到期/)).not.toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('批次查詢已暫停');
+        expect(http.get.mock.calls.map(([path]) => path)).toEqual(['/auth/me']);
+        act(() => onlineManager.setOnline(true));
+        expect(await screen.findByText(/目前沒有到期/)).toBeVisible();
+        expect(screen.getByText('0 筆（本次載入）')).toBeVisible();
+        expect(http.get.mock.calls.filter(([path]) => path === '/product-batches')).toHaveLength(1);
+        expect(http.post).not.toHaveBeenCalled();
+    });
+    it('withholds stale quantities and row actions during a paused batch refresh', async () => {
+        const original = http.get.getMockImplementation()!;
+        http.get.mockImplementation((path: string) => path === '/product-batches'
+            ? { status: 200, data: { success: true, data: [receivedLot('QUARANTINE').data.data] } } : original(path));
+        const client = setup(); await screen.findByText('SYNTHETIC-LOT');
+        await act(async () => {
+            onlineManager.setOnline(false);
+            await client.invalidateQueries({ queryKey: ['batches'] });
+        });
+        expect(await screen.findByRole('alert')).toHaveTextContent('批次查詢已暫停');
+        expect(screen.queryByText('SYNTHETIC-LOT')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '更正／歷史' })).not.toBeInTheDocument();
+        expect(screen.queryByText(/筆（本次載入）/)).not.toBeInTheDocument();
+        http.get.mockImplementation(original);
+        act(() => onlineManager.setOnline(true));
+        expect(await screen.findByText('目前沒有批號資料。')).toBeVisible();
+        expect(http.post).not.toHaveBeenCalled();
+    });
+    it.each([
+        { name: 'product choices', queryKey: ['inventory', 'products', 'batches'], path: '/inventory/products' },
+        { name: 'batches', queryKey: ['batches'], path: '/product-batches' },
+    ])('keeps an unsent draft through paused $name and waits for a fresh read without posting', async ({ queryKey, path }) => {
+        const client = setup(); await openReceipt(); selectRelease(); fillReason();
+        const submit = screen.getByRole('button', { name: '登記進貨' });
+        expect(submit).toBeEnabled();
+        const original = http.get.getMockImplementation()!;
+        let resolve!: () => void;
+        http.get.mockImplementation((url: string) => url === path
+            ? new Promise(done => { resolve = () => done(original(url)); }) : original(url));
+        await act(async () => {
+            onlineManager.setOnline(false);
+            await client.invalidateQueries({ queryKey });
+        });
+        await waitFor(() => expect(submit).toBeDisabled());
+        expect(screen.getByRole('dialog')).toHaveTextContent('收貨資料查詢已暫停');
+        expect(screen.getByText('查詢暫停，連線恢復前無法登記。')).toBeVisible();
+        expect(screen.queryByText(/目前沒有可收貨商品|原選擇不在/)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '取消' })).toBeEnabled();
+        if (path === '/inventory/products') {
+            expect(screen.getByLabelText('商品')).toBeDisabled();
+            expect(screen.queryByText('SYNTHETIC - Synthetic receipt product')).not.toBeInTheDocument();
+        }
+        fireEvent.submit(submit.closest('form')!);
+        act(() => onlineManager.setOnline(true));
+        await waitFor(() => expect(resolve).toBeDefined());
+        expect(submit).toBeDisabled();
+        fireEvent.submit(submit.closest('form')!);
+        await act(async () => resolve());
+        await waitFor(() => expect(submit).toBeEnabled());
+        expect(screen.getByLabelText('商品')).toHaveValue(product.id);
+        expect(screen.getByLabelText('批號')).toHaveValue('SYNTHETIC-LOT');
+        expect(screen.getByLabelText('初次放行原因（必填）')).toHaveValue('  Label and invoice inspected  ');
+        expect(http.post).not.toHaveBeenCalled();
+    });
+    it('requires another explicit review if the list pauses after checking an uncertain receipt', async () => {
+        const client = setup(); await openReceipt();
+        http.post.mockRejectedValueOnce(new Error('Receipt response lost'));
+        fireEvent.click(screen.getByRole('button', { name: '登記進貨' }));
+        await screen.findByText(/結果尚未確認，請勿直接重送/);
+        fireEvent.click(screen.getByRole('button', { name: '取消' }));
+        const reread = screen.getByRole('button', { name: '重新讀取批次清單' });
+        const acknowledge = screen.getByRole('button', { name: '已核對清單，解除新增限制' });
+        fireEvent.click(reread);
+        await waitFor(() => expect(acknowledge).toBeEnabled());
+        await act(async () => {
+            onlineManager.setOnline(false);
+            await client.invalidateQueries({ queryKey: ['batches'] });
+        });
+        await waitFor(() => expect(acknowledge).toBeDisabled());
+        expect(reread).toBeDisabled();
+        act(() => onlineManager.setOnline(true));
+        await waitFor(() => expect(reread).toBeEnabled());
+        expect(acknowledge).toBeDisabled();
+        expect(screen.getByRole('button', { name: '+ 登記批次進貨' })).toBeDisabled();
+        expect(http.post).toHaveBeenCalledTimes(1);
+    });
+    it('keeps the draft blocked when the batch refresh fails, then retries only the read', async () => {
+        const client = setup(); await openReceipt();
+        const original = http.get.getMockImplementation()!;
+        http.get.mockImplementation((path: string) => path === '/product-batches' ? Promise.reject(new Error('Connection lost')) : original(path));
+        await act(async () => { await client.invalidateQueries({ queryKey: ['batches'] }); });
+        const submit = screen.getByRole('button', { name: '登記進貨' });
+        await waitFor(() => expect(submit).toBeDisabled());
+        fireEvent.submit(submit.closest('form')!);
+        http.get.mockImplementation(original);
+        fireEvent.click(screen.getByRole('button', { name: '重新核對批次' }));
+        await waitFor(() => expect(submit).toBeEnabled());
+        expect(screen.getByRole('heading', { name: '登記批次進貨' })).toHaveFocus();
+        expect(screen.getByLabelText('批號')).toHaveValue('SYNTHETIC-LOT');
         expect(http.post).not.toHaveBeenCalled();
     });
     it('distinguishes expired batch results after a failed refresh and recovers through an explicit read', async () => {
