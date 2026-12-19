@@ -43,6 +43,17 @@ describe('product scoped batch trace entry', () => {
         fireEvent.click(screen.getByRole('button', { name: '關閉來源明細' }));
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); expect(button).toHaveFocus();
     });
+    it('returns to the tapped product row when focus stayed on its table container', async () => {
+        setup();
+        const button = await screen.findByRole('button', { name: '查看批次 LOT-a 的來源與售出分攤' });
+        const region = screen.getByRole('region', { name: '商品批次清單' });
+        region.focus();
+        expect(region).toHaveFocus();
+        fireEvent.click(button);
+        await screen.findByText('歷史來源未能追溯', { exact: false });
+        fireEvent.click(screen.getByRole('button', { name: '關閉來源明細' }));
+        expect(button).toHaveFocus();
+    });
     it.each(['Navigate B', 'Change identity', 'Revoke'])('invalidates a pending detail on %s without late publication', async action => {
         let release!: (value: unknown) => void; let signal!: AbortSignal;
         traceRead = async (_id, current) => { signal = current; return new Promise(done => { release = done; }); };

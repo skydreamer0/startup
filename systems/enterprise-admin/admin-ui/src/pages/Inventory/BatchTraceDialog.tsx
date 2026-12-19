@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getBatchTrace } from '../../api/batchTrace';
 import type { ProductBatch } from '../../api/batches';
@@ -17,7 +17,11 @@ const dateOnly = (value: string) => new Date(value).toLocaleDateString('zh-TW', 
 
 export type BatchTraceSubject = Pick<ProductBatch, 'id' | 'tenantId' | 'batchNumber'>;
 
-export default function BatchTraceDialog({ batch, onClose }: { batch: BatchTraceSubject; onClose: () => void }) {
+export default function BatchTraceDialog({ batch, openerRef, onClose }: {
+    batch: BatchTraceSubject;
+    openerRef?: RefObject<HTMLButtonElement | null>;
+    onClose: () => void;
+}) {
     const { user, loading, hasPermission } = useAuth();
     const { scope } = useReaderSession();
     const allowed = !loading && !!user && hasPermission('read:products');
@@ -33,12 +37,17 @@ export default function BatchTraceDialog({ batch, onClose }: { batch: BatchTrace
     });
     useEffect(() => {
         const dialog = dialogRef.current;
-        const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        // A tap can leave focus on the scroll region. Capture the actual row
+        // while mounted, before React detaches its ref during dismissal.
+        const opener = openerRef?.current;
         if (dialog?.showModal) dialog.showModal();
         else dialog?.setAttribute('open', '');
         dialog?.querySelector<HTMLElement>('#batch-trace-title')?.focus();
-        return () => { dialog?.close?.(); if (opener?.isConnected) opener.focus(); };
-    }, []);
+        return () => {
+            dialog?.close?.();
+            if (opener?.isConnected && !opener.disabled) opener.focus();
+        };
+    }, [openerRef]);
 
     const reload = <button type="button" className="btn btn-ghost" disabled={trace.fetchStatus !== 'idle'}
         onClick={() => void trace.refetch({ cancelRefetch: false })}>重新載入來源</button>;

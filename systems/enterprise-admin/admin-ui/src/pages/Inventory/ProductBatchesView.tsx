@@ -121,7 +121,7 @@ export default function ProductBatchesView({ productId, onBack }: { productId: s
                                 </div>
                             </>}
         {target?.open && selected && <div className="batch-list-page">
-            <BatchTraceDialog key={`${scope}:${productId}:${selected.id}`} batch={selected} onClose={() => setSelection(null)} />
+            <BatchTraceDialog key={`${scope}:${productId}:${selected.id}`} batch={selected} openerRef={opener} onClose={() => setSelection(null)} />
         </div>}
     </div>;
 }

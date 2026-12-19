@@ -235,7 +235,10 @@ npm run build
 
 `BatchListPage` and the product-scoped `ProductBatchesView` open the same read-only
 `BatchTraceDialog`. The global batch list opens it without changing its current
-expiry filter or starting a mutation. `api/batchTrace.ts` validates the existing
+expiry filter or starting a mutation. Both lists pass the selected row button to
+the dialog for focus return, including touch input where the table or filter
+can retain focus. A removed or disabled button cannot receive focus.
+`api/batchTrace.ts` validates the existing
 `GET /product-batches/:id` envelope, requested batch/tenant identities, linked IN
 receipts and sale allocations. It exposes only the latest 100 sale allocations
 and the server total; an empty link set means unknown history, never proof of no
